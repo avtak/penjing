@@ -67,7 +67,8 @@ if run helper sudo "$HOME/.local/share/penjing/helper/install.sh" --yes; then
       if grep -q 'would remove packages' ~/checks/update-replace.log && pacman -Q bar >/dev/null 2>&1 && ! pacman -Q baz >/dev/null 2>&1; then pass "pacman: an upgrade that would replace a package is refused, nothing changed"
       else fail "pacman: replacing upgrade refused" "$(tail -3 ~/checks/update-replace.log | tr '\n' ';')"; fi
       # And the helper alone says no too, even when it is called without the plugin.
-      sudo /usr/local/libexec/penjing-root system-upgrade 2>&1 | grep -q 'would remove packages' && pacman -Q bar >/dev/null 2>&1 \
+      helper_out="$(sudo /usr/local/libexec/penjing-root system-upgrade 2>&1)"
+      grep -q 'would remove packages' <<<"$helper_out" && pacman -Q bar >/dev/null 2>&1 \
         && pass "pacman: the helper refuses it too" || fail "pacman: the helper refuses it too" "it did not say so"
     }
     arch_replace_test || fail "pacman: replacing upgrade refused" "the test repository could not be made"
