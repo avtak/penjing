@@ -8,7 +8,7 @@ use std::process::Command;
 fn fake_pkcon(dir: &Path, listed: &[&str]) -> PathBuf {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let mut script = String::from("#!/bin/sh\necho \"The following packages have to be removed:\"\n");
+    let mut script = String::from("#!/bin/sh\ncase \"$2\" in resolve) echo \"Installed    foo-1.0-1.fc45.x86_64 (installed:fedora)\"; exit 0;; esac\necho \"The following packages have to be removed:\"\n");
     for l in listed {
         script.push_str(&format!("echo \"  {l}\"\n"));
     }
@@ -38,6 +38,9 @@ fn a_plan_inside_what_penjing_planned_is_accepted() {
     assert_eq!((code, answer.as_str()), (0, "y"));
     let (code, answer, _) = run("deb", &["foo-1.2-3.amd64"], "foo");
     assert_eq!((code, answer.as_str()), (0, "y"));
+    // PackageKit's own spelling, with a description after it.
+    let (code, answer, _) = run("pk", &["foo_1.2-3.fc45_x86_64  Interactive thing", "libfoo-common_1.2-3.fc45_noarch  Shared"], "foo,libfoo-common");
+    assert_eq!((code, answer.as_str()), (0, "y"));
 }
 
 #[test]
@@ -51,5 +54,7 @@ fn a_plan_with_anything_more_is_refused() {
 fn names_that_only_start_alike_are_not_the_package() {
     // "foo-bar" is another package, not foo's version.
     let (code, answer, _) = run("alike", &["foo-bar-1.0-1.fc45.x86_64"], "foo");
+    assert_eq!((code, answer.as_str()), (3, "n"));
+    let (code, answer, _) = run("alike2", &["foobar_1.0-1.fc45_x86_64  Other"], "foo");
     assert_eq!((code, answer.as_str()), (3, "n"));
 }

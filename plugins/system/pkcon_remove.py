@@ -7,17 +7,24 @@ names in --allow. This runs `pkcon remove --autoremove` in a pseudo-terminal (as
 "y" to "Proceed with changes? [N/y]" only when every package on it is in --allow. Anything else, or any other
 question, is answered "n". Exit code: pkcon's; 3 when the plan was refused.
 Usage: pkcon_remove.py --allow NAME,NAME -- PACKAGE..."""
-import os, pty, re, sys
+import os, pty, re, subprocess, sys, time
 
 PROCEED = b"Proceed with changes? [N/y]"
+NOISE = (b"Status:", b"Percentage:", b"Transaction:", b"Package:")
 
 
 def names_of(printable):
-    """'hello-2.12-1.fc43.x86_64' -> {'hello'}; 'hello-2.10-5.amd64' -> {'hello'}. Both ways of reading a version."""
+    """'hello-2.12-1.fc43.x86_64', 'hello-2.10-5.amd64' and PackageKit's 'hello_2.12-1.fc43_x86_64' -> {'hello'}.
+    Every way of reading the version is tried; the caller accepts a package when one of them is on its list."""
     p = printable.strip().split(";")[0].split("\t")[0].strip()
     if not p:
         return set()
     out = {p}
+    if "_" in p:
+        parts = p.split("_")
+        out.add(parts[0])
+        if len(parts) >= 3:
+            out.add("_".join(parts[:-2]))
     q = p.rsplit(".", 1)[0] if re.search(r"\.[A-Za-z0-9_]+$", p) else p
     parts = q.split("-")
     for cut in (1, 2):
@@ -43,6 +50,18 @@ def planned(buf, allow):
     return bad
 
 
+def wait_until_known(pkgs):
+    """PackageKit takes a few seconds to notice a package installed outside it (a dnf install a moment ago):
+    until then `pkcon remove` says "Package not found" (Fedora 45 VM, 18.11.2026). Ask until it is listed as
+    installed, for up to 20 seconds; if it never is, go on and let pkcon say what it says."""
+    env = dict(os.environ, LC_ALL="C.UTF-8")
+    env.pop("LANGUAGE", None)
+    for _ in range(10):
+        if all("Installed" in subprocess.run(["pkcon", "-p", "resolve", "--filter", "installed", "--", p], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL).stdout for p in pkgs):
+            return
+        time.sleep(2)
+
+
 def main(argv):
     if "--allow" not in argv or "--" not in argv:
         print("usage: pkcon_remove.py --allow NAME,NAME -- PACKAGE...", file=sys.stderr)
@@ -51,6 +70,7 @@ def main(argv):
     pkgs = argv[argv.index("--") + 1:]
     if not pkgs or not allow:
         return 2
+    wait_until_known(pkgs)
     pid, fd = pty.fork()
     if pid == 0:
         # English, whatever the session's language: the plan is read by its words (pkcon_ask.py says why).
@@ -59,6 +79,7 @@ def main(argv):
         os.execvp("pkcon", ["pkcon", "-p", "remove", "--autoremove", "--", *pkgs])
     seen = b""
     refused = False
+    pending = b""
     while True:
         try:
             data = os.read(fd, 4096)
@@ -66,7 +87,15 @@ def main(argv):
             break
         if not data:
             break
-        sys.stdout.buffer.write(data)
+        # What pkcon prints, without its progress lines (Status, Percentage, Transaction, one Package line per step).
+        pending += data
+        *lines, pending = pending.split(b"\n")
+        for ln in lines:
+            if not ln.strip().startswith(NOISE):
+                sys.stdout.buffer.write(ln + b"\n")
+        if b"[N/y]" in pending:
+            sys.stdout.buffer.write(pending)
+            pending = b""
         sys.stdout.flush()
         seen = (seen + data)[-8000:]
         if b"[N/y]" in seen[-300:]:
