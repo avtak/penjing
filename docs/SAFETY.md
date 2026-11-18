@@ -11,8 +11,9 @@ asks, and what it never does.
    every commit, including its own history, is in the main branch, nothing is uncommitted and its ignored files
    are build output or copies. Build output only where git ignores it, the tool can make it again, and nothing
    runs from it.
-3. **"For good" is marked.** Anything that cannot be undone (the Trash, worktrees, a container's data) is unticked
-   and labelled; `penjing clean` without names never cleans it.
+3. **"For good" is marked.** Anything that cannot be undone (the Trash, worktrees, a container's data, system logs
+   and crash dumps, Gradle's old versions, uv's Pythons) is unticked and labelled; `penjing clean` without names
+   never cleans it, and an agent may not clean it.
 4. **Root only through polkit.** Penjing never runs `sudo` and never asks for your password itself. Root steps go
    through PackageKit, snapd, flatpak or fwupd (each asks through polkit), or through Penjing's root helper.
 5. **Checked afterwards.** After an update or a cleanup, Penjing looks again; an exit code alone is not proof.

@@ -168,7 +168,7 @@ CLEAN = [
     {"id": "pkg-cache", "name": "Package cache", "bytes": 412 * MB, "default": True, "detail": "Downloaded packages; fetched again when needed.", "root": True, "permanent": False, "plugin": "system-clean"},
     {"id": "flatpak-unused", "name": "Unused Flatpak runtimes", "bytes": 318 * MB, "detail": "GNOME 46 runtime: no app uses it any more.", "root": False, "permanent": False, "plugin": "flatpak"},
     {"id": "old-kernels", "name": "Old kernels", "bytes": 224 * MB, "default": False, "detail": "6.17.4-300.fc45.x86_64. The newest 2 stay, and the running one always. Not ticked: an older kernel is the way back if a new one fails.", "root": True, "permanent": False, "plugin": "system-clean"},
-    {"id": "journal", "name": "System logs", "bytes": 14 * MB, "default": True, "detail": "Logs are 214 MB; the oldest go until 200 MB are left.", "root": True, "permanent": False, "plugin": "system-clean"},
+    {"id": "journal", "name": "System logs", "bytes": 14 * MB, "default": False, "detail": "Logs are 214 MB; the oldest go until 200 MB are left. Deleted for good: they cannot be restored, and they are what you read to find out why something broke.", "root": True, "permanent": True, "plugin": "system-clean"},
     {"id": "claude-job-1b0397b1", "name": "Claude Code job \"refactor the tests\": working files", "bytes": int(6.2 * GB), "default": False,
      "detail": "The working folder of a finished Claude Code background job (~/.claude/jobs/1b0397b1/tmp), last changed on 29 September 2026: 1 Python environment, 11 notebooks, 501 documents, 11 scripts, 7 logs, 308 other files. Environments are made again; notes, results and documents may be the only copy, so look first. Its record (state.json, timeline) and its conversation stay. The folder goes to the Trash as \"tmp\"; restore it from there into the job's folder.",
      "root": False, "permanent": False, "plugin": "agent-leftovers"},
@@ -623,7 +623,7 @@ def main():
         out({"history": [
             {"time": "2026-11-18 01:20:04 +0100", "who": "window", "command": ["update", "-y", "--no-summary"], "result": "done",
              "notes": ["flatpak: updated org.gnome.Platform//51", "uv: updated browser-use", "github-release: updated antigravity, t3code"]},
-            {"time": "2026-11-17 22:41:12 +0100", "who": "agent", "command": ["clean", "-y", "journal"], "result": "done", "notes": ["system-clean: cleaned journal"]},
+            {"time": "2026-11-17 22:41:12 +0100", "who": "agent", "command": ["clean", "-y", "pkg-cache"], "result": "done", "notes": ["system-clean: cleaned pkg-cache"]},
             {"time": "2026-11-17 21:03:55 +0100", "who": "cli", "command": ["repo", "add", "anydesk", "-y"], "result": "failed",
              "error": "the password dialog was closed. Nothing changed."},
         ]})

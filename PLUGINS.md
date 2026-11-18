@@ -228,9 +228,9 @@ crashing (`coredumpctl list --json=short`, crashes per program over 30 days) in 
 only regular files directly in that folder named by systemd's own pattern (`core.COMM.UID.BOOTID.PID.USEC`, then
 `.zst`, `.xz` or `.lz4`), with `find -P -xdev`, and only while the folder is root's own and writable by root alone;
 its in-progress files (`.#core...`), links, folders and other names stay; it checks none is left after. Deleted for
-good, like the logs. While the installed helper is older than this job, the item is unticked, its detail gives the
-install command, and it is never sent to the old helper (which would refuse the whole call over an item it does not
-know).
+good, like the logs (`journal`): both items are `permanent` and unticked, cleaned only when named, never by an agent.
+While the installed helper is older than the coredumps job, the item's detail gives the install command, and it is
+never sent to the old helper (which would refuse the whole call over an item it does not know).
 `plugins/downloads` looks at the files directly in the XDG download folder (`xdg-user-dir DOWNLOAD`; not when that is
 home itself; not subfolders, links, hidden files or another user's files). An installer counts only when its package
 is installed at the same or a newer version, read from the package's own metadata, never the file name (only headers

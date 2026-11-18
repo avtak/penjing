@@ -119,6 +119,7 @@ fn tool_caches_drops_only_gradle_versions_no_wrapper_names() {
     assert_eq!(found.len(), 1, "{found:#?}");
     assert!(found[0]["detail"].as_str().unwrap().starts_with("Gradle 7.6:"), "{}", found[0]);
     assert_eq!(found[0]["default"].as_bool(), Some(false));
+    assert_eq!(found[0]["permanent"].as_bool(), Some(true), "Gradle's folders are deleted, not trashed: for good");
     let out = sh(&home, &format!("python3 {} clean {}", exe.display(), found[0]["id"].as_str().unwrap()));
     assert!(out.contains("\"failed\": []"), "{out}");
     assert!(!home.join(".gradle/caches/7.6").exists() && !home.join(".gradle/wrapper/dists/gradle-7.6-bin").exists());
@@ -280,5 +281,56 @@ fn containers_untick_and_mark_for_good_what_podman_rm_and_rmi_cannot_give_back()
     // A replaced image a registry gives again is ticked; one built here is unticked and for good.
     assert_eq!(flags(item("podman-untagged")), (false, true));
     assert_eq!(flags(item("podman-replaced-local")), (true, false));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// Runs a plugin's dry run with fake tools first on PATH (`name` -> script text), on a throwaway home.
+fn dry_run_with_fakes(home: &Path, exe: &Path, fakes: &[(&str, &str)]) -> Vec<serde_json::Value> {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = home.join("fakebin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for (name, text) in fakes {
+        std::fs::write(bin.join(name), text).unwrap();
+        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let o = Command::new(exe)
+        .args(["clean", "--dry-run"])
+        .env("HOME", home)
+        .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()))
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("XDG_CACHE_HOME")
+        .env_remove("XDG_CONFIG_HOME")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    v["items"].as_array().unwrap().clone()
+}
+
+#[test]
+fn uv_pythons_are_unticked_and_for_good() {
+    let home = temp_home("uvpy");
+    sh(&home, "mkdir -p ~/.local/share/uv/python/cpython-3.12.1-linux-x86_64-gnu; echo x > ~/.local/share/uv/python/cpython-3.12.1-linux-x86_64-gnu/f");
+    let uv = format!(
+        "#!/bin/sh\ncase \"$1 $2\" in\n  \"python list\") echo '[{{\"key\":\"cpython-3.12.1-linux-x86_64-gnu\",\"version\":\"3.12.1\"}}]' ;;\n  \"python dir\") echo {h}/.local/share/uv/python ;;\n  \"cache dir\") echo {h}/.cache/uv ;;\nesac\n",
+        h = home.display()
+    );
+    let found = dry_run_with_fakes(&home, &plugin("old-versions", "old_versions.py"), &[("uv", &uv)]);
+    let it = found.iter().find(|i| i["id"].as_str().unwrap().starts_with("uv-python-")).unwrap_or_else(|| panic!("{found:?}"));
+    assert_eq!((it["permanent"].as_bool(), it["default"].as_bool()), (Some(true), Some(false)), "{it}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn system_logs_are_unticked_and_for_good() {
+    let home = temp_home("journal");
+    let journalctl = "#!/bin/sh\necho 'Archived and active journals take up 1.2G in the file system.'\n";
+    let found = dry_run_with_fakes(&home, &plugin("system-clean", "system-clean.sh"), &[("journalctl", journalctl)]);
+    let it = found.iter().find(|i| i["id"] == "journal").unwrap_or_else(|| panic!("{found:?}"));
+    assert_eq!((it["permanent"].as_bool(), it["default"].as_bool()), (Some(true), Some(false)), "{it}");
+    // What else is offered and not ticked must say so too: nothing for good is ticked.
+    for i in &found {
+        assert!(!(i["permanent"] == true && i["default"] != false), "{i}");
+    }
     let _ = std::fs::remove_dir_all(&home);
 }
