@@ -67,11 +67,47 @@ else fail "add: draft" "$(head -c 300 ~/checks/add-draft.log)"; fi
 run setup-save penjing setup save && pass "setup save" || fail "setup save" "$(tail -2 ~/checks/setup-save.log | tr '\n' ';')"
 run setup-restore penjing setup restore ~/.config/penjing/setup.toml --dry-run && pass "setup restore --dry-run" || fail "setup restore --dry-run" "$(tail -2 ~/checks/setup-restore.log | tr '\n' ';')"
 
+# Uninstall an app (htop: small, with a visible launcher on every distribution): the list, the plan, the removal
+# through PackageKit, a check that it is gone, and the files it left behind in the Trash. A real removal: VMs only.
+if command -v dnf >/dev/null; then pm_install="sudo dnf install -y -q htop"
+elif command -v apt-get >/dev/null; then pm_install="sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q htop"
+elif command -v zypper >/dev/null; then pm_install="sudo zypper -n -q install htop"
+elif command -v pacman >/dev/null; then pm_install="sudo pacman -S --noconfirm -q htop"
+else pm_install=""; fi
+if [ -n "$pm_install" ] && run uninstall-prepare bash -c "$pm_install"; then
+  mkdir -p ~/.config/htop ~/.config/htopper ~/.cache/htop
+  echo "a=1" > ~/.config/htop/htoprc; echo "keep" > ~/.config/htopper/keep.txt; echo "c" > ~/.cache/htop/c.txt
+  run apps-list penjing apps --json
+  python3 - ~/checks/apps-list.log <<'PY' && pass "apps: htop is listed (system, with a name)" || fail "apps list" "htop is not in penjing apps: $(head -c 300 ~/checks/apps-list.log)"
+import json, sys
+a = json.load(open(sys.argv[1]))["apps"]
+h = [x for x in a if x["id"] == "system:htop"]
+sys.exit(0 if h and h[0]["source"] == "system" and h[0]["name"] else 1)
+PY
+  run apps-plan penjing uninstall system:htop --dry-run --json
+  python3 - ~/checks/apps-plan.log <<'PY' && pass "uninstall: dry run names the app and only its exact leftovers" || fail "uninstall dry run" "$(head -c 400 ~/checks/apps-plan.log)"
+import json, sys
+p = json.load(open(sys.argv[1]))
+ids = [l["id"] for l in p["leftovers"]]
+ok = (p["refused"] is None and any(i["name"] == "htop" and i["role"] == "app" for i in p["removes"])
+      and ".config/htop" in ids and ".cache/htop" in ids and ".config/htopper" not in ids
+      and all(l["default"] for l in p["leftovers"]))
+sys.exit(0 if ok else 1)
+PY
+  PENJING_CALLER=agent penjing uninstall system:htop --dry-run >/dev/null 2>&1 && fail "uninstall: refused to an agent" "an agent was allowed to uninstall" || pass "uninstall: refused to an agent"
+  run uninstall-htop penjing uninstall system:htop -y
+  pkg_present() { if command -v rpm >/dev/null; then rpm -q "$1" >/dev/null 2>&1; elif command -v dpkg-query >/dev/null; then dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; else pacman -Q "$1" >/dev/null 2>&1; fi; }
+  pkg_present htop && fail "uninstall" "htop is still installed: $(tail -4 ~/checks/uninstall-htop.log | tr '\n' ';')" || pass "uninstall: htop is gone"
+  { [ ! -e ~/.config/htop ] && [ ! -e ~/.cache/htop ] && [ -e ~/.local/share/Trash/files/htop ]; } && pass "uninstall: its folders went to the Trash" || note "uninstall leftovers" "$(tail -3 ~/checks/uninstall-htop.log | tr '\n' ';') (gio: $(command -v gio || echo missing))"
+  [ -f ~/.config/htopper/keep.txt ] && pass "uninstall: a folder with a similar name stayed" || fail "uninstall" "$HOME/.config/htopper was touched"
+  penjing history 2>/dev/null | grep -q "uninstall system:htop" && pass "uninstall: recorded in the history" || fail "uninstall history" "no uninstall line"
+else note uninstall "could not install htop here: $(tail -2 ~/checks/uninstall-prepare.log 2>/dev/null | tr '\n' ';')"; fi
+
 n="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | penjing mcp 2>/dev/null | python3 -c 'import json,sys; ls=[json.loads(l) for l in sys.stdin]; print(len(ls[-1]["result"]["tools"]))' 2>/dev/null)"
-[ "$n" = 14 ] && pass "mcp (14 tools)" || fail mcp "tools: ${n:-none}"
+[ "$n" = 15 ] && pass "mcp (15 tools)" || fail mcp "tools: ${n:-none}"
 
 run history penjing history
-grep -qE "done +penjing (update|clean|add|setup)" ~/checks/history.log && pass "history records changes" || fail history "$(head -3 ~/checks/history.log | tr '\n' ';')"
+grep -qE "done +penjing (update|clean|add|setup|uninstall)" ~/checks/history.log && pass "history records changes" || fail history "$(head -3 ~/checks/history.log | tr '\n' ';')"
 
 missing="$(ldd "$HOME/.local/bin/penjing-cui" 2>/dev/null | grep 'not found' | tr -s ' ' | tr '\n' ';')"
 [ -z "$missing" ] && pass "window: all libraries present" || fail "window libraries" "$missing"

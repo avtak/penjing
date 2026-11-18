@@ -18,8 +18,6 @@ Before 0.1 is announced:
 
 - ARM64 (aarch64) builds: Raspberry Pi 5, Snapdragon laptops, Asahi Linux. Adding an app from GitHub then picks
   the aarch64 file. Marked untested until someone runs it on ARM hardware.
-- Uninstall an app together with the files it leaves behind (settings, caches, hidden data), with a dry run
-  first and everything to the Trash.
 - Packages: a signed Fedora COPR repository with AppStream data (so GNOME Software and Discover list Penjing), the AUR,
   then openSUSE's Build Service for more distributions.
 - Updates held back by a missing dependency, with the reason, on apt and zypper too (dnf has it).

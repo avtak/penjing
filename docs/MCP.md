@@ -28,6 +28,7 @@ Reading (marked read-only; a client may run them without asking):
 | `repositories` | vendors with an official signed repository, and which are set up |
 | `big_files` | big and duplicate files in the home folder |
 | `app_data` | what hidden folders hold, per app |
+| `list_apps` | the apps installed here that have a launcher: id, name, source, package or app ID, size, icon file. Reading only |
 | `history` | the last changes Penjing made |
 
 Changing (marked as changes, so the client asks you before each call):
@@ -52,7 +53,7 @@ these whenever it is called as an agent, not only through MCP:
 - the password setting.
 
 Not offered at all: adding or removing repositories, installing apps or tools, restoring a setup, moving files to
-the Trash. Those stay in the window and the command line, where you see exactly what happens.
+the Trash, uninstalling an app (the engine refuses `uninstall` to an agent, also as a dry run). Those stay in the window and the command line, where you see exactly what happens.
 
 Arguments are checked against each tool's schema; anything unexpected is refused, not ignored. Every change an
 agent makes is recorded in the history as "agent" (`penjing history`, or Preferences > History in the window).
