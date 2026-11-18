@@ -8,6 +8,7 @@ and a small safe wrapper. It is only a face: every action is `penjing <command>`
 | Section | What it shows | Engine |
 |---|---|---|
 | Updates | one card per source with updates, Update per row; Update all and Check again; the sources that are up to date; Not updated by anything (Find sources, Add, Updated by hand); the + button adds an app | `check --json`, `coverage --json`, `scan --json`, `update ...`, `coverage --known NAME` |
+| Apps | the apps with a launcher, each with its own icon (PNG or JPEG: CUI's stb_image cannot draw SVG, so the engine converts one into a PNG), name, source and size; a search field; Uninstall opens a dialog built from the dry run: the app and what goes with it, the files it leaves behind with boxes (ticked ones are certain), and plain lines about the password dialog and the Trash; then it runs as a job with the live log. A plan the engine refuses is shown as a warning, with no Remove button | `apps --json`, `uninstall ID --dry-run --json`, `uninstall ID -y --leftovers ...` or `--keep-leftovers` |
 | Cleanup | checklist, Clean selected; `default:false` and `permanent` start unticked; the Trash asks first; `info` rows have no checkbox and are not counted | `clean --dry-run --json`, `clean -y ID...` |
 | Storage | free space; one Look for big and duplicate files and big app data; Trash, Show in folder; Clear for caches, asks first | `files --json`, `appdata --json`, `trash PATH -y`, `appdata clear ID -y` |
 | Memory | memory in use; apps with a bar and Stop, asks first | `care --json` (memory), `stop ID -y` |
@@ -109,19 +110,19 @@ ui-cui-rs/target/release/penjing-cui                                        # th
 PENJING_BIN=ui-cui-rs/fake/penjing ui-cui-rs/target/release/penjing-cui     # the fake engine: nothing changes
 ```
 
-`fake/penjing` (from the prototype, plus `add` (an anydesk.com link gives a repository draft), `save-app` and `repo add`, and a few Persian names) answers every command with
+`fake/penjing` (from the prototype, plus `apps` and `uninstall` (with a Persian-named app and a refused one, icons drawn as small PNGs), `add` (an anydesk.com link gives a repository draft), `save-app` and `repo add`, and a few Persian names) answers every command with
 canned JSON in the real shapes and only prints what an action would do. With `PENJING_FAKE_STATE=/some/file.json`
 it remembers actions. Use a throwaway `XDG_CONFIG_HOME` if you try Save snapshot or the style.
 
-For screenshots and tests: `PENJING_CUI_PAGE=updates|cleanup|storage|memory|startup|battery|health|backup`,
-`PENJING_CUI_PREFS=general|sources|about`, `PENJING_CUI_LOOK=1`, `PENJING_CUI_LOG=1`, `PENJING_CUI_ADD=LINK`,
+For screenshots and tests: `PENJING_CUI_PAGE=updates|apps|cleanup|storage|memory|startup|battery|health|backup`,
+`PENJING_CUI_PREFS=general|sources|about`, `PENJING_CUI_LOOK=1`, `PENJING_CUI_LOG=1`, `PENJING_CUI_ADD=LINK`, `PENJING_CUI_UNINSTALL=ID` (opens that app's uninstall dialog),
 `PENJING_CUI_DISK=/`, `PENJING_CUI_FRAMES=1` (frame times on stderr), and CUI's own `CUI_THEME=light|dark`, `CUI_SCALE`, `CUI_RENDERER=software`.
 
 ## Screenshots
 
 `tools/shots.sh` starts its own `Xvfb :99`, runs the window with the fake engine, a throwaway home, no session bus
-and a stub `xdg-open`, and saves every section in light and dark, Preferences, the log, Add an app, and three clicked
-flows (Update all with the live log, the Stop question, the empty-the-Trash question) into `screenshots/`.
+and a stub `xdg-open`, and saves every section in light and dark, Preferences, the log, Add an app, the Apps list and the uninstall dialogs (also at the smallest window, 760x560, with `SIZE=760x560 shot ...`), and four clicked
+flows (Update all with the live log, the Stop question, the empty-the-Trash question, Uninstall with the live log) into `screenshots/`.
 
 ## Measurements
 
@@ -167,7 +168,7 @@ Windows and macOS: CUI has the backends; `build.rs` and the few Linux calls (`xd
 
 - `src/desktop.rs`: one window, the file chooser, show in folder. The launcher: the root `install.sh`.
 - `src/main.rs`: state, polling the engine, the sidebar, Preferences, confirmations, the log, the frame.
-- `src/pages.rs`: the sections. `src/add.rs`: Add an app. `src/look.rs`: the glass, style, system dark,
+- `src/pages.rs`: the sections. `src/apps.rs`: Apps and its uninstall dialog. `src/add.rs`: Add an app. `src/look.rs`: the glass, style, system dark,
   Persian font. `src/model.rs`: the engine's JSON. `src/engine.rs`: running the engine. `src/util.rs`: helpers.
 - `src/cui/`: the wrapper, `bindings.rs` (generated) and `wrapper.h`.
 - `assets/bonsai-144.rgba`: the icon as 144x144 RGBA, from the prototype's `bonsai.h`.

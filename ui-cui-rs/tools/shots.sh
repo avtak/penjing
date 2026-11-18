@@ -52,19 +52,37 @@ shot() {
     env PENJING_FAKE_STATE="$sandbox/state.json" "$@" "$bin" >/dev/null 2>&1 &
     pid=$!
     sleep "$wait"
-    import -display "$disp" -window root "$out/$name.png"
+    # SIZE=WxH shot ...: the window resized to that (760x560 is the smallest), the picture cut to it.
+    if [ -n "${SIZE:-}" ]; then
+        win=$(xdotool search --name Penjing | head -1)
+        xdotool windowsize "$win" "${SIZE%x*}" "${SIZE#*x}" windowmove "$win" 0 0
+        sleep 1
+        import -display "$disp" -window root -crop "${SIZE}+0+0" +repage "$out/$name.png"
+    else
+        import -display "$disp" -window root "$out/$name.png"
+    fi
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
     echo "$out/$name.png"
 }
 
 for theme in light dark; do
-    for page in updates cleanup memory startup battery health backup; do
+    for page in updates apps cleanup memory startup battery health backup; do
         shot "$page-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_PAGE=$page
     done
     shot "storage-$theme" 5 CUI_THEME=$theme PENJING_CUI_PAGE=storage PENJING_CUI_LOOK=1
     shot "preferences-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_PREFS=general
 done
+# Apps: the list, the dialogs built from the dry run (the smallest window too), a Persian name, a refusal.
+shot "apps-search-light" 3.5 CUI_THEME=light PENJING_CUI_PAGE=apps
+SIZE=760x560 shot "apps-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=apps
+for theme in light dark; do
+    shot "uninstall-$theme" 4 CUI_THEME=$theme PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=system:firefox
+    SIZE=760x560 shot "uninstall-760-$theme" 4.5 CUI_THEME=$theme PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=system:firefox
+done
+shot "uninstall-trash-light" 4 CUI_THEME=light PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=penjing:t3code
+shot "uninstall-persian-light" 4 CUI_THEME=light PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=flatpak-user:org.example.Yaddasht
+shot "uninstall-refused-light" 4 CUI_THEME=light PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=system:gnome-software
 shot "sources-light" 2.5 CUI_THEME=light PENJING_CUI_PREFS=sources
 shot "about-dark" 2.5 CUI_THEME=dark PENJING_CUI_PREFS=about
 shot "updates-log-dark" 2.5 CUI_THEME=dark PENJING_CUI_LOG=1
@@ -85,19 +103,33 @@ xdotool mousemove 997 83 click 1                    # Update all
 sleep 1.3
 import -display "$disp" -window root "$out/update-running-light.png"; echo "$out/update-running-light.png"
 sleep 3
-xdotool mousemove 90 305 click 1                    # Memory
+xdotool mousemove 90 362 click 1                    # Memory
 sleep 1
 xdotool mousemove 1017 ${STOP_Y:-325} click 1       # Stop on the first app
 sleep 1
 import -display "$disp" -window root "$out/confirm-stop-light.png"; echo "$out/confirm-stop-light.png"
 xdotool key Escape
 sleep 0.6
-xdotool mousemove 90 190 click 1                    # Cleanup
+xdotool mousemove 90 247 click 1                    # Cleanup
 sleep 0.8
 xdotool mousemove ${TRASH_X:-345} ${TRASH_Y:-160} click 1   # tick the Trash
 sleep 0.4
 xdotool mousemove ${CLEAN_X:-985} 83 click 1        # Clean selected
 sleep 1
 import -display "$disp" -window root "$out/confirm-trash-light.png"; echo "$out/confirm-trash-light.png"
+kill "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+
+# Uninstall, as a person would: the dialog, then Remove, with the live log (760x560, the smallest window).
+rm -f "$sandbox/state.json"
+env PENJING_FAKE_STATE="$sandbox/state.json" CUI_THEME=light PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=system:firefox "$bin" >/dev/null 2>&1 &
+pid=$!
+sleep 4
+win=$(xdotool search --name Penjing | head -1)
+xdotool windowsize "$win" 760 560 windowmove "$win" 0 0
+sleep 1.2
+xdotool mousemove 586 447 click 1                   # Remove
+sleep 2.2
+import -display "$disp" -window root -crop 760x560+0+0 +repage "$out/uninstall-running-light.png"; echo "$out/uninstall-running-light.png"
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
