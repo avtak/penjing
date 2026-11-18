@@ -34,7 +34,7 @@ shellcheck -S warning plugins/*/*.sh helper/penjing-root helper/install.sh insta
 python3 -m py_compile $(git ls-files 'plugins/*.py' 'plugins/**/*.py')
 ```
 
-CI runs all of it on stable Rust and on 1.89. Fix warnings; do not silence them. Run `target/release/penjing check`
+CI builds and tests on stable Rust and on 1.89; clippy, shellcheck and the Python check run on stable only. Fix warnings; do not silence them. Run `target/release/penjing check`
 to read what is waiting; it only reads.
 
 ## Run the window safely
