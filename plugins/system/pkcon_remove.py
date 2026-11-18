@@ -11,6 +11,7 @@ Usage: pkcon_remove.py --allow NAME,NAME -- PACKAGE...   (PACKAGE: exactly the n
 import os, pty, re, subprocess, sys, time
 
 PROCEED = b"Proceed with changes? [N/y]"
+MAX_PLAN = 8 * 1024 * 1024  # bytes of pkcon output between two questions that are still read whole
 NOISE = (b"Status:", b"Percentage:", b"Transaction:", b"Package:")
 
 
@@ -35,12 +36,17 @@ def names_of(printable):
 
 
 def planned(buf, allow):
-    """The packages listed under 'have to be removed:' that are not allowed. The list is indented."""
-    bad, on = [], False
+    """What is wrong with the plan, as a list; empty when it is fine. The packages listed under 'have to be
+    removed:' that are not allowed (the list is indented), any other kind of change, and a plan with no such
+    list at all: what cannot be read is not allowed."""
+    bad, on, header = [], False, False
     for line in buf.decode("utf-8", "replace").splitlines():
-        if re.search(r"have to be (removed|obsoleted|downgraded)", line):
+        m = re.search(r"have to be (\w+)", line)
+        if m:
             on = True
-            if "removed" not in line:
+            if m.group(1) == "removed":
+                header = True
+            else:
                 bad.append(line.strip())
             continue
         if on and line[:1] in (" ", "\t") and line.strip():
@@ -48,6 +54,8 @@ def planned(buf, allow):
                 bad.append(line.strip())
         else:
             on = False
+    if not header and not bad:
+        bad.append("(a plan with no list of what is removed)")
     return bad
 
 
@@ -79,6 +87,7 @@ def main(argv):
         os.environ.pop("LANGUAGE", None)
         os.execvp("pkcon", ["pkcon", "-p", "remove", "--", *pkgs])
     seen = b""
+    too_long = False
     refused = False
     pending = b""
     while True:
@@ -98,14 +107,25 @@ def main(argv):
             sys.stdout.buffer.write(pending)
             pending = b""
         sys.stdout.flush()
-        seen = (seen + data)[-8000:]
+        # Everything since the last question: the whole plan is read, never only its end (a long plan whose header
+        # had scrolled out of a window passed unchecked). Past MAX_PLAN it cannot be checked, so it is refused.
+        seen += data
+        if len(seen) > MAX_PLAN:
+            too_long = True
+            seen = seen[-300:]
         if b"[N/y]" in seen[-300:]:
-            bad = planned(seen, allow) if PROCEED in seen[-300:] else ["a question penjing did not plan for"]
+            if too_long:
+                bad = ["(a plan too long to check)"]
+            elif PROCEED in seen[-300:]:
+                bad = planned(seen, allow)
+            else:
+                bad = ["a question penjing did not plan for"]
             if bad:
                 refused = True
-                sys.stdout.write("\npenjing: not done: PackageKit's plan also removes " + ", ".join(bad) + ". Nothing was removed.\n")
+                sys.stdout.write("\npenjing: not done: PackageKit's plan holds more than penjing planned: " + ", ".join(bad) + ". Nothing was removed.\n")
             os.write(fd, b"n\n" if bad else b"y\n")
             seen = b""
+            too_long = False
     _, status = os.waitpid(pid, 0)
     code = os.waitstatus_to_exitcode(status)
     return 3 if refused and code == 0 else code
