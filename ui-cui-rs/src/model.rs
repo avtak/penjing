@@ -531,6 +531,39 @@ pub struct Folder {
 
 // ---- plugins, add -------------------------------------------------------------------------------------------
 
+/// `penjing remind status --json`: the reminder switch, and the newest Penjing the last daily look saw (no network).
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Remind {
+    /// The timer file is installed and a user manager answers.
+    #[serde(deserialize_with = "b")]
+    pub available: bool,
+    #[serde(deserialize_with = "b")]
+    pub on: bool,
+    #[serde(deserialize_with = "s")]
+    pub why: String,
+    #[serde(deserialize_with = "oobj")]
+    pub latest: Option<Newest>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Newest {
+    #[serde(deserialize_with = "s")]
+    pub version: String,
+    #[serde(deserialize_with = "s")]
+    pub url: String,
+    #[serde(deserialize_with = "b")]
+    pub newer: bool,
+}
+
+impl Remind {
+    /// A newer Penjing than this one, with the page to read about it: only a release page of this project.
+    pub fn newer(&self) -> Option<&Newest> {
+        self.latest.as_ref().filter(|l| l.newer && !l.version.is_empty() && l.url.starts_with("https://github.com/avtak/penjing/releases/"))
+    }
+}
+
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(default)]
 pub struct Plugins {
@@ -712,6 +745,17 @@ pub fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remind_status() {
+        let r: Remind = parse(br#"{"available":true,"on":false,"why":"","latest":{"version":"0.2.0","url":"https://github.com/avtak/penjing/releases/tag/v0.2.0","newer":true}}"#).unwrap();
+        assert!(r.available && !r.on);
+        assert_eq!(r.newer().unwrap().version, "0.2.0");
+        let r: Remind = parse(br#"{"available":false,"on":false,"why":"x","latest":null}"#).unwrap();
+        assert!(r.newer().is_none() && r.why == "x");
+        let r: Remind = parse(br#"{"latest":{"version":"9","url":"https://example.com/x","newer":true}}"#).unwrap();
+        assert!(r.newer().is_none(), "only this project's release page is offered");
+    }
 
     #[test]
     fn repo_draft() {

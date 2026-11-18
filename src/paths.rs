@@ -70,6 +70,14 @@ pub fn config_home() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
 }
 
+/// `$XDG_STATE_HOME` when it is an absolute path, else `~/.local/state`: the history and the reminders' memory.
+pub fn state_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+}
+
 /// The source checkout, when this binary runs from its build folder (`<checkout>/target/...`).
 fn source_checkout() -> Option<PathBuf> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR"));

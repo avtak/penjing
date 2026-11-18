@@ -1,0 +1,15 @@
+[Unit]
+Description=Tell you when updates are waiting (Penjing)
+Documentation=https://github.com/avtak/penjing/blob/main/docs/SAFETY.md
+# Without Penjing (it was removed after the timer was turned on) the check is skipped, not failed.
+ConditionPathExists=@PATH@
+
+[Service]
+Type=oneshot
+# Checks quietly and sends one desktop notification. It never asks for a password and changes nothing.
+ExecStart="@EXEC@" remind
+Nice=19
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+# A check that hangs (a source that never answers) is ended.
+TimeoutStartSec=20min

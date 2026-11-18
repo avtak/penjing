@@ -33,6 +33,10 @@ prefix="${prefix%/}"
 [ -n "$prefix" ] || { echo "--prefix / is not a place for penjing; use /usr/local, /usr or ~/.local" >&2; exit 1; }
 bin="$prefix/bin"; share="$prefix/share/penjing"
 apps="$prefix/share/applications"; icons="$prefix/share/icons/hicolor/scalable/apps"
+# Where systemd looks for a user's units: ~/.local/share/systemd/user for a home install, and
+# <prefix>/lib/systemd/user for /usr and /usr/local. (A prefix elsewhere is not on systemd's path: the files are
+# installed, and `penjing remind on` says the timer is not found.)
+if [ "$prefix" = "${HOME:-/nonexistent}/.local" ]; then units="$prefix/share/systemd/user"; else units="$prefix/lib/systemd/user"; fi
 id=app.penjing.Penjing
 list="$share/installed-files"   # what an install wrote, for --uninstall
 
@@ -42,6 +46,10 @@ refresh_desktop() {
 }
 
 uninstall() {
+  # A home install may have turned the reminders on for this user: turn them off before the files go.
+  if [ "$prefix" = "${HOME:-/nonexistent}/.local" ] && [ -f "$units/penjing-remind.timer" ] && command -v systemctl >/dev/null; then
+    systemctl --user disable --now penjing-remind.timer >/dev/null 2>&1 || true
+  fi
   if [ -f "$list" ]; then
     while IFS= read -r f; do
       # Only files under this prefix that an install recorded.
@@ -50,6 +58,7 @@ uninstall() {
   else
     rm -f -- "$bin/penjing" "$bin/penjing-cui" "$apps/$id.desktop" "$icons/$id.svg"
   fi
+  rm -f -- "$units/penjing-remind.service" "$units/penjing-remind.timer"
   rm -rf -- "${share:?}/plugins" "${share:?}/apps" "${share:?}/helper" "${share:?}/repos"
   rm -f -- "$list" "$share/LICENSE" "$share/LICENSE.CUI"
   rmdir "$share" 2>/dev/null || true
@@ -93,7 +102,7 @@ for f in "$src/target/release/penjing" "$src/ui-cui-rs/target/release/penjing-cu
   [ -x "$f" ] || { echo "$f is not built (run without --no-build)." >&2; exit 1; }
 done
 
-mkdir -p "$bin" "$share" "$apps" "$icons"
+mkdir -p "$bin" "$share" "$apps" "$icons" "$units"
 written=()
 put() {  # mode source destination: copy, replacing a link or file there
   rm -f -- "$3"; install -m "$1" -- "$2" "$3"; written+=("$3")
@@ -114,6 +123,18 @@ for d in plugins apps helper repos; do
     while IFS= read -r -d '' f; do
       install -D -m "$( [ -x "$src/$d/$f" ] && echo 755 || echo 644 )" -- "$src/$d/$f" "$share/$d/$f"
     done
+done
+
+# The reminder's timer and service, with this install's path to `penjing` written in. Installed, never turned on:
+# the user switches the reminders on in Preferences (`penjing remind on`).
+unit_text() {  # file: its text with the program's path in (quoted for ExecStart, % doubled for systemd)
+  local t q p; t="$(cat -- "$1")"
+  p="${bin//%/%%}"; q="${p//\\/\\\\}"; q="${q//\"/\\\"}"
+  t="${t//@PATH@/"$p/penjing"}"; t="${t//@EXEC@/"$q/penjing"}"
+  printf '%s\n' "$t"
+}
+for u in penjing-remind.service penjing-remind.timer; do
+  rm -f -- "$units/$u"; unit_text "$src/data/systemd/$u" > "$units/$u"; chmod 644 "$units/$u"; written+=("$units/$u")
 done
 
 # The launcher: written to a new file and renamed over the old one, so a desktop that keeps launchers in memory

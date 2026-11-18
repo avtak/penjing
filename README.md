@@ -85,7 +85,9 @@ Everything in the window is also a command (`penjing --help`), and AI agents can
 - **Everything is recorded.** The history says what changed, when, and who asked: you, the command line, or an agent.
 - **No telemetry, no account.** Penjing talks only to where your software comes from: your distribution's mirrors
   (through PackageKit), Flathub, GitHub for apps you added from it, PyPI and crates.io for developer tools, and the
-  vendors whose repositories you add.
+  vendors whose repositories you add. One more call exists, and only if you turn on **update reminders**: once a day
+  it asks GitHub's public API for the latest Penjing release (no token, nothing about you), so it can tell you a
+  newer Penjing is out. With reminders off, it never makes that call.
 - **Free software** under the GPL-3.0: anyone can use, change and share it, and every copy, changed or not, stays
   open and credits its authors. CI checks every change.
 
@@ -174,7 +176,9 @@ exactly what it can do.
 
 ## Uninstall
 
-Remove the root helper first, if you installed it (`--remove`, with the same path as above). Then:
+Remove the root helper first, if you installed it (`--remove`, with the same path as above). If you turned on
+update reminders, turning them off in Preferences first is tidy (`make uninstall` does it for a home install; a
+package removed with the reminders on leaves a timer that does nothing without Penjing). Then:
 
 ```bash
 sudo dnf remove penjing                          # installed from the .rpm (openSUSE: sudo zypper remove penjing)
@@ -186,7 +190,7 @@ make purge                                       # also removes ~/.config/penjin
 ## Using it
 
 Open **Penjing** from your apps. The sidebar has the sections above; the gear opens Preferences (style, the
-password setting, sources, history). Or from a terminal:
+password setting, sources, history). Preferences also has a daily reminder for when updates are waiting (off until you turn it on). Or from a terminal:
 
 ```bash
 penjing check                 # what is waiting, per source

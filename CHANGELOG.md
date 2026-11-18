@@ -6,6 +6,15 @@
   repository, setting up a source and the battery charge limit now ask first, in the same shape as Stop, Clear
   and the Trash: a title with the count, then what happens, what it may ask (the password dialog) and whether it
   can be undone.
+- **Update reminders**, off until you turn them on (Preferences > General > Tell me when updates are waiting). `penjing remind`
+  checks quietly, never asks for a password, and sends one desktop notification when updates are waiting. A systemd
+  user timer (daily, at a random time within an hour, run again after the laptop was off) starts it;
+  `penjing remind on` and `off` switch the timer, `penjing remind status` reads it. `install.sh` and the
+  `.deb` and `.rpm` install the timer's two files (never turned on) and remove them again. A reminder is not
+  recorded in History.
+- **A newer Penjing is announced**, only with reminders on: once a day it asks GitHub's public API for the latest
+  release (no token), and says so once in a notification, in About and in a quiet line on Updates. This is the only
+  new network call; with reminders off there is none. README and docs/SAFETY.md say so.
 
 ## 0.1.0 (preview)
 

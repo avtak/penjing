@@ -1,0 +1,13 @@
+[Unit]
+Description=Look for updates once a day (Penjing)
+Documentation=https://github.com/avtak/penjing/blob/main/docs/SAFETY.md
+
+[Timer]
+# Mid-morning, a little later or earlier by chance (so mirrors are not asked all at once), and once
+# the laptop is next on if it was off then.
+OnCalendar=*-*-* 10:00:00
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

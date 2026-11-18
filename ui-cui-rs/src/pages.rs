@@ -131,6 +131,17 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
         }
     });
 
+    // A newer Penjing, seen by the daily reminder (local: the window never asks the network): one quiet line.
+    if let Some(n) = d.remind.data.as_ref().and_then(crate::model::Remind::newer) {
+        ui.row(L::new().w(FILL).gap(8.0).pad_x(2.0).align(Align::Center), |ui| {
+            ui.icon(icon::INFO, 13.0, color::TEXT_MUTED);
+            muted(ui, &format!("Penjing {} is out.", n.version), 12.5);
+            if ui.button("See what is new", B::new().sm().variant(Variant::Link)) {
+                v.q.push(Cmd::MoreInfo { appstream: None, homepage: Some(n.url.clone()) });
+            }
+        });
+    }
+
     let Some(check) = &d.check.data else {
         glass(ui, edge, L::new().w(FILL).pad(40.0).gap(14.0).align(Align::Center), |ui| {
             if d.check.busy() {

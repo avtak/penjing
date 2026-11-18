@@ -132,3 +132,9 @@ clicked confirm-update-one-light 760x560 'xdotool mousemove 654 232 click 1' CUI
 clicked confirm-clean-light 760x560 'xdotool mousemove 339 200 click 1; sleep 0.5; xdotool mousemove 635 103 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
 clicked confirm-setup-light 760x560 'xdotool mousemove 606 337 click 1' CUI_THEME=light PENJING_CUI_PREFS=sources
 clicked confirm-battery-light 760x560 'xdotool mousemove 538 466 click 1; sleep 0.3; xdotool key Left Left Left Left Left; sleep 0.5; xdotool mousemove 655 456 click 1' CUI_THEME=light PENJING_CUI_PAGE=battery
+
+# Update reminders: the switch in Preferences, and the quiet line when a newer Penjing was seen (the fake engine
+# says so with PENJING_FAKE_NEWER=1).
+clicked preferences-reminders-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_PREFS=general
+clicked updates-newer-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_FAKE_NEWER=1
+clicked about-newer-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_PREFS=about PENJING_FAKE_NEWER=1

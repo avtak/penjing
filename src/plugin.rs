@@ -58,6 +58,13 @@ impl Plugin {
     }
 }
 
+/// Set by `penjing remind`: every plugin call after it runs with `PENJING_NO_PROMPT=1`, no stdin and no stderr.
+static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_quiet(on: bool) {
+    QUIET.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn search_path() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::env::var("PENJING_PLUGIN_PATH")
         .map(|s| s.split(':').filter(|x| !x.is_empty()).map(PathBuf::from).collect())
@@ -147,6 +154,7 @@ impl Plugin {
 
     /// Run one subcommand. stderr goes to the user's terminal; stdout must be one JSON object.
     pub fn call(&self, sub: &str, args: &[&str], yes: bool) -> Result<Value, String> {
+        let quiet = QUIET.load(std::sync::atomic::Ordering::Relaxed);
         let state = std::env::var_os("HOME")
             .map(|h| PathBuf::from(h).join(".local/state/penjing").join(&self.id))
             .ok_or("HOME is not set")?;
@@ -160,10 +168,11 @@ impl Plugin {
             .env_remove("LANGUAGE")
             .env("PENJING_CONTRACT", CONTRACT.to_string())
             .env("PENJING_YES", if yes { "1" } else { "0" })
+            .env("PENJING_NO_PROMPT", if quiet { "1" } else { "0" })
             .env("PENJING_STATE", &state)
             .env("PENJING_BIN", std::env::current_exe().map_err(|e| e.to_string())?)
-            .stdin(Stdio::inherit())
-            .stderr(Stdio::inherit())
+            .stdin(if quiet { Stdio::null() } else { Stdio::inherit() })
+            .stderr(if quiet { Stdio::null() } else { Stdio::inherit() })
             .output()
             .map_err(|e| format!("cannot run {}: {e}", self.exec.display()))?;
         if !out.status.success() {

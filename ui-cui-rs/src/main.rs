@@ -21,7 +21,7 @@ mod util;
 use cui::{Align, B, Color, Dir, FILL, Font, Icon, Key, L, LogBuffer, LogLevel, MOD_PRIMARY, T, Texture, ThemeMode, Tone, Ui, Variant,
     color, icon, px};
 use engine::{Engine, Task};
-use model::{AppData, Care, Check, Checks, Clean, Coverage, Files, History, Plugins, Repos, Scan};
+use model::{AppData, Care, Check, Checks, Clean, Coverage, Files, History, Plugins, Remind, Repos, Scan};
 use std::collections::{HashMap, HashSet};
 use std::thread::JoinHandle;
 use util::{config_dir, home_dir, human, safe_arg};
@@ -107,6 +107,7 @@ pub enum Act {
     Known,
     Save,
     SaveApp,
+    Remind,
 }
 
 pub struct Action {
@@ -150,6 +151,8 @@ pub struct Data {
     pub files: Slot<Files>,
     pub appdata: Slot<AppData>,
     pub scan: Slot<Scan>,
+    /// The reminder switch and the newest Penjing last seen (`penjing remind status --json`: local, no network).
+    pub remind: Slot<Remind>,
     version_task: Option<Task>,
     pub version: String,
     pub checked_at: Option<i64>,
@@ -186,7 +189,7 @@ impl Data {
             || !self.acts.is_empty()
             || self.version_task.is_some()
             || [self.check.busy(), self.coverage.busy(), self.care.busy(), self.checks.busy(), self.clean.busy(), self.plugins.busy(), self.repos.busy(), self.history.busy(), self.files.busy(),
-                self.appdata.busy(), self.scan.busy()]
+                self.appdata.busy(), self.scan.busy(), self.remind.busy()]
             .into_iter()
             .any(|b| b)
     }
@@ -204,6 +207,7 @@ pub enum ReadKind {
     History,
     Coverage,
     Scan,
+    Remind,
     Look,
 }
 
@@ -232,6 +236,8 @@ pub struct View {
     pub charge: f32,
     pub charge_now: f32,
     pub ask_password: bool,
+    /// The reminder switch as drawn (the timer's state, until the engine says otherwise).
+    pub remind_on: bool,
     /// Numbers being edited in Preferences' care settings, by setting id, until applied.
     pub extra_num: HashMap<String, f32>,
     pub plugin_on: Vec<bool>,
@@ -323,6 +329,7 @@ fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
         ReadKind::History => d.history.start(&eng, &["history", "200", "--json"], 30),
         ReadKind::Coverage => d.coverage.start(&eng, &["coverage", "--json"], 300),
         ReadKind::Scan => d.scan.start(&eng, &["scan", "--json"], 600),
+        ReadKind::Remind => d.remind.start(&eng, &["remind", "status", "--json"], 30),
         ReadKind::Look => {
             d.files.start(&eng, &["files", "--json"], 600);
             if !d.appdata.busy() {
@@ -395,6 +402,9 @@ fn poll(ui: &Ui, app: &mut App) {
         v.app_open.clear();
     }
     d.scan.take("scan");
+    if d.remind.take("remind status") {
+        v.remind_on = d.remind.data.as_ref().is_some_and(|r| r.on);
+    }
     if d.version_task.as_ref().is_some_and(Task::done)
         && let Some(t) = d.version_task.take()
         && t.ok()
@@ -498,6 +508,10 @@ fn poll(ui: &Ui, app: &mut App) {
                 d.polled_at = 0.0; // stat the file again
             }
             Act::SaveApp => add::saved(ui, d, v, ok, &msg, &a.arg, a.flag),
+            Act::Remind => {
+                ui.toast(&msg, None, tone);
+                start_read(d, v, ReadKind::Remind); // show what the timer really is
+            }
         }
     }
     add::poll(d, v);
@@ -735,6 +749,28 @@ fn separator_pad(ui: &Ui) {
 // Preferences, confirmations, the log
 // ------------------------------------------------------------------------------------------------------------
 
+/// The switch for update reminders. It runs `penjing remind on|off`, which turns a systemd user timer on or off; it
+/// is off until the user turns it on.
+fn reminder_switch(ui: &Ui, d: &Data, v: &mut View) {
+    let r = d.remind.data.as_ref();
+    let available = r.is_none_or(|r| r.available);
+    let busy = d.act_running(Act::Remind, Some("remind"));
+    let note = match r {
+        Some(r) if !r.available && !r.why.is_empty() => format!("Not available here: {}.", r.why),
+        _ => "Once a day Penjing looks and, if updates are waiting, sends one notification. It installs nothing. It also asks GitHub once a day whether a newer Penjing is out.".to_string(),
+    };
+    ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+        pages::row_text(ui, "Tell me when updates are waiting", Some(&note));
+        if busy {
+            ui.spinner(14.0, cui::SpinnerStyle::Arc, None);
+        }
+        if ui.switch("##remind", &mut v.remind_on, busy || !available || d.remind.data.is_none()) {
+            let arg = if v.remind_on { "on" } else { "off" };
+            v.act(Act::Remind, "remind", "", argv(&["remind", arg]));
+        }
+    });
+}
+
 fn prefs_general(ui: &Ui, d: &Data, v: &mut View) {
     ui.column(L::new().w(FILL).gap(10.0), |ui| {
         ui.text("Appearance", T::new().font(Font::MEDIUM).size(15.0));
@@ -753,6 +789,13 @@ fn prefs_general(ui: &Ui, d: &Data, v: &mut View) {
                 }
             }
         });
+    });
+    ui.gap(8.0);
+    ui.separator();
+    ui.gap(8.0);
+    ui.column(L::new().w(FILL).gap(10.0), |ui| {
+        ui.text("Reminders", T::new().font(Font::MEDIUM).size(15.0));
+        reminder_switch(ui, d, v);
     });
     ui.gap(8.0);
     ui.separator();
@@ -1038,7 +1081,7 @@ fn prefs_history(ui: &Ui, d: &Data, v: &mut View) {
     }
 }
 
-fn prefs_about(ui: &Ui, d: &Data, v: &View) {
+fn prefs_about(ui: &Ui, d: &Data, v: &mut View) {
     ui.column(L::new().w(FILL).gap(12.0).align(Align::Center).pad_y(8.0), |ui| {
         if let Some(b) = v.bonsai {
             ui.image(b, px(88.0), px(88.0));
@@ -1046,6 +1089,14 @@ fn prefs_about(ui: &Ui, d: &Data, v: &View) {
         ui.text("Penjing", T::new().font(Font::DISPLAY).size(24.0));
         if !d.version.is_empty() {
             ui.badge(&d.version, None, cui::ControlSize::Md, Tone::Neutral);
+        }
+        if let Some(n) = d.remind.data.as_ref().and_then(Remind::newer) {
+            ui.row(L::new().gap(6.0).align(Align::Center), |ui| {
+                ui.text(&format!("Penjing {} is out.", n.version), T::new().size(13.0).color(color::ACCENT_STRONG));
+                if ui.button("See what is new", B::new().sm().variant(Variant::Link)) {
+                    v.q.push(Cmd::MoreInfo { appstream: None, homepage: Some(n.url.clone()) });
+                }
+            });
         }
         let center = |s: &str, size: f32, c: Color| ui.text(s, T::new().align(cui::TextAlign::Center).size(size).color(c));
         center("Updates everything on your Linux laptop, from any source, and looks after it: power, battery, memory, startup apps, cleanup and big files.", 0.0, color::TEXT_SECONDARY);
@@ -1065,7 +1116,9 @@ fn preferences(ui: &Ui, d: &Data, v: &mut View) {
     ui.dialog("Preferences", &mut open, None, 560.0, |ui| {
         ui.segmented("prefs-tab", &["General", "Sources", "History", "About"], None, &mut v.prefs_tab, true);
         ui.gap(6.0);
-        ui.scroll("prefs-scroll", px(420.0), 4.0, |ui| match v.prefs_tab {
+        // 420 px tall, less in a short window (at 760x560 a 420 px list ran past the dialog's bottom edge).
+        let h = (ui.viewport().1 - 230.0).clamp(280.0, 420.0);
+        ui.scroll("prefs-scroll", px(h), 4.0, |ui| match v.prefs_tab {
             0 => prefs_general(ui, d, v),
             1 => prefs_sources(ui, d, v),
             2 => prefs_history(ui, d, v),
@@ -1385,6 +1438,7 @@ fn main() {
         files: Slot::new(),
         appdata: Slot::new(),
         scan: Slot::new(),
+        remind: Slot::new(),
         version_task: Some(eng.run(&["--version"], false, None)),
         version: String::new(),
         checked_at: None,
@@ -1416,6 +1470,7 @@ fn main() {
         charge: 80.0,
         charge_now: 80.0,
         ask_password: false,
+        remind_on: false,
         extra_num: HashMap::new(),
         plugin_on: vec![],
         files_open: vec![],
@@ -1446,7 +1501,7 @@ fn main() {
             _ => 0,
         };
     }
-    for k in [ReadKind::Check, ReadKind::Care, ReadKind::Plugins, ReadKind::Checks] {
+    for k in [ReadKind::Check, ReadKind::Care, ReadKind::Plugins, ReadKind::Checks, ReadKind::Remind] {
         start_read(&mut d, &mut v, k);
     }
     if std::env::var_os("PENJING_CUI_LOOK").is_some() {

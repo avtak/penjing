@@ -10,6 +10,7 @@ mod info;
 mod mcp;
 mod paths;
 mod plugin;
+mod remind;
 mod repos;
 mod setup;
 mod sources;
@@ -79,6 +80,11 @@ Usage:
                                       changes the agent's client asks you about first; never permanent
                                       cleanups, repositories, installs or the password setting.
                                       Claude Code: claude mcp add penjing -- penjing mcp
+  penjing remind                      check quietly and, if updates are waiting, send one desktop
+                                      notification. Never asks for a password, never changes anything.
+                                      A daily timer runs it when reminders are on
+  penjing remind on | off             turn the daily reminder on or off (a systemd user timer)
+  penjing remind status [--json]      is it on, and what was last seen
   penjing history [N] [--json]       the last N changes penjing made (default 50): when, who asked
                                       (window, command line, agent), what, and how it ended
   penjing --version
@@ -217,6 +223,17 @@ fn run(a: Args) -> Result<bool, String> {
         }
         "update" => cmd_update(&a),
         "mcp" => mcp::serve(),
+        "remind" => match a.rest.first().map(String::as_str) {
+            None => remind::run(),
+            Some("status") => remind::status(a.json),
+            Some(w @ ("on" | "off")) => {
+                if history::agent() {
+                    return Err("the reminder switch is the user's to change".into());
+                }
+                remind::switch(w == "on")
+            }
+            _ => Err("remind | remind on | remind off | remind status [--json]".into()),
+        },
         "history" => {
             let n = a.rest.first().and_then(|x| x.parse().ok()).unwrap_or(50);
             history::show(n, a.json)
