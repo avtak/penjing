@@ -106,7 +106,7 @@ action would do, and the real engine's list of 49 apps:
 | | Penjing |
 |---|---|
 | Download | 1.4 MB (`.deb`) to 1.9 MB (`.rpm`) |
-| Installed | about 5.5 MB: the command (3.3 MB), the window (1.6 MB), plugins and data (0.7 MB) |
+| Installed | about 5.4 MB: the command (3.3 MB), the window (1.6 MB), plugins, data and licence texts (0.6 MB) |
 | Libraries it needs | the window: the C library, X11 and what X11 needs, 8 in `ldd`'s list; the command: 4 |
 | Memory, window open, software drawing | 14 to 15 MB on Updates; 21 MB on Apps, with the 49 apps and their icons |
 | Memory, window open, default drawing | 63 to 101 MB (see below) |
