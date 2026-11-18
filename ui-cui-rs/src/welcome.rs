@@ -154,7 +154,8 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
     let title = ["Welcome to Penjing", "Your choices", "Before you start"][step];
     // The picture beside the steps when the window has room for both; at the smallest sizes the words alone.
     let wide = ui.viewport().0 >= 980.0;
-    let scene = wide.then(|| picture(ui, v, step));
+    // Only while the welcome is open: the picture asks for frames, and a closed welcome must cost nothing.
+    let scene = (wide && v.welcome_open).then(|| picture(ui, v, step));
     ui.dialog(title, &mut open, None, if wide { 880.0 } else { 560.0 }, |ui| {
         ui.row(L::new().w(FILL).gap(24.0).align(Align::Start), |ui| {
             // The same height on every step, so the dialog does not jump when Next is pressed.
