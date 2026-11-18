@@ -1,0 +1,106 @@
+# Instructions for AI coding agents
+
+Penjing updates a Linux laptop from every source (system packages, Flatpak, Snap, uv, pipx, npm, cargo, apps from
+GitHub, firmware) and looks after it (cleanup, storage, memory, startup, battery, health, backup). It runs with
+root through polkit and changes people's computers, so safety comes before features. People can read this file too.
+
+## Map
+
+| Path | What |
+|---|---|
+| `src/` | the engine, binary `penjing`: commands (`main.rs`), plugin runner (`plugin.rs`), MCP server (`mcp.rs`), history (`history.rs`), adding apps (`apps.rs`), repositories (`repos.rs`) |
+| `plugins/` | one folder per source or care tool: `plugin.toml` plus a program that prints JSON ([PLUGINS.md](PLUGINS.md)) |
+| `ui-cui-rs/` | the window, binary `penjing-cui`, a separate crate over the vendored CUI C library; `fake/penjing` is a fake engine ([ui-cui-rs/README.md](ui-cui-rs/README.md)) |
+| `helper/` | the optional root helper `penjing-root` and its polkit actions: one named job per action |
+| `apps/`, `repos/vendors.toml` | app manifests ([APPS.md](APPS.md)) and vendors' signed repositories with pinned key fingerprints |
+| `tests/` | Rust integration tests of the plugins; unit tests are inside `src/` |
+| `test/vm/` | the VM round: a fresh cloud image per distribution (qemu and KVM) |
+| `test/distros/` | podman containers per distribution, for `penjing check` and the setup round trip |
+| `docs/` | `SAFETY.md` (what Penjing touches), `MCP.md` (agent tools), `DETAILS.md` (how each part works) |
+| `install.sh`, `Makefile`, `tools/` | install, uninstall, tarball, `.deb` and `.rpm` |
+
+The window never changes anything itself: every action is `penjing <command>` and the engine's JSON comes back.
+
+## Build, test, check
+
+Rust 1.89 or newer (the minimum in `Cargo.toml`), a C compiler and the X11 headers. Two crates: the root and `ui-cui-rs/`.
+
+```bash
+make build
+make test
+cargo clippy --release --all-targets -- -D warnings
+(cd ui-cui-rs && cargo clippy --release --all-targets -- -D warnings)
+shellcheck -S warning plugins/*/*.sh helper/penjing-root helper/install.sh install.sh
+python3 -m py_compile $(git ls-files 'plugins/*.py' 'plugins/**/*.py')
+```
+
+CI runs all of it on stable Rust and on 1.89. Fix warnings; do not silence them. Run `target/release/penjing check`
+to read what is waiting; it only reads.
+
+## Run the window safely
+
+Never start the window against the real engine on a developer's own machine to try a change: a click can update,
+clean or remove for real. Use a private X server, a throwaway home and the fake engine, which only prints what an
+action would do:
+
+```bash
+Xvfb :98 -screen 0 1120x760x24 -nolisten tcp &
+sandbox=$(mktemp -d)
+DISPLAY=:98 HOME=$sandbox XDG_CONFIG_HOME=$sandbox/.config CUI_RENDERER=software \
+  PENJING_BIN=$PWD/ui-cui-rs/fake/penjing ui-cui-rs/target/release/penjing-cui
+```
+
+`PENJING_CUI_PAGE=cleanup` (and the other variables in `ui-cui-rs/README.md`) opens a section. For screenshots of
+every section, `ui-cui-rs/tools/shots.sh` does the same on its own display (needs `xdotool` and ImageMagick).
+Change the fake engine when you change the shape of the engine's JSON.
+
+## Anything that really installs or removes
+
+Unit tests and the fake engine do not prove it. Run the VM round on a distribution:
+
+```bash
+test/vm/vmtest.sh ubuntu    # or debian, fedora, opensuse, arch
+```
+
+It needs qemu and KVM and never touches your system. Never run `test/vm/checks.sh` on a real computer: it updates,
+cleans and uninstalls. If you cannot run a VM, say so in the pull request; do not claim the change is tested.
+
+## Rules every change keeps
+
+- **Show before doing.** A cleanup or change lists what it will do first. Nothing irreversible is ticked by default.
+- **Never remove the user's work.** When in doubt keep it, or move it to the Trash.
+- **Root only through the helper's named jobs**, each with checked arguments. Never add `sudo`, never ask for a
+  password. A change to `helper/` needs a reason in the pull request and a careful review.
+- **Check afterwards.** Read the system's state after an action. An exit code alone is not proof.
+- **No telemetry, no new network destination** beyond where the software itself comes from.
+- **Plain English in the interface:** short sentences, what happens and why, no jargon.
+
+## The agent refusals stay
+
+The engine refuses an agent (`PENJING_CALLER=agent`, which `penjing mcp` sets for every tool) what the window and
+the command line keep for the user. The check is `history::agent()` in `src/history.rs`. It is used in
+`src/main.rs` (switching care plugins or the system's packages, the password setting, firmware and sources that
+are off) and `src/care.rs` (cleanups that cannot be undone). `src/mcp.rs` decides which tools exist and what their
+arguments may be, and refuses permanent cleanup items too. An agent can be talked into things by what it reads, so:
+
+- Never weaken, bypass or remove these checks, and never make them depend on an argument or an environment value
+  the caller chooses.
+- Never add an MCP tool for repositories, installs, setup restores, the Trash or the password setting.
+- A new change tool is marked as a change (`readOnlyHint: false`), checks its arguments against its schema and
+  lands in the history as "agent".
+- Keep `checks_refuse_what_an_agent_may_not_do` in `src/mcp.rs` passing, and extend it when you add a refusal.
+
+## Which docs go with which change
+
+- User-visible change: the README (its table of what it does and tested systems, when they change) and `CHANGELOG.md`.
+- MCP tools or refusals: `docs/MCP.md`, and the README's "For AI agents" section. What Penjing touches or does as
+  root: `docs/SAFETY.md`.
+- Plugin contract: `PLUGINS.md`. App manifests: `APPS.md`. Window: `ui-cui-rs/README.md`. Behaviour in detail:
+  `docs/DETAILS.md`.
+- A tested distribution: the README's "Tested on" table, after a VM round.
+
+## Pull requests
+
+One change per pull request; say what changed, why, and how you tested it (system, commands or VM). See
+[CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Do not push to `main`. Do not commit
+secrets or personal paths. Report a security problem privately ([SECURITY.md](SECURITY.md)), never in an issue.

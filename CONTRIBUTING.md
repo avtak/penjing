@@ -71,4 +71,9 @@ Penjing runs with root and changes people's computers, so these hold for every c
 
 A security problem goes privately, never in an issue: see [SECURITY.md](SECURITY.md).
 
+## For AI coding agents, and conduct
+
+[AGENTS.md](AGENTS.md) tells coding agents (and people in a hurry) how to build, test and change Penjing safely.
+Everyone taking part keeps to the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 Be kind and specific, in issues and in reviews.

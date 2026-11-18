@@ -242,7 +242,8 @@ Penjing grows by sources and checks, and most of them are small. You can help by
 - **Adding an app or a vendor's repository** that Penjing should know ([APPS.md](APPS.md)).
 - **Running the VM round** on a distribution not in the table above.
 
-How to build, test and send a change: [CONTRIBUTING.md](CONTRIBUTING.md).
+How to build, test and send a change: [CONTRIBUTING.md](CONTRIBUTING.md). Using an AI coding agent on Penjing:
+[AGENTS.md](AGENTS.md). How we treat each other: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## Reporting a problem
 
