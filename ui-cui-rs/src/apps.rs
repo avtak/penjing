@@ -2,8 +2,8 @@
 //! dry run (`penjing uninstall ID --dry-run --json`) and then runs `penjing uninstall ID -y ...` as a job with the
 //! live log. The engine decides what goes and whether it may; this only shows it and passes the choice back.
 
-use crate::cui::{Align, B, Color, FILL, Font, InputOpts, Justify, L, T, Texture, Tone, Ui, Variant, color, icon, pct, px};
-use crate::model::{AppRow, Plan};
+use crate::cui::{Align, B, Color, FILL, Font, Icon, InputOpts, Justify, L, T, Texture, Tone, Ui, Variant, color, icon, pct, px};
+use crate::model::{AppRow, Apps, Plan};
 use crate::pages::{glass, panel, row_text};
 use crate::util::{human, safe_arg};
 use crate::{Data, ReadKind, View};
@@ -49,8 +49,14 @@ impl AppsView {
         t
     }
 
-    fn pending_icons(&self) -> bool {
+    /// More icons wait to be loaded: draw another frame soon.
+    pub fn pending_icons(&self) -> bool {
         self.loaded_this_frame >= 6
+    }
+
+    /// Call once per frame, before drawing icons.
+    pub fn begin_frame(&mut self) {
+        self.loaded_this_frame = 0;
     }
 }
 
@@ -80,12 +86,40 @@ fn row_sep(ui: &Ui) {
 
 /// The app's own icon, or a plain one when it has none (or it is not loaded yet).
 fn app_icon(ui: &Ui, view: &mut AppsView, path: Option<&str>, size: f32) {
+    icon_or(ui, view, path, size, icon::PACKAGE);
+}
+
+/// The icon file at `path`, or `glyph` on a plain tile.
+pub fn icon_or(ui: &Ui, view: &mut AppsView, path: Option<&str>, size: f32, glyph: Icon) {
     if let Some(t) = path.and_then(|p| view.texture(ui, p)) {
         ui.image(t, px(size), px(size));
         return;
     }
     let l = L::new().w(px(size)).h(px(size)).bg(color::ACCENT_SUBTLE).radius(size * 0.25).align(Align::Center).justify(Justify::Center);
-    ui.column(l, |ui| ui.icon(icon::PACKAGE, size * 0.5, color::ACCENT));
+    ui.column(l, |ui| ui.icon(glyph, size * 0.5, color::ACCENT));
+}
+
+/// The installed app an update belongs to (same source, same package or app ID), for its icon and its name. Tools
+/// from uv, npm, cargo and the like, and libraries, have no app: None.
+pub fn app_for_update<'a>(apps: Option<&'a Apps>, plugin: &str, id: &str) -> Option<&'a AppRow> {
+    let (source, package) = match plugin {
+        "system" | "pacman" => ("system", id),
+        // "com.stremio.Stremio//stable": the app ID without its branch.
+        "flatpak" => ("flatpak", id.split("//").next().unwrap_or(id)),
+        "snap" => ("snap", id),
+        "github-release" => ("penjing", id),
+        _ => return None,
+    };
+    apps?.apps.iter().find(|a| a.source == source && a.package == package)
+}
+
+/// The plain glyph for an update with no app icon: a terminal for developer tools, a package for the rest.
+pub fn update_glyph(plugin: &str) -> Icon {
+    match plugin {
+        "uv" | "pipx" | "npm" | "bun" | "cargo" | "self-update" => icon::SQUARE_TERMINAL,
+        "fwupd" => icon::ZAP,
+        _ => icon::PACKAGE,
+    }
 }
 
 /// Matches the search text against the name, the package or app id and the source, ignoring case.
@@ -96,7 +130,7 @@ pub fn matches(row: &AppRow, q: &str) -> bool {
 
 pub fn page(ui: &Ui, d: &Data, v: &mut View) {
     let edge = v.edge;
-    v.apps.loaded_this_frame = 0;
+    v.apps.begin_frame();
     // First time here: ask. A reload after a removal comes from the job ending.
     if d.apps.data.is_none() && !d.apps.busy() && d.apps.err.is_empty() {
         v.read(ReadKind::Apps);
@@ -328,6 +362,23 @@ mod tests {
         assert!(!matches(&r, "firefox"));
         // Persian names are searched too.
         assert!(matches(&row("ماشین حساب", "org.x.Calc", "flatpak"), "حساب"));
+    }
+
+    #[test]
+    fn an_update_finds_its_apps_icon() {
+        let app = |source: &str, package: &str| AppRow { source: source.into(), package: package.into(), icon: Some(format!("/i/{package}.png")), ..AppRow::default() };
+        let apps = Apps { apps: vec![app("system", "firefox"), app("flatpak", "com.stremio.Stremio"), app("penjing", "t3code"), app("snap", "spotify")] };
+        let a = Some(&apps);
+        let icon_for_update = |a, p, i| app_for_update(a, p, i).and_then(|r| r.icon.as_deref());
+        assert_eq!(icon_for_update(a, "system", "firefox"), Some("/i/firefox.png"));
+        assert_eq!(icon_for_update(a, "flatpak", "com.stremio.Stremio//stable"), Some("/i/com.stremio.Stremio.png"));
+        assert_eq!(icon_for_update(a, "github-release", "t3code"), Some("/i/t3code.png"));
+        assert_eq!(icon_for_update(a, "snap", "spotify"), Some("/i/spotify.png"));
+        // Same name, other source: not its app. Tools and libraries: none.
+        assert_eq!(icon_for_update(a, "flatpak", "firefox"), None);
+        assert_eq!(icon_for_update(a, "system", "mesa-dri-drivers"), None);
+        assert_eq!(icon_for_update(a, "uv", "ruff"), None);
+        assert_eq!(icon_for_update(None, "system", "firefox"), None);
     }
 
     #[test]

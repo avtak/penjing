@@ -97,6 +97,11 @@ fn skeletons(ui: &Ui, edge: Color, n: usize, w: impl Fn(usize) -> f32) {
 // ---- Updates ------------------------------------------------------------------------------------------------
 
 pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
+    // Icons load a few per frame: if the last frame left some, draw another one soon.
+    if v.apps.pending_icons() {
+        ui.request_wakeup(0.05);
+    }
+    v.apps.begin_frame();
     let edge = v.edge;
     let (n, failed) = d.check.data.as_ref().map_or((0, false), |c| c.pending());
     let mut sub = match &d.check.data {
@@ -180,8 +185,16 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
                 }
                 for (k, u) in ups.iter().enumerate() {
                     ui.id_scope(k, |ui| {
-                        let name = if u.name.is_empty() { &u.id } else { &u.name };
+                        // The app it belongs to (from Apps): its own icon, and its name where the source gave only the
+                        // package's ("code" -> "Visual Studio Code"). Tools and libraries get a plain icon.
+                        let app = crate::apps::app_for_update(d.apps.data.as_ref(), &p.plugin, &u.id);
+                        let name = match app {
+                            Some(a) if (u.name.is_empty() || u.name == u.id) && !a.name.is_empty() => &a.name,
+                            _ if u.name.is_empty() => &u.id,
+                            _ => &u.name,
+                        };
                         ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(16.0).align(Align::Center), |ui| {
+                            crate::apps::icon_or(ui, &mut v.apps, app.and_then(|a| a.icon.as_deref()), 32.0, crate::apps::update_glyph(&p.plugin));
                             ui.column(L::new().w(FILL).gap(3.0), |ui| {
                                 ui.text(name, T::new().font(Font::MEDIUM).nowrap(true));
                                 ui.row(L::new().gap(6.0).align(Align::Center), |ui| {

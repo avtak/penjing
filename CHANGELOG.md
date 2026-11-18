@@ -15,6 +15,8 @@
 - **A newer Penjing is announced**, only with reminders on: once a day it asks GitHub's public API for the latest
   release (no token), and says so once in a notification, in About and in a quiet line on Updates. This is the only
   new network call; with reminders off there is none. README and docs/SAFETY.md say so.
+- **Updates show each app's own icon** and its proper name (`code` becomes Visual Studio Code), from the Apps list;
+  developer tools and libraries get a plain icon.
 - **Apps** section (`penjing apps`): the apps you have, each with its own icon, from system packages, Flatpak, Snap,
   AppImages and apps Penjing installs.
 - **Uninstall** (`penjing uninstall ID`, the Uninstall button): shows what would go first, then removes the app
