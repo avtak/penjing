@@ -1,0 +1,271 @@
+<p align="center">
+  <img src="ui-cui-rs/assets/app.penjing.Penjing.svg" width="112" alt="Penjing's icon: a small tree in a shallow pot">
+</p>
+
+<h1 align="center">Penjing</h1>
+
+<p align="center">
+  <b>Updates everything on your Linux laptop, from every source, and looks after it.</b><br>
+  One window, one command, and an MCP server your AI agent can use safely.
+</p>
+
+<p align="center">
+  <a href="https://github.com/avtak/penjing/actions/workflows/ci.yml"><img src="https://github.com/avtak/penjing/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/version-0.1%20preview-2e7d32" alt="Version 0.1, a preview">
+  <img src="https://img.shields.io/badge/platform-Linux-1f6feb" alt="Linux">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-555" alt="GPL-3.0 licence"></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#why-you-can-trust-it">Trust</a> ·
+  <a href="#tested-on">Tested on</a> ·
+  <a href="#where-it-is-going">Roadmap</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="ui-cui-rs/screenshots/updates-dark.png">
+  <img src="ui-cui-rs/screenshots/updates-light.png" alt="Penjing's window: updates waiting, grouped by source">
+</picture>
+
+## The idea
+
+Penjing (盆景) is the Chinese art of shaping miniature trees, the art bonsai came from: small, patient care that
+keeps something healthy for years. That is what this app does for a laptop. It does not replace your package
+manager or your software centre; it tends everything around them, carefully, and tells you what it did.
+
+## Why
+
+A Linux laptop gets software from many places, and each has its own updater: the system's package manager,
+Flatpak, Snap, `uv`, `pipx`, `npm`, `cargo`, apps downloaded from GitHub or a vendor's site, and firmware.
+GNOME Software and Discover cover some of them; the rest are updated by hand, or forgotten. Meanwhile caches,
+old kernels, container images, build folders and leftovers from AI coding agents fill the disk, and nobody checks
+whether the work on the laptop exists anywhere else.
+
+## How it helps
+
+- **Monday morning:** one list shows what is waiting in every source, and one button updates all of it. Apps you
+  have open are left for later, and an update that cannot install yet says why instead of failing quietly.
+- **The disk is full:** Cleanup shows what can go and how big it is, marks what cannot be undone, and moves files to
+  the Trash rather than deleting them.
+- **A new laptop:** one file records what is installed (packages, Flatpaks, Snaps, developer tools, extensions,
+  repositories) and sets the new one up the same way.
+- **Before something breaks:** Health reads failed services, disk wear, battery health and filesystem errors, and
+  Backup finds data and git repositories that exist only on this laptop.
+- **Your AI agent:** ask it "what is waiting?" or "what can I clean?". It reads everything, and it asks you before
+  every change; the things that cannot be undone are not open to it at all.
+
+## What it does
+
+| Section | What you get |
+|---|---|
+| **Updates** | Every source in one list: system packages (dnf, apt, zypper through PackageKit, or pacman), Flatpak, Snap, uv, pipx, npm, Bun, cargo, apps from GitHub releases and vendor feeds, firmware (fwupd). One button updates everything; open apps are left alone. Updates that cannot be installed yet are shown with the reason. **+** adds an app from a link or a downloaded `.rpm`, `.deb` or AppImage, and adds a vendor's official signed repository where one exists (Chrome, VS Code, AnyDesk, Brave, Docker and more, with pinned signing keys). |
+| **Cleanup** | What can go, with sizes, before anything goes: package caches, unused packages, old kernels, logs, crash dumps, the Trash, unused Flatpak runtimes, tool caches (uv, pnpm, npm, pip), old container images, build output of projects you have not touched in weeks, leftover git worktrees, installers you already installed, data of removed Flatpak apps, AI agents' old working folders. Anything that cannot be undone is unticked and marked "For good". |
+| **Storage** | Free space, big and duplicate files in your home folder, and what each app keeps in hidden folders. Files go to the Trash, never straight away. |
+| **Memory** | Memory per app, biggest first, with Stop. |
+| **Startup** | Apps and background jobs that start when you log in, on or off. |
+| **Battery** | Power mode and a charge limit that keeps the battery healthy (where the laptop supports one). |
+| **Health** | Read-only checks: failed services, disk wear, battery health, start-up time, filesystem errors. |
+| **Backup** | A snapshot of what is installed (to set up a new laptop the same way), and a check of what exists only on this laptop: data no backup covers, git repositories with no remote or unpushed commits. |
+| **History** | Every change Penjing made: when, who asked (you in the window, the command line, or an AI agent), and how it ended. |
+
+Everything in the window is also a command (`penjing --help`), and AI agents can use it too (see below).
+
+## Why you can trust it
+
+- **A dry run first, always.** Cleanup lists everything with its size; nothing goes until you choose it.
+- **Your work is never removed.** A git worktree goes only if every commit is in the main branch and nothing is
+  uncommitted; build output only if git ignores it and the tool can make it again; files go to the Trash.
+- **Root only through polkit.** Penjing never uses `sudo`. The optional root helper runs a fixed list of named jobs
+  with checked arguments, and each job is its own action in the password dialog.
+- **Checked afterwards.** After an update or a cleanup, Penjing looks again rather than trusting an exit code.
+- **Signed repositories only**, with the vendor's key checked against a fingerprint pinned in Penjing.
+- **Everything is recorded.** The history says what changed, when, and who asked: you, the command line, or an agent.
+- **No telemetry, no account.** Penjing talks only to where your software comes from: your distribution's mirrors
+  (through PackageKit), Flathub, GitHub for apps you added from it, PyPI and crates.io for developer tools, and the
+  vendors whose repositories you add.
+- **Free software** under the GPL-3.0: anyone can use, change and share it, and every copy, changed or not, stays
+  open and credits its authors. CI checks every change.
+
+What Penjing touches, and exactly what the root helper can do: [docs/SAFETY.md](docs/SAFETY.md).
+
+## Tested on
+
+| System | Desktop | What was checked |
+|---|---|---|
+| Fedora 45 | GNOME (Wayland) | Used every day: every section, the window, the root helper, MCP |
+| Ubuntu 24.04 | headless VM | Install, a real update, the root helper, adding an app, MCP, uninstall |
+| Debian 13 | headless VM | Install, a cleanup through the root helper, adding an app, MCP, uninstall |
+| openSUSE Tumbleweed | headless VM | Install, a real update, the root helper, adding an app, MCP, uninstall |
+| Arch | headless VM | Install, a full upgrade through the root helper, adding an app from an archive, MCP, uninstall |
+| Ubuntu 24.04 | KDE Plasma 5.27 (X11) | The window, and system updates through KDE's password dialog |
+
+The `.rpm` was installed, run and removed on Fedora 45 and openSUSE Tumbleweed, the `.deb` on Ubuntu 24.04, and
+the tarball on Fedora 45 and Ubuntu 24.04. The VM round is in [`test/vm/`](test/vm/): anyone with KVM can run it. Not verified yet: the root helper's password
+dialog on desktops other than GNOME, a real firmware update, the window on HiDPI screens. If you run Penjing
+somewhere else, an issue saying how it went helps.
+
+**Limits:** Linux only. The window is X11 (it runs through XWayland on Wayland desktops) and draws its own frame. No
+screen reader support yet, and the interface is in English only. The battery charge limit needs a laptop whose
+kernel driver offers one.
+
+## Install
+
+### Pick the file for your system
+
+From the [Releases page](../../releases), download the one file for your system (64-bit PCs, x86_64; ARM64 is
+planned), and `SHA256SUMS` if you want to check it first: `sha256sum -c --ignore-missing SHA256SUMS`.
+
+| Your system | Download | Install it |
+|---|---|---|
+| **Fedora, openSUSE** | `penjing-<version>-1.x86_64.rpm` | `sudo dnf install ./penjing-*.rpm`<br>openSUSE: `sudo zypper install --allow-unsigned-rpm ./penjing-*.rpm` |
+| **Ubuntu 24.04 or newer, Debian 12 or newer**, and systems based on them | `penjing_<version>_amd64.deb` | `sudo apt install ./penjing_*.deb` |
+| **Arch, or anything else**, or just for you without root | `penjing-<version>-x86_64-linux.tar.gz` | `tar -xzf penjing-*.tar.gz`, then `cd` into its folder and run `./install.sh` (it installs in `~/.local`) |
+
+The packages install system-wide in `/usr`, with **Penjing** in your apps menu, and remove cleanly with
+`sudo dnf remove penjing` or `sudo apt remove penjing`. The tarball installs for you alone; keep its folder, since
+`make uninstall` runs from it. Use one way at a time: a copy in `~/.local` comes first and hides a package.
+The packages are not signed yet (that comes with the Fedora COPR repository), so check `SHA256SUMS`.
+
+### From source
+
+You need **Rust 1.89 or newer**, a C compiler and the X11 headers:
+
+| Distribution | Command |
+|---|---|
+| Fedora | `sudo dnf install git make cargo gcc libX11-devel` |
+| openSUSE Tumbleweed | `sudo zypper install git make cargo gcc libX11-devel` |
+| Arch | `sudo pacman -S git make rust gcc libx11` |
+| Ubuntu, Debian | `sudo apt install git build-essential libx11-dev`, then Rust from [rustup.rs](https://rustup.rs) (their packaged Rust is too old) |
+
+Then, as your normal user:
+
+```bash
+git clone https://github.com/avtak/penjing.git
+cd penjing
+make install
+```
+
+This builds Penjing and installs it for you alone in `~/.local` (no root): the `penjing` command, the window
+`penjing-cui`, and **Penjing** in your apps menu. `~/.local/bin` must be on your `PATH` for the command (it is on
+most distributions). For every user instead: `make build`, then `sudo ./install.sh --no-build --prefix /usr/local`.
+
+Penjing uses what your system already has: PackageKit (`pkcon`) for system packages, `python3`, and polkit's
+`pkexec` for anything that needs root. A source whose tool is missing is shown as "not installed"; Preferences >
+Sources can set it up for you.
+
+### Optional: the root helper
+
+Four features need it: the battery charge limit, the cleanup items that need root (package cache, unused packages,
+old kernels, logs, crash dumps), adding a vendor's repository, and upgrades on Arch. Everything else works without
+it (system updates ask through PackageKit's own password dialog). With the helper, each job is its own named action
+in the dialog, and you can choose to allow the battery limit and cleanup without a password:
+
+```bash
+sudo /usr/share/penjing/helper/install.sh          # installed from a .rpm or .deb
+sudo ~/.local/share/penjing/helper/install.sh      # installed from the tarball or from source
+```
+
+It needs `pkexec`. If it is missing, install the package `pkexec` (Ubuntu, Debian, openSUSE) or `polkit` (Fedora,
+Arch). It shows the SHA-256 of each file before installing and asks first. [docs/SAFETY.md](docs/SAFETY.md) lists
+exactly what it can do.
+
+## Uninstall
+
+Remove the root helper first, if you installed it (`--remove`, with the same path as above). Then:
+
+```bash
+sudo dnf remove penjing                          # installed from the .rpm (openSUSE: sudo zypper remove penjing)
+sudo apt remove penjing                          # installed from the .deb
+make uninstall                                   # tarball or source, from its folder; settings and history stay
+make purge                                       # also removes ~/.config/penjing and ~/.local/state/penjing
+```
+
+## Using it
+
+Open **Penjing** from your apps. The sidebar has the sections above; the gear opens Preferences (style, the
+password setting, sources, history). Or from a terminal:
+
+```bash
+penjing check                 # what is waiting, per source
+penjing update                # update everything (asks before system packages; -y to skip asking)
+penjing clean --dry-run       # what can be cleaned, and how much
+penjing clean journal uv-cache   # clean the items you name
+penjing care                  # power mode, charge limit, memory per app, startup
+penjing set charge-limit 80
+penjing add https://github.com/owner/app   # keep an app from GitHub updated
+penjing history               # what Penjing changed
+penjing --help                # everything
+```
+
+## For AI agents (MCP)
+
+Penjing is an [MCP](https://modelcontextprotocol.io) server, so an AI agent such as Claude Code can see what is
+waiting, what Cleanup would free, the sources and the history, and ask for changes for you:
+
+```bash
+claude mcp add --scope user penjing -- penjing mcp
+```
+
+Reading is free. Every change (update, clean, a setting, stopping an app, switching a source) is marked as one,
+so your agent asks you before each call, and root steps still show the password dialog. Some things an agent can
+never do, because an agent can be talked into things by what it reads: cleanups that cannot be undone or are not
+ticked by default, updating a source you switched off, firmware, repositories, installing apps, and the password
+setting. The engine itself refuses an agent the cleanups, the switched-off sources, firmware and the password
+setting, however it is called; repositories and installs are simply not offered to agents. Every change an agent
+makes is in the history.
+Details: [docs/MCP.md](docs/MCP.md).
+
+## Where it is going
+
+The aim: one careful caretaker for a Linux laptop, current, clean and healthy, that you can trust with root and
+that lets AI agents help without being able to do harm.
+
+- **Now, 0.1:** a preview for Linux, built from source or downloaded ready-built from the Releases page.
+- **Next:** uninstalling an app together with the files it leaves behind; ARM64 builds; listed in GNOME Software and KDE
+  Discover through a Fedora COPR repository, then the AUR and openSUSE's Build Service; updates held back by a
+  missing dependency explained on apt and zypper too (dnf has it).
+- **Later:** interface languages, screen readers and native Wayland for the window, macOS (the engine with a
+  Homebrew source), and backing up your files, not only the list of what is installed.
+
+The full list: [ROADMAP.md](ROADMAP.md).
+
+## Contributing
+
+Penjing grows by sources and checks, and most of them are small. You can help by:
+
+- **Trying it** on your distribution and desktop, and [opening an issue](../../issues/new/choose) with
+  `penjing doctor`'s output.
+- **Adding a source or a check** as a plugin, in any language that prints JSON ([PLUGINS.md](PLUGINS.md)).
+- **Adding an app or a vendor's repository** that Penjing should know ([APPS.md](APPS.md)).
+- **Running the VM round** on a distribution not in the table above.
+
+How to build, test and send a change: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Reporting a problem
+
+[Open an issue](../../issues/new/choose) with what happened and the output of `penjing doctor`: your system,
+desktop, the tools Penjing uses and their versions, which sources are on, and the last changes that failed. It
+names no user, host or home folder; read it before you paste it. A security problem goes privately, as
+[SECURITY.md](SECURITY.md) says.
+
+## More
+
+- [docs/DETAILS.md](docs/DETAILS.md): how each part works, in detail
+- [docs/SAFETY.md](docs/SAFETY.md): what Penjing touches; the root helper; the threat model
+- [docs/MCP.md](docs/MCP.md): the tools agents get, and what they may not do
+- [PLUGINS.md](PLUGINS.md): write a plugin for another source or care tool
+- [APPS.md](APPS.md): keep an app from GitHub or a vendor's feed updated
+- [ui-cui-rs/README.md](ui-cui-rs/README.md): the window
+- [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md) and [CONTRIBUTING.md](CONTRIBUTING.md)
+
+## Licence
+
+Penjing is free software under the GPL-3.0-or-later ([LICENSE](LICENSE)). Copyright © 2026 avtak and the Penjing
+contributors. You may use it, change it and share it; whatever you share, changed or not, stays under the same
+licence, with its source. The name and the logo are not part of the licence: [TRADEMARKS.md](TRADEMARKS.md).
+
+The window is drawn with [CUI](https://github.com/yappologistic/CUI) (MIT), vendored with two small patches in
+`ui-cui-rs/third_party/`.

@@ -1,0 +1,37 @@
+[package]
+name = "penjing-cui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Penjing's window, drawn with CUI (vendored C library) and driven from Rust"
+license = "GPL-3.0-or-later"
+build = "build.rs"
+
+[[bin]]
+name = "penjing-cui"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2.190"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[build-dependencies]
+cc = "1.8.0"
+
+[features]
+default = ["text-shaping"]
+# CUI's Arabic-script shaping and bidi (CUI_TEXT_SHAPING), for Persian text.
+text-shaping = []
+
+[profile.release]
+# The Rust side is UI glue: small beats fast. CUI itself is compiled at -O3 (build.rs).
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+# Never unwind through CUI (the frame callback is extern "C"); tests still unwind.
+panic = "abort"

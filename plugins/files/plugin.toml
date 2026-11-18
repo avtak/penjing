@@ -1,0 +1,9 @@
+contract = 1
+id = "files"
+name = "Big and duplicate files"
+kind = "care"
+exec = "files.py"
+order = 140
+# Your own files under home; hidden folders (app data) are left alone. Move to Trash only, never delete.
+needs = ["python3", "gio"]
+subcommands = ["scan", "trash"]

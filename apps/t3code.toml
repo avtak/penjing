@@ -1,0 +1,14 @@
+id = "t3code"
+name = "T3 Code"
+process = ["t3code"]
+
+[source]
+github = "pingdotgg/t3code"
+asset = "-x86_64.AppImage"
+pre = "nightly"
+
+[install]
+kind = "appimage"
+path = "~/Applications/T3-Code.AppImage"
+version_file = "~/Applications/T3-Code.version"
+link = "t3code"

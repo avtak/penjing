@@ -1,0 +1,523 @@
+#!/usr/bin/env python3
+"""A fake penjing engine for trying the CUI window safely: canned JSON in the shapes of the real engine
+(see PLUGINS.md), and actions that only print what they would do. Nothing on the system changes.
+
+    PENJING_BIN=ui-cui-rs/fake/penjing ui-cui-rs/target/release/penjing-cui
+
+State (what was stopped, cleaned, set, updated) is kept in $PENJING_FAKE_STATE, a JSON file, when that is set,
+so the window shows the effect of an action. `setup save` writes $XDG_CONFIG_HOME/penjing/setup.toml only when
+XDG_CONFIG_HOME points somewhere other than ~/.config (a sandbox).
+"""
+import json
+import os
+import pwd
+import sys
+import time
+
+HOME = "/home/user"
+GB = 1024 ** 3
+MB = 1024 ** 2
+NOW = int(time.time())
+DAY = 86400
+
+STATE_FILE = os.environ.get("PENJING_FAKE_STATE")
+
+
+def load_state():
+    st = {"set": {}, "stopped": [], "cleaned": [], "updated": [], "trashed": [], "cleared": [], "disabled": [], "known": []}
+    if STATE_FILE and os.path.exists(STATE_FILE):
+        try:
+            st.update(json.load(open(STATE_FILE)))
+        except (OSError, ValueError):
+            pass
+    return st
+
+
+def save_state(st):
+    if STATE_FILE:
+        with open(STATE_FILE, "w") as f:
+            json.dump(st, f)
+
+
+ST = load_state()
+
+
+def out(v):
+    print(json.dumps(v))
+
+
+def err(*lines, delay=0.0):
+    for l in lines:
+        print(l, file=sys.stderr, flush=True)
+        if delay:
+            time.sleep(delay)
+
+
+UPDATES = {
+    "system": [
+        {"id": "firefox", "name": "Firefox", "installed": "145.0.1-1.fc45", "available": "146.0-1.fc45",
+         "appstream": "org.mozilla.firefox", "homepage": "https://www.mozilla.org"},
+        {"id": "mesa-dri-drivers", "name": "mesa-dri-drivers", "installed": "25.2.6-1.fc45", "available": "25.2.7-1.fc45"},
+    ],
+    "flatpak": [
+        {"id": "org.gnome.Calculator", "name": "Calculator", "installed": "48.1", "available": "48.2", "appstream": "org.gnome.Calculator"},
+    ],
+    "fwupd": [
+        {"id": "system-firmware", "name": "System Firmware", "installed": "1.24.0", "available": "1.26.1"},
+    ],
+}
+SOURCES = [
+    ("system", "System packages", False), ("flatpak", "Flatpak apps", False), ("uv", "uv tools", False),
+    ("npm", "npm global packages", False), ("cargo", "Rust tools (cargo install)", False),
+    ("github-release", "Apps from GitHub releases and vendor feeds", False), ("fwupd", "Firmware (fwupd)", True),
+]
+
+
+def cmd_check():
+    time.sleep(float(os.environ.get("PENJING_FAKE_DELAY", "1.2")))
+    plugins = []
+    for pid, name, manual in SOURCES:
+        if pid in ST["disabled"]:
+            continue
+        ups = [u for u in UPDATES.get(pid, []) if f"{pid}:{u['id']}" not in ST["updated"]]
+        plugins.append({"plugin": pid, "name": name, "manual": manual, "result": {"updates": ups}})
+    out({"plugins": plugins})
+
+
+def cmd_coverage():
+    rows = [
+        {"name": "Obsidian.AppImage", "why": "An AppImage in ~/Applications"},
+        {"name": "zellij", "why": "A program in ~/.local/bin"},
+    ]
+    out({"uncovered": [r for r in rows if r["name"] not in ST["known"]], "stale_python": [], "system_python": "3.14"})
+
+
+def cmd_scan():
+    time.sleep(1.0)
+    out({"items": [
+        {"name": "Obsidian.AppImage", "link": "https://github.com/obsidianmd/obsidian-releases", "repo": "obsidianmd/obsidian-releases", "confidence": "same version"},
+        {"name": "zellij", "link": "https://github.com/zellij-org/zellij", "repo": "zellij-org/zellij", "confidence": "same name"},
+    ]})
+
+
+MEMORY = [
+    ("app:Firefox", "Firefox", 2.31 * GB, "41 processes"),
+    ("app:Visual Studio Code", "Visual Studio Code", 1.12 * GB, "17 processes"),
+    ("app:Slack", "Slack", 640 * MB, "8 processes"),
+    ("app:Files", "Files", 212 * MB, "1 process"),
+    ("app:Terminal", "Terminal: vim", 96 * MB, "3 processes"),
+    ("svc:syncthing.service", "Syncthing (your service)", 74 * MB, "2 processes"),
+]
+STARTUP = [
+    ("app:org.gnome.Software.desktop", "Software", "Checks for updates in the background", True),
+    ("app:slack.desktop", "Slack", "Command: /usr/bin/slack --startup", True),
+    ("app:org.example.Yaddasht.desktop", "یادداشت‌های روزانه", "یادداشت‌ها هنگام ورود باز می‌شوند (Command: yaddasht --background)", False),
+    ("app:syncthing-start.desktop", "Syncthing", "Command: syncthing serve --no-browser", True),
+    ("app:nextcloud.desktop", "Nextcloud", "Command: nextcloud --background", True),
+    ("app:solaar.desktop", "Solaar", "Command: solaar --window=hide", True),
+    ("app:org.gnome.Evolution-alarm-notify.desktop", "Evolution Alarm Notify", "Reminders for calendar events", True),
+    ("job:backup-home.timer", "backup-home.timer", "Background job. Off also stops it now.", True),
+    ("app:discord.desktop", "Discord", "Command: /usr/bin/discord --start-minimized", False),
+    ("app:steam.desktop", "Steam", "Command: steam -silent", False),
+]
+
+
+def setting(sid, default):
+    return ST["set"].get(sid, default)
+
+
+def cmd_care():
+    mem = [{"id": i, "name": n, "bytes": int(b), "detail": d, "stop": True} for i, n, b, d in MEMORY if i not in ST["stopped"]]
+    on_off = {"on": True, "off": False}
+    startup = [{"id": i, "name": n, "note": note, "value": on_off.get(setting(i, ""), v)} for i, n, note, v in STARTUP]
+    out({"plugins": [
+        {"plugin": "power", "name": "Power mode", "result": {"settings": [
+            {"id": "profile", "name": "Power mode", "note": "Power saver: longer battery. Performance: faster, louder, warmer.",
+             "options": ["power-saver", "balanced", "performance"], "value": setting("profile", "balanced")}]}},
+        {"plugin": "memory", "name": "Memory per app", "result": {
+            "group": "Memory", "description": "9.2 GB of 16.0 GB in use. Apps over 20 MB, biggest first; file cache not counted.",
+            "items": mem}},
+        {"plugin": "battery", "name": "Battery charge limit", "result": {"settings": [
+            {"id": "charge-limit", "name": "Battery charge limit", "min": 20, "max": 100, "step": 5, "unit": "%",
+             "value": int(setting("charge-limit", 80)),
+             "note": "Charging stops here. 60 to 80 keeps the battery healthy longer; 100 for a long day away from a socket."}]}},
+        {"plugin": "passwords", "name": "Passwords", "result": {"settings": [
+            {"id": "password", "name": "Password for root jobs", "options": ["Ask every time", "No password"],
+             "value": setting("password", "Ask every time"),
+             "note": "Battery limit and cleanup only. Installing or removing software still asks."}]}},
+        {"plugin": "startup", "name": "Apps at startup", "result": {
+            "group": "Apps at startup",
+            "description": "What starts when you log in. Off keeps it installed: an app no longer opens at login, and a background job stops now and does not start again until you switch it back on.",
+            "settings": startup}},
+        # A care plugin the window has no page for: Preferences draws its settings by their shape.
+        {"plugin": "keyboard", "name": "Keyboard", "result": {
+            "group": "Keyboard", "description": "A plugin the window knows nothing about: drawn from its settings alone.",
+            "settings": [
+                {"id": "kbd-light", "name": "Backlight on battery", "note": "Off saves a little power.",
+                 "value": on_off.get(setting("kbd-light", "on"), True)},
+                {"id": "kbd-layout", "name": "Layout", "note": "", "options": ["us", "de", "ir"], "value": setting("kbd-layout", "us")},
+                {"id": "kbd-delay", "name": "Repeat delay", "note": "Before a held key repeats.", "min": 150, "max": 1000,
+                 "step": 50, "unit": " ms", "value": int(setting("kbd-delay", 500))}]}},
+    ]})
+
+
+CLEAN = [
+    {"id": "trash", "name": "Trash", "bytes": int(1.21 * GB), "detail": "312 files. They cannot be restored after this.", "root": False, "permanent": True, "plugin": "files"},
+    {"id": "pkg-cache", "name": "Package cache", "bytes": 412 * MB, "default": True, "detail": "Downloaded packages; fetched again when needed.", "root": True, "permanent": False, "plugin": "system-clean"},
+    {"id": "flatpak-unused", "name": "Unused Flatpak runtimes", "bytes": 318 * MB, "detail": "GNOME 46 runtime: no app uses it any more.", "root": False, "permanent": False, "plugin": "flatpak"},
+    {"id": "old-kernels", "name": "Old kernels", "bytes": 224 * MB, "default": False, "detail": "6.17.4-300.fc45.x86_64. The newest 2 stay, and the running one always. Not ticked: an older kernel is the way back if a new one fails.", "root": True, "permanent": False, "plugin": "system-clean"},
+    {"id": "journal", "name": "System logs", "bytes": 14 * MB, "default": True, "detail": "Logs are 214 MB; the oldest go until 200 MB are left.", "root": True, "permanent": False, "plugin": "system-clean"},
+    {"id": "claude-job-1b0397b1", "name": "Claude Code job \"refactor the tests\": working files", "bytes": int(6.2 * GB), "default": False,
+     "detail": "The working folder of a finished Claude Code background job (~/.claude/jobs/1b0397b1/tmp), last changed on 29 September 2026: 1 Python environment, 11 notebooks, 501 documents, 11 scripts, 7 logs, 308 other files. Environments are made again; notes, results and documents may be the only copy, so look first. Its record (state.json, timeline) and its conversation stay. The folder goes to the Trash as \"tmp\"; restore it from there into the job's folder.",
+     "root": False, "permanent": False, "plugin": "agent-leftovers"},
+    {"id": "claude-code-2.1.323", "name": "Claude Code 2.1.323, an older version", "bytes": 346 * MB,
+     "detail": "The claude command runs 2.1.327. Claude Code keeps its three newest versions and would remove this one itself at its next update; it downloads any version again when asked. To the Trash.",
+     "root": False, "permanent": False, "plugin": "agent-leftovers"},
+    {"id": "claude-desktop-vm", "name": "Claude desktop's virtual machine (~/.config/Claude/vm_bundles)", "bytes": int(11.5 * GB),
+     "detail": "The Linux machine Claude desktop runs Cowork sessions in: rootfs.img, its system disk; sessiondata.img, the disk Cowork sessions work on. Penjing cannot confirm the app would make all of it again (the sessions' disk is your work), so it is not offered. Information only.",
+     "root": False, "permanent": False, "default": False, "info": True, "plugin": "agent-leftovers"},
+    {"id": "uv-cache", "name": "uv cache", "bytes": None, "detail": "The cache is 145 MB; pruning drops what can be downloaded again and keeps what was built here.", "root": False, "permanent": False, "plugin": "uv"},
+]
+
+
+def cmd_checks():
+    time.sleep(float(os.environ.get("PENJING_FAKE_DELAY", "1.2")))
+    out({"plugins": [
+        {"plugin": "health", "name": "Health", "result": {
+            "group": "Health", "description": "A few read-only checks. Nothing here changes the system.",
+            "checks": [
+                {"id": "services", "name": "Services", "state": "warn",
+                 "detail": "1 failed: syncthing.service (yours). systemctl status NAME says why; for yours, systemctl --user status NAME."},
+                {"id": "disk-nvme", "name": "Disk NVMe SSD (512 GB)", "state": "ok",
+                 "detail": "2% of its rated writes used; spare blocks at 100%; no media errors; 299 hours switched on."},
+                {"id": "battery-bat1", "name": "Battery", "state": "ok", "detail": "Holds 98% of what it held new."},
+                {"id": "boot", "name": "Start-up", "state": "ok",
+                 "detail": "Started 17 November at 11:04. Took 20.0 s (firmware 5.7 s, loader 2.9 s, kernel 0.6 s, initrd 2.2 s, userspace 8.6 s). Slowest: plocate-updatedb.service 16.4 s, NetworkManager-wait-online.service 3.5 s, plymouth-quit-wait.service 3.2 s; they run side by side and some after the desktop is up, so they do not add up."},
+                {"id": "fs-errors", "name": "Filesystem errors", "state": "ok", "detail": "None in the kernel log since this start."},
+            ]}},
+        {"plugin": "backup-check", "name": "Backup check", "result": {
+            "group": "What else is backed up",
+            "description": "What penjing can see from here. It does not mean the rest is safe: files outside git repositories, and anything a check did not look at, are not judged.",
+            "checks": [
+                {"id": "tools", "name": "Backup tools", "state": "warn",
+                 "detail": "No backup tool found that runs on its own. Looked at: timers, your crontab, /etc/cron.*, Déjà Dup, Pika Backup, Vorta, Snapper, Timeshift, btrbk."},
+                {"id": "no-remote", "name": "Repositories with no remote", "state": "warn",
+                 "detail": "14 of 36 git repositories under your home folder exist only here: ~/projects/experiments (13 repositories), ~/projects/app. Add a remote and push, or make sure a backup covers them."},
+                {"id": "unpushed", "name": "Commits not pushed", "state": "ok",
+                 "detail": "In the 22 repositories with a remote, every commit on a branch is on a remote too, as far as git last heard from it. Uncommitted changes and stashes are not looked at."},
+                {"id": "ignored-data", "name": "Data git leaves out", "state": "warn",
+                 "detail": "22.2 GB that git ignores, so no push carries it: ~/projects/ml/data (22.2 GB). It exists only here unless a backup covers it."},
+            ]}},
+    ]})
+
+
+def cmd_clean(args):
+    if "--dry-run" in args:
+        out({"items": [c for c in CLEAN if c["id"] not in ST["cleaned"]]})
+        return
+    ids = [a for a in args if not a.startswith("-")]
+    for i in ids:
+        err(f"-> {i}: cleaning (fake: nothing removed)", delay=0.4)
+        ST["cleaned"].append(i)
+    save_state(ST)
+    print(f"Cleaned {len(ids)} items.")
+
+
+def f(path, size, days, project=None):
+    d = {"path": f"{HOME}/{path}", "bytes": size, "modified": NOW - days * DAY}
+    if project:
+        d["project"] = project
+    return d
+
+
+def cmd_files():
+    time.sleep(1.5)
+    big = [f("Videos/holiday-2026-4k.mp4", int(3.8 * GB), 120), f("Downloads/fedora-workstation-45.iso", int(2.2 * GB), 30),
+           f("dev/models/checkpoint-final.pt", int(1.4 * GB), 64, "dev/models"), f("Downloads/podcast-archive.zip", 612 * MB, 210),
+           f("Documents/گزارش سالانه ۱۴۰۴.pdf", 148 * MB, 12)]
+    big = [b for b in big if b["path"] not in ST["trashed"]]
+    dups = [
+        {"bytes": 88 * MB, "paths": [{"path": f"{HOME}/Downloads/report-final.pdf", "modified": NOW - 90 * DAY},
+                                     {"path": f"{HOME}/Documents/Work/report-final.pdf", "modified": NOW - 60 * DAY},
+                                     {"path": f"{HOME}/Desktop/report-final (copy).pdf", "modified": NOW - 2 * DAY}]},
+        {"bytes": 24 * MB, "paths": [{"path": f"{HOME}/Pictures/Export/IMG_2041.jpg", "modified": NOW - 300 * DAY},
+                                     {"path": f"{HOME}/Pictures/2025/IMG_2041.jpg", "modified": NOW - 290 * DAY}]},
+    ]
+    for d in dups:
+        d["paths"] = [p for p in d["paths"] if p["path"] not in ST["trashed"]]
+    dups = [d for d in dups if len(d["paths"]) > 1]
+    out({"root": HOME, "files": 182430, "seconds": 6.2, "big": big, "dups": dups})
+
+
+def folder(fid, size, kind, hint):
+    return {"id": fid, "path": f"{HOME}/{fid}", "bytes": size, "kind": kind, "clear": kind == "cache", "hint": hint}
+
+
+CACHE_HINT = "A cache: the app makes it again when needed."
+DATA_HINT = "The app's own data: remove the app to free this."
+CONF_HINT = "Settings: small, and kept when you clear the cache."
+
+
+def cmd_appdata(args):
+    if args[:1] == ["clear"]:
+        fid = args[1] if len(args) > 1 else ""
+        ST["cleared"].append(fid)
+        save_state(ST)
+        print(f"-> Moved ~/{fid} to the Trash (fake: nothing moved)")
+        return
+    total = 0
+    for i, step in enumerate([0.0, 2.1, 6.8, 11.4, 17.9, 22.3, 24.6]):
+        err(f"{i * 46 + 1} of 287 folders: {step:.1f} GB so far", delay=0.25)
+    apps = [
+        {"id": "containers", "name": "Podman containers", "folders": [folder(".local/share/containers", int(14.2 * GB), "data", DATA_HINT)]},
+        {"id": "firefox", "name": "Firefox", "folders": [folder(".cache/mozilla", int(1.9 * GB), "cache", CACHE_HINT),
+                                                         folder(".mozilla", int(1.1 * GB), "data", "Profiles, bookmarks and history.")]},
+        {"id": "com.slack.Slack", "name": "Slack", "folders": [folder(".var/app/com.slack.Slack/cache", int(1.3 * GB), "cache", CACHE_HINT),
+                                                               folder(".var/app/com.slack.Slack/config", 420 * MB, "config", CONF_HINT)]},
+        {"id": "code", "name": "Visual Studio Code", "folders": [folder(".config/Code", int(1.2 * GB), "config", CONF_HINT),
+                                                                 folder(".vscode", 780 * MB, "data", "Extensions.")]},
+        {"id": "pip", "name": "pip", "folders": [folder(".cache/pip", 860 * MB, "cache", CACHE_HINT)]},
+        {"id": "thumbnails", "name": "Thumbnails", "folders": [folder(".cache/thumbnails", 340 * MB, "cache", CACHE_HINT)]},
+    ]
+    for a in apps:
+        a["folders"] = [x for x in a["folders"] if x["id"] not in ST["cleared"]]
+        a["bytes"] = sum(x["bytes"] for x in a["folders"])
+        a["clearable"] = sum(x["bytes"] for x in a["folders"] if x["clear"])
+        total += a["bytes"]
+    apps = [a for a in apps if a["folders"]]
+    apps.sort(key=lambda a: -a["bytes"])
+    out({"root": HOME, "seconds": 1.8, "folders": 287, "total": total + int(2.1 * GB), "apps": apps})
+
+
+PLUGINS = [
+    ("pacman", "System packages (Arch)", "packages", "skipped", "pacman not installed"),
+    ("system", "System packages", "packages", "on", None), ("flatpak", "Flatpak apps", "packages", "on", None),
+    ("snap", "Snap apps", "packages", "skipped", "snap not installed"),
+    ("self-update", "Tools that update themselves", "packages", "on", None), ("uv", "uv tools", "packages", "on", None),
+    ("pipx", "pipx tools", "packages", "skipped", "pipx not installed"), ("npm", "npm global packages", "packages", "on", None),
+    ("cargo", "Rust tools (cargo install)", "packages", "on", None),
+    ("github-release", "Apps from GitHub releases and vendor feeds", "packages", "on", None),
+    ("gnome-extensions", "GNOME Shell extensions", "packages", "on", None), ("fwupd", "Firmware (fwupd)", "packages", "on", None),
+    ("power", "Power mode", "care", "on", None), ("memory", "Memory per app", "care", "on", None),
+]
+
+
+# What `plugins --json` adds per source: tool, version, from, setup (sources.rs).
+SOURCE_FACTS = {
+    "system": ("dnf5", "5.4.8.0", "Fedora Linux 45 repositories, and the vendors' below"),
+    "flatpak": ("flatpak", "1.18.4", "Fedora Flatpaks, Flathub"), "snap": ("snap", None, "the Snap Store"),
+    "uv": ("uv", "0.12.17", "PyPI"), "pipx": ("pipx", None, "PyPI"), "npm": ("npm", "11.16.0", "the npm registry"),
+    "cargo": ("cargo", "1.99.1", "crates.io"), "self-update": (None, None, "each tool's own updater"),
+    "github-release": (None, None, "GitHub releases and the vendors' update feeds"),
+    "gnome-extensions": ("gnome-shell", "51.1", "extensions.gnome.org (GNOME Shell updates them itself)"),
+    "fwupd": ("fwupdmgr", "2.1.9", "LVFS, the Linux Vendor Firmware Service"), "pacman": ("pacman", None, "Arch Linux repositories"),
+}
+SETUP = {"snap": ["snapd"], "pipx": ["pipx"]}
+
+
+def cmd_plugins():
+    rows = []
+    for pid, name, kind, state, why in PLUGINS:
+        if state == "skipped" and pid in ST.get("set_up", []):
+            state, why = "on", None
+        if state == "on" and pid in ST["disabled"]:
+            state = "off"
+        row = {"id": pid, "name": name, "kind": kind, "manual": pid == "fwupd", "state": state, "why": why}
+        if kind == "packages":
+            tool, ver, frm = SOURCE_FACTS.get(pid, (None, None, None))
+            if pid in ST.get("set_up", []):
+                ver = "2.66.1" if pid == "snap" else "1.7.1"
+            row.update({"tool": tool, "version": ver, "from": frm, "setup": SETUP.get(pid) if state == "skipped" else None,
+                        "setup_note": "Snap is set up. Log out and back in (or restart) before installing the first snap." if pid == "snap" else None})
+        rows.append(row)
+    out({"plugins": rows})
+
+
+def cmd_repo_list():
+    added = "anydesk" in ST.get("repos", [])
+    vendors = [dict(REPO_ANYDESK, added=added, installed=added, version="8.1.0" if added else None),
+               {"id": "google-chrome", "name": "Google Chrome", "package": "google-chrome-stable", "added": False,
+                "existing": "/usr/share/dnf5/repos.d/google-chrome.repo", "file": "/etc/yum.repos.d/penjing-google-chrome.repo",
+                "installed": True, "version": "158.0.8127.36"},
+               {"id": "vscode", "name": "Visual Studio Code", "package": "code", "added": False, "existing": "/etc/yum.repos.d/vscode.repo",
+                "file": "/etc/yum.repos.d/penjing-vscode.repo", "installed": True, "version": "1.106.1"}]
+    for vid, vname in [("brave", "Brave"), ("signal", "Signal"), ("docker", "Docker Engine"), ("tailscale", "Tailscale")]:
+        vendors.append({"id": vid, "name": vname, "package": vid, "added": False, "existing": None, "installed": False, "version": None})
+    out({"vendors": vendors})
+
+
+def cmd_update(args):
+    plugin = None
+    ids = []
+    it = iter(args)
+    for a in it:
+        if a in ("-p", "--plugin"):
+            plugin = next(it, None)
+        elif not a.startswith("-"):
+            ids.append(a)
+    targets = []
+    for pid, ups in UPDATES.items():
+        if plugin and pid != plugin:
+            continue
+        if not plugin and pid == "fwupd":
+            continue
+        for u in ups:
+            if not ids or u["id"] in ids:
+                targets.append((pid, u))
+    err("==> Checking every source (fake engine: nothing is installed)", delay=0.3)
+    for pid, u in targets:
+        err(f"[{pid}] Downloading {u['name']} {u['available']} ...", delay=0.3)
+        err(f"[{pid}] Installing {u['name']} {u['installed']} -> {u['available']}", delay=0.3)
+        ST["updated"].append(f"{pid}:{u['id']}")
+    save_state(ST)
+    print(f"Updated {len(targets)} items.")
+
+
+REPO_ANYDESK = {
+    "id": "anydesk", "name": "AnyDesk", "package": "anydesk", "pm": "dnf",
+    "url": "https://rpm.anydesk.com/fedora/$basearch/", "suite": "", "components": "", "arch": "x86_64",
+    "key_url": "https://keys.anydesk.com/repos/RPM-GPG-KEY", "fingerprints": ["06B5EA2FAE208E7CDA9761DCA2FB21D5A8772835"],
+    "file": "/etc/yum.repos.d/penjing-anydesk.repo", "key_file": "/etc/pki/rpm-gpg/penjing-anydesk.asc",
+    "added": False, "installed": False, "version": None, "existing": None, "metadata_checked": True,
+}
+
+
+def cmd_add(args):
+    link = next((a for a in args if not a.startswith("-")), "")
+    time.sleep(0.6)
+    if link.startswith("/") and "anydesk" in link and link.endswith(".rpm"):
+        out({"repo": dict(REPO_ANYDESK), "id": "anydesk", "installed": False, "file": link,
+             "toml": 'id = "anydesk"\nname = "AnyDesk"\n\n[source]\nformat = "manual"\n\n[install]\nkind = "rpm"\nrpm = "anydesk"\n',
+             "path": f"{HOME}/.config/penjing/apps/anydesk.toml", "notes": [
+                 "This file is AnyDesk's own package (anydesk 8.1.0). Adding AnyDesk's official repository installs the same "
+                 "app and keeps it up to date; installing only this file leaves it without updates.",
+                 "AnyDesk publishes an official signed repository. penjing checks its signing key against the fingerprint pinned "
+                 "in penjing, adds it as /etc/yum.repos.d/penjing-anydesk.repo, and installs anydesk from it. After that, "
+                 "AnyDesk updates with System packages."]})
+        return
+    if "anydesk.com" in link:
+        added = "anydesk" in ST.get("repos", [])
+        out({"repo": dict(REPO_ANYDESK, added=added, installed=added, version="8.1.0" if added else None), "id": "anydesk",
+             "installed": added, "notes": [
+                 "AnyDesk publishes an official signed repository. penjing checks its signing key against the fingerprint pinned "
+                 "in penjing, adds it as /etc/yum.repos.d/penjing-anydesk.repo, and installs anydesk from it. After that, "
+                 "AnyDesk updates with System packages."]})
+        return
+    if "github.com/" not in link and not link.startswith("/"):
+        out({"error": f"No releases found at {link or 'that link'}: paste the app's GitHub page or its update feed."})
+        return
+    name = link.rstrip("/").rsplit("/", 1)[-1].removesuffix(".AppImage").lower() or "app"
+    repo = "/".join(link.rstrip("/").split("/")[-2:])
+    toml = (f'id = "{name}"\nname = "{name.title()}"\n\n[source]\nkind = "github-release"\nrepo = "{repo}"\n'
+            f'asset = "{name}-x86_64-unknown-linux-musl.tar.gz"\n\n[install]\nkind = "tarball"\nbin = "{name}"\n')
+    out({"toml": toml, "id": name, "installed": name in ("zellij",), "file": link if link.startswith("/") else None,
+         "path": f"{HOME}/.config/penjing/apps/{name}.toml",
+         "notes": [f"Releases come from GitHub: {repo} (newest 0.43.1).", "The asset for this laptop: x86_64, musl.", "Fake engine: nothing is saved."]})
+
+
+def cmd_save_app(args):
+    toml = sys.stdin.read()
+    ident = next((l.split('"')[1] for l in toml.splitlines() if l.strip().startswith('id = "')), None)
+    if not ident:
+        print("penjing: The manifest has a mistake: missing field `id`", file=sys.stderr)
+        sys.exit(1)
+    if "--install-file" in args:
+        err(f"-> Installing {args[args.index('--install-file') + 1]} (fake: nothing installed)", delay=0.3)
+    print(f"Saved {ident} to {HOME}/.config/penjing/apps/{ident}.toml (fake: nothing saved)")
+
+
+def main():
+    a = sys.argv[1:]
+    cmd = a[0] if a else "help"
+    rest = a[1:]
+    if cmd in ("--version", "-V", "version"):
+        print("penjing 0.1.0 (fake)")
+    elif cmd == "check":
+        cmd_check()
+    elif cmd == "coverage":
+        if "--known" in rest:
+            name = rest[rest.index("--known") + 1]
+            ST["known"].append(name)
+            save_state(ST)
+            print(f"-> {name}: penjing will not name it again")
+        else:
+            cmd_coverage()
+    elif cmd == "add":
+        cmd_add(rest)
+    elif cmd == "save-app":
+        cmd_save_app(rest)
+    elif cmd == "history":
+        out({"history": [
+            {"time": "2026-11-18 01:20:04 +0100", "who": "window", "command": ["update", "-y", "--no-summary"], "result": "done",
+             "notes": ["flatpak: updated org.gnome.Platform//51", "uv: updated browser-use", "github-release: updated antigravity, t3code"]},
+            {"time": "2026-11-17 22:41:12 +0100", "who": "agent", "command": ["clean", "-y", "journal"], "result": "done", "notes": ["system-clean: cleaned journal"]},
+            {"time": "2026-11-17 21:03:55 +0100", "who": "cli", "command": ["repo", "add", "anydesk", "-y"], "result": "failed",
+             "error": "the password dialog was closed. Nothing changed."},
+        ]})
+    elif cmd == "repo" and rest[:1] == ["list"]:
+        cmd_repo_list()
+    elif cmd == "setup-source" and rest:
+        err(f"Installing {' '.join(SETUP.get(rest[0], []))} (the password dialog asks) ... (fake: nothing installed)", delay=0.6)
+        ST.setdefault("set_up", []).append(rest[0])
+        save_state(ST)
+        print(f"{rest[0]} is set up: penjing checks it from now on.")
+    elif cmd == "repo" and rest[:1] == ["add"] and len(rest) >= 2:
+        err("AnyDesk: official signed repository https://rpm.anydesk.com/fedora/$basearch/",
+            "Downloading the signing key: https://keys.anydesk.com/repos/RPM-GPG-KEY",
+            "Key fingerprint 06B5EA2FAE208E7CDA9761DCA2FB21D5A8772835 matches.",
+            "Checking the repository's signature: https://rpm.anydesk.com/fedora/x86_64/repodata/repomd.xml",
+            "Adding the repository (the password dialog asks) ... (fake: nothing added)",
+            "Installing anydesk from it ... (fake: nothing installed)", delay=0.4)
+        ST.setdefault("repos", []).append(rest[1])
+        save_state(ST)
+        print("AnyDesk 8.1.0 is installed from its official repository. It now updates with System packages.")
+    elif cmd == "scan":
+        cmd_scan()
+    elif cmd == "care":
+        cmd_care()
+    elif cmd == "checks":
+        cmd_checks()
+    elif cmd == "clean":
+        cmd_clean(rest)
+    elif cmd == "files":
+        cmd_files()
+    elif cmd == "appdata":
+        cmd_appdata(rest)
+    elif cmd == "plugins":
+        cmd_plugins()
+    elif cmd == "update":
+        cmd_update(rest)
+    elif cmd == "set" and len(rest) >= 2:
+        ST["set"][rest[0]] = rest[1]
+        save_state(ST)
+        print(f"-> {rest[0]} is now {rest[1]} (fake: nothing changed)")
+    elif cmd == "stop" and rest:
+        ST["stopped"].append(rest[0])
+        save_state(ST)
+        print(f"-> Stopped {rest[0].split(':', 1)[-1]} (fake: nothing stopped)")
+    elif cmd == "trash" and rest:
+        ST["trashed"].append(rest[0])
+        save_state(ST)
+        print(f"-> Moved {os.path.basename(rest[0])} to the Trash (fake: nothing moved)")
+    elif cmd in ("enable", "disable") and rest:
+        if cmd == "disable":
+            ST["disabled"].append(rest[0])
+        else:
+            ST["disabled"] = [d for d in ST["disabled"] if d != rest[0]]
+        save_state(ST)
+    elif cmd == "setup" and rest[:1] == ["save"]:
+        err("system: 1843 packages", "flatpak: 23 apps", "uv: 6 tools", "npm: 4 packages", "cargo: 5 tools", delay=0.3)
+        cfg = os.environ.get("XDG_CONFIG_HOME")
+        path = f"{HOME}/.config/penjing/setup.toml"
+        if cfg and os.path.abspath(cfg) != os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".config"):
+            os.makedirs(os.path.join(cfg, "penjing"), exist_ok=True)
+            path = os.path.join(cfg, "penjing", "setup.toml")
+            with open(path, "w") as fh:
+                fh.write("# fake snapshot\n")
+        print(f"Saved 1881 items to {path}")
+    else:
+        print(f"fake penjing: {' '.join(a)} is not faked", file=sys.stderr)
+        sys.exit(2)
+
+
+main()

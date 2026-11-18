@@ -1,0 +1,9 @@
+contract = 1
+id = "flatpak-leftovers"
+name = "Flatpak leftovers"
+kind = "care"
+exec = "flatpak_leftovers.py"
+order = 135
+# ~/.var/app/<ID> folders of Flatpak apps no longer installed (user and system). One item each, unticked, to the Trash.
+needs = ["python3", "flatpak", "gio", "du"]
+subcommands = ["clean --dry-run", "clean"]

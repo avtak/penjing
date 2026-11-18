@@ -1,0 +1,12 @@
+contract = 1
+id = "npm"
+name = "npm global packages"
+kind = "packages"
+exec = "npm.py"
+order = 42
+needs = ["npm", "python3"]
+subcommands = ["list", "check", "update", "snapshot", "restore"]
+
+[source]
+from = "the npm registry"
+setup = { dnf = ["nodejs-npm"], apt = ["npm"], zypper = ["npm-default"] }

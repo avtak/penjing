@@ -1,0 +1,9 @@
+contract = 1
+id = "app-data"
+name = "Big app data"
+kind = "care"
+exec = "app_data.py"
+order = 150
+# Hidden folders in home, per app. Read-only but for caches, which go to the Trash, never deleted.
+needs = ["python3", "du", "gio"]
+subcommands = ["sizes", "clear"]

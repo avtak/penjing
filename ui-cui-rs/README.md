@@ -1,0 +1,173 @@
+# penjing-cui: Penjing's window in CUI, from Rust
+
+Penjing's window: a sidebar of sections and a glass look, a Rust crate that drives [CUI](https://github.com/yappologistic/CUI),
+the immediate-mode C library. CUI is vendored and compiled by `build.rs`; Rust calls it through bindgen bindings
+and a small safe wrapper. It is only a face: every action is `penjing <command>`
+(`PENJING_BIN` overrides the binary), run on a worker thread, and every answer is the engine's JSON, read with serde.
+
+| Section | What it shows | Engine |
+|---|---|---|
+| Updates | one card per source with updates, Update per row; Update all and Check again; the sources that are up to date; Not updated by anything (Find sources, Add, Updated by hand); the + button adds an app | `check --json`, `coverage --json`, `scan --json`, `update ...`, `coverage --known NAME` |
+| Cleanup | checklist, Clean selected; `default:false` and `permanent` start unticked; the Trash asks first; `info` rows have no checkbox and are not counted | `clean --dry-run --json`, `clean -y ID...` |
+| Storage | free space; one Look for big and duplicate files and big app data; Trash, Show in folder; Clear for caches, asks first | `files --json`, `appdata --json`, `trash PATH -y`, `appdata clear ID -y` |
+| Memory | memory in use; apps with a bar and Stop, asks first | `care --json` (memory), `stop ID -y` |
+| Startup | a switch per app or job | `care --json` (startup), `set ID on/off` |
+| Battery | power mode, charge limit with Apply; hidden without a battery | `care --json` (power, battery), `set ...` |
+| Health | read-only checks with a mark each: failed services, disk wear, battery health, start-up, filesystem errors | `checks --json` (health) |
+| Backup | Save snapshot, when and where it was last saved; What else is backed up (backup tools, repositories with no remote or unpushed commits, big ignored data), where "ok" is a plain tick, never a green one; the restore commands to copy | `setup save`, `checks --json` (backup-check) |
+| Add an app | a link or a downloaded .rpm/.AppImage, the drafted manifest to read and edit, Save; for a vendor with an official signed repository (repos/vendors.toml), the vendor, repository, signing key and fingerprint, and Add repository and install | `add LINK --json`, then `save-app` (manifest on stdin) and `update -p github-release -y --no-summary ID`, or `save-app --install-file FILE` as a job; a `repo` draft: `repo add ID -y` as a job, whose success toast says it now updates with System packages |
+
+The gear (Ctrl+,) opens Preferences: style (light, dark, system; kept in `~/.config/penjing/window.ini`), the password switch (`set password ...`), sources on and off (`enable`/`disable`) and About. The Log
+button (Ctrl+L) shows what the engine prints, live; a running job opens it and shows in the sidebar. Ctrl+R checks
+again. Show in folder runs `xdg-open` on the folder (no shell; the path is one argument). On start the window
+follows the desktop's light or dark: the freedesktop portal's `color-scheme`, else GNOME's gsettings.
+`penjing-cui LINK-or-FILE` opens Add an app with it. Closing the window while a job runs
+(an update, a cleanup) does not cut the engine off: the window goes, the process waits for the job to finish and
+prints its output on stderr. A job counts as finished when the engine exits, even if a helper it started keeps
+the pipes open (2 s grace for the last lines).
+
+Every id, path and value a button passes comes from the row it is drawn on, and confirmations keep the ids they
+were opened with, so a list that reloads underneath cannot change what a button does. An argument from the engine's
+JSON that starts with `-` (the engine would read it as an option) is refused, not passed.
+
+## Persian
+
+CUI's Arabic-script shaping and bidi (`CUI_TEXT_SHAPING`) is on (Cargo feature `text-shaping`, default); it builds
+with no warnings under `-Wall -Wextra` and adds about 53 KB. The embedded fonts have no Persian letters, so at start
+the window looks in the system's fonts for Vazirmatn, otherwise Noto Sans Arabic, and adds it as a fallback to the
+body, medium and display fonts (`look::find_persian_font`). No font is bundled. `screenshots/startup-*.png` and
+`storage-*.png` show Persian names from the fake engine. What CUI does not do yet: RTL editing and input methods in
+text fields (typing Persian into the Add dialog), and right-aligning an RTL line inside a left-to-right layout.
+
+## Build
+
+```sh
+cd ui-cui-rs
+cargo build --release      # target/release/penjing-cui
+cargo test                 # the wrapper, the models, the helpers
+cargo clippy --all-targets
+```
+
+Needs a Rust toolchain, a C compiler and the X11 headers (`libX11-devel` / `libx11-dev`). No CMake, no clang: the
+bindings are committed.
+
+### CUI, vendored
+
+`third_party/cui/` is a pinned, unchanged copy of CUI at `a8f71c0` (v1.4.0-77-ga8f71c0), with its license and the
+licenses of its embedded fonts; `third_party/cui/VENDORED.md` says what was copied and how to update it. `build.rs`
+compiles the same sources as CUI's CMakeLists.txt for the X11 backend (`-ffunction-sections`, no unwind tables in
+release, `-O3` whatever the Rust opt-level) and links X11, dl, m and pthread. The Win32 and Cocoa backends are
+vendored too but not wired up in `build.rs` yet.
+
+### Bindings
+
+`src/cui/bindings.rs` is generated by bindgen from `src/cui/wrapper.h` (CUI's `cui.h`, `cui_app.h`, `cui_icons.h`).
+They are generated in a container that has clang and Rust (no clang needed on the build machine):
+
+```sh
+ui-cui-rs/tools/bindgen.sh          # podman; DOCKER=docker for docker, BINDGEN_IMAGE=... for another image
+```
+
+It runs `docker.io/library/rust:slim` (Debian; it installs `clang libclang-dev` and `bindgen-cli 0.72.1` inside,
+nothing on the machine), mounts the crate, and writes `src/cui/bindings.rs`:
+
+```sh
+bindgen src/cui/wrapper.h --rust-target 1.82 --allowlist-function 'cui_.*' --allowlist-type 'cui_.*' \
+    --allowlist-var 'CUI_.*' --no-prepend-enum-name --default-enum-style consts --with-derive-default \
+    --no-derive-debug -o src/cui/bindings.rs -- -I third_party/cui/include -std=c99
+```
+
+Regenerate after updating `third_party/cui`, then build and run `cargo test` (bindgen's layout assertions are
+compile-time checks).
+
+### The wrapper (`src/cui/`)
+
+CUI's friendly API is C99 macros: 229 function-like ones, named arguments (`cui_button(ui, "Save", .variant = ...)`)
+and blocks (`cui_column(ui, .gap = 8) { ... }`), which bindgen does not translate. The wrapper calls what is behind
+each one, the `_ex` function with its options struct or the `_begin`/`_end` pair, and gives Rust in their place:
+
+```rust
+ui.column(L::new().w(FILL).gap(8.0), |ui| {
+    ui.text("Updates", T::new().font(Font::DISPLAY).size(28.0));
+    if ui.button("Update all", B::new().variant(Variant::Primary).icon(icon::DOWNLOAD)) { /* ... */ }
+});
+```
+
+- All `unsafe` is in `src/cui/` (`mod.rs`, and `os.rs` for `localtime_r` and `statvfs`), each block with a SAFETY note.
+- A `Ui` exists only inside the frame callback, so the context pointer is live whenever it is used.
+- Strings become `CString`s kept in a per-frame arena until the next frame starts, so a pointer CUI holds for the
+  rest of the frame (layout, tooltips) stays valid; interior NUL bytes are dropped.
+- C enums are Rust enums; indexes (segmented controls, the theme switcher) are clamped before CUI sees them; the
+  slider's printf format is checked to be one float conversion; text buffers (`TextBuf`) and the log storage
+  (`LogBuffer`) are owned and boxed on the Rust side and always NUL terminated.
+- Blocks are closures; with `panic = "abort"` a panic cannot unwind through C or leave a block half open.
+
+## Run
+
+```sh
+ui-cui-rs/target/release/penjing-cui                                        # the real engine, as on the PATH
+PENJING_BIN=ui-cui-rs/fake/penjing ui-cui-rs/target/release/penjing-cui     # the fake engine: nothing changes
+```
+
+`fake/penjing` (from the prototype, plus `add` (an anydesk.com link gives a repository draft), `save-app` and `repo add`, and a few Persian names) answers every command with
+canned JSON in the real shapes and only prints what an action would do. With `PENJING_FAKE_STATE=/some/file.json`
+it remembers actions. Use a throwaway `XDG_CONFIG_HOME` if you try Save snapshot or the style.
+
+For screenshots and tests: `PENJING_CUI_PAGE=updates|cleanup|storage|memory|startup|battery|health|backup`,
+`PENJING_CUI_PREFS=general|sources|about`, `PENJING_CUI_LOOK=1`, `PENJING_CUI_LOG=1`, `PENJING_CUI_ADD=LINK`,
+`PENJING_CUI_DISK=/`, `PENJING_CUI_FRAMES=1` (frame times on stderr), and CUI's own `CUI_THEME=light|dark`, `CUI_SCALE`, `CUI_RENDERER=software`.
+
+## Screenshots
+
+`tools/shots.sh` starts its own `Xvfb :99`, runs the window with the fake engine, a throwaway home, no session bus
+and a stub `xdg-open`, and saves every section in light and dark, Preferences, the log, Add an app, and three clicked
+flows (Update all with the live log, the Stop question, the empty-the-Trash question) into `screenshots/`.
+
+## Measurements
+
+17.11.2026, a Fedora 45 laptop, Xvfb 1120x760, fake engine, three to six runs each; the C prototype's build measured the
+same way, at the same time.
+
+| | Rust (this crate) | C prototype |
+|---|---|---|
+| Binary, stripped | 1.26 MB (1,259,296 bytes) | 0.64 MB (636,840 bytes) |
+| Libraries (`ldd`, with vdso and ld.so) | 8: X11, xcb, Xau, m, gcc_s, c | 8: X11, Xext, xcb, Xau, m, c |
+| Window mapped after start | 66 ms (renderer auto), 40 ms (software) | 87 to 115 ms (auto), 55 ms (software) |
+| First frame drawn and saved (`CUI_SCREENSHOT_FRAMES=1`) | 150 ms | 152 ms |
+| Memory after 25 s, renderer auto (llvmpipe probed) | 76 MB resident, 40 MB private | 75 MB resident, 39 MB private |
+| Memory after 25 s, software renderer | 13.5 MB resident, 9.5 MB private | 12.5 MB resident, 8.5 MB private |
+| CPU while idle (30 s after 25 s) | 0 to 1 tick (≤ 0.03%) | 0 to 1 tick |
+
+Where the binary's size goes (unstripped symbols): CUI about 437 KB; std's backtrace printer about 169 KB (stable
+Rust keeps it even with `panic = "abort"`); serde and the models about 105 KB; the app about 129 KB; the rest of std
+about 170 KB. Text shaping is 53 KB of it. `opt-level = "z"` saves only 8 KB more than `"s"`.
+
+## Parity with the GTK window
+
+Reached 17.11.2026; the GTK window was then removed (18.11.2026):
+
+- One window per user and engine: a second `penjing-cui` (Files' "Open With", a link) hands its argument to the
+  first window over a socket in `$XDG_RUNTIME_DIR` (0600, peer uid checked), which raises itself (EWMH
+  `_NET_ACTIVE_WINDOW`) and opens Add an app. the root `install.sh` writes the launcher with the .rpm, .deb and
+  .AppImage types.
+- Care settings in general: a care plugin the window has no page for shows in Preferences > General, drawn by
+  shape (switch, choice, number with Apply), as the GTK window draws it.
+- Show in folder selects the file (`org.freedesktop.FileManager1.ShowItems`), else opens the folder.
+- Choosing a file does not block the window: the desktop portal's chooser (the one the user set), else zenity,
+  else kdialog, on a thread, starting in Downloads.
+- Reads time out (60 s to 10 min by command): the engine and its plugins, in their own process group, get
+  SIGTERM. Jobs that change the system never do: stopping a package manager halfway can break it.
+
+Still open, CUI's own gaps for its author: screen readers, Persian input and RTL editing, native Wayland (it runs
+through XWayland), following the light/dark setting live (it follows it at start, and when System is picked).
+Windows and macOS: CUI has the backends; `build.rs` and the few Linux calls (`xdg-open`, `/proc/meminfo`,
+`statvfs`, the socket, X11) need their counterparts.
+
+## Files
+
+- `src/desktop.rs`: one window, the file chooser, show in folder. The launcher: the root `install.sh`.
+- `src/main.rs`: state, polling the engine, the sidebar, Preferences, confirmations, the log, the frame.
+- `src/pages.rs`: the sections. `src/add.rs`: Add an app. `src/look.rs`: the glass, style, system dark,
+  Persian font. `src/model.rs`: the engine's JSON. `src/engine.rs`: running the engine. `src/util.rs`: helpers.
+- `src/cui/`: the wrapper, `bindings.rs` (generated) and `wrapper.h`.
+- `assets/bonsai-144.rgba`: the icon as 144x144 RGBA, from the prototype's `bonsai.h`.

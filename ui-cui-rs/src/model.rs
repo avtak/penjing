@@ -1,0 +1,800 @@
+//! The engine's JSON answers (see PLUGINS.md and `src/main.rs` in the engine), read with serde. Every field is
+//! optional and lenient: a string where a number was expected, or a null, gives the default instead of failing
+//! the whole answer, so a plugin with an odd field never blanks a page. The engine is a binary crate, so its own
+//! types cannot be imported; these follow the shapes it prints.
+
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
+
+/// A string from a string, a number or a bool; "" from null or anything else.
+fn s<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::String(s) => s,
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        _ => String::new(),
+    })
+}
+
+/// Like `s`, but None for null, a missing field or "".
+fn os<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(Some(s(d)?).filter(|x| !x.is_empty()))
+}
+
+/// A number from a number or a numeric string; 0 otherwise.
+fn n<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    Ok(on(d)?.unwrap_or(0.0))
+}
+
+fn on<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::Number(n) => n.as_f64().filter(|f| f.is_finite()),
+        Value::String(s) => s.trim().parse().ok().filter(|f: &f64| f.is_finite()),
+        _ => None,
+    })
+}
+
+/// true only for JSON true.
+fn b<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(matches!(Value::deserialize(d)?, Value::Bool(true)))
+}
+
+/// true for anything but false or null: for flags that protect (an information-only row).
+fn not_false<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(!matches!(Value::deserialize(d)?, Value::Bool(false) | Value::Null))
+}
+
+fn ob<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::Bool(b) => Some(b),
+        _ => None,
+    })
+}
+
+/// A list of strings, skipping what is not one.
+fn vs<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::Array(a) => a.into_iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+        _ => vec![],
+    })
+}
+
+/// A list of T, skipping entries that do not read as one (and treating anything but an array as empty).
+fn v<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::Array(a) => a.into_iter().filter_map(|x| serde_json::from_value(x).ok()).collect(),
+        _ => vec![],
+    })
+}
+
+/// An object of type T, or T's default when it is null or does not read as one.
+fn obj<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(d: D) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(d)?).unwrap_or_default())
+}
+
+/// Like `obj`, but None for null or what does not read as a T.
+fn oobj<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<Option<T>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::Null => None,
+        x => serde_json::from_value(x).ok(),
+    })
+}
+
+/// An error field: None for null or a missing field, its text otherwise.
+fn err<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::Null => None,
+        Value::String(s) => Some(s),
+        other => Some(other.to_string()),
+    })
+}
+
+// ---- check, coverage, scan ------------------------------------------------------------------------------------
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Check {
+    #[serde(deserialize_with = "v")]
+    pub plugins: Vec<CheckPlugin>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct CheckPlugin {
+    #[serde(deserialize_with = "s")]
+    pub plugin: String,
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "b")]
+    pub manual: bool,
+    #[serde(deserialize_with = "err")]
+    pub error: Option<String>,
+    #[serde(deserialize_with = "obj")]
+    pub result: CheckResult,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct CheckResult {
+    #[serde(deserialize_with = "v")]
+    pub updates: Vec<Update>,
+    /// Updates that cannot be installed yet, and why (dnf: a dependency no repository has yet).
+    #[serde(deserialize_with = "v")]
+    pub held: Vec<Held>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Held {
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "os")]
+    pub installed: Option<String>,
+    #[serde(deserialize_with = "os")]
+    pub available: Option<String>,
+    #[serde(deserialize_with = "s")]
+    pub reason: String,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Update {
+    #[serde(deserialize_with = "s")]
+    pub id: String,
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "os")]
+    pub installed: Option<String>,
+    #[serde(deserialize_with = "os")]
+    pub available: Option<String>,
+    #[serde(deserialize_with = "b")]
+    pub unsure: bool,
+    /// Its page in the software centre (an AppStream ID) and its homepage, for "More info".
+    #[serde(deserialize_with = "os")]
+    pub appstream: Option<String>,
+    #[serde(deserialize_with = "os")]
+    pub homepage: Option<String>,
+}
+
+impl CheckPlugin {
+    pub fn title(&self) -> &str {
+        if self.name.is_empty() { &self.plugin } else { &self.name }
+    }
+}
+
+impl Check {
+    /// Updates waiting (not counting sources with their own button, nor unsure ones), and whether a source
+    /// failed.
+    pub fn pending(&self) -> (usize, bool) {
+        let failed = self.plugins.iter().any(|p| p.error.is_some());
+        let n = self.plugins.iter().filter(|p| !p.manual).flat_map(|p| &p.result.updates).filter(|u| !u.unsure).count();
+        (n, failed)
+    }
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Coverage {
+    #[serde(deserialize_with = "v")]
+    pub uncovered: Vec<Uncovered>,
+    #[serde(deserialize_with = "v")]
+    pub stale_python: Vec<Stale>,
+    #[serde(deserialize_with = "os")]
+    pub system_python: Option<String>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Uncovered {
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "s")]
+    pub why: String,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Stale {
+    #[serde(deserialize_with = "s")]
+    pub path: String,
+    #[serde(deserialize_with = "s")]
+    pub why: String,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Scan {
+    #[serde(deserialize_with = "v")]
+    pub items: Vec<ScanItem>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct ScanItem {
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "os")]
+    pub link: Option<String>,
+    #[serde(deserialize_with = "s")]
+    pub repo: String,
+    #[serde(deserialize_with = "s")]
+    pub confidence: String,
+    #[serde(deserialize_with = "s")]
+    pub note: String,
+}
+
+// ---- care, clean --------------------------------------------------------------------------------------------
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Care {
+    #[serde(deserialize_with = "v")]
+    pub plugins: Vec<CarePlugin>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct CarePlugin {
+    #[serde(deserialize_with = "s")]
+    pub plugin: String,
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "err")]
+    pub error: Option<String>,
+    #[serde(deserialize_with = "oobj")]
+    pub result: Option<CareResult>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct CareResult {
+    #[serde(deserialize_with = "v")]
+    pub settings: Vec<Setting>,
+    #[serde(deserialize_with = "v")]
+    pub items: Vec<MemItem>,
+    #[serde(deserialize_with = "os")]
+    pub group: Option<String>,
+    #[serde(deserialize_with = "os")]
+    pub description: Option<String>,
+    #[serde(deserialize_with = "os")]
+    pub note: Option<String>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Setting {
+    #[serde(deserialize_with = "s")]
+    pub id: String,
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "s")]
+    pub note: String,
+    #[serde(deserialize_with = "vs")]
+    pub options: Vec<String>,
+    pub value: Value,
+    #[serde(deserialize_with = "on")]
+    pub min: Option<f64>,
+    #[serde(deserialize_with = "on")]
+    pub max: Option<f64>,
+    #[serde(deserialize_with = "on")]
+    pub step: Option<f64>,
+    #[serde(deserialize_with = "s")]
+    pub unit: String,
+}
+
+impl Setting {
+    pub fn value_str(&self) -> String {
+        match &self.value {
+            Value::String(s) => s.clone(),
+            Value::Null => String::new(),
+            v => v.to_string(),
+        }
+    }
+    pub fn value_bool(&self) -> bool {
+        match &self.value {
+            Value::Bool(b) => *b,
+            Value::String(s) => s == "on" || s == "true",
+            _ => false,
+        }
+    }
+    pub fn value_num(&self) -> Option<f64> {
+        match &self.value {
+            Value::Number(n) => n.as_f64(),
+            Value::String(s) => s.trim().parse().ok(),
+            _ => None,
+        }
+        .filter(|f: &f64| f.is_finite())
+    }
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct MemItem {
+    #[serde(deserialize_with = "s")]
+    pub id: String,
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "n")]
+    pub bytes: f64,
+    #[serde(deserialize_with = "s")]
+    pub detail: String,
+    #[serde(deserialize_with = "b")]
+    pub stop: bool,
+}
+
+impl Care {
+    pub fn plugin(&self, id: &str) -> Option<&CarePlugin> {
+        self.plugins.iter().find(|p| p.plugin == id)
+    }
+    pub fn result(&self, id: &str) -> Option<&CareResult> {
+        self.plugin(id).and_then(|p| p.result.as_ref())
+    }
+    pub fn setting(&self, plugin: &str, id: &str) -> Option<&Setting> {
+        self.result(plugin)?.settings.iter().find(|s| s.id == id)
+    }
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Clean {
+    #[serde(deserialize_with = "v")]
+    pub items: Vec<CleanItem>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct CleanItem {
+    #[serde(deserialize_with = "s")]
+    pub id: String,
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "on")]
+    pub bytes: Option<f64>,
+    #[serde(deserialize_with = "s")]
+    pub detail: String,
+    #[serde(deserialize_with = "b")]
+    pub root: bool,
+    #[serde(deserialize_with = "b")]
+    pub permanent: bool,
+    #[serde(deserialize_with = "ob")]
+    pub default: Option<bool>,
+    /// Shown for information only: no checkbox, never cleaned. Fails closed: any `info` not false or null.
+    #[serde(deserialize_with = "not_false")]
+    pub info: bool,
+}
+
+impl CleanItem {
+    /// Ticked at first: not when it is for good, nor when the plugin says `default: false`, nor information.
+    pub fn ticked_at_first(&self) -> bool {
+        !self.permanent && !self.info && self.default != Some(false)
+    }
+}
+
+impl Clean {
+    /// What can go: the items that are not information only.
+    pub fn bytes(&self) -> f64 {
+        self.items.iter().filter(|i| !i.info).filter_map(|i| i.bytes).sum()
+    }
+}
+
+// ---- checks (health, backup) --------------------------------------------------------------------------------
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Checks {
+    #[serde(deserialize_with = "v")]
+    pub plugins: Vec<ChecksPlugin>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct ChecksPlugin {
+    #[serde(deserialize_with = "s")]
+    pub plugin: String,
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "err")]
+    pub error: Option<String>,
+    #[serde(deserialize_with = "oobj")]
+    pub result: Option<ChecksResult>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct ChecksResult {
+    #[serde(deserialize_with = "os")]
+    pub group: Option<String>,
+    #[serde(deserialize_with = "os")]
+    pub description: Option<String>,
+    #[serde(deserialize_with = "v")]
+    pub checks: Vec<CheckRow>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct CheckRow {
+    #[serde(deserialize_with = "s")]
+    pub id: String,
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    /// ok, warn, bad or unknown; anything else is read as unknown.
+    #[serde(deserialize_with = "s")]
+    pub state: String,
+    #[serde(deserialize_with = "s")]
+    pub detail: String,
+}
+
+impl Checks {
+    pub fn plugin(&self, id: &str) -> Option<&ChecksPlugin> {
+        self.plugins.iter().find(|p| p.plugin == id)
+    }
+    pub fn result(&self, id: &str) -> Option<&ChecksResult> {
+        self.plugin(id).and_then(|p| p.result.as_ref())
+    }
+}
+
+impl CheckRow {
+    /// `ok`, `warn`, `bad`; anything else (`unknown`, a word this window does not know) is `unknown`.
+    pub fn level(&self) -> &str {
+        match self.state.as_str() {
+            s @ ("ok" | "warn" | "bad") => s,
+            _ => "unknown",
+        }
+    }
+}
+
+// ---- files, appdata -----------------------------------------------------------------------------------------
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Files {
+    #[serde(deserialize_with = "os")]
+    pub root: Option<String>,
+    #[serde(deserialize_with = "n")]
+    pub files: f64,
+    #[serde(deserialize_with = "n")]
+    pub seconds: f64,
+    #[serde(deserialize_with = "v")]
+    pub big: Vec<FileEntry>,
+    #[serde(deserialize_with = "v")]
+    pub dups: Vec<Dup>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct FileEntry {
+    #[serde(deserialize_with = "s")]
+    pub path: String,
+    #[serde(deserialize_with = "n")]
+    pub bytes: f64,
+    #[serde(deserialize_with = "n")]
+    pub modified: f64,
+    #[serde(deserialize_with = "os")]
+    pub project: Option<String>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Dup {
+    #[serde(deserialize_with = "n")]
+    pub bytes: f64,
+    #[serde(deserialize_with = "v")]
+    pub paths: Vec<FileEntry>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct AppData {
+    #[serde(deserialize_with = "os")]
+    pub root: Option<String>,
+    #[serde(deserialize_with = "n")]
+    pub seconds: f64,
+    #[serde(deserialize_with = "n")]
+    pub folders: f64,
+    #[serde(deserialize_with = "n")]
+    pub total: f64,
+    #[serde(deserialize_with = "v")]
+    pub apps: Vec<AppEntry>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct AppEntry {
+    #[serde(deserialize_with = "s")]
+    pub id: String,
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "n")]
+    pub bytes: f64,
+    #[serde(deserialize_with = "n")]
+    pub clearable: f64,
+    #[serde(deserialize_with = "v")]
+    pub folders: Vec<Folder>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Folder {
+    #[serde(deserialize_with = "s")]
+    pub id: String,
+    #[serde(deserialize_with = "s")]
+    pub path: String,
+    #[serde(deserialize_with = "n")]
+    pub bytes: f64,
+    #[serde(deserialize_with = "s")]
+    pub kind: String,
+    #[serde(deserialize_with = "b")]
+    pub clear: bool,
+    #[serde(deserialize_with = "s")]
+    pub hint: String,
+}
+
+// ---- plugins, add -------------------------------------------------------------------------------------------
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Plugins {
+    #[serde(deserialize_with = "v")]
+    pub plugins: Vec<PluginRow>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct PluginRow {
+    #[serde(deserialize_with = "s")]
+    pub id: String,
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "s")]
+    pub kind: String,
+    #[serde(deserialize_with = "s")]
+    pub state: String,
+    #[serde(deserialize_with = "s")]
+    pub why: String,
+    /// Sources only: the tool and its version, where updates come from, and what Set up installs.
+    #[serde(deserialize_with = "os")]
+    pub tool: Option<String>,
+    #[serde(deserialize_with = "os")]
+    pub version: Option<String>,
+    #[serde(deserialize_with = "os")]
+    pub from: Option<String>,
+    #[serde(deserialize_with = "vs")]
+    pub setup: Vec<String>,
+    #[serde(deserialize_with = "os")]
+    pub setup_note: Option<String>,
+}
+
+/// `penjing history N --json`: the changes penjing made, newest first.
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct History {
+    #[serde(deserialize_with = "v")]
+    pub history: Vec<HistoryRow>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct HistoryRow {
+    #[serde(deserialize_with = "s")]
+    pub time: String,
+    #[serde(deserialize_with = "s")]
+    pub who: String,
+    #[serde(deserialize_with = "vs")]
+    pub command: Vec<String>,
+    #[serde(deserialize_with = "s")]
+    pub result: String,
+    #[serde(deserialize_with = "vs")]
+    pub notes: Vec<String>,
+    #[serde(deserialize_with = "os")]
+    pub error: Option<String>,
+}
+
+/// `penjing repo list --json`: the vendors with an official signed repository, and which are set up here.
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Repos {
+    #[serde(deserialize_with = "v")]
+    pub vendors: Vec<Vendor>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Vendor {
+    #[serde(deserialize_with = "s")]
+    pub id: String,
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "s")]
+    pub package: String,
+    #[serde(deserialize_with = "b")]
+    pub added: bool,
+    /// A repository file for it that penjing did not write (the distribution's, or the vendor's own).
+    #[serde(deserialize_with = "os")]
+    pub existing: Option<String>,
+    #[serde(deserialize_with = "s")]
+    pub file: String,
+    #[serde(deserialize_with = "b")]
+    pub installed: bool,
+    #[serde(deserialize_with = "os")]
+    pub version: Option<String>,
+}
+
+/// `penjing add LINK --json`: a drafted manifest, or an error.
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Added {
+    #[serde(deserialize_with = "err")]
+    pub error: Option<String>,
+    #[serde(deserialize_with = "s")]
+    pub toml: String,
+    #[serde(deserialize_with = "s")]
+    pub id: String,
+    #[serde(deserialize_with = "vs")]
+    pub notes: Vec<String>,
+    #[serde(deserialize_with = "b")]
+    pub installed: bool,
+    #[serde(deserialize_with = "os")]
+    pub file: Option<String>,
+    /// A vendor's official signed repository, in place of a manifest (`toml` is then empty).
+    pub repo: Option<RepoDraft>,
+}
+
+/// `penjing add LINK --json` for a vendor in repos/vendors.toml: its repository on this system.
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct RepoDraft {
+    #[serde(deserialize_with = "s")]
+    pub id: String,
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "s")]
+    pub package: String,
+    #[serde(deserialize_with = "s")]
+    pub url: String,
+    #[serde(deserialize_with = "s")]
+    pub suite: String,
+    #[serde(deserialize_with = "s")]
+    pub components: String,
+    #[serde(deserialize_with = "s")]
+    pub key_url: String,
+    #[serde(deserialize_with = "vs")]
+    pub fingerprints: Vec<String>,
+    #[serde(deserialize_with = "s")]
+    pub file: String,
+    #[serde(deserialize_with = "b")]
+    pub added: bool,
+    #[serde(deserialize_with = "b")]
+    pub installed: bool,
+    #[serde(deserialize_with = "os")]
+    pub version: Option<String>,
+    #[serde(deserialize_with = "os")]
+    pub existing: Option<String>,
+    /// Why penjing will not install through it (a vendor file with signature checks off); no button then.
+    #[serde(deserialize_with = "os")]
+    pub blocked: Option<String>,
+}
+
+/// A key fingerprint as gpg prints it: groups of four, two halves ("06B5 EA2F ... A877 2835").
+pub fn fingerprint_groups(f: &str) -> String {
+    let g: Vec<String> = f.as_bytes().chunks(4).map(|c| String::from_utf8_lossy(c).into_owned()).collect();
+    if g.len() == 10 { format!("{}  {}", g[..5].join(" "), g[5..].join(" ")) } else { g.join(" ") }
+}
+
+/// The `id` of a manifest, as the user may have edited it: the top-level `id = "..."` (or `'...'`), before the
+/// first table. None when there is none, or when it is not a plain id.
+pub fn manifest_id(toml: &str) -> Option<String> {
+    for line in toml.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            break; // tables start: no top-level id
+        }
+        let Some((k, v)) = l.split_once('=') else { continue };
+        if k.trim() != "id" {
+            continue;
+        }
+        let v = v.trim();
+        let q = v.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+        let inner = v[1..].split(q).next()?;
+        let plain = !inner.is_empty() && inner.chars().all(|c| c.is_ascii_alphanumeric() || "._-+".contains(c));
+        return plain.then(|| inner.to_string());
+    }
+    None
+}
+
+/// Parses an answer. Some(..) when stdout is a JSON object of the expected shape.
+pub fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {
+    match serde_json::from_slice::<Value>(bytes) {
+        Ok(v @ Value::Object(_)) => serde_json::from_value(v).ok(),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repo_draft() {
+        let j = r#"{"id":"anydesk","installed":false,"notes":["a"],"repo":{"id":"anydesk","name":"AnyDesk","package":"anydesk",
+            "url":"https://rpm.anydesk.com/fedora/$basearch/","suite":"","components":"","key_url":"https://keys.anydesk.com/repos/RPM-GPG-KEY",
+            "fingerprints":["06B5EA2FAE208E7CDA9761DCA2FB21D5A8772835"],"file":"/etc/yum.repos.d/penjing-anydesk.repo",
+            "added":false,"installed":true,"version":"8.1.0","existing":null}}"#;
+        let a: Added = parse(j.as_bytes()).unwrap();
+        assert!(a.toml.is_empty() && a.error.is_none());
+        let r = a.repo.unwrap();
+        assert_eq!((r.id.as_str(), r.version.as_deref(), r.existing), ("anydesk", Some("8.1.0"), None));
+        assert_eq!(fingerprint_groups(&r.fingerprints[0]), "06B5 EA2F AE20 8E7C DA97  61DC A2FB 21D5 A877 2835");
+        // A manifest draft has no repo.
+        let m: Added = parse(br#"{"toml":"id = \"x\"","id":"x","notes":[]}"#).unwrap();
+        assert!(m.repo.is_none());
+    }
+
+    #[test]
+    fn lenient_fields() {
+        let c: Clean = parse(br#"{"items":[{"id":"uv","bytes":null,"default":false},{"id":"t","bytes":"12","permanent":true},{"oops":1},7]}"#).unwrap();
+        assert_eq!(c.items.len(), 3); // the number 7 is not an item; {"oops":1} is an item with defaults
+        assert_eq!(c.items[0].bytes, None);
+        assert!(!c.items[0].ticked_at_first());
+        assert_eq!(c.items[1].bytes, Some(12.0));
+        assert!(!c.items[1].ticked_at_first());
+        assert!(c.items[2].ticked_at_first());
+    }
+
+    #[test]
+    fn check_counts_and_errors() {
+        let c: Check = parse(br#"{"plugins":[
+            {"plugin":"system","name":"System","result":{"updates":[{"id":"a"},{"id":"b","unsure":true}]}},
+            {"plugin":"fwupd","manual":true,"result":{"updates":[{"id":"fw"}]}},
+            {"plugin":"npm","error":"npm not found","result":null}]}"#)
+        .unwrap();
+        assert_eq!(c.pending(), (1, true));
+        assert_eq!(c.plugins[2].error.as_deref(), Some("npm not found"));
+        assert_eq!(c.plugins[1].title(), "fwupd");
+    }
+
+    #[test]
+    fn care_settings() {
+        let c: Care = parse(br#"{"plugins":[{"plugin":"battery","result":{"settings":[{"id":"charge-limit","value":80,"min":20,"max":100,"step":5}]}},
+            {"plugin":"startup","result":{"settings":[{"id":"x","value":true},{"id":"y","value":"off"}]}},{"plugin":"memory","error":{"code":1}}]}"#)
+        .unwrap();
+        assert_eq!(c.setting("battery", "charge-limit").and_then(Setting::value_num), Some(80.0));
+        let st = &c.result("startup").unwrap().settings;
+        assert!(st[0].value_bool() && !st[1].value_bool());
+        assert!(c.result("memory").is_none());
+        assert_eq!(c.plugin("memory").unwrap().error.as_deref(), Some(r#"{"code":1}"#));
+    }
+
+    #[test]
+    fn info_items_and_checks() {
+        let c: Clean = parse(br#"{"items":[{"id":"vm","bytes":100,"info":true},{"id":"a","bytes":5},{"id":"b","info":"yes"}]}"#).unwrap();
+        assert!(!c.items[0].ticked_at_first() && c.items[1].ticked_at_first() && c.items[2].info); // "yes" protects too
+        assert_eq!(c.bytes(), 5.0); // information is not counted as what can go
+        let k: Checks = parse(br#"{"plugins":[{"plugin":"health","result":{"group":"Health","checks":[
+            {"id":"boot","name":"Start-up","state":"ok","detail":"20 s"},{"id":"x","state":"odd"},{"id":"y","state":"bad"}]}},
+            {"plugin":"backup-check","error":"exit 1"}]}"#)
+        .unwrap();
+        let h = k.result("health").unwrap();
+        assert_eq!(h.checks.iter().map(CheckRow::level).collect::<Vec<_>>(), ["ok", "unknown", "bad"]);
+        assert!(k.result("backup-check").is_none() && k.plugin("backup-check").unwrap().error.is_some());
+    }
+
+    #[test]
+    fn not_an_object() {
+        assert!(parse::<Check>(b"[1,2]").is_none());
+        assert!(parse::<Check>(b"").is_none());
+        assert!(parse::<Check>(b"penjing: error").is_none());
+    }
+
+    #[test]
+    fn added_and_manifest_id() {
+        let a: Added = parse(br#"{"toml":"id = \"zellij\"\nname = \"x\"","notes":["a",1],"installed":false,"file":null,"error":null}"#).unwrap();
+        assert!(a.error.is_none() && a.file.is_none());
+        assert_eq!(a.notes, vec!["a"]);
+        assert_eq!(manifest_id(&a.toml).as_deref(), Some("zellij"));
+        assert_eq!(manifest_id("name = 1"), None);
+        assert_eq!(manifest_id("id='zellij'\n").as_deref(), Some("zellij"));
+        assert_eq!(manifest_id("id=\"x\" # comment").as_deref(), Some("x"));
+        assert_eq!(manifest_id("[source]\nid = \"nested\""), None);
+        assert_eq!(manifest_id("id = \"a b\""), None);
+    }
+}

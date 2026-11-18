@@ -1,0 +1,13 @@
+contract = 1
+id = "self-update"
+name = "Tools that update themselves (Claude Code, agy, Bun)"
+kind = "packages"
+exec = "self-update.sh"
+order = 30
+needs = ["awk"]
+# No check: neither tool can say "an update exists" without installing it (15.11.2026).
+subcommands = ["list", "update"]
+
+[source]
+tool = ""
+from = "each tool's own updater"

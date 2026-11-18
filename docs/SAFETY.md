@@ -1,0 +1,75 @@
+# What Penjing touches
+
+Penjing updates software and cleans a computer, so it can change a lot. This page says what it changes, how it
+asks, and what it never does.
+
+## The rules it keeps
+
+1. **Look first.** Every cleanup is listed with its size before anything goes (`penjing clean --dry-run`, the
+   Cleanup page). Updates are listed per source before they install.
+2. **Never your work.** Files you made go to the Trash, never straight away. A git worktree is offered only when
+   every commit, including its own history, is in the main branch, nothing is uncommitted and its ignored files
+   are build output or copies. Build output only where git ignores it, the tool can make it again, and nothing
+   runs from it.
+3. **"For good" is marked.** Anything that cannot be undone (the Trash, worktrees, a container's data) is unticked
+   and labelled; `penjing clean` without names never cleans it.
+4. **Root only through polkit.** Penjing never runs `sudo` and never asks for your password itself. Root steps go
+   through PackageKit, snapd, flatpak or fwupd (each asks through polkit), or through Penjing's root helper.
+5. **Checked afterwards.** After an update or a cleanup, Penjing looks again; an exit code alone is not proof.
+6. **Signed sources.** A vendor repository is added only if its signing key matches the fingerprint pinned in
+   Penjing (`repos/vendors.toml`), over https. A downloaded app installed as root (an `.rpm` or `.deb`) needs a
+   matching published checksum or a signature the system trusts. One installed into your home folder (an AppImage,
+   an archive) is checked against the vendor's published checksum where there is one, and only by its size where
+   the vendor publishes none.
+7. **A record.** Every change is a line in `~/.local/state/penjing/history.jsonl` (`penjing history`).
+
+## Files Penjing writes as you
+
+| Where | What |
+|---|---|
+| `~/.config/penjing/` | `config.toml` (sources on or off, names you update by hand), `window.ini` (style), `apps/` (apps you added), `plugins/` (your own plugins), `setup.toml` (a setup snapshot, when you save one) |
+| `~/.local/state/penjing/` | per-plugin state, downloads in progress, the history |
+| the install prefix (`~/.local` by default) | `bin/penjing`, `bin/penjing-cui`, `share/penjing/`, the launcher and icon |
+| apps you added | where their manifest says (`~/Applications`, `~/.local/share/<app>`); the previous version is kept beside the new one |
+
+## The root helper (optional)
+
+`sudo <prefix>/share/penjing/helper/install.sh` installs `/usr/local/libexec/penjing-root`, its polkit actions
+(`/usr/share/polkit-1/actions/org.penjing.policy`) and the vendor list (`/usr/local/share/penjing/vendors.toml`),
+all owned by root. The installer copies the files to a folder only root can write, shows their SHA-256 sums and
+asks before installing. `--remove` takes everything out again.
+
+The helper runs only these jobs, each its own polkit action, so the dialog says which job is asking:
+
+| Job | What it does, as root |
+|---|---|
+| `battery-limit N` | sets the charge limit (20 to 100) in the kernel and a small service that sets it again at boot |
+| `clean ITEM...` | only these items: unused packages, the package cache, old kernels (newest two and the running one stay), logs beyond 200 MB, crash dumps older than 7 days in systemd's own folder |
+| `set-policy` | writes the rule that lets the battery limit and cleanup run without a password, or removes it; changing it always asks |
+| `add-repo` / `remove-repo` | adds or removes a vendor repository from the root-owned vendor list, after checking its key; always asks |
+| `system-upgrade` | Arch only: `pacman -Syu`; always asks |
+| `install NAME...` | Arch only: installs packages for a setup restore; always asks |
+
+**The "no password" setting** (Preferences > Security) lets members of `wheel`, `sudo` or `admin`, at the
+computer and in an active session, run the battery limit and cleanup without the password. Anyone who can use
+your unlocked session as you could then clean caches and old kernels or change the charge limit. Installs and
+repositories always ask.
+
+## AI agents
+
+`penjing mcp` gives agents reading tools and a few change tools; their client asks you before each change. The
+engine itself refuses an agent cleanups that cannot be undone or are not ticked by default, firmware, sources you
+switched off, switching care plugins or the system's packages, and the password setting. Repositories, installs,
+setup restores and moving files to the Trash are not offered to agents at all. See [MCP.md](MCP.md).
+
+## What Penjing never does
+
+- delete your own files outright (they go to the Trash);
+- remove a package as a side effect of an update or install through PackageKit (a plan that would remove,
+  replace or downgrade packages is refused; on Arch, `pacman -Syu` shows its own plan in a terminal first);
+- add a repository that is not signed with a pinned key, or install a download whose published checksum does not match;
+- send anything anywhere: no telemetry, no account. It talks only to the sources it updates from (and GitHub's
+  public API when you look for an app's source).
+
+Found a way around any of this? Please report it privately (see the repository's security policy) rather than in
+a public issue.

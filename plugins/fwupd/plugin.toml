@@ -1,0 +1,15 @@
+contract = 1
+id = "fwupd"
+name = "Firmware (fwupd)"
+kind = "packages"
+exec = "fwupd.sh"
+order = 90
+needs = ["fwupdmgr", "jq", "python3"]
+subcommands = ["list", "check", "update"]
+manual = true
+
+[source]
+tool = "fwupdmgr"
+version_line = "org.freedesktop.fwupd"
+from = "LVFS, the Linux Vendor Firmware Service"
+setup = { dnf = ["fwupd", "jq"], apt = ["fwupd", "jq"], zypper = ["fwupd", "jq"] }

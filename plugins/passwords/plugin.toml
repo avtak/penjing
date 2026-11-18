@@ -1,0 +1,9 @@
+contract = 1
+id = "passwords"
+name = "Passwords"
+kind = "care"
+exec = "passwords.sh"
+order = 120
+# Which root jobs run without the password dialog. Needs the helper (helper/install.sh).
+needs = ["pkexec", "pkcheck"]
+subcommands = ["status", "set"]

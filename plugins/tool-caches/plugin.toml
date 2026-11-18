@@ -1,0 +1,10 @@
+contract = 1
+id = "tool-caches"
+name = "Developer tool caches"
+kind = "care"
+exec = "tool_caches.py"
+order = 127
+# pnpm store prune, npm cache verify, Gradle versions no project's wrapper names, pip cache purge and go clean -cache
+# (the last two unticked): each tool's own command, only for tools that are installed (see tool_caches.py).
+needs = ["python3", "du"]
+subcommands = ["clean --dry-run", "clean"]

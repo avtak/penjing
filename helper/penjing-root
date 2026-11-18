@@ -1,0 +1,412 @@
+#!/bin/bash
+# penjing's root helper. Installed root-owned at /usr/local/libexec/penjing-root by helper/install.sh;
+# only root can change it there, which is what makes a "no password" rule for it safe.
+# It runs a fixed list of jobs with checked arguments, never a command it is given.
+# Each job is its own polkit action (helper/org.penjing.policy, matched on the first argument):
+#   battery-limit N     org.penjing.battery-limit   charge limit now and at every boot (exit 3: now only)
+#   clean ITEM...       org.penjing.clean           autoremove pkg-cache old-kernels journal (each system's own way),
+#                                                   coredumps (systemd's crash dumps older than 7 days)
+#   set-policy JOB=yes|ask ...  org.penjing.set-policy   which jobs need no password; always asks
+#   system-upgrade      org.penjing.system-upgrade  Arch: pacman -Syu, the whole system at once; always asks
+#   install NAME...     org.penjing.install         Arch: pacman -S --needed, for `penjing setup restore`; always asks
+#   add-repo ID URL FPR[,FPR...] KEYFILE
+#                       org.penjing.add-repo        a vendor's official signed repository from repos/vendors.toml; always asks
+#   remove-repo ID      org.penjing.remove-repo     takes out what add-repo wrote (penjing-ID files only); always asks
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# pkexec keeps the caller's umask and locale: every file written here is root's and readable, never writable by
+# others (a 000 umask would have made the battery unit world-writable), and tool output is read in English.
+umask 022
+export LC_ALL=C
+RULES=/etc/polkit-1/rules.d/50-penjing.rules
+KEEP_KERNELS=2; JOURNAL_MAX=200M
+# Crash dumps: only systemd-coredump's own files, by its own name pattern (core.COMM.UID.BOOTID.PID.USEC, COMM with
+# '.', '/' and ' ' escaped, then .zst, .xz or .lz4), regular files directly in this root-owned folder, older than
+# COREDUMP_DAYS. Its in-progress files (.#core...) and anything else there are never touched.
+COREDUMP_DIR=/var/lib/systemd/coredump; COREDUMP_DAYS=7
+COREDUMP_RE='core\.[^./]+\.[0-9]+\.[0-9a-f]{32}\.[0-9]+\.[0-9]+(\.(zst|xz|lz4))?'
+JOBS="battery-limit clean"   # set-policy, the installs and the repositories are never in this list: they always ask
+# The vendors add-repo may add: root-owned, put there by helper/install.sh from repos/vendors.toml.
+CATALOGUE=/usr/local/share/penjing/vendors.toml
+KEYMARKS=/var/lib/penjing/rpm-keys   # an empty file per key fingerprint that add-repo itself imported into rpm
+TMP=""                               # this run's root-only folder (add-repo, remove-repo); removed on exit
+trap '[ -n "$TMP" ] && rm -rf -- "${TMP:?}"' EXIT
+
+die() { echo "penjing-root: $*" >&2; exit 2; }
+
+battery_limit() {
+  local n="${1:-}" bat="" b unit real boot=0
+  [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 20 ] && [ "$n" -le 100 ] || die "battery-limit takes a whole number from 20 to 100"
+  for b in /sys/class/power_supply/BAT*; do [ -f "$b/charge_control_end_threshold" ] && { bat="$b"; break; }; done
+  [ -n "$bat" ] || die "this laptop has no charge limit control"
+  echo "$n" > "$bat/charge_control_end_threshold" || die "the kernel refused $n"
+  # A unit that already sets the limit at boot (such as an asus-battery-threshold service) is updated, not doubled.
+  unit=$(grep -l charge_control_end_threshold /etc/systemd/system/*.service 2>/dev/null | head -n1)
+  if [ -n "$unit" ]; then
+    # Only the number written to charge_control_end_threshold changes, nothing else in the unit
+    # (ExecStart=/bin/sh -c "echo 60 > /sys/class/power_supply/BAT1/charge_control_end_threshold").
+    # A symlinked unit is edited where it really is; sed -i would put a copy in place of the link.
+    real=$(readlink -f -- "$unit")
+    [ -f "$real" ] || die "$unit points to $real, which is not a file"
+    sed -i -E "s#echo +[0-9]+( *> *[^ ;\"'|&]*/charge_control_end_threshold)#echo $n\\1#g" "$real"
+    # Exit 3 (below): the limit is set now, but the unit sets it some other way and still has the old one.
+    grep -qE "echo +$n *> *[^ ;\"'|&]*/charge_control_end_threshold" "$real" \
+      || { echo "penjing-root: $real sets the limit in a way penjing does not know; the limit is $n until the next boot" >&2; boot=3; }
+  else
+    unit=/etc/systemd/system/penjing-battery-limit.service
+    printf '[Unit]\nDescription=Battery charge limit (penjing)\nAfter=multi-user.target\n\n[Service]\nType=oneshot\nExecStart=/bin/sh -c "echo %s > %s/charge_control_end_threshold"\n\n[Install]\nWantedBy=multi-user.target\n' "$n" "$bat" > "$unit"
+  fi
+  systemctl daemon-reload
+  systemctl enable "$(basename "$unit")" >/dev/null 2>&1
+  echo "Boot unit: $unit"
+  return $boot
+}
+
+# The package manager, in the plugins' order (plugins/system, plugins/pacman).
+pm() {
+  if command -v dnf5 >/dev/null; then echo dnf5; elif command -v dnf >/dev/null; then echo dnf
+  elif command -v apt-get >/dev/null; then echo apt; elif command -v zypper >/dev/null; then echo zypper
+  elif command -v pacman >/dev/null; then echo pacman; fi
+}
+
+# Each item does the same job on every system, in that system's own way. What a system has no safe way
+# to do (unused packages on openSUSE, old kernels outside Fedora) is refused, not guessed.
+# The crash dumps old enough to go, NUL-separated. -P: links are never followed; -xdev: nothing mounted inside.
+old_coredumps() {
+  find -P "$COREDUMP_DIR" -xdev -mindepth 1 -maxdepth 1 -type f -mmin +$((COREDUMP_DAYS * 24 * 60)) \
+    -regextype posix-extended -regex "$COREDUMP_DIR/$COREDUMP_RE" -print0
+}
+coredumps() {
+  # The folder itself must be root's own real folder, so nobody else can put or swap a file in it.
+  [ -d "$COREDUMP_DIR" ] || { echo "no crash dumps folder"; return 0; }
+  [ ! -L "$COREDUMP_DIR" ] && [ "$(stat -c %u "$COREDUMP_DIR")" = 0 ] && [ -z "$(find "$COREDUMP_DIR" -maxdepth 0 -perm /022)" ] \
+    || { echo "penjing-root: $COREDUMP_DIR is not a root-owned folder only root can write; left alone" >&2; return 1; }
+  local n=0 f
+  while IFS= read -r -d '' f; do rm -f -- "$f" && n=$((n + 1)); done < <(old_coredumps)
+  # Check after: none of them may be left.
+  [ -z "$(old_coredumps | head -c1)" ] || { echo "penjing-root: some crash dumps are still there" >&2; return 1; }
+  echo "removed $n crash dump(s) older than $COREDUMP_DAYS days from $COREDUMP_DIR"
+}
+
+clean() {
+  [ $# -gt 0 ] || die "clean needs one or more of: autoremove pkg-cache old-kernels journal coredumps"
+  local id m; m="$(pm)"
+  for id in "$@"; do
+    case "$id" in autoremove|pkg-cache|dnf-cache|old-kernels|journal|coredumps) ;; *) die "unknown cleanup item '$id'" ;; esac
+  done
+  for id in "$@"; do
+    case "$id:$m" in
+      autoremove:dnf5|autoremove:dnf) "$m" autoremove -y ;;
+      autoremove:apt)    DEBIAN_FRONTEND=noninteractive apt-get -y autoremove ;;
+      autoremove:pacman) orphans=$(pacman -Qdtq); [ -z "$orphans" ] || pacman -Rns --noconfirm $orphans ;;
+      pkg-cache:dnf5|pkg-cache:dnf|dnf-cache:dnf5|dnf-cache:dnf) "$m" clean all >/dev/null ;;
+      pkg-cache:apt)     apt-get clean ;;
+      pkg-cache:zypper)  zypper -n clean -a ;;
+      pkg-cache:pacman)  paccache -rk2 ;;   # keeps the two newest versions of each package, to go back to
+      old-kernels:dnf5|old-kernels:dnf) "$m" remove -y --oldinstallonly --limit=$KEEP_KERNELS ;;
+      journal:*)         journalctl --vacuum-size=$JOURNAL_MAX ;;
+      coredumps:*)       coredumps ;;
+      *) echo "$id is not done on this system ($m)" >&2; false ;;
+    esac && echo "cleaned: $id" || echo "failed: $id"
+  done
+}
+
+system_upgrade() {
+  [ $# -eq 0 ] || die "system-upgrade takes no arguments: Arch updates everything at once"
+  # Other systems update through PackageKit, which asks by itself; only Arch needs this job.
+  command -v pacman >/dev/null || die "system-upgrade is for Arch (pacman); this system updates through PackageKit"
+  pacman -Syu --noconfirm
+}
+
+install_pkgs() {
+  [ $# -gt 0 ] || die "install needs one or more package names"
+  command -v pacman >/dev/null || die "install is for Arch (pacman); this system installs through PackageKit"
+  local n
+  for n in "$@"; do [[ "$n" =~ ^[a-z0-9@_+][a-z0-9@._+-]*$ ]] || die "not a package name: '$n'"; done
+  # No -y: the package lists stay as they are, so this never becomes a partial upgrade.
+  pacman -S --needed --noconfirm -- "$@"
+}
+
+rules() {  # the rules file for the jobs given as yes
+  echo "// Written by penjing-root set-policy; it is rewritten on every change from penjing."
+  echo "// The listed penjing jobs run without a password for an admin at this computer."
+  echo "// The admin group is wheel on Fedora, Arch and openSUSE, sudo on Debian and Ubuntu (admin on old Ubuntu)."
+  echo "polkit.addRule(function(action, subject) {"
+  echo "    var free = [$(printf '"org.penjing.%s",' "$@" | sed 's/,$//')];"
+  echo "    if (free.indexOf(action.id) >= 0 && subject.local && subject.active &&"
+  echo "        (subject.isInGroup(\"wheel\") || subject.isInGroup(\"sudo\") || subject.isInGroup(\"admin\")))"
+  echo "        return polkit.Result.YES;"
+  echo "});"
+}
+
+set_policy() {
+  local print=0 free=() a job val
+  [ "${1:-}" = --print ] && { print=1; shift; }
+  [ $# -gt 0 ] || die "set-policy needs JOB=yes or JOB=ask (jobs: $JOBS)"
+  for a in "$@"; do
+    job="${a%%=*}"; val="${a#*=}"
+    [[ " $JOBS " == *" $job "* ]] || die "unknown job '$job' (jobs: $JOBS)"
+    case "$val" in yes) free+=("$job") ;; ask) ;; *) die "$job: say yes or ask" ;; esac
+  done
+  if [ $print = 1 ]; then rules "${free[@]}"; return; fi
+  if [ ${#free[@]} -eq 0 ]; then rm -f "$RULES"; echo "Every penjing job asks for the password."; return; fi
+  umask 022
+  rules "${free[@]}" > "$RULES.tmp" && mv "$RULES.tmp" "$RULES" || die "could not write $RULES"
+  echo "No password for: ${free[*]}"
+}
+
+# ---- vendor repositories ------------------------------------------------------------------------------------
+# add-repo writes a repository in one fixed format, only for a vendor in the root-owned catalogue, only with the
+# address and keys written there, and only from a key file that holds exactly the pinned keys. It then checks
+# the result with the package manager itself (the package must be visible in the new repository) and takes
+# everything out again when that fails. Nothing given to it reaches a shell, and nothing reaches a file unchecked.
+
+os_ids() {  # ID and ID_LIKE from /etc/os-release, space-separated
+  sed -n -E 's/^(ID|ID_LIKE)=("?)([a-z0-9 ._-]*)\2$/\3/p' /etc/os-release 2>/dev/null | tr '\n' ' '
+}
+codename() {  # UBUNTU_CODENAME, else VERSION_CODENAME
+  local u v
+  u=$(sed -n -E 's/^UBUNTU_CODENAME="?([a-z0-9]+)"?$/\1/p' /etc/os-release 2>/dev/null)
+  v=$(sed -n -E 's/^VERSION_CODENAME="?([a-z0-9]+)"?$/\1/p' /etc/os-release 2>/dev/null)
+  echo "${u:-$v}"
+}
+
+# The first [[vendor.repo]] of vendor $1 for package manager $2 that fits this system, as key=value lines.
+# The catalogue keeps to a small subset of TOML (repos/vendors.toml says which; a test in src/repos.rs checks it).
+catalogue_entry() {
+  awk -v want="$1" -v pm="$2" -v osids=" $(os_ids) " '
+    function strip(v) { if (v ~ /^\[/) { gsub(/^\[|\]$/, "", v); gsub(/", *"/, " ", v) } gsub(/"/, "", v); return v }
+    function osok(   n, i, a) { if (r["os"] == "") return 1; n = split(r["os"], a, " ")
+      for (i = 1; i <= n; i++) if (index(osids, " " a[i] " ")) return 1; return 0 }
+    function flush(   k) { if (inrepo && !done && vid == want && r["pm"] == pm && osok()) {
+        done = 1; print "name=" vname; print "package=" vpkg
+        for (k in r) print k "=" r[k] }
+      inrepo = 0; split("", r) }
+    /^\[\[vendor\]\]$/ { flush(); vid = vname = vpkg = ""; next }
+    /^\[\[vendor\.repo\]\]$/ { flush(); inrepo = 1; next }
+    /^#/ || /^[ \t]*$/ { next }
+    /^[a-z_]+ = / { k = $1; v = strip(substr($0, index($0, " = ") + 3))
+      if (inrepo) r[k] = v
+      else if (k == "id") vid = v; else if (k == "name") vname = v; else if (k == "package") vpkg = v; next }
+    END { flush() }' "$CATALOGUE"
+}
+
+# The primary-key fingerprints a key file holds, sorted, comma-separated. GNUPGHOME is this run's own.
+# A file with a secret key, or a revoked or expired primary key, gives "REFUSED", which matches no pin.
+key_fprs() {
+  gpg --batch --no-tty --quiet --no-autostart --show-keys --with-colons -- "$1" 2>/dev/null \
+    | awk -F: '/^(sec|ssb):/ { bad = 1 } /^pub:/ { p = 1; if ($2 == "r" || $2 == "e") bad = 1; next }
+               /^fpr:/ && p { print $10; p = 0 } END { if (bad) print "REFUSED" }' | sort | paste -sd, -
+}
+sorted_csv() { tr ',' '\n' <<<"$1" | sort | paste -sd, -; }
+
+new_tmp() {  # a folder only root can enter, with a throwaway gpg home
+  TMP="$(mktemp -d -p /run penjing-repo.XXXXXX)" || die "no temporary folder"
+  mkdir -m 700 "$TMP/gnupg" && : > "$TMP/gnupg/common.conf" || die "no temporary folder"   # empty: no keyboxd
+  export GNUPGHOME="$TMP/gnupg"
+}
+
+# rpm's name (VERSION-RELEASE of gpg-pubkey) for the key with this full fingerprint. rpm 6 names it by the full
+# fingerprint; rpm 4 by its last 8 hex digits only, which can collide, so there the key itself is read back
+# and its full fingerprint compared.
+rpm_key_version() {
+  local l vr; l=$(tr 'A-F' 'a-f' <<<"$1")
+  while read -r vr; do
+    case "$vr" in
+      "$l"-*) echo "$vr"; return 0 ;;
+      "${l: -8}"-*)
+        [ "$(rpm -q --qf '%{DESCRIPTION}' "gpg-pubkey-$vr" 2>/dev/null > "$TMP/rpmkey.asc"; key_fprs "$TMP/rpmkey.asc")" = "$1" ] \
+          && { echo "$vr"; return 0; } ;;
+    esac
+  done < <(rpm -q --qf '%{VERSION}-%{RELEASE}\n' gpg-pubkey 2>/dev/null)
+  return 1
+}
+rpm_key_delete() {
+  local vr; vr=$(rpm_key_version "$1") || return 0
+  if [[ "$vr" =~ ^[0-9a-f]{40}- ]]; then rpmkeys --delete "${vr%%-*}" >/dev/null 2>&1; fi
+  rpm_key_version "$1" >/dev/null && rpm -e "gpg-pubkey-$vr" >/dev/null 2>&1
+  ! rpm_key_version "$1" >/dev/null
+}
+
+add_repo() {
+  [ $# -eq 4 ] || die "add-repo takes ID URL FINGERPRINT[,FINGERPRINT...] KEYFILE"
+  local id="$1" url="$2" fprs="$3" key="$4" m pm uid gid home rhome rkey ent k v cn shown
+  local name="" package="" curl="" suite="" components="" arch="" fingerprints="" gpgmeta="" machine
+  [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,40}$ ]] || die "not a repository id: '$id'"
+  [[ "$url" =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~/\$-]*)?$ ]] || die "not an https address penjing accepts: '$url'"
+  [[ "$fprs" =~ ^[0-9A-F]{40}(,[0-9A-F]{40}){0,7}$ ]] || die "not a list of full key fingerprints: '$fprs'"
+  command -v gpg >/dev/null || die "gpg is needed to check the signing key (package gnupg2, gpg or gpg2)"
+  # The catalogue counts only if root alone can change it.
+  [ -f "$CATALOGUE" ] && [ ! -L "$CATALOGUE" ] && [ "$(stat -c %u "$CATALOGUE")" = 0 ] \
+    && [ $(( 0$(stat -c %a "$CATALOGUE") & 022 )) = 0 ] || die "$CATALOGUE is missing or not root's: run helper/install.sh again"
+  m="$(pm)"
+  case "$m" in dnf5|dnf) pm=dnf ;; apt|zypper) pm="$m" ;; *) die "no repositories on this system (${m:-no package manager})" ;; esac
+  ent=$(catalogue_entry "$id" "$pm")
+  [ -n "$ent" ] || die "$id has no $pm repository in $CATALOGUE for this system (if penjing says otherwise, run helper/install.sh again)"
+  while IFS='=' read -r k v; do
+    case "$k" in name) name="$v" ;; package) package="$v" ;; url) curl="$v" ;; suite) suite="$v" ;;
+      components) components="$v" ;; arch) arch="$v" ;; fingerprints) fingerprints="$v" ;; repo_gpgcheck) gpgmeta="$v" ;; esac
+  done <<<"$ent"
+  cn=$(codename); curl="${curl//\{codename\}/$cn}"; suite="${suite//\{codename\}/$cn}"
+  # The catalogue's values are checked too: they are written into files, so they must fit the fixed format.
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9\ ().+-]{0,60}$ ]] || die "catalogue: bad name for $id"
+  [[ "$package" =~ ^[a-z0-9][a-z0-9.+-]{0,60}$ ]] || die "catalogue: bad package for $id"
+  [[ "$suite" =~ ^[a-z0-9./-]{0,40}$ ]] && [[ "$components" =~ ^[a-z0-9\ -]{0,60}$ ]] || die "catalogue: bad suite or components for $id"
+  case "$gpgmeta" in "") gpgmeta=1 ;; 0|1) ;; *) die "catalogue: bad repo_gpgcheck for $id" ;; esac
+  [ "$url" = "$curl" ] || die "$url is not $id's repository ($curl in $CATALOGUE)"
+  [ "$(sorted_csv "$fprs")" = "$(sorted_csv "${fingerprints// /,}")" ] || die "those are not $id's pinned keys"
+  if [ "$pm" = apt ]; then machine=$(dpkg --print-architecture); else machine=$(uname -m); fi
+  [[ " $arch " == *" $machine "* ]] || die "$id has no repository for $machine"
+
+  # The key file: in the calling user's own penjing state folder, a plain file of theirs, read once into a
+  # folder only root can enter. Only that copy is checked and used, and its content is never shown.
+  uid="${PKEXEC_UID:-0}"; [[ "$uid" =~ ^[0-9]+$ ]] || die "PKEXEC_UID is not a number"
+  home=$(getent passwd "$uid" | cut -d: -f6); [ -n "$home" ] || die "no home folder for user $uid"
+  gid=$(getent passwd "$uid" | cut -d: -f4); [[ "$gid" =~ ^[0-9]+$ ]] || die "no group for user $uid"
+  shown="${key//[^[:print:]]/?}"   # the path as given, safe to print
+  rhome=$(realpath -e -- "$home") || die "no home folder for user $uid"
+  rkey=$(realpath -e -- "$key" 2>/dev/null) || die "no such key file: $shown"
+  [ "$rkey" = "$key" ] || die "the key file path must be the real one, without links: $shown"
+  [[ "${key#"$rhome/.local/state/penjing/repos/"}" =~ ^key-[0-9a-f]{16}/key$ ]] || die "the key file must be penjing's, in $rhome/.local/state/penjing/repos"
+  [ -f "$key" ] && [ ! -L "$key" ] && [ "$(stat -c %u -- "$key")" = "$uid" ] || die "the key file is not a plain file of the calling user's"
+  new_tmp
+  umask 077
+  # Read as the calling user, not as root: the checks above can be raced (the folder is theirs), so the kernel
+  # decides what may be opened. Never a FIFO or device node root would open; at most 10 seconds.
+  command -v setpriv >/dev/null || die "setpriv is needed to read the key file as you (package util-linux)"
+  timeout 10 setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs -- head -c 262144 -- "$key" > "$TMP/key.in" \
+    || die "could not read the key file"
+  [ "$(key_fprs "$TMP/key.in")" = "$(sorted_csv "$fprs")" ] \
+    || die "the key file does not hold exactly the pinned keys for $id ($fprs). Nothing changed."
+  gpg --batch --no-tty --quiet --no-autostart --import "$TMP/key.in" 2>/dev/null || die "gpg could not read the key"
+  local repo keyfile f n=0 marks=()
+  case "$pm" in
+    apt)
+      keyfile="/etc/apt/keyrings/penjing-$id.gpg"; repo="/etc/apt/sources.list.d/penjing-$id.sources"
+      # Only the pinned keys, binary; "FPR!" selects exactly that key, never one whose subkey has the fingerprint.
+      # shellcheck disable=SC2046  # split on purpose: one argument per pinned fingerprint (hex, checked above)
+      gpg --batch --no-tty --no-autostart --export $(printf '%s! ' ${fprs//,/ }) > "$TMP/out" 2>/dev/null
+      ;;
+    *)
+      keyfile="/etc/pki/rpm-gpg/penjing-$id.asc"
+      if [ "$pm" = dnf ]; then repo="/etc/yum.repos.d/penjing-$id.repo"; else repo="/etc/zypp/repos.d/penjing-$id.repo"; fi
+      : > "$TMP/out"
+      for f in ${fprs//,/ }; do   # one armored block per key: rpm reads one key per block
+        n=$((n + 1)); gpg --batch --no-tty --no-autostart --armor --export "$f!" > "$TMP/k$n.asc" 2>/dev/null; cat "$TMP/k$n.asc" >> "$TMP/out"
+      done
+      ;;
+  esac
+  [ "$(key_fprs "$TMP/out")" = "$(sorted_csv "$fprs")" ] || die "could not export exactly the pinned keys"
+  [ -e "$repo" ] && die "$repo exists already: remove it first (penjing repo remove $id)"
+  if [ "$pm" = zypper ] && zypper -n -q lr "penjing-$id" >/dev/null 2>&1; then die "zypper has penjing-$id already: remove it first"; fi
+
+  undo() {  # take out what this run wrote, then stop
+    rm -f -- "${repo:?}" "${keyfile:?}"
+    [ "$pm" = zypper ] && zypper -n -q removerepo "penjing-$id" >/dev/null 2>&1
+    for f in "${marks[@]}"; do rpm_key_delete "$f" && rm -f -- "${KEYMARKS:?}/${f:?}"; done
+    die "$*"
+  }
+  umask 022
+  install -D -m 644 "$TMP/out" "$keyfile" || die "could not write $keyfile"
+  if [ "$pm" != apt ]; then
+    # rpm checks each package's signature with the keys it trusts: import the pinned ones, and remember which
+    # were new, so that remove-repo takes out exactly those.
+    # shellcheck disable=SC2174  # umask 022 above gives the parents 755 too
+    mkdir -p -m 755 "$KEYMARKS"
+    n=0
+    for f in ${fprs//,/ }; do
+      n=$((n + 1))
+      rpm_key_version "$f" >/dev/null && continue
+      rpm --import "$TMP/k$n.asc" 2>/dev/null
+      rpm_key_version "$f" >/dev/null || undo "rpm did not take key $f. Nothing kept."
+      : > "${KEYMARKS:?}/${f:?}"; marks+=("$f")
+    done
+  fi
+  case "$pm" in
+    dnf)
+      printf '[penjing-%s]\nname=%s (official, added by penjing)\nbaseurl=%s\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=%s\ngpgkey=file://%s\n' \
+        "$id" "$name" "$url" "$gpgmeta" "$keyfile" > "$repo.tmp" && mv -f -- "$repo.tmp" "$repo" || undo "could not write $repo"
+      # -y here only lets dnf take the gpgkey above (the pinned keys) for the metadata signature; nothing is installed.
+      "$m" -y -q --repo="penjing-$id" makecache >&2 || undo "dnf could not read the new repository (see above). Nothing kept."
+      "$m" -q --repo="penjing-$id" repoquery --qf '%{name}\n' "$package" 2>/dev/null | grep -qx -- "$package" \
+        || undo "$package is not in the new repository. Nothing kept."
+      ;;
+    zypper)
+      # --gpgcheck-strict: both the metadata and every package must be signed (as gpgcheck plus repo_gpgcheck).
+      zypper -n -q addrepo --refresh --gpgcheck-strict --name "$name (official, added by penjing)" "$url" "penjing-$id" >&2 \
+        || undo "zypper could not add the repository. Nothing kept."
+      # -n: an unknown key is refused, never trusted; the pinned keys are in rpm already.
+      zypper -n refresh -r "penjing-$id" >&2 || undo "zypper could not read the new repository (see above). Nothing kept."
+      zypper -n -q search -r "penjing-$id" --match-exact -t package "$package" >/dev/null 2>&1 \
+        || undo "$package is not in the new repository. Nothing kept."
+      ;;
+    apt)
+      {
+        echo "Types: deb"; echo "URIs: $url"; echo "Suites: $suite"
+        [ -n "$components" ] && echo "Components: $components"
+        echo "Architectures: $machine"; echo "Signed-By: $keyfile"
+      } > "$repo.tmp" && mv -f -- "$repo.tmp" "$repo" || undo "could not write $repo"
+      # Read only this repository now: apt checks its signature with exactly that keyring.
+      local out
+      out=$(apt-get update -o Dir::Etc::sourcelist="sources.list.d/penjing-$id.sources" -o Dir::Etc::sourceparts=- \
+              -o APT::Get::List-Cleanup=0 2>&1); echo "$out" >&2
+      grep -qE '^(E:|W: GPG error|W: Failed)|NO_PUBKEY|not signed' <<<"$out" && undo "apt could not read the new repository (see above). Nothing kept."
+      apt-cache madison "$package" 2>/dev/null | grep -qF -- "| ${url%/}" || undo "$package is not in the new repository. Nothing kept."
+      ;;
+  esac
+  echo "Added $repo ($name; keys ${fprs//,/ }). $package can be installed from it now."
+}
+
+remove_repo() {
+  [ $# -eq 1 ] || die "remove-repo takes one ID"
+  local id="$1" f k o fp keep any=0 host="" others=""
+  [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,40}$ ]] || die "not a repository id: '$id'"
+  new_tmp
+  # The server of this repository, to see whether a repository file not written by penjing (the vendor's own,
+  # which Chrome or Edge write when installed) still uses its keys.
+  for f in "/etc/yum.repos.d/penjing-$id.repo" "/etc/zypp/repos.d/penjing-$id.repo"; do
+    [ -f "$f" ] && host=$(sed -n -E 's#^baseurl=https://([A-Za-z0-9.-]+)(/.*)?$#\1#p' "$f" | head -n1)
+    [ -n "$host" ] && break
+  done
+  if [ -n "$host" ]; then
+    others=$(grep -lsF -- "://$host/" /etc/yum.repos.d/*.repo /etc/zypp/repos.d/*.repo | grep -v '/penjing-' | paste -sd' ' -)
+  fi
+  # Only penjing's own files for this id.
+  for f in "/etc/yum.repos.d/penjing-$id.repo" "/etc/apt/sources.list.d/penjing-$id.sources" \
+           "/etc/apt/keyrings/penjing-$id.gpg" "/etc/pki/rpm-gpg/penjing-$id.asc"; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    fp=""; [[ "$f" == *.asc ]] && fp=$(key_fprs "$f")
+    rm -f -- "$f" && echo "removed $f"; any=1
+    # A key rpm took because of this repository goes too, unless another penjing repository still uses it.
+    for k in ${fp//,/ }; do
+      [ -e "$KEYMARKS/$k" ] || continue
+      keep=0
+      [ -n "$others" ] && { keep=1; echo "kept key $k in rpm: $others uses the same server"; }
+      for o in /etc/pki/rpm-gpg/penjing-*.asc; do
+        [ -e "$o" ] && [[ ",$(key_fprs "$o")," == *",$k,"* ]] && keep=1
+      done
+      if [ $keep = 0 ]; then rpm_key_delete "$k" && rm -f -- "${KEYMARKS:?}/${k:?}" && echo "removed key $k from rpm"; fi
+    done
+  done
+  if command -v zypper >/dev/null && zypper -n -q lr "penjing-$id" >/dev/null 2>&1; then
+    zypper -n -q removerepo "penjing-$id" >&2 && echo "removed zypper repository penjing-$id"; any=1
+  fi
+  [ $any = 1 ] || { echo "penjing-$id was not there."; return 0; }
+  # Check after: nothing of penjing-$id is left.
+  for f in "/etc/yum.repos.d/penjing-$id.repo" "/etc/apt/sources.list.d/penjing-$id.sources" "/etc/apt/keyrings/penjing-$id.gpg" \
+           "/etc/pki/rpm-gpg/penjing-$id.asc" "/etc/zypp/repos.d/penjing-$id.repo"; do
+    [ -e "$f" ] && die "$f is still there"
+  done
+  echo "penjing-$id is removed. Packages installed from it stay installed."
+}
+
+case "${1:-}" in
+  battery-limit) shift; battery_limit "$@" ;;
+  clean)         shift; clean "$@" ;;
+  set-policy)    shift; set_policy "$@" ;;
+  system-upgrade) shift; system_upgrade "$@" ;;
+  install)       shift; install_pkgs "$@" ;;
+  add-repo)      shift; add_repo "$@" ;;
+  remove-repo)   shift; remove_repo "$@" ;;
+  *) die "jobs: battery-limit N | clean ITEM... | set-policy JOB=yes|ask ... | system-upgrade | install NAME... | add-repo ID URL FPR KEYFILE | remove-repo ID" ;;
+esac

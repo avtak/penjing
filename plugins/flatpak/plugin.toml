@@ -1,0 +1,13 @@
+contract = 1
+id = "flatpak"
+name = "Flatpak apps"
+kind = "packages"
+exec = "flatpak.sh"
+order = 20
+needs = ["flatpak", "awk"]
+subcommands = ["list", "check", "update", "remove", "clean --dry-run", "clean", "snapshot", "restore"]
+
+[source]
+from = "Flathub and the other Flatpak remotes"
+setup = { dnf = ["flatpak"], apt = ["flatpak"], zypper = ["flatpak"] }
+setup_note = "Flatpak is set up. Apps come from Flathub once it is added: flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo. Log out and back in so new apps show in the menu."

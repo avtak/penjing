@@ -1,0 +1,14 @@
+id = "zcode"
+name = "ZCode"
+homepage = "https://zcode.z.ai"
+process = ["zcode"]
+
+[source]
+feed = "https://zcode.z.ai/api/v1/releases/electron/manifest?platform=linux-x64&channel=stable"
+format = "electron"
+file = "-linux-x64.AppImage"
+
+[install]
+kind = "appimage"
+path = "~/Applications/ZCode.AppImage"
+version_file = "~/Applications/ZCode.version"

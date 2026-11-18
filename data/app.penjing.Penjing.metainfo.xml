@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What GNOME Software and KDE Discover show about Penjing. Screenshot links assume github.com/avtak/penjing. -->
+<component type="desktop-application">
+  <id>app.penjing.Penjing</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Penjing</name>
+  <summary>Update everything on your laptop, and look after it</summary>
+  <developer id="io.github.avtak">
+    <name>avtak and the Penjing contributors</name>
+  </developer>
+  <description>
+    <p>
+      Penjing updates your Linux laptop from every source in one list: system packages, Flatpak, Snap, developer
+      tools, apps from GitHub releases and vendor feeds, and firmware. Open apps are left alone, and updates that
+      cannot be installed yet are shown with the reason.
+    </p>
+    <p>
+      It also looks after the laptop: cleanup with a dry run first, storage, memory per app, startup apps, the
+      battery charge limit, health checks, and whether your work exists anywhere else. Every change is kept in a
+      history.
+    </p>
+    <p>
+      AI agents can use it too, through its MCP server: they can read everything and change only what is safe to
+      undo. Root jobs go through polkit, one named action each.
+    </p>
+  </description>
+  <launchable type="desktop-id">app.penjing.Penjing.desktop</launchable>
+  <provides>
+    <binary>penjing</binary>
+    <binary>penjing-cui</binary>
+  </provides>
+  <url type="homepage">https://github.com/avtak/penjing</url>
+  <url type="bugtracker">https://github.com/avtak/penjing/issues</url>
+  <url type="vcs-browser">https://github.com/avtak/penjing</url>
+  <categories>
+    <category>System</category>
+    <category>Settings</category>
+  </categories>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Updates from every source, in one list</caption>
+      <image>https://raw.githubusercontent.com/avtak/penjing/main/ui-cui-rs/screenshots/updates-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Cleanup, with what each item is and whether it can be undone</caption>
+      <image>https://raw.githubusercontent.com/avtak/penjing/main/ui-cui-rs/screenshots/cleanup-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Storage: what fills the disk</caption>
+      <image>https://raw.githubusercontent.com/avtak/penjing/main/ui-cui-rs/screenshots/storage-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Health checks</caption>
+      <image>https://raw.githubusercontent.com/avtak/penjing/main/ui-cui-rs/screenshots/health-dark.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-11-18" type="development">
+      <description>
+        <p>The first public version, a preview. Linux only.</p>
+      </description>
+    </release>
+  </releases>
+</component>

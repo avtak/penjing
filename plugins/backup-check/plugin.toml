@@ -1,0 +1,11 @@
+contract = 1
+id = "backup-check"
+name = "Backup check"
+kind = "care"
+exec = "backup_check.py"
+order = 131
+# Read-only (backup_check.py): whether a backup tool or timer runs, and what in home exists nowhere else (git
+# repositories with no remote or unpushed commits, big git-ignored data). `penjing checks`; the window's Backup.
+needs = ["python3", "git", "du"]
+checks = true
+subcommands = ["status"]

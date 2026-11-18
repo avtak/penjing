@@ -1,0 +1,15 @@
+contract = 1
+id = "pacman"
+name = "System packages (Arch)"
+kind = "packages"
+exec = "pacman.sh"
+order = 10
+# checkupdates (pacman-contrib) reads a copy of the package lists, so a check needs no root and never
+# leaves the system half-synced. The upgrade runs through penjing's root helper (system-upgrade).
+# checkupdates needs fakeroot (in base-devel, not in every install).
+needs = ["pacman", "checkupdates", "fakeroot", "awk"]
+subcommands = ["list", "check", "update", "snapshot", "restore"]
+critical = true
+
+[source]
+from = "Arch Linux repositories"

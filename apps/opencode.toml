@@ -1,0 +1,13 @@
+id = "opencode"
+name = "OpenCode"
+homepage = "https://opencode.ai"
+process = ["ai.opencode.des"]   # pgrep -x sees 15 characters of ai.opencode.desktop
+
+[source]
+feed = "https://opencode.ai/update/api/latest/desktop/opencode/latest-linux.yml"
+format = "electron"
+file = "-linux-x86_64.rpm"
+
+[install]
+kind = "rpm"
+rpm = "opencode"

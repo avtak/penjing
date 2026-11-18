@@ -1,0 +1,92 @@
+//! Where penjing's own files are: its plugins, its app catalogue and its root helper's sources.
+//!
+//! An installed penjing (`make install`, default prefix `~/.local`) has them in `<prefix>/share/penjing`, found
+//! next to the binary (`<prefix>/bin/penjing`), so any prefix works without rebuilding. A packaged penjing uses
+//! `/usr/share/penjing` or `/usr/local/share/penjing`. Run from a source checkout (`target/release/penjing`), the
+//! checkout itself is used, and only then: a binary copied elsewhere never reaches back into the folder it was
+//! built in.
+
+use std::path::{Path, PathBuf};
+
+/// Every folder that may hold penjing's data, best first; only those that exist.
+pub fn data_dirs() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = vec![];
+    // Next to the binary only in an install layout (<prefix>/bin/penjing) and only a folder of the user or root
+    // that nobody else can write: a penjing copied to /tmp/x/ must not run plugins another user put in
+    // /tmp/share/penjing (review, 18.11.2026).
+    if let Some(exe) = std::env::current_exe().ok().and_then(|e| e.canonicalize().ok())
+        && let Some(bin) = exe.parent()
+        && bin.file_name().is_some_and(|n| n == "bin")
+        && let Some(prefix) = bin.parent()
+    {
+        let share = prefix.join("share/penjing");
+        if trusted(&share) && share.parent().is_some_and(trusted) {
+            v.push(share);
+        }
+    }
+    v.push("/usr/local/share/penjing".into());
+    v.push("/usr/share/penjing".into());
+    if let Some(src) = source_checkout() {
+        v.push(src);
+    }
+    let mut out: Vec<PathBuf> = vec![];
+    for d in v {
+        if d.is_dir() && !out.contains(&d) {
+            out.push(d);
+        }
+    }
+    out
+}
+
+/// Owned by this user or root, not writable by others, and writable by its group only when that group is the
+/// user's own private group (Ubuntu and Debian make folders group-writable for it: umask 002; VM test,
+/// 18.11.2026).
+fn trusted(p: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: getuid and getgid cannot fail.
+    let (me, my_group) = unsafe { (libc_getuid(), libc_getgid()) };
+    std::fs::metadata(p).is_ok_and(|m| {
+        let owner_ok = m.uid() == me || m.uid() == 0;
+        let others_cannot_write = m.mode() & 0o002 == 0;
+        // A private group carries the user's id by convention (user 1000, group 1000) and has no other members.
+        let group_ok = m.mode() & 0o020 == 0 || (m.gid() == my_group && my_group == me && m.uid() == me);
+        owner_ok && others_cannot_write && group_ok
+    })
+}
+
+unsafe extern "C" {
+    #[link_name = "getuid"]
+    fn libc_getuid() -> u32;
+    #[link_name = "getgid"]
+    fn libc_getgid() -> u32;
+}
+
+/// `$XDG_CONFIG_HOME` when it is an absolute path, else `~/.config`. An empty or relative value would make penjing
+/// read its settings and app manifests from the current folder (review, 18.11.2026).
+pub fn config_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+}
+
+/// The source checkout, when this binary runs from its build folder (`<checkout>/target/...`).
+fn source_checkout() -> Option<PathBuf> {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let target = src.join("target").canonicalize().ok()?;
+    exe.starts_with(&target).then(|| src.to_path_buf())
+}
+
+/// `<data dir>/<name>` for each data folder that has it.
+pub fn under(name: &str) -> Vec<PathBuf> {
+    data_dirs().into_iter().map(|d| d.join(name)).filter(|d| d.exists()).collect()
+}
+
+/// The command that installs the root helper from the files this penjing has.
+pub fn helper_install_cmd() -> String {
+    match under("helper/install.sh").into_iter().next() {
+        Some(p) => format!("sudo {}", p.display()),
+        None => "sudo <penjing's share folder>/helper/install.sh (see the README)".into(),
+    }
+}

@@ -1,0 +1,174 @@
+//! Finding plugins and calling them (PLUGINS.md).
+
+use serde::Deserialize;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+pub const CONTRACT: u32 = 1;
+
+#[derive(Deserialize)]
+struct Manifest {
+    contract: u32,
+    id: String,
+    name: String,
+    kind: String,
+    exec: String,
+    #[serde(default = "default_order")]
+    order: i32,
+    #[serde(default)]
+    needs: Vec<String>,
+    subcommands: Vec<String>,
+    #[serde(default)]
+    critical: bool,
+    #[serde(default)]
+    manual: bool,
+    /// Its `status` is a list of read-only checks (PLUGINS.md, "Checks"); `penjing care` leaves it out.
+    #[serde(default)]
+    checks: bool,
+    /// What the Sources page says about it, and how to set it up (sources.rs).
+    source: Option<crate::sources::SourceInfo>,
+}
+
+fn default_order() -> i32 {
+    50
+}
+
+#[derive(Clone)]
+pub struct Plugin {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub critical: bool,
+    /// `update` without --plugin only checks it (firmware).
+    pub manual: bool,
+    /// `status` answers checks (health, backup), run by `penjing checks`, not `penjing care`.
+    pub checks: bool,
+    order: i32,
+    needs: Vec<String>,
+    subcommands: Vec<String>,
+    exec: PathBuf,
+    pub source: Option<crate::sources::SourceInfo>,
+}
+
+impl Plugin {
+    /// The plugin's folder: helpers that ship with it live there (plugins/system/pkcon_ask.py).
+    pub fn dir(&self) -> Option<&Path> {
+        self.exec.parent()
+    }
+}
+
+fn search_path() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::env::var("PENJING_PLUGIN_PATH")
+        .map(|s| s.split(':').filter(|x| !x.is_empty()).map(PathBuf::from).collect())
+        .unwrap_or_default();
+    // Your own plugins: next to your own app manifests (~/.config/penjing/apps). Not under ~/.local/share/penjing,
+    // which an install to ~/.local owns and an uninstall empties.
+    if let Some(c) = crate::paths::config_home() {
+        v.push(c.join("penjing/plugins"));
+    }
+    v.extend(crate::paths::under("plugins"));
+    v
+}
+
+fn load(dir: &Path) -> Result<Plugin, String> {
+    let f = dir.join("plugin.toml");
+    let text = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+    let m: Manifest = toml::from_str(&text).map_err(|e| format!("{}: {e}", f.display()))?;
+    if m.contract != CONTRACT {
+        return Err(format!("{}: contract {} (this penjing knows {CONTRACT})", f.display(), m.contract));
+    }
+    Ok(Plugin {
+        exec: dir.join(&m.exec),
+        id: m.id,
+        name: m.name,
+        kind: m.kind,
+        critical: m.critical,
+        manual: m.manual,
+        checks: m.checks,
+        order: m.order,
+        needs: m.needs,
+        subcommands: m.subcommands,
+        source: m.source,
+    })
+}
+
+/// Every plugin on the search path, first folder wins per id, sorted by `order`.
+pub fn discover() -> Result<Vec<Plugin>, String> {
+    let mut out: Vec<Plugin> = vec![];
+    for root in search_path() {
+        let Ok(rd) = std::fs::read_dir(&root) else { continue };
+        let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.join("plugin.toml").is_file()).collect();
+        dirs.sort();
+        for d in dirs {
+            match load(&d) {
+                Ok(p) if !out.iter().any(|q| q.id == p.id) => out.push(p),
+                Ok(_) => {}
+                Err(e) => eprintln!("penjing: skipped a plugin: {e}"),
+            }
+        }
+    }
+    out.sort_by(|a, b| a.order.cmp(&b.order).then(a.id.cmp(&b.id)));
+    Ok(out)
+}
+
+pub fn find(id: &str) -> Result<Plugin, String> {
+    discover()?.into_iter().find(|p| p.id == id).ok_or_else(|| format!("No plugin named {id} (see: penjing plugins)"))
+}
+
+pub fn on_path(cmd: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
+}
+
+impl Plugin {
+    /// Commands this plugin needs on PATH (plugin.toml `needs`).
+    pub fn needs(&self) -> &[String] {
+        &self.needs
+    }
+
+    pub fn answers(&self, sub: &str) -> bool {
+        self.subcommands.iter().any(|s| s == sub)
+    }
+
+    /// Ok if every needed command exists and the plugin (if it can) says this machine uses it.
+    pub fn usable(&self) -> Result<(), String> {
+        if let Some(n) = self.needs.iter().find(|n| !on_path(n)) {
+            return Err(format!("{n} not installed"));
+        }
+        if self.answers("detect") {
+            match self.call("detect", &[], false) {
+                Ok(v) if v["present"] == Value::Bool(true) => {}
+                Ok(_) => return Err("not used on this machine".into()),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    /// Run one subcommand. stderr goes to the user's terminal; stdout must be one JSON object.
+    pub fn call(&self, sub: &str, args: &[&str], yes: bool) -> Result<Value, String> {
+        let state = std::env::var_os("HOME")
+            .map(|h| PathBuf::from(h).join(".local/state/penjing").join(&self.id))
+            .ok_or("HOME is not set")?;
+        let _ = std::fs::create_dir_all(&state);
+        let out = Command::new(&self.exec)
+            .arg(sub)
+            .args(args)
+            // Plugins read the tools' output (dnf, apt, flatpak, systemctl ...) by its English words. LC_ALL wins over
+            // the LANG=C some set themselves, and a German or Persian desktop would otherwise break the parsing.
+            .env("LC_ALL", "C.UTF-8")
+            .env_remove("LANGUAGE")
+            .env("PENJING_CONTRACT", CONTRACT.to_string())
+            .env("PENJING_YES", if yes { "1" } else { "0" })
+            .env("PENJING_STATE", &state)
+            .env("PENJING_BIN", std::env::current_exe().map_err(|e| e.to_string())?)
+            .stdin(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .output()
+            .map_err(|e| format!("cannot run {}: {e}", self.exec.display()))?;
+        if !out.status.success() {
+            return Err(format!("`{sub}` exited with {}", out.status));
+        }
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("`{sub}` did not print valid JSON: {e}"))
+    }
+}

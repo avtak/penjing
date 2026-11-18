@@ -1,0 +1,10 @@
+contract = 1
+id = "old-versions"
+name = "Old versions updaters leave"
+kind = "care"
+exec = "old_versions.py"
+order = 128
+# Older app backups (~/.local/share/*.bak-*) and superseded Playwright browsers to the Trash; uv-installed Pythons no
+# environment uses, unticked, through `uv python uninstall` (see old_versions.py).
+needs = ["python3", "du"]
+subcommands = ["clean --dry-run", "clean"]

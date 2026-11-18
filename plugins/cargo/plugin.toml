@@ -1,0 +1,12 @@
+contract = 1
+id = "cargo"
+name = "Rust tools (cargo install)"
+kind = "packages"
+exec = "cargo.py"
+order = 44
+needs = ["cargo", "curl", "python3"]
+subcommands = ["list", "check", "update", "snapshot", "restore"]
+
+[source]
+from = "crates.io"
+setup = { dnf = ["cargo"], apt = ["cargo"], zypper = ["cargo"] }

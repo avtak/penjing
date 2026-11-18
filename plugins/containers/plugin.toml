@@ -1,0 +1,11 @@
+contract = 1
+id = "containers"
+name = "Containers and images"
+kind = "care"
+exec = "containers.py"
+order = 130
+# Rootless podman (and docker, when this user may use it): untagged images and stopped containers, ticked when
+# nothing written inside them is lost; tagged images no container uses, unticked. Never volumes, never a running
+# container or an image any container refers to (see containers.py). The tools' own prune, rm and rmi do it.
+needs = ["python3"]
+subcommands = ["clean --dry-run", "clean"]

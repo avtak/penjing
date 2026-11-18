@@ -1,0 +1,12 @@
+contract = 1
+id = "github-release"
+name = "Apps from GitHub releases and vendor feeds"
+kind = "packages"
+exec = "run.sh"
+order = 50
+needs = ["curl", "sha256sum"]
+subcommands = ["list", "check", "update", "running"]
+
+[source]
+tool = ""
+from = "GitHub releases and the vendors' update feeds"

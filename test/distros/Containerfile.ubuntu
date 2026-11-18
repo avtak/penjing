@@ -1,0 +1,6 @@
+# Ubuntu 24.04 with systemd and PackageKit, as on a desktop: Penjing's distro tests (test/distros/run.sh).
+FROM docker.io/library/ubuntu:24.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd systemd-sysv dbus packagekit packagekit-tools polkitd pkexec shared-mime-info python3 curl ca-certificates jq && apt-get clean
+# Rootless podman: polkitd's hardened unit times out when it restarts; a plain unit, test only.
+RUN printf "[Unit]\nDescription=Authorization Manager (plain, for a rootless test container)\n[Service]\nType=dbus\nBusName=org.freedesktop.PolicyKit1\nExecStart=/usr/lib/polkit-1/polkitd --no-debug\n" > /etc/systemd/system/polkit.service
+CMD ["/sbin/init"]

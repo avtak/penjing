@@ -1,0 +1,15 @@
+contract = 1
+id = "system"
+name = "System packages"
+kind = "packages"
+exec = "system.sh"
+order = 10
+# PackageKit refreshes and installs on Fedora (dnf), Ubuntu and Debian (apt) and openSUSE (zypper).
+# Arch has its own plugin (pacman), and `detect` steps aside there even if PackageKit is installed.
+needs = ["pkcon", "awk", "python3"]
+subcommands = ["detect", "list", "check", "update", "remove", "snapshot", "restore"]
+critical = true
+
+[source]
+# tool: the package manager PackageKit drives here (dnf5, apt or zypper); from: the distribution's name.
+from = "the distribution's repositories, and the vendors' added here"

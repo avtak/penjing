@@ -1,0 +1,21 @@
+# Google's update server lists releases as JSON; the tarball URL is built from version and build id.
+# Google publishes no hash for the tarball, only its size in the bucket's headers.
+id = "antigravity"
+name = "Antigravity"
+homepage = "https://antigravity.google"
+process = ["antigravity"]
+
+[source]
+format = "json"
+feed = "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/releases"
+version = "/0/version"
+url = "https://storage.googleapis.com/antigravity-public/antigravity-hub/{/0/version}-{/0/execution_id}/linux-x64/Antigravity.tar.gz"
+size_header = "x-goog-stored-content-length"
+
+[install]
+kind = "tar"
+from = "Antigravity-x64"
+path = "~/.local/share/antigravity"
+exec = "antigravity"
+version_asar = "~/.local/share/antigravity/resources/app.asar"
+keep = ["icon.png"]

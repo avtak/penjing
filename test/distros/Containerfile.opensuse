@@ -1,0 +1,5 @@
+FROM registry.opensuse.org/opensuse/tumbleweed:latest
+RUN zypper -n install --no-recommends systemd dbus-1 PackageKit polkit pkexec python3 curl jq gawk && zypper clean -a
+# Rootless podman cannot give polkitd the user switch its hardened unit asks for: a plain unit, test only.
+RUN printf "[Unit]\nDescription=Authorization Manager (plain, for a rootless test container)\n[Service]\nType=dbus\nBusName=org.freedesktop.PolicyKit1\nExecStart=/usr/libexec/polkit-1/polkitd --no-debug\n" > /etc/systemd/system/polkit.service
+CMD ["/usr/lib/systemd/systemd"]

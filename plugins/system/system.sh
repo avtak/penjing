@@ -1,0 +1,372 @@
+#!/usr/bin/env bash
+# penjing plugin: the distribution's own packages through PackageKit (contract: PLUGINS.md).
+# Why PackageKit: it runs as root itself and asks through polkit, so no sudo and no stored password, and it
+# has a backend for dnf (Fedora), apt (Ubuntu, Debian) and zypper (openSUSE). Each system's own tool only
+# reads: versions, what the user installed, whether a reboot is due.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+s() {   # a JSON string: \ and " escaped, and control characters (tab, newline, ...) as \uXXXX
+  local x="${1//\\/\\\\}" o="" c i; x="${x//\"/\\\"}"
+  if [[ $x == *[[:cntrl:]]* ]]; then
+    for ((i = 0; i < ${#x}; i++)); do c="${x:i:1}"; [[ $c == [[:cntrl:]] ]] && printf -v c '\\u%04x' "'$c"; o+="$c"; done
+    x="$o"
+  fi
+  printf '"%s"' "$x"
+}
+join() { local IFS=,; echo "$*"; }
+# pkcon exit 5 = "nothing useful was done", e.g. no updates. Not a failure.
+pk() { pkcon -p "$@" </dev/null; local rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ]; }
+
+if command -v dnf5 >/dev/null || command -v dnf >/dev/null; then PM=dnf; DNF="$(command -v dnf5 || command -v dnf)"
+elif command -v apt-get >/dev/null && command -v dpkg-query >/dev/null; then PM=apt
+elif command -v zypper >/dev/null; then PM=zypper
+else PM=""; fi
+if [ "${1:-}" = detect ]; then
+  # Arch (pacman) has its own plugin; PackageKit may be installed there too (GNOME Software).
+  [ -n "$PM" ] && echo '{"present":true}' || echo '{"present":false}'; exit 0
+fi
+[ -n "$PM" ] || { echo "system plugin: no dnf, apt or zypper here" >&2; exit 1; }
+
+# Updates from PackageKit's list, for RPM systems (dnf, zypper): "<kind>  name-version-release.arch (repo)".
+rpm_updates() {
+  local out rc rows=() pkg name new have
+  out="$(pkcon -p get-updates </dev/null)"; rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || { echo "$out" >&2; return 1; }
+  # The kind is one word (Normal, Security, Enhancement); a tab or spaces follow it, by PackageKit version.
+  while read -r _ pkg _; do
+    [[ "$pkg" =~ ^(.+)-([^-]+-[^-]+)\.([^.]+)$ ]] || continue
+    name="${BASH_REMATCH[1]}"; new="${BASH_REMATCH[2]}"
+    have="$(rpm -q --qf '%{evr}\n' "$name" 2>/dev/null | tail -n1)"
+    [ -n "$have" ] && have="$(s "$have")" || have=null
+    rows+=("{\"id\":$(s "$name"),\"name\":$(s "$name"),\"installed\":$have,\"available\":$(s "$new")}")
+  done < <(sed -n '/^Results:/,$p' <<<"$out" | tail -n +2)
+  echo "{\"updates\":[$(join "${rows[@]}")]}"
+}
+
+# Updates on apt: PackageKit refreshed the lists, apt reads them. A Debian version cannot be split from a
+# combined "name-version" safely (both may hold hyphens), so not from pkcon's list.
+# Line: "curl/noble-updates,noble-security 8.5.0-2ubuntu10.16 amd64 [upgradable from: 8.5.0-2ubuntu10]"
+apt_updates() {
+  local rows=() name rest new have
+  while read -r name rest; do
+    [[ "$name" == */* ]] || continue
+    new="${rest%% *}"
+    have="$(sed -n 's/.*\[upgradable from: \(.*\)\]$/\1/p' <<<"$rest")"
+    [ -n "$have" ] && have="$(s "$have")" || have=null
+    rows+=("{\"id\":$(s "${name%%/*}"),\"name\":$(s "${name%%/*}"),\"installed\":$have,\"available\":$(s "$new")}")
+  done < <(LANG=C apt list --upgradable 2>/dev/null)
+  echo "{\"updates\":[$(join "${rows[@]}")]}"
+}
+
+# Names still waiting, without a refresh: what the last check saw, minus what got installed since.
+pending_ids() {
+  if [ "$PM" = apt ]; then apt_updates; else rpm_updates; fi | python3 -c 'import json,sys; [print(u["id"]) for u in json.load(sys.stdin)["updates"]]' 2>/dev/null
+}
+
+# name<TAB>version of what the user chose and a repo updates. Packages installed from a file are left out:
+# no repo updates them, and listing them would make `penjing coverage` count them as covered (16.11.2026).
+user_installed() {
+  case "$PM" in
+    dnf) "$DNF" -q repoquery --userinstalled --disablerepo='*' --qf $'%{name}\t%{evr}\t%{from_repo}\n' 2>/dev/null \
+           | awk -F'\t' '$3 != "@commandline" && $3 != "" {print $1 "\t" $2}' ;;
+    apt) local local_; local_="$(LANG=C apt list --installed 2>/dev/null | awk -F/ '/\[installed,local\]$/ {print $1}')"
+         apt-mark showmanual 2>/dev/null | grep -vxF -f <(printf '%s\n' "$local_") | xargs -r dpkg-query -W -f '${Package}\t${Version}\n' 2>/dev/null ;;
+    zypper) local orphans; orphans="$(zypper -n --no-refresh -q packages --orphaned 2>/dev/null | awk -F'|' '$1 ~ /i/ {gsub(/ /,"",$3); print $3}')"
+            zypper -n --no-refresh -q se -i -t package 2>/dev/null | awk -F'|' '$1 ~ /i\+/ {gsub(/ /,"",$2); print $2}' \
+              | grep -vxF -f <(printf '%s\n' "$orphans") \
+              | while read -r n; do printf '%s\t%s\n' "$n" "$(rpm -q --qf '%{evr}' "$n")"; done ;;
+  esac | sort -u
+}
+
+# For `setup`: the names among "$@" that are installed, and the ones the repositories have. Read-only.
+installed_of() {
+  [ $# -gt 0 ] || return 0
+  case "$PM" in
+    dnf|zypper) rpm -q --qf '%{name}\n' -- "$@" 2>/dev/null | grep -v ' ' ;;
+    # Both the plain name and the one with its architecture (libfoo:i386, as apt-mark prints it).
+    apt) dpkg-query -W -f '${db:Status-Abbrev}\t${Package}\t${binary:Package}\n' -- "$@" 2>/dev/null \
+           | awk -F'\t' '$1 ~ /^ii/ {print $2; print $3}' ;;
+  esac | sort -u
+}
+# From PackageKit's own lists (root keeps them; no repository key prompt as the user). One call for all.
+# Lines: "Available    name-version-release.arch (repo)". The name is what precedes "-<digit>": a version
+# always starts with a digit (Debian policy; RPM versions in practice), a name part after "-" rarely does.
+available_of() {
+  [ $# -gt 0 ] || return 0
+  LC_ALL=C pkcon -p resolve --filter ~installed -- "$@" </dev/null 2>/dev/null \
+    | awk '$1 == "Available" {print $2}' \
+    | while read -r pkg; do
+        for n in "$@"; do [[ "$pkg" == "$n-"[0-9]* ]] && echo "$n"; done
+      done
+}
+
+# The restore plan for the names given: three lists, as JSON parts in the globals P_INSTALL, P_HAVE, P_SKIP.
+plan() {
+  local n have avail
+  P_INSTALL=(); P_HAVE=(); P_SKIP=(); P_GO=()
+  local ok=()
+  for n in "$@"; do [[ "$n" == -* || -z "$n" ]] && P_SKIP+=("{\"id\":$(s "$n"),\"reason\":\"not a package name\"}") || ok+=("$n"); done
+  have="$(installed_of "${ok[@]}")"
+  avail="$(available_of "${ok[@]}")"
+  for n in "${ok[@]}"; do
+    if grep -qxF -- "$n" <<<"$have"; then P_HAVE+=("$(s "$n")")
+    elif grep -qxF -- "$n" <<<"$avail"; then P_INSTALL+=("$(s "$n")"); P_GO+=("$n")
+    else P_SKIP+=("{\"id\":$(s "$n"),\"reason\":\"not found in this machine's repositories\"}"); fi
+  done
+}
+
+# Extra repositories, URLs only: no credentials (user:password@ or a token in the query is dropped).
+# The distribution's own repositories are left out.
+extra_repos() {
+  local ids=""
+  if [ "$PM" = dnf ]; then
+    # dnf decides what is on (repos.override.d, config-manager); the files give the URLs.
+    ids="$("$DNF" repo list --enabled --json </dev/null 2>/dev/null | python3 -c 'import json,sys; [print(r["id"]) for r in json.load(sys.stdin)]' 2>/dev/null \
+          || "$DNF" -q repolist --enabled </dev/null 2>/dev/null | awk 'NR > 1 {print $1}')"
+  fi
+  python3 - "$PM" "$ids" <<'PY'
+import configparser, glob, json, os, subprocess, sys
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+pm = sys.argv[1]
+on = set(sys.argv[2].split()) if len(sys.argv) > 2 and sys.argv[2].strip() else None
+KEEP_QUERY = {"repo", "arch", "protocol", "country", "releasever", "basearch"}
+
+def clean(u):
+    try:
+        p = urlsplit(u.strip())
+        host = p.hostname or ""
+        if ":" in host:
+            host = f"[{host}]"
+        if p.port:
+            host += f":{p.port}"
+    except ValueError:
+        return None
+    if not p.scheme or (not host and p.scheme != "file"):
+        return None
+    # A mirror list is useless without its repo= and arch=; anything else in the query may be a token.
+    q = urlencode([(k, v) for k, v in parse_qsl(p.query) if k in KEEP_QUERY], safe="$")
+    out = urlunsplit((p.scheme, host, p.path, q, ""))
+    # Malformed userinfo ("user:12/ab@host") parses as a path: never keep anything that still has an "@".
+    return None if "@" in out else out
+
+def owner(f):
+    r = subprocess.run(["rpm", "-qf", "--qf", "%{name}", f], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+def suse_own(url):
+    p = urlsplit(url)
+    return (p.hostname or "").endswith(("download.opensuse.org", "cdn.opensuse.org")) and not p.path.startswith("/repositories/")
+
+out = []
+if pm in ("dnf", "zypper"):
+    dirs = ["/etc/yum.repos.d", "/etc/distro.repos.d", "/usr/share/dnf5/repos.d"] if pm == "dnf" else ["/etc/zypp/repos.d"]
+    files = [f for d in dirs for f in sorted(glob.glob(f"{d}/*.repo"))]
+    for f in files:
+        if pm == "dnf" and owner(f).startswith("fedora-repos"):
+            continue
+        c = configparser.RawConfigParser(strict=False)
+        try:
+            c.read(f)
+        except configparser.Error:
+            continue
+        for sec in c.sections():
+            if on is not None:
+                if sec not in on:
+                    continue
+            elif c.get(sec, "enabled", fallback="1").strip() not in ("1", "yes", "true", "True"):
+                continue
+            raw = next((c.get(sec, k) for k in ("baseurl", "metalink", "mirrorlist") if c.get(sec, k, fallback="").strip()), "")
+            url = clean(raw.replace(",", " ").split()[0]) if raw.strip() else None
+            if not url or (pm == "zypper" and suse_own(url)):
+                continue
+            out.append({"name": sec, "url": url, "kind": pm})
+elif pm == "apt":
+    OWN = ("ubuntu.com", "debian.org")
+    def add(uri, suite, comps, f):
+        url = clean(uri)
+        if not url:
+            return
+        p = urlsplit(url)
+        host = p.hostname or ""
+        if host in ("ppa.launchpadcontent.net", "ppa.launchpad.net"):
+            parts = p.path.strip("/").split("/")
+            if len(parts) >= 2:
+                out.append({"name": f"ppa:{parts[0]}/{parts[1]}", "url": url, "kind": "ppa", "detail": suite})
+            return
+        if host.endswith(OWN) or os.path.basename(f) in ("sources.list", "ubuntu.sources", "debian.sources"):
+            return
+        out.append({"name": os.path.basename(f).rsplit(".", 1)[0], "url": url, "kind": "apt", "detail": " ".join([suite, *comps]).strip()})
+    for f in ["/etc/apt/sources.list", *sorted(glob.glob("/etc/apt/sources.list.d/*.list"))]:
+        try:
+            lines = open(f).read().splitlines()
+        except OSError:
+            continue
+        for l in lines:
+            w = l.split("#", 1)[0].split()
+            if not w or w[0] != "deb":
+                continue
+            w = w[1:]
+            if w and w[0].startswith("["):      # [arch=amd64 signed-by=...]
+                while w and not w[0].endswith("]"):
+                    w = w[1:]
+                w = w[1:]
+            if len(w) >= 2:
+                add(w[0], w[1], w[2:], f)
+    for f in sorted(glob.glob("/etc/apt/sources.list.d/*.sources")):
+        try:
+            text = open(f).read()
+        except OSError:
+            continue
+        for block in text.split("\n\n"):
+            d = {}
+            for l in block.splitlines():
+                if ":" in l and not l.startswith((" ", "\t", "#")):
+                    k, v = l.split(":", 1)
+                    d[k.strip().lower()] = v.strip()
+            if d.get("enabled", "yes").lower() == "no" or "deb" not in d.get("types", "").split():
+                continue
+            for uri in d.get("uris", "").split():
+                for suite in d.get("suites", "").split() or [""]:
+                    add(uri, suite, d.get("components", "").split(), f)
+seen, uniq = set(), []
+for r in out:
+    k = (r["name"], r["url"])
+    if k not in seen:
+        seen.add(k)
+        uniq.append(r)
+print(json.dumps(uniq))
+PY
+}
+
+reboot_due() {
+  case "$PM" in
+    dnf) ! "$DNF" -q needs-restarting -r --disablerepo='*' >/dev/null 2>&1 ;;   # exit 1: reboot needed
+    apt) [ -f /var/run/reboot-required ] ;;
+    zypper) zypper -n needs-rebooting >/dev/null 2>&1; [ $? -eq 102 ] ;;
+  esac
+}
+
+case "${1:-}" in
+  list)
+    rows=()
+    while IFS=$'\t' read -r name ver; do
+      [ -n "$name" ] && rows+=("{\"id\":$(s "$name"),\"name\":$(s "$name"),\"version\":$(s "$ver")}")
+    done < <(user_installed)
+    echo "{\"items\":[$(join "${rows[@]}")],\"manager\":$(s "$PM")}" ;;
+  check)
+    # "force": without it PackageKit keeps lists younger than the repo expiry (hours), and missed
+    # 71 updates on 15.11.2026 that dnf upgrade --refresh then found.
+    r="$(pk refresh force 2>&1)" || { echo "$r" >&2; exit 1; }
+    if [ "$PM" = apt ]; then apt_updates; exit 0; fi
+    j="$(rpm_updates)" || exit 1
+    # dnf: updates PackageKit leaves out because they cannot be installed yet, with dnf's reason (dnf_held.py).
+    if [ "$PM" = dnf ] && python3 -c 'import gi' 2>/dev/null; then
+      mapfile -t offered < <(python3 -c 'import json,sys; [print(u["id"]) for u in json.loads(sys.argv[1])["updates"]]' "$j")
+      held="$(timeout 300 python3 -I "$HERE/dnf_held.py" "${offered[@]}" 2>/dev/null)" || held='{"held":[]}'
+      python3 -c 'import json,sys
+a = json.loads(sys.argv[1])
+try:
+    a["held"] = json.loads(sys.argv[2]).get("held", [])
+except ValueError:
+    a["held"] = []
+print(json.dumps(a))' "$j" "$held"
+    else
+      echo "$j"
+    fi ;;
+  update)
+    shift
+    # pkcon's exit code cannot be trusted: it returned 0 when PackageKit did not answer, and for a name that
+    # does not exist (Ubuntu container, 16.11.2026). So look again afterwards: whatever was asked for and is
+    # still waiting failed, and an error line from pkcon fails the run.
+    mapfile -t before < <(pending_ids)
+    if [ $# -gt 0 ]; then want=("$@"); else want=("${before[@]}"); fi
+    ok=(); failed=(); go=()
+    for n in "${want[@]}"; do
+      [ -n "$n" ] || continue
+      if printf '%s\n' "${before[@]}" | grep -qxF -- "$n"; then go+=("$n")
+      else failed+=("{\"id\":$(s "$n"),\"error\":\"no update is waiting for it\"}"); fi
+    done
+    out=""
+    if [ ${#go[@]} -gt 0 ]; then
+      # No names when everything waiting is wanted: one transaction, as PackageKit plans it.
+      # Not `pkcon -y`: that also forbids the password dialog (pkcon_ask.py says why).
+      if [ $# -gt 0 ]; then out="$(python3 "$HERE/pkcon_ask.py" update "${go[@]}" </dev/null 2>&1)"; else out="$(python3 "$HERE/pkcon_ask.py" update </dev/null 2>&1)"; fi
+    fi
+    mapfile -t after < <(pending_ids)
+    for n in "${go[@]}"; do
+      if printf '%s\n' "${after[@]}" | grep -qxF -- "$n"; then failed+=("{\"id\":$(s "$n"),\"error\":\"still waiting after the update; see the log\"}")
+      else ok+=("$(s "$n")"); fi
+    done
+    # The log: what changed, one line each. pkcon names every package two or three times ("Package:",
+    # "Downloaded", "Cleaned up"); all of it goes to the log only when something failed.
+    if [ ${#failed[@]} -gt 0 ] || grep -qi 'fatal error\|failed to contact packagekit\|error calling' <<<"$out"; then
+      printf '%s\n' "$out" | grep -v '^Percentage:\|^Status:' >&2
+    else
+      printf '%s\n' "$out" | grep -E '^(Updated|Installed|Removed|Obsoleted) ' | awk '!seen[$0]++' >&2
+    fi
+    if grep -qi 'fatal error\|failed to contact packagekit\|error calling' <<<"$out"; then
+      failed+=("{\"id\":\"packagekit\",\"error\":$(s "$(grep -i -m1 'fatal error\|failed to contact packagekit\|error calling' <<<"$out")")}")
+    fi
+    notes=()
+    reboot_due && notes+=("$(s "Reboot recommended: the kernel or core libraries were updated.")")
+    echo "{\"updated\":[$(join "${ok[@]}")],\"failed\":[$(join "${failed[@]}")],\"notes\":[$(join "${notes[@]}")]}" ;;
+  remove)
+    shift; [ $# -gt 0 ] || { echo "remove needs a package name" >&2; exit 1; }
+    python3 "$HERE/pkcon_ask.py" remove "$@" >&2 || exit 1
+    echo "{\"removed\":[$(for a in "$@"; do printf '%s,' "$(s "$a")"; done | sed 's/,$//')]}" ;;
+  snapshot)
+    rows=()
+    while IFS=$'\t' read -r name _; do [ -n "$name" ] && rows+=("$(s "$name")"); done < <(user_installed)
+    # No package at all means the query failed, not an empty system: say so rather than save nothing.
+    [ ${#rows[@]} -gt 0 ] || { echo "system plugin: could not list the installed packages ($PM)" >&2; exit 1; }
+    echo "{\"manager\":$(s "$PM"),\"items\":[$(join "${rows[@]}")],\"sources\":$(extra_repos || echo '[]')}" ;;
+  restore)
+    shift
+    # Fresh package lists first (metadata only, no install), so the plan sees what the repositories have.
+    pk refresh >/dev/null 2>&1
+    if [ "${1:-}" = --dry-run ]; then
+      shift; plan "$@"
+      echo "{\"manager\":$(s "$PM"),\"install\":[$(join "${P_INSTALL[@]}")],\"have\":[$(join "${P_HAVE[@]}")],\"skipped\":[$(join "${P_SKIP[@]}")]}"
+      exit 0
+    fi
+    plan "$@"
+    failed=(); out=""; go=()
+    # PackageKit's own simulation first (no password, nothing changes): a batch that would remove a package
+    # is never installed with -y. Then each name alone, to find the ones that would.
+    # The list under "have to be removed:" is indented; the first line that is not ends it.
+    removes() { echo n | LC_ALL=C pkcon -p install -- "$@" 2>&1 | awk '/have to be removed/ {on=1; next} on && /^[ \t]/ {print $1; next} {on=0}'; }
+    if [ ${#P_GO[@]} -gt 0 ]; then
+      if [ -n "$(removes "${P_GO[@]}")" ]; then
+        for n in "${P_GO[@]}"; do
+          r="$(removes "$n" | tr '\n' ' ')"
+          if [ -n "$r" ]; then failed+=("{\"id\":$(s "$n"),\"error\":$(s "installing it would remove: ${r% }; install it yourself if you want that")}")
+          else go+=("$n"); fi
+        done
+      else go=("${P_GO[@]}"); fi
+    fi
+    if [ ${#go[@]} -gt 0 ]; then
+      # Through pkcon_ask.py, not pkcon -y: -y also forbids polkit's password dialog.
+      out="$(LC_ALL=C python3 "$HERE/pkcon_ask.py" install -- "${go[@]}" </dev/null 2>&1)"
+      printf '%s\n' "$out" | grep -E '^(Installed|Updated) ' | awk '!seen[$0]++' >&2
+      # One name PackageKit cannot place fails the whole transaction: then each missing one alone. Not when
+      # the whole run failed (the password dialog closed, PackageKit or the network down), and at most 50.
+      mapfile -t missing < <(comm -23 <(printf '%s\n' "${go[@]}" | sort -u) <(installed_of "${go[@]}"))
+      if [ ${#missing[@]} -gt 0 ] && [ ${#go[@]} -gt 1 ] && [ ${#missing[@]} -le 50 ] \
+         && ! grep -qi 'not authorized\|authentication\|failed to contact packagekit\|cancel\|cannot download\|network' <<<"$out"; then
+        printf '%s\n' "$out" | grep -v '^Percentage:\|^Status:' | tail -n 20 >&2
+        for n in "${missing[@]}"; do [ -n "$n" ] && out+=$'\n'"$(LC_ALL=C python3 "$HERE/pkcon_ask.py" install -- "$n" </dev/null 2>&1)"; done
+      fi
+    fi
+    # Never the exit code: what is installed now decides.
+    have="$(installed_of "${go[@]}")"; ok=()
+    for n in "${go[@]}"; do
+      if grep -qxF -- "$n" <<<"$have"; then ok+=("$(s "$n")")
+      else
+        err="$(grep -i -m1 'fatal error\|failed to contact packagekit\|error calling\|not found\|conflict' <<<"$out")"
+        failed+=("{\"id\":$(s "$n"),\"error\":$(s "${err:-not installed after pkcon install; see the log}")}")
+      fi
+    done
+    [ ${#failed[@]} -gt 0 ] && printf '%s\n' "$out" | grep -v '^Percentage:\|^Status:' | tail -n 30 >&2
+    echo "{\"installed\":[$(join "${ok[@]}")],\"failed\":[$(join "${failed[@]}")],\"notes\":[]}" ;;
+  *) echo "system plugin: unknown subcommand ${1:-}" >&2; exit 2 ;;
+esac

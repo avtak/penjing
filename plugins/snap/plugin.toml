@@ -1,0 +1,16 @@
+contract = 1
+id = "snap"
+name = "Snap apps"
+kind = "packages"
+exec = "snap.sh"
+order = 25
+# snapd refreshes snaps by itself four times a day; this shows what is waiting and refreshes now.
+# A refresh asks through polkit (snapd's own io.snapcraft.snapd.manage), so no root helper is needed.
+needs = ["snap", "awk", "python3"]
+subcommands = ["list", "check", "update", "snapshot", "restore"]
+
+[source]
+from = "the Snap Store"
+# Not in openSUSE's own repositories.
+setup = { dnf = ["snapd"], apt = ["snapd"] }
+setup_note = "Snap is set up. Log out and back in (or restart) before installing the first snap, so its apps show in the menu."

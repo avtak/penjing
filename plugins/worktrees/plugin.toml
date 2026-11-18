@@ -1,0 +1,10 @@
+contract = 1
+id = "worktrees"
+name = "Leftover git worktrees"
+kind = "care"
+exec = "worktrees.py"
+order = 125
+# Worktrees agent sessions and people leave behind, one item each, unticked, only where nothing can be lost
+# (see worktrees.py). git's own remove and `branch -d` do it.
+needs = ["git", "python3", "du"]
+subcommands = ["clean --dry-run", "clean"]

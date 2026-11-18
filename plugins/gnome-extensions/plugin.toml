@@ -1,0 +1,13 @@
+contract = 1
+id = "gnome-extensions"
+name = "GNOME Shell extensions"
+kind = "packages"
+exec = "gnome-extensions.sh"
+order = 60
+# Only for setup snapshots: which extensions are on. GNOME Shell updates extensions by itself.
+needs = ["gnome-extensions"]
+subcommands = ["snapshot", "restore"]
+
+[source]
+tool = "gnome-shell"
+from = "extensions.gnome.org (GNOME Shell updates them itself)"

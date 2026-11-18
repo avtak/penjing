@@ -1,0 +1,158 @@
+//! The cleanup plugins build-output, tool-caches and old-versions, each on a throwaway home: what they offer, what they
+//! keep, and that cleaning removes exactly what was offered. Nothing here touches the real home or needs the network.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn plugin(name: &str, file: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins").join(name).join(file)
+}
+
+fn temp_home(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("penjing-test-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// Runs a bash script with HOME set to the throwaway home; panics with its output when it fails.
+fn sh(home: &Path, script: &str) -> String {
+    let o = Command::new("bash")
+        .args(["-euo", "pipefail", "-c", script])
+        .env("HOME", home)
+        .env("PENJING_STATE", home.join("state"))
+        .env("PENJING_APPS_PATH", home.join("apps"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@t")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("XDG_CACHE_HOME")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("GRADLE_USER_HOME")
+        .env_remove("PLAYWRIGHT_BROWSERS_PATH")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(o.status.success(), "script failed:\n{out}\n{}", String::from_utf8_lossy(&o.stderr));
+    out
+}
+
+fn items(home: &Path, exe: &Path) -> Vec<serde_json::Value> {
+    // The plugin's reasons for what it keeps go to stderr: shown when an assertion below fails.
+    let out = sh(home, &format!("python3 {} clean --dry-run 2>{}/kept.log; cat {}/kept.log >&2", exe.display(), home.display(), home.display()));
+    eprintln!("{}", std::fs::read_to_string(home.join("kept.log")).unwrap_or_default());
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    v["items"].as_array().unwrap().clone()
+}
+
+#[test]
+fn build_output_offers_only_ignored_output_of_quiet_unused_projects() {
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let home = temp_home("build");
+    let exe = plugin("build-output", "build_output.py");
+    sh(&home, r#"
+        OLD="$(date -d '30 days ago' '+%Y-%m-%dT%H:%M:%S')"
+        big() { mkdir -p "$1"; head -c 11000000 /dev/zero > "$1/blob"; }
+        repo() { mkdir -p "$HOME/dev/$1"; cd "$HOME/dev/$1"; git init -q -b main; }
+        old() { git add -A; GIT_AUTHOR_DATE="$OLD" GIT_COMMITTER_DATE="$OLD" git commit -qm init; git ls-files -z | xargs -0 touch -h -d "$OLD"; touch -d "$OLD" .git/index; }
+        repo quiet; echo '[package]' > Cargo.toml; printf 'target/\n.env\nbuild/\n' > .gitignore; old
+        big target/debug/deps; touch target/CACHEDIR.TAG; echo S=1 > .env; big build; find target -exec touch -h -d "$OLD" {} +
+        repo fresh; echo '[package]' > Cargo.toml; echo target/ > .gitignore; git add -A; git commit -qm init
+        big target; touch target/CACHEDIR.TAG
+        repo linked; echo '[package]' > Cargo.toml; echo target/ > .gitignore; old
+        big target/release; touch target/CACHEDIR.TAG; mkdir -p "$HOME/.local/bin"; ln -s "$HOME/dev/linked/target/release/x" "$HOME/.local/bin/x"
+        repo tracked; echo '[package]' > Cargo.toml; echo target/ > .gitignore; mkdir target; echo keep > target/notes; git add -A; git add -f target/notes; old
+        big target; touch target/CACHEDIR.TAG
+        # Not the tool's output: criterion's baselines in target, an app's var/ folder in a venv (Fable, 18.11.2026).
+        repo bench; echo '[package]' > Cargo.toml; echo target/ > .gitignore; old
+        mkdir -p target/criterion/x target/debug/deps; big target/debug/deps; touch target/CACHEDIR.TAG target/criterion/x/estimates.json
+        find target -exec touch -h -d "$OLD" {} +
+        repo appvar; echo x > uv.lock; echo .venv/ > .gitignore; old
+        mkdir -p .venv/bin .venv/var/instance; echo 'home = /usr/bin' > .venv/pyvenv.cfg; big .venv/var/instance; find .venv -exec touch -h -d "$OLD" {} +
+        # In use through a relative path from home (`dev/relproc/target/x`), checked below.
+        repo relproc; echo '[package]' > Cargo.toml; echo target/ > .gitignore; old
+        mkdir -p target/debug; touch target/CACHEDIR.TAG; cp "$(command -v sleep)" target/debug/sleeper; big target/debug/deps
+        find target -exec touch -h -d "$OLD" {} +
+    "#);
+    let mut sleeper = Command::new("dev/relproc/target/debug/sleeper").arg("30").current_dir(&home).spawn().unwrap();
+    let found = items(&home, &exe);
+    let _ = sleeper.kill();
+    let _ = sleeper.wait();
+    assert_eq!(found.len(), 1, "{found:#?}");
+    let it = &found[0];
+    assert!(it["name"].as_str().unwrap().ends_with("~/dev/quiet"), "{it}");
+    assert_eq!((it["permanent"].as_bool(), it["default"].as_bool()), (Some(true), Some(false)));
+    let id = it["id"].as_str().unwrap();
+    // A new output folder since the list: the ID no longer matches, nothing is removed.
+    sh(&home, "mkdir -p ~/dev/quiet/src/__pycache__ && touch ~/dev/quiet/src/__pycache__/a.pyc && echo '__pycache__/' >> ~/dev/quiet/.git/info/exclude \
+               && touch -d '30 days ago' ~/dev/quiet/src/__pycache__/a.pyc ~/dev/quiet/src/__pycache__ ~/dev/quiet/src");
+    let out = sh(&home, &format!("python3 {} clean {id}", exe.display()));
+    assert!(out.contains("\"cleaned\": []"), "{out}");
+    assert!(home.join("dev/quiet/target").exists());
+    let id = items(&home, &exe)[0]["id"].as_str().unwrap().to_string();
+    let out = sh(&home, &format!("python3 {} clean {id}", exe.display()));
+    assert!(out.contains(&format!("\"cleaned\": [\"{id}\"]")), "{out}");
+    for gone in ["dev/quiet/target", "dev/quiet/src/__pycache__"] {
+        assert!(!home.join(gone).exists(), "{gone} still there");
+    }
+    for kept in ["dev/quiet/.env", "dev/quiet/build/blob", "dev/quiet/Cargo.toml", "dev/fresh/target", "dev/linked/target", "dev/tracked/target/notes"] {
+        assert!(home.join(kept).exists(), "{kept} was removed");
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn tool_caches_drops_only_gradle_versions_no_wrapper_names() {
+    let home = temp_home("gradle");
+    let exe = plugin("tool-caches", "tool_caches.py");
+    sh(&home, r#"
+        for d in caches/7.6 caches/8.10.2 caches/9.1.0 caches/10.0 caches/modules-2 wrapper/dists/gradle-7.6-bin wrapper/dists/gradle-9.1.0-all; do
+            mkdir -p ~/.gradle/$d; echo x > ~/.gradle/$d/f; touch -d '40 days ago' ~/.gradle/$d/f ~/.gradle/$d; done
+        for p in "a 9.1.0" "b/android 8.10.2"; do set -- $p; mkdir -p ~/dev/$1/gradle/wrapper
+            echo "distributionUrl=https\://services.gradle.org/distributions/gradle-$2-bin.zip" > ~/dev/$1/gradle/wrapper/gradle-wrapper.properties; done
+    "#);
+    let found: Vec<_> = items(&home, &exe).into_iter().filter(|i| i["id"].as_str().unwrap().starts_with("gradle-")).collect();
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!(found[0]["detail"].as_str().unwrap().starts_with("Gradle 7.6:"), "{}", found[0]);
+    assert_eq!(found[0]["default"].as_bool(), Some(false));
+    let out = sh(&home, &format!("python3 {} clean {}", exe.display(), found[0]["id"].as_str().unwrap()));
+    assert!(out.contains("\"failed\": []"), "{out}");
+    assert!(!home.join(".gradle/caches/7.6").exists() && !home.join(".gradle/wrapper/dists/gradle-7.6-bin").exists());
+    for kept in ["caches/8.10.2", "caches/9.1.0", "caches/10.0", "caches/modules-2", "wrapper/dists/gradle-9.1.0-all"] {
+        assert!(home.join(".gradle").join(kept).exists(), "{kept} was removed");
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn old_versions_keeps_the_newest_backup_and_needed_browsers() {
+    if Command::new("gio").arg("--version").output().is_err() {
+        return; // nothing is offered without a Trash to move it to
+    }
+    let home = temp_home("old");
+    let exe = plugin("old-versions", "old_versions.py");
+    sh(&home, r#"
+        S=~/.local/share; st() { date -d "$1" '+%Y%m%d-%H%M%S'; }
+        mk() { mkdir -p "$1"; echo x > "$1/f"; }
+        mkdir -p ~/apps; for a in app fresh gone; do printf '[install]\npath = "~/.local/share/%s"\n' $a > ~/apps/$a.toml; done
+        mk $S/notours; mk $S/notours.bak-1.0-$(st '30 days ago'); mk $S/notours.bak-1.1-$(st '20 days ago')
+        mk $S/app; mk $S/app.bak-1.0-$(st '30 days ago'); mk $S/app.bak-1.1-$(st '20 days ago'); mk $S/app.bak-mine
+        mk $S/fresh; mk $S/fresh.bak-1.0-$(st '2 days ago'); mk $S/fresh.bak-1.1-$(st '1 day ago')
+        mk $S/gone.bak-1.0-$(st '60 days ago'); mk $S/gone.bak-1.1-$(st '50 days ago')
+        P=~/.cache/ms-playwright; for d in chromium-1000 chromium-1100 firefox-500 firefox-600 mcp-chrome-111 mcp-chrome-222; do mk $P/$d; done
+        touch $P/chromium-1100/INSTALLATION_COMPLETE $P/firefox-600/INSTALLATION_COMPLETE
+        mkdir -p $P/.links ~/pw/playwright-core
+        echo '{"browsers":[{"name":"firefox","revision":"500"}]}' > ~/pw/playwright-core/browsers.json
+        printf %s ~/pw/playwright-core > $P/.links/a
+    "#);
+    let found = items(&home, &exe);
+    let names: Vec<&str> = found.iter().map(|i| i["name"].as_str().unwrap()).collect();
+    assert_eq!(found.len(), 2, "{names:?}");
+    assert!(names[0].starts_with("Old app 1.0 "), "{names:?}");
+    assert!(found[1]["detail"].as_str().unwrap().contains("more: chromium-1000."), "{}", found[1]);
+    let _ = std::fs::remove_dir_all(&home);
+}

@@ -1,0 +1,34 @@
+# A tag v<version> builds the ready-built download, the .deb and the .rpm in Debian 12 (so it runs on Debian 12, Ubuntu 24.04 and
+# everything newer) and opens a DRAFT release with it: look at it, then publish it by hand.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  dist:
+    runs-on: ubuntu-24.04
+    container: debian:12
+    steps:
+      - name: Build dependencies
+        run: apt-get update -q && apt-get install -y -q git build-essential libx11-dev curl ca-certificates python3 libglib2.0-bin rpm
+      - uses: actions/checkout@v7
+      - name: Rust
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: The tag matches the version
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          ver="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          [ "v$ver" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml $ver"; exit 1; }
+      - run: make build
+      - run: make test
+      - run: tools/dist.sh
+      - run: tools/pkg.sh
+      - uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          files: dist/*
+          body_path: docs/releases/${{ github.ref_name }}.md

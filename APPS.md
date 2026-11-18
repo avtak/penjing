@@ -1,0 +1,67 @@
+# App manifests (the github-release plugin)
+
+**The quick way:** the **+** button in the window, or `penjing add <link or file>`. It prints a manifest, and `--write` saves it to `~/.config/penjing/apps/` (and installs a downloaded file if the app is not installed yet). The window shows the same draft, editable, before Save. `penjing-cui <file or link>` (Files: Open With Penjing) opens that dialog filled in. What `add` understands, best first:
+
+- a GitHub repo link, or a web page that links to one: releases with a SHA-256;
+- an update feed (`latest-linux.yml`);
+- a downloaded `.rpm`, `.deb` (Ubuntu, Debian) or `.AppImage`: its name and version are read, then GitHub is searched for a release with the very same file: GitHub's SHA-256 of the asset must equal your file's (a name and version alone are only shown as "same version", never used by themselves), then the RPM's website;
+- a "latest" link that redirects to the newest file (Discord, Zoom): `format = "redirect"`;
+- a download page or folder that lists the files in its HTML: `format = "page"`.
+
+Nothing found: a file gets `format = "manual"` (listed, never checked). A page that builds its links with JavaScript shows none; give the link behind its Download button instead, or ask an agent once.
+
+One TOML file per app with no repo behind it. penjing reads them from, in order (first `id` wins): `$PENJING_APPS_PATH`, `~/.config/penjing/apps/`, `/usr/share/penjing/apps/`, and `apps/` in this checkout.
+
+```toml
+id = "t3code"
+name = "T3 Code"
+process = ["t3code"]            # pgrep -x names; an open app is never replaced
+# process_ignore = ["--portal"]  # a process with one of these arguments does not count as open
+
+[source]
+github = "pingdotgg/t3code"     # owner/repo
+asset = "-x86_64.AppImage"      # the asset whose name ends with this
+pre = "nightly"                 # optional: also count tags with "-nightly."; the newest version wins
+
+[install]
+kind = "appimage"               # appimage | binary | rpm | deb-unpack | tar | flatpak-bundle | updater
+path = "~/Applications/T3-Code.AppImage"
+version_file = "~/Applications/T3-Code.version"   # holds the installed tag
+link = "t3code"                 # optional: ~/.local/bin/t3code
+```
+
+- **appimage:** downloads to `<path>.part`, checks GitHub's SHA-256, keeps the previous file as `.AppImage.old`.
+- **A vendor feed instead of GitHub:** `[source] feed = "<url>"`, `format = "electron"` (electron-updater's `latest-linux.yml`, used by most Electron apps: ZCode, OpenCode), `file = "<end of the file name>"`. The feed's SHA-512 is checked.
+- **An apt repository:** `format = "apt"`, `feed` = the repo base, `package`, `arch`, `dist` (default `stable`), `key_url`, `key_fingerprint`. penjing checks the whole chain: key fingerprint, signed InRelease, Packages hash, .deb hash.
+- **A "latest" link:** `format = "redirect"`, `feed` = the link. penjing follows it with HEAD requests; the version is read from where it lands (the file name, else the path: `.../1.0.169/Discord.tar.gz`). Only the size is checked.
+- **A download page:** `format = "page"`, `feed` = the page, `file` = the file name with `{version}` (`"windscribe_{version}_amd64_fedora.rpm"`). The highest matching link wins. Only the size is checked.
+- **No source:** `format = "manual"`. Listed, never checked.
+- **`asset` with `{version}`** (what `add` writes now) must match the whole asset name, so `windscribe_{version}_...` never picks `windscribe-cli_...`. Without it, `asset` is the end of the name.
+- **`version_file`** works for every kind with no version inside (tar, binary): penjing writes it after each install.
+- **A vendor's own JSON:** `format = "json"`, `feed`, `version` (a JSON pointer such as `/0/version`), `url` (a template with `{pointer}` placeholders), and `sha256` (a pointer) or, when the vendor publishes no hash, `size_header` (a header of the download that gives its size; penjing says that only the size was checked).
+- **tar:** unpacks the archive, installs its `from` folder at `path` like deb-unpack, and copies `keep` files over from the old install.
+- **deb-unpack:** unpacks the .deb's `from` folder to `path` (for a .deb-only app on Fedora), copies its menu entry and icons into `~/.local/share`, links `exec` as `link`. The old install is kept as `<path>.bak-<version>-<time>`; the two newest such backups stay, older ones are removed after an update (the update note names them).
+- **version_asar:** read the installed version from an Electron `app.asar`.
+- **process_match:** `pgrep -f` names; any match counts as open (a helper process).
+- **rpm:** `rpm = "<package name>"`. Downloads, checks the hash, installs through PackageKit (`pkcon install-local`), which asks through polkit.
+- **binary:** a plain executable at `path`; `version_cmd` prints the version (last word counts). The old one is kept in penjing's state folder. A version with `+` (`0.4.0+local`) is a local build and is never replaced.
+- **flatpak-bundle:** `flatpak = "<app ID>"`. Installs system-wide; flatpak asks through polkit.
+- **updater:** `[source] updater = "<command>"`. For a vendor feed penjing cannot read yet. The command must answer `--check` with `installed:` and `newest:` (or `available:`) lines and the words `Update available`, and update when run with no arguments. Without an `installed:` line, `install.version_cmd` (or `version_file`) gives the version, else penjing shows "version unknown".
+- **link:** `~/.local/bin/<link>` is replaced only when it is a symlink into the app's own install; anything else there is moved aside to `<link>.old` and the update note says so.
+- **Version order:** an update is offered only when the new version is known to be newer. A tag penjing cannot order (not a version number) that differs from the installed one is shown as "different version, check": its own Update button installs it, "Update all" does not.
+
+No SHA-256 from GitHub means no install.
+
+## Installing as root
+
+A `.deb` has no signature of its own: as root only with a matched published checksum, or when you chose the file. Penjing offers only the system's own format (`.deb` on apt systems, `.rpm` elsewhere). After any install from a file it checks the package is really there, since `pkcon` can fail silently.
+
+An RPM is installed through PackageKit. Signed by a key the system trusts: signature checking stays on. Unsigned (Windscribe's): only when the source published a real checksum (SHA-256 or SHA-512) and the download matched it. A size alone never suffices; penjing then refuses. Every download is https only, also after redirects. An apt-style source's key file must hold exactly one key, the pinned one. A failed install puts the old copy back.
+
+## The built-in catalogue
+
+The manifests in this checkout's `apps/` (and `/usr/share/penjing/apps` in a package) are a catalogue: each
+applies only when its app is already on the machine (its install path, RPM, Flatpak or version is there).
+A new user is never sent an app they did not choose. Apps added with `penjing add` or the window's +
+live in `~/.config/penjing/apps`, always apply, and may be installed for the first time by an update.
+A user manifest with the same id overrides a built-in one.

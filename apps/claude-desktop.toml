@@ -1,0 +1,23 @@
+# Anthropic ships Claude Desktop for Linux only as a .deb in an apt repository. On Fedora the .deb is
+# unpacked into the home folder. Fingerprint from https://code.claude.com/docs/en/desktop-linux
+id = "claude-desktop"
+name = "Claude Desktop"
+homepage = "https://claude.com/download"
+process = ["claude-desktop"]
+process_match = ["cowork-linux-helper"]   # the Cowork VM helper also holds the install
+
+[source]
+format = "apt"
+feed = "https://downloads.claude.ai/claude-desktop/apt/stable"
+package = "claude-desktop"
+arch = "amd64"
+key_url = "https://downloads.claude.ai/claude-desktop/key.asc"
+key_fingerprint = "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
+
+[install]
+kind = "deb-unpack"
+from = "usr/lib/claude-desktop"
+path = "~/.local/share/claude-desktop"
+exec = "claude-desktop"
+link = "claude-desktop"
+version_asar = "~/.local/share/claude-desktop/resources/app.asar"

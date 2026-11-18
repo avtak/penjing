@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Screenshots of every section, light and dark, on a private X server (Xvfb :99), with the fake engine.
+# Nothing touches the real system or the real desktop: PENJING_BIN is fake/penjing, settings go to a throwaway
+# home, there is no session bus, and `xdg-open` is a stub that only writes down what it was asked to open.
+#
+#   ui-cui-rs/tools/shots.sh [OUT_DIR]          default: ui-cui-rs/screenshots/
+#
+# Needs Xvfb, xdotool and ImageMagick's import. Build first: cargo build --release (in ui-cui-rs).
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+out=${1:-$here/screenshots}
+bin=$here/target/release/penjing-cui
+disp=${PENJING_SHOTS_DISPLAY:-:99}
+W=1120 H=760
+mkdir -p "$out"
+sandbox=$(mktemp -d)
+xvfb=
+pid=
+cleanup() {
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+    [ -n "$xvfb" ] && kill "$xvfb" 2>/dev/null || true
+    rm -rf "$sandbox"
+}
+trap cleanup EXIT
+
+if [ -e "/tmp/.X${disp#:}-lock" ]; then
+    echo "display $disp is in use; set PENJING_SHOTS_DISPLAY" >&2
+    exit 1
+fi
+Xvfb "$disp" -screen 0 ${W}x${H}x24 -nolisten tcp >/dev/null 2>&1 &
+xvfb=$!
+for _ in $(seq 50); do [ -e "/tmp/.X${disp#:}-lock" ] && break; sleep 0.1; done
+sleep 0.5
+
+export DISPLAY=$disp
+unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+export PENJING_BIN=$here/fake/penjing PENJING_FAKE_DELAY=0.3 CUI_RENDERER=software CUI_SCALE=1
+# A throwaway home, so the Backup page shows ~/.config/penjing/setup.toml and nothing personal.
+export HOME=$sandbox/home XDG_CONFIG_HOME=$sandbox/home/.config PENJING_CUI_DISK=/
+mkdir -p "$XDG_CONFIG_HOME/penjing" "$sandbox/bin"
+printf '# fake snapshot\n' > "$XDG_CONFIG_HOME/penjing/setup.toml"
+touch -d '2026-11-14 18:42' "$XDG_CONFIG_HOME/penjing/setup.toml"
+printf '#!/bin/sh\necho "$*" >> %s/opened.log\n' "$sandbox" > "$sandbox/bin/xdg-open"
+chmod +x "$sandbox/bin/xdg-open"
+export PATH=$sandbox/bin:$PATH
+
+# shot NAME WAIT_SECONDS [VAR=VALUE ...]
+shot() {
+    local name=$1 wait=$2
+    shift 2
+    rm -f "$sandbox/state.json"
+    env PENJING_FAKE_STATE="$sandbox/state.json" "$@" "$bin" >/dev/null 2>&1 &
+    pid=$!
+    sleep "$wait"
+    import -display "$disp" -window root "$out/$name.png"
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    echo "$out/$name.png"
+}
+
+for theme in light dark; do
+    for page in updates cleanup memory startup battery health backup; do
+        shot "$page-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_PAGE=$page
+    done
+    shot "storage-$theme" 5 CUI_THEME=$theme PENJING_CUI_PAGE=storage PENJING_CUI_LOOK=1
+    shot "preferences-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_PREFS=general
+done
+shot "sources-light" 2.5 CUI_THEME=light PENJING_CUI_PREFS=sources
+shot "about-dark" 2.5 CUI_THEME=dark PENJING_CUI_PREFS=about
+shot "updates-log-dark" 2.5 CUI_THEME=dark PENJING_CUI_LOG=1
+shot "add-light" 3 CUI_THEME=light PENJING_CUI_ADD=https://github.com/zellij-org/zellij
+shot "add-dark" 3 CUI_THEME=dark PENJING_CUI_ADD=https://github.com/zellij-org/zellij
+shot "add-repo-light" 3 CUI_THEME=light PENJING_CUI_ADD=https://anydesk.com/en/downloads/linux
+shot "add-repo-dark" 3 CUI_THEME=dark PENJING_CUI_ADD=https://anydesk.com/en/downloads/linux
+shot "add-repo-file-light" 3 CUI_THEME=light PENJING_CUI_ADD=/home/user/Downloads/anydesk_8.1.0-1_x86_64.rpm
+shot "add-repo-file-dark" 3 CUI_THEME=dark PENJING_CUI_ADD=/home/user/Downloads/anydesk_8.1.0-1_x86_64.rpm
+
+# Clicks, as a person would (coordinates for the 1120x760 window at scale 1): Update all with the live log,
+# then the confirmations for Stop and for emptying the Trash.
+rm -f "$sandbox/state.json"
+env PENJING_FAKE_STATE="$sandbox/state.json" CUI_THEME=light "$bin" >/dev/null 2>&1 &
+pid=$!
+sleep 2.5
+xdotool mousemove 997 83 click 1                    # Update all
+sleep 1.3
+import -display "$disp" -window root "$out/update-running-light.png"; echo "$out/update-running-light.png"
+sleep 3
+xdotool mousemove 90 305 click 1                    # Memory
+sleep 1
+xdotool mousemove 1017 ${STOP_Y:-325} click 1       # Stop on the first app
+sleep 1
+import -display "$disp" -window root "$out/confirm-stop-light.png"; echo "$out/confirm-stop-light.png"
+xdotool key Escape
+sleep 0.6
+xdotool mousemove 90 190 click 1                    # Cleanup
+sleep 0.8
+xdotool mousemove ${TRASH_X:-345} ${TRASH_Y:-160} click 1   # tick the Trash
+sleep 0.4
+xdotool mousemove ${CLEAN_X:-985} 83 click 1        # Clean selected
+sleep 1
+import -display "$disp" -window root "$out/confirm-trash-light.png"; echo "$out/confirm-trash-light.png"
+kill "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true

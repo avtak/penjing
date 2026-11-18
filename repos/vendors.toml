@@ -1,0 +1,384 @@
+# Vendors that publish an official, signed package repository for Linux (`penjing repo`, Add an app).
+#
+# penjing adds the repository with the root helper (helper/penjing-root add-repo), which reads its own root-owned
+# copy of this file (/usr/local/share/penjing/vendors.toml, put there by helper/install.sh) and refuses anything
+# that is not written here. So after changing this file, run `sudo helper/install.sh` again.
+#
+# The helper reads this file with a small line parser, so keep to this subset of TOML (a test checks it):
+#   - comment lines start with "#"; no comment after a value on the same line;
+#   - tables are only [[vendor]] and [[vendor.repo]];
+#   - values are one-line strings, key = "text" (no \ escapes, no '), or one-line lists, key = ["a", "b"].
+#
+# [[vendor]]
+#   id            [a-z0-9-]+; the repository becomes penjing-<id>
+#   name          shown to the user
+#   package       the package to install from the repository
+#   links         what identifies the vendor in a pasted link: "host" (also its subdomains), or "host/a/b", where
+#                 a and b must follow each other somewhere in the link's path (so /en-us/edge/ matches "…/edge")
+# [[vendor.repo]]  one per package manager (dnf, apt, zypper; not pacman); the first that fits this system wins
+#   pm            dnf, apt or zypper
+#   os            optional: only where /etc/os-release's ID or ID_LIKE names one of these
+#   url           https only. dnf and zypper expand $basearch and $releasever themselves. {codename} is
+#                 UBUNTU_CODENAME, else VERSION_CODENAME, from /etc/os-release
+#   suite         apt: the suite (Suites:); for a flat repository it ends with "/" and there are no components
+#   components    apt: Components:, space-separated; "" for a flat repository
+#   arch          the machine types the repository has: `uname -m` names for dnf and zypper, dpkg's for apt
+#   key_url       the vendor's signing key, https only ({codename} as above)
+#   repo_gpgcheck optional, dnf: "0" where dnf cannot read the metadata's signature file (Sublime signs it with two
+#                 keys in one file, which dnf5 rejects, and then skips the whole repository without an error). The
+#                 packages' own signatures are still checked, and penjing checks the metadata's once with gpgv.
+#   fingerprints  the full fingerprint of every primary key in that file. penjing refuses the file unless it
+#                 holds exactly these keys. Computed from the key fetched on 17.11.2026 (gpg --show-keys), and
+#                 compared with the fingerprint the vendor publishes where it publishes one (noted per vendor).
+#
+# Every repository below was checked on 17.11.2026: its metadata (repomd.xml.asc, or InRelease) verified with
+# gpgv against exactly the pinned keys, and its package listed in it.
+
+[[vendor]]
+id = "anydesk"
+name = "AnyDesk"
+package = "anydesk"
+links = ["anydesk.com"]
+# Sources: https://rpm.anydesk.com/howto.html (dnf and zypper; its baseurl is http://rpm.anydesk.com/$basearch/,
+# penjing uses the https address of the same server, with the per-system folders it lists at https://rpm.anydesk.com/)
+# and https://deb.anydesk.com/howto.html (apt). anydesk.com/en/downloads/linux answers 403 to programs.
+# AnyDesk publishes no fingerprint; the key was renewed on 2.2.2025 (the howto says so). Same key for RPM and DEB.
+
+[[vendor.repo]]
+pm = "dnf"
+os = ["fedora"]
+url = "https://rpm.anydesk.com/fedora/$basearch/"
+arch = ["x86_64"]
+key_url = "https://keys.anydesk.com/repos/RPM-GPG-KEY"
+fingerprints = ["06B5EA2FAE208E7CDA9761DCA2FB21D5A8772835"]
+
+[[vendor.repo]]
+pm = "zypper"
+url = "https://rpm.anydesk.com/opensuse/$basearch/"
+arch = ["x86_64"]
+key_url = "https://keys.anydesk.com/repos/RPM-GPG-KEY"
+fingerprints = ["06B5EA2FAE208E7CDA9761DCA2FB21D5A8772835"]
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://deb.anydesk.com"
+suite = "all"
+components = "main"
+arch = ["amd64", "arm64", "armhf", "i386"]
+key_url = "https://keys.anydesk.com/repos/DEB-GPG-KEY"
+fingerprints = ["06B5EA2FAE208E7CDA9761DCA2FB21D5A8772835"]
+
+[[vendor]]
+id = "google-chrome"
+name = "Google Chrome"
+package = "google-chrome-stable"
+links = ["google.com/chrome", "dl.google.com/linux/chrome"]
+# Source: https://www.google.com/linuxrepositories/ (key and fingerprint "EB4C 1BFD 4F04 2F6D DDCC EC91 7721 F63B
+# D38B 4796", matched; the RPM repository as in the package's own /etc/yum.repos.d/google-chrome.repo).
+# Google signs with rotating subkeys of this key.
+
+[[vendor.repo]]
+pm = "dnf"
+url = "https://dl.google.com/linux/chrome/rpm/stable/x86_64"
+arch = ["x86_64"]
+key_url = "https://dl.google.com/linux/linux_signing_key.pub"
+fingerprints = ["EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"]
+
+[[vendor.repo]]
+pm = "zypper"
+url = "https://dl.google.com/linux/chrome/rpm/stable/x86_64"
+arch = ["x86_64"]
+key_url = "https://dl.google.com/linux/linux_signing_key.pub"
+fingerprints = ["EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"]
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://dl.google.com/linux/chrome/deb/"
+suite = "stable"
+components = "main"
+arch = ["amd64", "arm64"]
+key_url = "https://dl.google.com/linux/linux_signing_key.pub"
+fingerprints = ["EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"]
+
+[[vendor]]
+id = "vscode"
+name = "Visual Studio Code"
+package = "code"
+links = ["code.visualstudio.com", "packages.microsoft.com/yumrepos/vscode", "packages.microsoft.com/repos/code"]
+# Source: https://code.visualstudio.com/docs/setup/linux (dnf, zypper and apt definitions). Key fingerprint
+# "BC52 8686 B50D 79E3 39D3 721C EB3E 94AD BE12 29CF" from https://learn.microsoft.com/en-us/linux/packages, matched.
+
+[[vendor.repo]]
+pm = "dnf"
+url = "https://packages.microsoft.com/yumrepos/vscode"
+arch = ["x86_64", "aarch64"]
+key_url = "https://packages.microsoft.com/keys/microsoft.asc"
+fingerprints = ["BC528686B50D79E339D3721CEB3E94ADBE1229CF"]
+
+[[vendor.repo]]
+pm = "zypper"
+url = "https://packages.microsoft.com/yumrepos/vscode"
+arch = ["x86_64", "aarch64"]
+key_url = "https://packages.microsoft.com/keys/microsoft.asc"
+fingerprints = ["BC528686B50D79E339D3721CEB3E94ADBE1229CF"]
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://packages.microsoft.com/repos/code"
+suite = "stable"
+components = "main"
+arch = ["amd64", "arm64", "armhf"]
+key_url = "https://packages.microsoft.com/keys/microsoft.asc"
+fingerprints = ["BC528686B50D79E339D3721CEB3E94ADBE1229CF"]
+
+[[vendor]]
+id = "microsoft-edge"
+name = "Microsoft Edge"
+package = "microsoft-edge-stable"
+links = ["microsoft.com/edge", "packages.microsoft.com/yumrepos/edge", "packages.microsoft.com/repos/edge"]
+# Source: Microsoft's repository index https://packages.microsoft.com/ (yumrepos/edge, repos/edge), the same
+# addresses the Edge packages write into their own repository files. Key and fingerprint as for VS Code, from
+# https://learn.microsoft.com/en-us/linux/packages, matched.
+
+[[vendor.repo]]
+pm = "dnf"
+url = "https://packages.microsoft.com/yumrepos/edge"
+arch = ["x86_64"]
+key_url = "https://packages.microsoft.com/keys/microsoft.asc"
+fingerprints = ["BC528686B50D79E339D3721CEB3E94ADBE1229CF"]
+
+[[vendor.repo]]
+pm = "zypper"
+url = "https://packages.microsoft.com/yumrepos/edge"
+arch = ["x86_64"]
+key_url = "https://packages.microsoft.com/keys/microsoft.asc"
+fingerprints = ["BC528686B50D79E339D3721CEB3E94ADBE1229CF"]
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://packages.microsoft.com/repos/edge"
+suite = "stable"
+components = "main"
+arch = ["amd64"]
+key_url = "https://packages.microsoft.com/keys/microsoft.asc"
+fingerprints = ["BC528686B50D79E339D3721CEB3E94ADBE1229CF"]
+
+[[vendor]]
+id = "brave"
+name = "Brave"
+package = "brave-browser"
+links = ["brave.com"]
+# Source: https://brave.com/linux/ (release channel), with the files it points to:
+# https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo and
+# https://brave-browser-apt-release.s3.brave.com/brave-browser.sources. Brave publishes no fingerprints; its key
+# files hold three keys (2022, 2025, 2025), the same three for RPM and DEB, so all three are pinned.
+
+[[vendor.repo]]
+pm = "dnf"
+url = "https://brave-browser-rpm-release.s3.brave.com/$basearch"
+arch = ["x86_64", "aarch64"]
+key_url = "https://brave-browser-rpm-release.s3.brave.com/brave-core.asc"
+fingerprints = ["DBF1A116C220B8C7164F98230686B78420038257", "47D32A74E9A9E013A4B4926C68D513D36A73CD96", "B2A3DCA350E67256740DF904DE4EC67BE4B0DCA0"]
+
+[[vendor.repo]]
+pm = "zypper"
+url = "https://brave-browser-rpm-release.s3.brave.com/$basearch"
+arch = ["x86_64", "aarch64"]
+key_url = "https://brave-browser-rpm-release.s3.brave.com/brave-core.asc"
+fingerprints = ["DBF1A116C220B8C7164F98230686B78420038257", "47D32A74E9A9E013A4B4926C68D513D36A73CD96", "B2A3DCA350E67256740DF904DE4EC67BE4B0DCA0"]
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://brave-browser-apt-release.s3.brave.com"
+suite = "stable"
+components = "main"
+arch = ["amd64", "arm64"]
+key_url = "https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg"
+fingerprints = ["DBF1A116C220B8C7164F98230686B78420038257", "47D32A74E9A9E013A4B4926C68D513D36A73CD96", "B2A3DCA350E67256740DF904DE4EC67BE4B0DCA0"]
+
+[[vendor]]
+id = "tailscale"
+name = "Tailscale"
+package = "tailscale"
+links = ["tailscale.com"]
+# Source: https://pkgs.tailscale.com/stable/ (per system: fedora/tailscale.repo, opensuse/tumbleweed/tailscale.repo,
+# ubuntu/<codename>.tailscale-keyring.list, debian/<codename>.tailscale-keyring.list). One key everywhere;
+# Tailscale publishes no fingerprint. Ubuntu and Debian have a suite per release; openSUSE Tumbleweed only here.
+
+[[vendor.repo]]
+pm = "dnf"
+os = ["fedora"]
+url = "https://pkgs.tailscale.com/stable/fedora/$basearch"
+arch = ["x86_64", "aarch64"]
+key_url = "https://pkgs.tailscale.com/stable/fedora/repo.gpg"
+fingerprints = ["2596A99EAAB33821893C0A79458CA832957F5868"]
+
+[[vendor.repo]]
+pm = "zypper"
+os = ["opensuse-tumbleweed"]
+url = "https://pkgs.tailscale.com/stable/opensuse/tumbleweed/$basearch"
+arch = ["x86_64", "aarch64"]
+key_url = "https://pkgs.tailscale.com/stable/opensuse/tumbleweed/repo.gpg"
+fingerprints = ["2596A99EAAB33821893C0A79458CA832957F5868"]
+
+[[vendor.repo]]
+pm = "apt"
+os = ["ubuntu"]
+url = "https://pkgs.tailscale.com/stable/ubuntu"
+suite = "{codename}"
+components = "main"
+arch = ["amd64", "arm64", "armhf", "i386", "riscv64"]
+key_url = "https://pkgs.tailscale.com/stable/ubuntu/{codename}.noarmor.gpg"
+fingerprints = ["2596A99EAAB33821893C0A79458CA832957F5868"]
+
+[[vendor.repo]]
+pm = "apt"
+os = ["debian"]
+url = "https://pkgs.tailscale.com/stable/debian"
+suite = "{codename}"
+components = "main"
+arch = ["amd64", "arm64", "armhf", "i386", "riscv64"]
+key_url = "https://pkgs.tailscale.com/stable/debian/{codename}.noarmor.gpg"
+fingerprints = ["2596A99EAAB33821893C0A79458CA832957F5868"]
+
+[[vendor]]
+id = "docker"
+name = "Docker Engine (Docker CE)"
+package = "docker-ce"
+links = ["docs.docker.com/engine/install", "download.docker.com/linux"]
+# Sources: https://docs.docker.com/engine/install/fedora/ (fingerprint "060A 61C5 1B55 8A7F 742B 77AA C52F EB6B
+# 621E 9F35", matched), https://docs.docker.com/engine/install/ubuntu/ and .../debian/ (the DEB key; those pages
+# publish no fingerprint, 9DC8...CD88 is computed). Docker has no openSUSE repository.
+# Installing docker-ce brings docker-ce-cli and containerd.io; it conflicts with podman-docker and moby-engine,
+# and penjing refuses a plan that removes packages.
+
+[[vendor.repo]]
+pm = "dnf"
+os = ["fedora"]
+url = "https://download.docker.com/linux/fedora/$releasever/$basearch/stable"
+arch = ["x86_64", "aarch64"]
+key_url = "https://download.docker.com/linux/fedora/gpg"
+fingerprints = ["060A61C51B558A7F742B77AAC52FEB6B621E9F35"]
+
+[[vendor.repo]]
+pm = "apt"
+os = ["ubuntu"]
+url = "https://download.docker.com/linux/ubuntu"
+suite = "{codename}"
+components = "stable"
+arch = ["amd64", "arm64", "armhf"]
+key_url = "https://download.docker.com/linux/ubuntu/gpg"
+fingerprints = ["9DC858229FC7DD38854AE2D88D81803C0EBFCD88"]
+
+[[vendor.repo]]
+pm = "apt"
+os = ["debian"]
+url = "https://download.docker.com/linux/debian"
+suite = "{codename}"
+components = "stable"
+arch = ["amd64", "arm64", "armhf"]
+key_url = "https://download.docker.com/linux/debian/gpg"
+fingerprints = ["9DC858229FC7DD38854AE2D88D81803C0EBFCD88"]
+
+[[vendor]]
+id = "signal"
+name = "Signal"
+package = "signal-desktop"
+links = ["signal.org"]
+# Source: https://signal.org/download/linux/ and the file it points to,
+# https://updates.signal.org/static/desktop/apt/signal-desktop.sources (suite xenial, for every release).
+# apt only; Signal publishes no fingerprint.
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://updates.signal.org/desktop/apt"
+suite = "xenial"
+components = "main"
+arch = ["amd64"]
+key_url = "https://updates.signal.org/desktop/apt/keys.asc"
+fingerprints = ["DBA36B5181D0C816F630E889D980A17457F6FB06"]
+
+[[vendor]]
+id = "spotify"
+name = "Spotify"
+package = "spotify-client"
+links = ["spotify.com/download/linux", "repository.spotify.com"]
+# Source: https://www.spotify.com/us/download/linux/ (apt only; key pubkey_5384CE82BA52C83A.asc). Spotify renews
+# its key about once a year: this one expires on 14.2.2027, and the one before (C85668DF69375001) expired on
+# 6.2.2026. When the repository moves to a new key, penjing refuses the old pin until this file is updated.
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://repository.spotify.com"
+suite = "stable"
+components = "non-free"
+arch = ["amd64"]
+key_url = "https://download.spotify.com/debian/pubkey_5384CE82BA52C83A.asc"
+fingerprints = ["E1096BCBFF6D418796DE78515384CE82BA52C83A"]
+
+[[vendor]]
+id = "1password"
+name = "1Password"
+package = "1password"
+links = ["1password.com"]
+# Source: https://support.1password.com/install-linux/ ("The packages and repository are signed with the GPG key
+# 3FEF9748469ADBE15DA7CA80AC2D62742012EA22", matched). Its debsig policy for .deb files is not set up by penjing;
+# apt checks the repository's signature.
+
+[[vendor.repo]]
+pm = "dnf"
+url = "https://downloads.1password.com/linux/rpm/stable/$basearch"
+arch = ["x86_64", "aarch64"]
+key_url = "https://downloads.1password.com/linux/keys/1password.asc"
+fingerprints = ["3FEF9748469ADBE15DA7CA80AC2D62742012EA22"]
+
+[[vendor.repo]]
+pm = "zypper"
+url = "https://downloads.1password.com/linux/rpm/stable/$basearch"
+arch = ["x86_64", "aarch64"]
+key_url = "https://downloads.1password.com/linux/keys/1password.asc"
+fingerprints = ["3FEF9748469ADBE15DA7CA80AC2D62742012EA22"]
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://downloads.1password.com/linux/debian/amd64"
+suite = "stable"
+components = "main"
+arch = ["amd64"]
+key_url = "https://downloads.1password.com/linux/keys/1password.asc"
+fingerprints = ["3FEF9748469ADBE15DA7CA80AC2D62742012EA22"]
+
+[[vendor]]
+id = "sublime-text"
+name = "Sublime Text"
+package = "sublime-text"
+links = ["sublimetext.com"]
+# Source: https://www.sublimetext.com/docs/linux_repositories.html (stable channel) and
+# https://download.sublimetext.com/rpm/stable/x86_64/sublime-text.repo. A flat apt repository (no components).
+# Sublime publishes no fingerprint; its key file holds three keys (two from 2017, one from 2025), all pinned.
+# Its repomd.xml.asc carries two signatures, which dnf5 cannot parse (Fedora container, 17.11.2026); Sublime's own
+# sublime-text.repo has no repo_gpgcheck either.
+
+[[vendor.repo]]
+pm = "dnf"
+url = "https://download.sublimetext.com/rpm/stable/$basearch"
+repo_gpgcheck = "0"
+arch = ["x86_64", "aarch64"]
+key_url = "https://download.sublimetext.com/sublimehq-pub.gpg"
+fingerprints = ["1EDDE2CDFC025D17F6DA9EC0ADAE6AD28A8F901A", "1B64279675A4299DCFC70858CA464A9A222D23D0", "EBC733B78AAB352DC773BF857FE2FA12CF6E38F2"]
+
+[[vendor.repo]]
+pm = "zypper"
+url = "https://download.sublimetext.com/rpm/stable/$basearch"
+arch = ["x86_64", "aarch64"]
+key_url = "https://download.sublimetext.com/sublimehq-pub.gpg"
+fingerprints = ["1EDDE2CDFC025D17F6DA9EC0ADAE6AD28A8F901A", "1B64279675A4299DCFC70858CA464A9A222D23D0", "EBC733B78AAB352DC773BF857FE2FA12CF6E38F2"]
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://download.sublimetext.com/"
+suite = "apt/stable/"
+components = ""
+arch = ["amd64", "arm64"]
+key_url = "https://download.sublimetext.com/sublimehq-pub.gpg"
+fingerprints = ["1EDDE2CDFC025D17F6DA9EC0ADAE6AD28A8F901A", "1B64279675A4299DCFC70858CA464A9A222D23D0", "EBC733B78AAB352DC773BF857FE2FA12CF6E38F2"]

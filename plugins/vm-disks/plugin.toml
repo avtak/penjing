@@ -1,0 +1,11 @@
+contract = 1
+id = "vm-disks"
+name = "Virtual machine disks"
+kind = "care"
+exec = "vm_disks.py"
+order = 135
+# qcow2 and raw disks of virtual machines under home (GNOME Boxes, libvirt's user session, any *.qcow2 up to 4
+# folders deep), one item each, never ticked. To the Trash with gio, never deleted; refused while a process holds
+# or locks the file, a running VM uses it, or another disk is built on it (see vm_disks.py).
+needs = ["python3", "gio"]
+subcommands = ["clean --dry-run", "clean"]

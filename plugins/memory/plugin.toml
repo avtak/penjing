@@ -1,0 +1,9 @@
+contract = 1
+id = "memory"
+name = "Memory per app"
+kind = "care"
+exec = "memory.py"
+order = 105
+# Reads systemd's per-app cgroups (GNOME, KDE and others start each app in its own scope); no root.
+needs = ["systemctl", "python3"]
+subcommands = ["status", "stop"]

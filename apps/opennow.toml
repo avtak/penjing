@@ -1,0 +1,14 @@
+id = "opennow"
+name = "OpenNOW"
+process = ["opennow-qt", "opennow-core"]
+
+[source]
+github = "OpenCloudGaming/OpenNOW"
+asset = "-Linux-x64.AppImage"
+pre = "nightly"
+
+[install]
+kind = "appimage"
+path = "~/Applications/OpenNOW.AppImage"
+version_file = "~/Applications/OpenNOW.version"
+link = "opennow"

@@ -1,0 +1,127 @@
+--- a/src/platform/cui_app_x11.c
++++ b/src/platform/cui_app_x11.c
+@@ -50,6 +50,9 @@
+ #define GLX_CONTEXT_FLAGS_ARB_ 0x2094
+ #define GLX_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB_ 0x0002
+ 
++/* XSyncValue from <X11/extensions/sync.h>; libXext is loaded at runtime, like libGL. */
++typedef struct { int hi; unsigned int lo; } cui__xsync_value;
++
+ typedef struct {
+     Display *dpy;
+     int screen;
+@@ -60,6 +63,15 @@
+     XIM im;
+     XIC ic;
+     Atom wm_delete, wm_protocols, net_wm_name, utf8_string, clipboard, targets, cui_sel, net_wm_icon_name;
++    /* _NET_WM_SYNC_REQUEST: the window manager waits for a frame drawn at each new size before it shows that
++     * size, so a resize looks smooth instead of stretched and late. Off when libXext or XSync is missing. */
++    Atom net_wm_sync_request, net_wm_sync_request_counter;
++    void *libxext;
++    unsigned long sync_counter;
++    cui__xsync_value sync_value;
++    bool sync_pending;
++    int (*SyncSetCounter)(Display *, unsigned long, cui__xsync_value);
++    int (*SyncDestroyCounter)(Display *, unsigned long);
+     Cursor cursors[CUI_CURSOR_COUNT];
+     cui_cursor current_cursor;
+     int width, height;     /* pixels */
+@@ -144,6 +156,38 @@
+     return x->GetProcAddress && x->MakeCurrent && x->SwapBuffers && x->DestroyContext;
+ }
+ 
++static void cui__x11_sync_init(cui__x11 *x) {
++    x->libxext = dlopen("libXext.so.6", RTLD_LAZY | RTLD_LOCAL);
++    if (!x->libxext) return;
++    Bool (*query)(Display *, int *, int *) = (Bool (*)(Display *, int *, int *))dlsym(x->libxext, "XSyncQueryExtension");
++    Status (*init)(Display *, int *, int *) = (Status (*)(Display *, int *, int *))dlsym(x->libxext, "XSyncInitialize");
++    unsigned long (*create)(Display *, cui__xsync_value) = (unsigned long (*)(Display *, cui__xsync_value))dlsym(x->libxext, "XSyncCreateCounter");
++    x->SyncSetCounter = (int (*)(Display *, unsigned long, cui__xsync_value))dlsym(x->libxext, "XSyncSetCounter");
++    x->SyncDestroyCounter = (int (*)(Display *, unsigned long))dlsym(x->libxext, "XSyncDestroyCounter");
++    int ev = 0, er = 0, major = 0, minor = 0;
++    cui__xsync_value zero = { 0, 0 };
++    if (!query || !init || !create || !x->SyncSetCounter || !x->SyncDestroyCounter || !query(x->dpy, &ev, &er) ||
++        !init(x->dpy, &major, &minor) || !(x->sync_counter = create(x->dpy, zero))) {
++        x->sync_counter = 0;
++        dlclose(x->libxext);
++        x->libxext = NULL;
++        return;
++    }
++    x->net_wm_sync_request = XInternAtom(x->dpy, "_NET_WM_SYNC_REQUEST", False);
++    x->net_wm_sync_request_counter = XInternAtom(x->dpy, "_NET_WM_SYNC_REQUEST_COUNTER", False);
++    XChangeProperty(x->dpy, x->win, x->net_wm_sync_request_counter, XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&x->sync_counter, 1);
++    Atom protocols[2] = { x->wm_delete, x->net_wm_sync_request };
++    XSetWMProtocols(x->dpy, x->win, protocols, 2);
++}
++
++/* After a frame reached the window: tell the window manager the size it asked for is drawn. */
++static void cui__x11_sync_done(cui__x11 *x) {
++    if (!x->sync_pending || !x->sync_counter) return;
++    x->sync_pending = false;
++    x->SyncSetCounter(x->dpy, x->sync_counter, x->sync_value);
++    XFlush(x->dpy);
++}
++
+ bool cui__plat_init(cui_app *app) {
+     cui__x11 *x = calloc(1, sizeof *x);
+     if (!x) return false;
+@@ -203,6 +247,7 @@
+     x->targets = XInternAtom(x->dpy, "TARGETS", False);
+     x->cui_sel = XInternAtom(x->dpy, "CUI_SELECTION", False);
+     XSetWMProtocols(x->dpy, x->win, &x->wm_delete, 1);
++    cui__x11_sync_init(x);
+     /* accept files dragged from file managers (XDND version 5) */
+     x->xdnd_aware = XInternAtom(x->dpy, "XdndAware", False);
+     x->xdnd_enter = XInternAtom(x->dpy, "XdndEnter", False);
+@@ -276,9 +321,11 @@
+     if (x->im) XCloseIM(x->im);
+     for (int i = 0; i < CUI_CURSOR_COUNT; i++) if (x->cursors[i]) XFreeCursor(x->dpy, x->cursors[i]);
+     if (x->gc) XFreeGC(x->dpy, x->gc);
++    if (x->sync_counter) x->SyncDestroyCounter(x->dpy, x->sync_counter);
+     XDestroyWindow(x->dpy, x->win);
+     XFreeColormap(x->dpy, x->cmap);
+     XCloseDisplay(x->dpy);
++    if (x->libxext) dlclose(x->libxext);
+     free(x->clip_owned);
+     free(x->clip_read);
+     free(x);
+@@ -337,6 +384,7 @@
+ void cui__plat_gl_swap(cui_app *app) {
+     cui__x11 *x = cui__x(app);
+     if (x->ctx) x->SwapBuffers(x->dpy, x->win);
++    cui__x11_sync_done(x);
+ }
+ 
+ void cui__plat_present(cui_app *app, const void *bgra, int w, int h, int stride) {
+@@ -349,6 +397,7 @@
+     x->image->data = (char *)bgra;
+     XPutImage(x->dpy, x->win, x->gc, x->image, 0, 0, 0, 0, (unsigned)w, (unsigned)h);
+     XFlush(x->dpy);
++    cui__x11_sync_done(x);
+ }
+ 
+ bool cui__plat_present_part(cui_app *app, const void *bgra, int w, int h, int stride, int px, int py, int pw, int ph) {
+@@ -358,6 +407,7 @@
+     (void)stride;
+     XPutImage(x->dpy, x->win, x->gc, x->image, px, py, px, py, (unsigned)pw, (unsigned)ph);
+     XFlush(x->dpy);
++    cui__x11_sync_done(x);
+     return true;
+ }
+ 
+@@ -619,6 +669,15 @@
+     switch (ev->type) {
+     case ClientMessage:
+         if (cui__x11_xdnd_message(app, &ev->xclient)) break;
++        if (x->sync_counter && ev->xclient.message_type == x->wm_protocols && (Atom)ev->xclient.data.l[0] == x->net_wm_sync_request) {
++            /* a resize is coming: answer after the next frame, which is drawn at the new size */
++            x->sync_value.lo = (unsigned int)ev->xclient.data.l[2];
++            x->sync_value.hi = (int)ev->xclient.data.l[3];
++            x->sync_pending = true;
++            app->force_present = true;
++            cui_request_redraw(ui);
++            break;
++        }
+         if ((Atom)ev->xclient.data.l[0] == x->wm_delete) app->running = false;
+         break;
+     case SelectionNotify:

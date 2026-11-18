@@ -1,0 +1,12 @@
+contract = 1
+id = "bun"
+name = "Bun global packages"
+kind = "packages"
+exec = "bun.py"
+order = 43
+needs = ["bun", "python3"]
+subcommands = ["list", "check", "update", "snapshot", "restore"]
+
+[source]
+# No distribution packages Bun; it installs itself (bun.sh).
+from = "the npm registry"

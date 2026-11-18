@@ -1,0 +1,6 @@
+# Fedora with systemd and PackageKit (dnf5 backend), as on a desktop: Penjing's distro tests (test/distros/run.sh).
+FROM registry.fedoraproject.org/fedora:45
+RUN dnf -y install --setopt=install_weak_deps=False systemd dbus-daemon PackageKit polkit shared-mime-info python3 curl jq gawk && dnf clean all
+# Rootless podman: polkitd's hardened unit times out when it restarts; a plain unit, test only.
+RUN printf "[Unit]\nDescription=Authorization Manager (plain, for a rootless test container)\n[Service]\nType=dbus\nBusName=org.freedesktop.PolicyKit1\nExecStart=/usr/lib/polkit-1/polkitd --no-debug\n" > /etc/systemd/system/polkit.service
+CMD ["/usr/sbin/init"]

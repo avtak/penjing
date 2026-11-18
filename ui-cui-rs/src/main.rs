@@ -1,0 +1,1477 @@
+//! penjing-cui: Penjing's window in CUI, driven from Rust. A sidebar with seven sections; every section draws what
+//! the engine returns and runs the engine for every action, as the GTK window before it did:
+//! `penjing <command> --json`, parsed with serde, off the UI thread. PENJING_BIN overrides the binary.
+//!
+//! For screenshots and tests: PENJING_CUI_PAGE=updates|cleanup|storage|memory|startup|battery|backup opens that
+//! section, PENJING_CUI_PREFS=general|sources|about opens Preferences, PENJING_CUI_LOOK=1 starts Look on Storage,
+//! PENJING_CUI_LOG=1 opens the log, PENJING_CUI_ADD=LINK opens Add an app with LINK looked up,
+//! PENJING_CUI_DISK=PATH measures free space there. CUI_THEME=light|dark wins over the saved style.
+//! PENJING_CUI_FRAMES=1 prints the time between frames and to build one (every 30 frames) on stderr.
+
+mod add;
+mod cui;
+mod desktop;
+mod engine;
+mod look;
+mod model;
+mod pages;
+mod util;
+
+use cui::{Align, B, Color, Dir, FILL, Font, Icon, Key, L, LogBuffer, LogLevel, MOD_PRIMARY, T, Texture, ThemeMode, Tone, Ui, Variant,
+    color, icon, px};
+use engine::{Engine, Task};
+use model::{AppData, Care, Check, Checks, Clean, Coverage, Files, History, Plugins, Repos, Scan};
+use std::collections::{HashMap, HashSet};
+use std::thread::JoinHandle;
+use util::{config_dir, home_dir, human, safe_arg};
+
+// ------------------------------------------------------------------------------------------------------------
+// State
+// ------------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Updates,
+    Cleanup,
+    Storage,
+    Memory,
+    Startup,
+    Battery,
+    Health,
+    Backup,
+}
+
+impl Page {
+    const ALL: [Page; 8] = [Page::Updates, Page::Cleanup, Page::Storage, Page::Memory, Page::Startup, Page::Battery, Page::Health, Page::Backup];
+    fn name(self) -> &'static str {
+        ["updates", "cleanup", "storage", "memory", "startup", "battery", "health", "backup"][self as usize]
+    }
+    fn title(self) -> &'static str {
+        ["Updates", "Cleanup", "Storage", "Memory", "Startup", "Battery", "Health", "Backup"][self as usize]
+    }
+    fn icon(self) -> Icon {
+        [icon::DOWNLOAD, icon::SPARKLES, icon::FOLDER, icon::ACTIVITY, icon::ROCKET, icon::BATTERY, icon::HEART, icon::ARCHIVE][self as usize]
+    }
+}
+
+/// An engine read: its last good answer, the run in progress, and why the last run gave none.
+pub struct Slot<T> {
+    pub data: Option<T>,
+    pub task: Option<Task>,
+    pub err: String,
+}
+
+impl<T: serde::de::DeserializeOwned> Slot<T> {
+    fn new() -> Self {
+        Self { data: None, task: None, err: String::new() }
+    }
+    pub fn busy(&self) -> bool {
+        self.task.is_some()
+    }
+    /// Starts the read unless one runs. `limit`: how long before it is stopped as stuck (a source that never
+    /// answers would otherwise keep its spinner for ever).
+    fn start(&mut self, eng: &Engine, args: &[&str], limit: u64) {
+        if self.task.is_none() {
+            self.task = Some(eng.read(args, std::time::Duration::from_secs(limit)));
+        }
+    }
+    /// Takes a finished run: its JSON becomes the answer, or its last line the error. True when one finished.
+    fn take(&mut self, what: &str) -> bool {
+        if !self.task.as_ref().is_some_and(Task::done) {
+            return false;
+        }
+        let Some(t) = self.task.take() else { return false };
+        match model::parse::<T>(&t.stdout()) {
+            Some(v) => {
+                self.data = Some(v);
+                self.err.clear();
+            }
+            None => {
+                let why = t.last();
+                self.err = format!("penjing {what} gave no answer{}{why}", if why.is_empty() { "" } else { ": " });
+            }
+        }
+        true
+    }
+}
+
+/// Short actions with no live log: the last line they print becomes a toast.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Act {
+    Set,
+    Stop,
+    Trash,
+    Clear,
+    Enable,
+    Known,
+    Save,
+    SaveApp,
+}
+
+pub struct Action {
+    task: Task,
+    pub kind: Act,
+    pub arg: String,
+    label: String,
+    flag: bool,
+}
+
+/// What the confirmation in view will do. It holds the ids and names it was opened with, so a list that
+/// reloads underneath cannot change what the button does.
+pub enum Confirm {
+    Stop { id: String, name: String },
+    Clear { id: String, app: String },
+    EmptyTrash { ids: Vec<String> },
+}
+
+pub struct Question {
+    pub what: Confirm,
+    pub title: String,
+    pub body: String,
+    pub action: String,
+}
+
+/// What the engine said and what is running. Drawing only reads it.
+pub struct Data {
+    pub eng: Engine,
+    pub check: Slot<Check>,
+    pub coverage: Slot<Coverage>,
+    pub care: Slot<Care>,
+    /// Health and the backup check (`penjing checks`): read-only, a few seconds.
+    pub checks: Slot<Checks>,
+    pub clean: Slot<Clean>,
+    pub plugins: Slot<Plugins>,
+    pub repos: Slot<Repos>,
+    pub history: Slot<History>,
+    pub files: Slot<Files>,
+    pub appdata: Slot<AppData>,
+    pub scan: Slot<Scan>,
+    version_task: Option<Task>,
+    pub version: String,
+    pub checked_at: Option<i64>,
+    pub appdata_progress: String,
+    /// One long job at a time (update, clean, install), its output in the log.
+    pub job: Option<(Task, String)>,
+    /// What to say when that job succeeds, if not "LABEL: done".
+    pub job_note: Option<String>,
+    pub acts: Vec<Action>,
+    // figures that come from the system, not the engine
+    pub mem_used: f64,
+    pub mem_total: f64,
+    pub home_free: f64,
+    pub home_total: f64,
+    pub backup_time: Option<i64>,
+    pub backup_path: String,
+    pub backup_msg: String,
+    polled_at: f64,
+    pub has_battery: bool,
+}
+
+impl Data {
+    pub fn job_busy(&self) -> bool {
+        self.job.is_some()
+    }
+    pub fn job_label(&self) -> Option<&str> {
+        self.job.as_ref().map(|(_, l)| l.as_str())
+    }
+    pub fn act_running(&self, kind: Act, arg: Option<&str>) -> bool {
+        self.acts.iter().any(|a| a.kind == kind && arg.is_none_or(|x| a.arg == x))
+    }
+    pub fn waiting(&self) -> bool {
+        self.job.is_some()
+            || !self.acts.is_empty()
+            || self.version_task.is_some()
+            || [self.check.busy(), self.coverage.busy(), self.care.busy(), self.checks.busy(), self.clean.busy(), self.plugins.busy(), self.repos.busy(), self.history.busy(), self.files.busy(),
+                self.appdata.busy(), self.scan.busy()]
+            .into_iter()
+            .any(|b| b)
+    }
+}
+
+/// Engine reads the UI asks for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ReadKind {
+    Check,
+    Care,
+    Checks,
+    Clean,
+    Plugins,
+    Repos,
+    History,
+    Coverage,
+    Scan,
+    Look,
+}
+
+/// What drawing asks for; done after the frame's widgets, when nothing is borrowed.
+pub enum Cmd {
+    Read(ReadKind),
+    /// `note`: what the toast says when it succeeds, in place of "LABEL: done".
+    Job { label: String, args: Vec<String>, input: Option<String>, note: Option<String> },
+    Act { kind: Act, arg: String, label: String, args: Vec<String>, input: Option<String>, flag: bool },
+    OpenFolder(String),
+    /// An app's page in the software centre, else its homepage.
+    MoreInfo { appstream: Option<String>, homepage: Option<String> },
+    Toast(String, Tone),
+    AddLookup(String),
+}
+
+/// The views' own state, and the queue of what they asked for.
+pub struct View {
+    pub page: Page,
+    pub q: Vec<Cmd>,
+    pub edge: Color,
+    pub bonsai: Option<Texture>,
+    pub clean_tick: Vec<bool>,
+    pub startup_on: Vec<bool>,
+    pub power_idx: usize,
+    pub charge: f32,
+    pub charge_now: f32,
+    pub ask_password: bool,
+    /// Numbers being edited in Preferences' care settings, by setting id, until applied.
+    pub extra_num: HashMap<String, f32>,
+    pub plugin_on: Vec<bool>,
+    pub files_open: Vec<bool>,
+    pub app_open: Vec<bool>,
+    pub trashed: HashSet<String>,
+    pub cleared: HashSet<String>,
+    pub question: Option<Question>,
+    pub confirm_open: bool,
+    pub prefs_open: bool,
+    pub prefs_tab: usize,
+    pub style: usize,
+    pub log_open: bool,
+    pub log: LogBuffer,
+    pub add: add::AddView,
+    /// The desktop's light or dark, being asked after System was picked in Preferences.
+    dark_hint: Option<JoinHandle<bool>>,
+    /// When and where the title area was last pressed (a second press soon after, in the same place, maximises).
+    title_pressed_at: f64,
+    title_pressed_pos: (f32, f32),
+}
+
+impl View {
+    pub fn ask(&mut self, what: Confirm, title: String, body: String, action: &str) {
+        self.question = Some(Question { what, title, body, action: action.into() });
+        self.confirm_open = true;
+    }
+
+    /// `penjing ARGS` as a job with the live log. Refuses while another job runs.
+    pub fn job(&mut self, label: impl Into<String>, args: Vec<String>, input: Option<String>) {
+        self.q.push(Cmd::Job { label: label.into(), args, input, note: None });
+    }
+
+    /// A job whose success is told with `note` (Add an app: "AnyDesk now updates with System packages.").
+    pub fn job_with_note(&mut self, label: impl Into<String>, args: Vec<String>, note: String) {
+        self.q.push(Cmd::Job { label: label.into(), args, input: None, note: Some(note) });
+    }
+
+    pub fn act(&mut self, kind: Act, arg: &str, label: &str, args: Vec<String>) {
+        self.q.push(Cmd::Act { kind, arg: arg.into(), label: label.into(), args, input: None, flag: false });
+    }
+
+    pub fn set_value(&mut self, id: &str, value: &str) {
+        self.act(Act::Set, id, "", argv(&["set", id, value]));
+    }
+
+    pub fn read(&mut self, k: ReadKind) {
+        self.q.push(Cmd::Read(k));
+    }
+
+    pub fn toast(&mut self, s: impl Into<String>) {
+        self.q.push(Cmd::Toast(s.into(), Tone::Neutral));
+    }
+}
+
+pub fn argv(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
+}
+
+pub struct App {
+    d: Data,
+    v: View,
+    first: bool,
+    theme_from_env: bool,
+    dark_hint: Option<JoinHandle<bool>>,
+    font_hint: Option<JoinHandle<Option<std::path::PathBuf>>>,
+    /// Later starts of penjing-cui, when this is the first window.
+    inbox: Option<desktop::Inbox>,
+    stats: Stats,
+}
+
+// ------------------------------------------------------------------------------------------------------------
+// The engine's answers
+// ------------------------------------------------------------------------------------------------------------
+
+fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
+    let eng = d.eng.clone();
+    match k {
+        ReadKind::Check => d.check.start(&eng, &["check", "--json"], 600),
+        ReadKind::Care => {
+            d.care.start(&eng, &["care", "--json"], 120);
+            d.clean.start(&eng, &["clean", "--dry-run", "--json"], 300);
+        }
+        ReadKind::Checks => d.checks.start(&eng, &["checks", "--json"], 180),
+        ReadKind::Clean => d.clean.start(&eng, &["clean", "--dry-run", "--json"], 300),
+        ReadKind::Plugins => d.plugins.start(&eng, &["plugins", "--json"], 60),
+        ReadKind::Repos => d.repos.start(&eng, &["repo", "list", "--json"], 120),
+        ReadKind::History => d.history.start(&eng, &["history", "200", "--json"], 30),
+        ReadKind::Coverage => d.coverage.start(&eng, &["coverage", "--json"], 300),
+        ReadKind::Scan => d.scan.start(&eng, &["scan", "--json"], 600),
+        ReadKind::Look => {
+            d.files.start(&eng, &["files", "--json"], 600);
+            if !d.appdata.busy() {
+                d.appdata_progress.clear();
+            }
+            d.appdata.start(&eng, &["appdata", "--json"], 600);
+            v.files_open.clear();
+            v.trashed.clear(); // the new answer says what is still there (a file may have been restored)
+            v.cleared.clear();
+        }
+    }
+}
+
+fn after_care(d: &mut Data, v: &mut View) {
+    let Some(care) = &d.care.data else { return };
+    v.startup_on = care.result("startup").map(|r| r.settings.iter().map(model::Setting::value_bool).collect()).unwrap_or_default();
+    if let Some(p) = care.setting("power", "profile") {
+        let cur = p.value_str();
+        v.power_idx = p.options.iter().position(|o| *o == cur).unwrap_or(0);
+    }
+    if let Some(l) = care.setting("battery", "charge-limit") {
+        v.charge = l.value_num().unwrap_or(80.0) as f32;
+        v.charge_now = v.charge;
+        d.has_battery = true;
+    }
+    v.ask_password = care.setting("passwords", "password").is_some_and(|p| p.value_str() == "Ask every time");
+    v.extra_num.clear(); // edits start again from what is really set
+}
+
+fn after_clean(d: &Data, v: &mut View) {
+    v.clean_tick = d.clean.data.as_ref().map(|c| c.items.iter().map(model::CleanItem::ticked_at_first).collect()).unwrap_or_default();
+}
+
+fn after_plugins(d: &Data, v: &mut View) {
+    v.plugin_on = d.plugins.data.as_ref().map(|p| p.plugins.iter().map(|r| r.state == "on").collect()).unwrap_or_default();
+}
+
+fn log_line(v: &mut View, ui: &Ui, lv: LogLevel, s: &str) {
+    v.log.append(lv, s, ui.time());
+}
+
+fn poll(ui: &Ui, app: &mut App) {
+    let (d, v) = (&mut app.d, &mut app.v);
+    if d.check.take("check") {
+        d.checked_at = Some(util::now());
+        start_read(d, v, ReadKind::Coverage);
+    }
+    d.coverage.take("coverage");
+    if d.care.take("care") {
+        after_care(d, v);
+    }
+    d.checks.take("checks");
+    if d.clean.take("clean") {
+        after_clean(d, v);
+    }
+    if d.plugins.take("plugins") {
+        after_plugins(d, v);
+    }
+    d.repos.take("repo list");
+    d.history.take("history");
+    if d.files.take("files") {
+        v.files_open.clear();
+    }
+    if let Some(t) = &d.appdata.task
+        && !t.done()
+    {
+        d.appdata_progress = t.progress();
+    }
+    if d.appdata.take("appdata") {
+        v.app_open.clear();
+    }
+    d.scan.take("scan");
+    if d.version_task.as_ref().is_some_and(Task::done)
+        && let Some(t) = d.version_task.take()
+        && t.ok()
+    {
+        d.version = t.last_stdout();
+    }
+
+    for (err, line) in d.eng.drain_log() {
+        let lv = if line.starts_with("!!") || line.contains("error") || line.contains("failed") {
+            LogLevel::Error
+        } else if err && line.contains("warning") {
+            LogLevel::Warn
+        } else {
+            LogLevel::Info
+        };
+        log_line(v, ui, lv, &line);
+    }
+
+    if d.job.as_ref().is_some_and(|(t, _)| t.done())
+        && let Some((t, label)) = d.job.take()
+    {
+        let ok = t.ok();
+        let note = d.job_note.take();
+        log_line(v, ui, if ok { LogLevel::Info } else { LogLevel::Error }, if ok { "=== done" } else { "=== failed" });
+        if ok && let Some(n) = note {
+            log_line(v, ui, LogLevel::Info, &n);
+            ui.toast(&n, None, Tone::Success);
+        } else if ok {
+            ui.toast(&format!("{label}: done"), None, Tone::Success);
+        } else {
+            ui.toast(&format!("{label}: failed. See the log."), None, Tone::Danger);
+        }
+        start_read(d, v, ReadKind::Check);
+        start_read(d, v, ReadKind::Care);
+        // A source set up, an app's repository added: the Sources page says what is there now.
+        start_read(d, v, ReadKind::Plugins);
+        if d.repos.data.is_some() {
+            start_read(d, v, ReadKind::Repos);
+        }
+        if d.history.data.is_some() {
+            start_read(d, v, ReadKind::History);
+        }
+    }
+
+    let mut i = 0;
+    while i < d.acts.len() {
+        if !d.acts[i].task.done() {
+            i += 1;
+            continue;
+        }
+        let a = d.acts.remove(i);
+        let ok = a.task.ok();
+        let mut msg = a.task.last();
+        if msg.is_empty() {
+            msg = if ok { "Done.".into() } else { "It did not work.".into() };
+        }
+        log_line(v, ui, if ok { LogLevel::Info } else { LogLevel::Error }, &msg);
+        let tone = if ok { Tone::Neutral } else { Tone::Danger };
+        match a.kind {
+            Act::Set => {
+                ui.toast(&msg, None, tone);
+                start_read(d, v, ReadKind::Care); // show what is really set
+            }
+            Act::Stop => {
+                ui.toast(&msg, None, tone);
+                start_read(d, v, ReadKind::Care);
+            }
+            Act::Trash => {
+                ui.toast(&msg, None, tone);
+                if ok {
+                    v.trashed.insert(a.arg.clone());
+                    start_read(d, v, ReadKind::Clean); // the Trash in Cleanup grew
+                }
+            }
+            Act::Clear => {
+                ui.toast(&msg, None, tone);
+                if ok {
+                    v.cleared.insert(a.arg.clone());
+                    start_read(d, v, ReadKind::Clean);
+                }
+            }
+            Act::Enable => {
+                ui.toast(&if ok { format!("{}: {}", a.arg, a.label) } else { format!("{}: could not change it", a.arg) }, None, tone);
+                start_read(d, v, ReadKind::Plugins);
+                start_read(d, v, ReadKind::Check);
+            }
+            Act::Known => {
+                ui.toast(&if ok { format!("{}: penjing will not name it again", a.arg) } else { format!("{}: could not save", a.arg) }, None, tone);
+                start_read(d, v, ReadKind::Coverage);
+            }
+            Act::Save => {
+                let last = a.task.last_stdout();
+                if last.starts_with("Saved ") {
+                    d.backup_msg = last.clone();
+                }
+                if ok {
+                    ui.toast(&last, None, Tone::Success);
+                } else {
+                    ui.toast(&format!("{last} (not everything: run penjing setup save in a terminal to see why)"), None, Tone::Warning);
+                }
+                d.polled_at = 0.0; // stat the file again
+            }
+            Act::SaveApp => add::saved(ui, d, v, ok, &msg, &a.arg, a.flag),
+        }
+    }
+    add::poll(d, v);
+}
+
+/// Runs what the frame's widgets asked for.
+fn exec(ui: &Ui, app: &mut App) {
+    let (d, v) = (&mut app.d, &mut app.v);
+    for c in std::mem::take(&mut v.q) {
+        match c {
+            Cmd::Read(k) => start_read(d, v, k),
+            Cmd::Toast(s, tone) => ui.toast(&s, None, tone),
+            Cmd::OpenFolder(p) => desktop::show_in_folder(&p),
+            Cmd::MoreInfo { appstream, homepage } => desktop::more_info(appstream, homepage),
+            Cmd::AddLookup(link) => add::lookup(d, v, &link),
+            Cmd::Job { label, args, input, note } => {
+                if d.job_busy() {
+                    ui.toast("Wait until the running job ends.", None, Tone::Neutral);
+                    continue;
+                }
+                log_line(v, ui, LogLevel::Info, "");
+                log_line(v, ui, LogLevel::Info, &format!("=== {label}: penjing {}", args.join(" ")));
+                d.job = Some((d.eng.run(&args, true, input), label));
+                d.job_note = note;
+                v.log_open = true;
+            }
+            Cmd::Act { kind, arg, label, args, input, flag } => {
+                log_line(v, ui, LogLevel::Debug, &format!("penjing {}", args.join(" ")));
+                let task = d.eng.run(&args, false, input);
+                d.acts.push(Action { task, kind, arg, label, flag });
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------------------
+// The system
+// ------------------------------------------------------------------------------------------------------------
+
+/// Figures that come from the system, not the engine: read every few seconds.
+fn poll_system(ui: &Ui, d: &mut Data) {
+    let now = ui.time();
+    if d.polled_at > 0.0 && now - d.polled_at < 5.0 {
+        return;
+    }
+    d.polled_at = now.max(0.001);
+    if let Ok(m) = std::fs::read_to_string("/proc/meminfo") {
+        let field = |k: &str| {
+            m.lines().find_map(|l| l.strip_prefix(k)).and_then(|r| r.split_whitespace().next()).and_then(|n| n.parse::<f64>().ok()).unwrap_or(0.0)
+        };
+        let (total, avail) = (field("MemTotal:"), field("MemAvailable:"));
+        d.mem_total = total * 1024.0;
+        d.mem_used = (total - avail).max(0.0) * 1024.0;
+    }
+    // The screenshots' fake home is on /tmp: PENJING_CUI_DISK measures / instead.
+    let disk = std::env::var("PENJING_CUI_DISK").ok().filter(|s| !s.is_empty()).unwrap_or_else(home_dir);
+    if let Some((free, total)) = cui::os::disk_space(&disk) {
+        d.home_free = free;
+        d.home_total = total;
+    }
+    d.backup_path = format!("{}/penjing/setup.toml", config_dir());
+    d.backup_time = std::fs::metadata(&d.backup_path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64);
+}
+
+/// The memory plugin says "9.2 GB of 16.0 GB in use."; prefer that, so the line matches the list.
+pub fn memory_from_plugin(d: &Data) -> Option<(f64, f64, String)> {
+    let desc = d.care.data.as_ref()?.result("memory")?.description.as_deref()?;
+    let w: Vec<&str> = desc.split_whitespace().collect();
+    if w.len() >= 5 && w[2] == "of" {
+        let (a, b) = (w[0].parse().ok()?, w[3].parse().ok()?);
+        return Some((a, b, w[4].trim_end_matches('.').to_string()));
+    }
+    None
+}
+
+// ------------------------------------------------------------------------------------------------------------
+// Status lines and the sidebar
+// ------------------------------------------------------------------------------------------------------------
+
+fn power_label(v: &str) -> &str {
+    match v {
+        "power-saver" => "Power saver",
+        "balanced" => "Balanced",
+        "performance" => "Performance",
+        _ => v,
+    }
+}
+
+fn status_line(d: &Data, v: &View, p: Page) -> String {
+    match p {
+        Page::Updates => match &d.check.data {
+            None if !d.check.err.is_empty() => "Check failed".into(),
+            None => "Checking ...".into(),
+            Some(c) => {
+                let (n, failed) = c.pending();
+                if n > 0 {
+                    format!("{n} waiting")
+                } else if failed {
+                    "A source failed".into()
+                } else {
+                    "Up to date".into()
+                }
+            }
+        },
+        Page::Cleanup => match &d.clean.data {
+            None => "Looking ...".into(),
+            Some(c) => {
+                let t = c.bytes();
+                if t > 0.0 { format!("{} can go", human(t)) } else { "All clean".into() }
+            }
+        },
+        Page::Storage => {
+            if d.home_total > 0.0 {
+                format!("{} free", human(d.home_free))
+            } else {
+                String::new()
+            }
+        }
+        Page::Memory => match memory_from_plugin(d) {
+            Some((u, t, unit)) => format!("{u:.1} of {t:.0} {unit}"),
+            None if d.mem_total > 0.0 => format!("{:.1} of {:.0} GB", d.mem_used / 1073741824.0, d.mem_total / 1073741824.0),
+            None => String::new(),
+        },
+        Page::Startup => {
+            if d.care.data.is_some() {
+                format!("{} on", v.startup_on.iter().filter(|b| **b).count())
+            } else {
+                String::new()
+            }
+        }
+        Page::Battery => {
+            let care = d.care.data.as_ref();
+            let prof = care.and_then(|c| c.setting("power", "profile"));
+            let lim = care.and_then(|c| c.setting("battery", "charge-limit"));
+            match (prof, lim) {
+                (Some(p), Some(l)) => format!("{}, stops at {:.0}%", power_label(&p.value_str()), l.value_num().unwrap_or(0.0)),
+                (Some(p), None) => power_label(&p.value_str()).to_string(),
+                _ => String::new(),
+            }
+        }
+        Page::Health => match d.checks.data.as_ref().and_then(|c| c.result("health")) {
+            None if !d.checks.err.is_empty() => "Could not look".into(),
+            None => String::new(),
+            Some(h) => {
+                let count = |s: &str| h.checks.iter().filter(|c| c.level() == s).count();
+                match (count("bad"), count("warn"), count("unknown")) {
+                    (0, 0, 0) => "No problems found".into(),
+                    (0, 0, u) => format!("{u} not checked"),
+                    (0, w, _) => format!("{w} to look at"),
+                    (b, _, _) => format!("{b} problem{}", if b == 1 { "" } else { "s" }),
+                }
+            }
+        },
+        Page::Backup => match d.backup_time {
+            None => "Not saved yet".into(),
+            Some(t) if util::is_today(t as f64) => format!("Saved today, {}", util::clock(t as f64)),
+            Some(t) => format!("Saved {}", util::date(t as f64)),
+        },
+    }
+}
+
+/// Below this window height the sidebar drops each section's second line, so Backup and the Log button
+/// (or the running job's card) still fit (KDE VM, 18.11.2026: at 760x520 they were cut off).
+const COMPACT_BELOW: f32 = 700.0;
+
+fn nav_row(ui: &Ui, d: &Data, v: &mut View, p: Page, compact: bool) {
+    let sub = status_line(d, v, p);
+    ui.id_scope(p as usize, |ui| {
+        if ui.list_item(p.title(), Some(p.icon()), if compact { None } else { Some(&sub) }, v.page == p) {
+            v.page = p;
+        }
+    });
+}
+
+fn sidebar(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    let compact = ui.viewport().1 < COMPACT_BELOW;
+    let l = L::new().w(px(256.0)).h(FILL).bg(color::SURFACE_MUTED).border(1.0).border_color(edge).radius(20.0).elevation(cui::Elevation::Raised);
+    ui.column(l.pad_x(12.0).pad_top(16.0).pad_bottom(12.0).gap(2.0), |ui| {
+        ui.row(L::new().w(FILL).gap(10.0).pad_left(6.0).pad_bottom(18.0).align(Align::Center), |ui| {
+            if let Some(b) = v.bonsai {
+                ui.image(b, px(34.0), px(34.0));
+            }
+            ui.column(L::new().w(FILL), |ui| {
+                ui.text("Penjing", T::new().font(Font::DISPLAY).size(18.0));
+                ui.text("Looks after this laptop", T::new().size(12.0).color(color::TEXT_SECONDARY).nowrap(true));
+            });
+            if ui.icon_button(icon::SETTINGS, B::new().tooltip("Preferences").shortcut("Ctrl ,")) {
+                v.prefs_open = true;
+            }
+        });
+        nav_row(ui, d, v, Page::Updates, compact);
+        separator_pad(ui);
+        for p in [Page::Cleanup, Page::Storage, Page::Memory, Page::Startup] {
+            nav_row(ui, d, v, p, compact);
+        }
+        if d.has_battery {
+            nav_row(ui, d, v, Page::Battery, compact);
+        }
+        separator_pad(ui);
+        nav_row(ui, d, v, Page::Health, compact);
+        nav_row(ui, d, v, Page::Backup, compact);
+        ui.spacer();
+        if let Some(label) = d.job_label() {
+            pages::glass(ui, edge, L::new().pad(14.0).gap(10.0).w(FILL), |ui| {
+                ui.row(L::new().gap(10.0).align(Align::Center), |ui| {
+                    ui.spinner(16.0, cui::SpinnerStyle::Comet, Some(color::ACCENT));
+                    ui.text(label, T::new().font(Font::MEDIUM).nowrap(true));
+                });
+                ui.progress(0.0, 3.0, Tone::Neutral, true, false);
+                if !v.log_open && ui.button("Show the log", B::new().variant(Variant::Link).sm()) {
+                    v.log_open = true;
+                }
+            });
+        } else {
+            ui.row(L::new().w(FILL).pad_left(4.0), |ui| {
+                let label = if v.log_open { "Hide the log" } else { "Log" };
+                if ui.button(label, B::new().icon(icon::SQUARE_TERMINAL).variant(Variant::Ghost).sm().shortcut("Ctrl L")) {
+                    v.log_open = !v.log_open;
+                }
+            });
+        }
+    });
+}
+
+fn separator_pad(ui: &Ui) {
+    ui.column(L::new().w(FILL).pad_y(8.0).pad_x(10.0), |ui| ui.separator());
+}
+
+// ------------------------------------------------------------------------------------------------------------
+// Preferences, confirmations, the log
+// ------------------------------------------------------------------------------------------------------------
+
+fn prefs_general(ui: &Ui, d: &Data, v: &mut View) {
+    ui.column(L::new().w(FILL).gap(10.0), |ui| {
+        ui.text("Appearance", T::new().font(Font::MEDIUM).size(15.0));
+        ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+            pages::row_text(ui, "Style", Some("Light, dark, or as the system says."));
+            let mut mode = v.style;
+            if ui.theme_switcher(&mut mode, true) {
+                v.style = mode;
+                if let Err(e) = look::save_style(mode) {
+                    v.toast(format!("Could not keep the style: {e}"));
+                }
+                if mode == look::SYSTEM {
+                    v.dark_hint = Some(std::thread::spawn(look::system_prefers_dark));
+                } else {
+                    ui.set_theme_mode(if mode == 1 { ThemeMode::Dark } else { ThemeMode::Light });
+                }
+            }
+        });
+    });
+    ui.gap(8.0);
+    ui.separator();
+    ui.gap(8.0);
+    ui.column(L::new().w(FILL).gap(10.0), |ui| {
+        ui.text("Security", T::new().font(Font::MEDIUM).size(15.0));
+        let care = d.care.data.as_ref();
+        match care.and_then(|c| c.setting("passwords", "password")) {
+            None => {
+                let p = care.and_then(|c| c.plugin("passwords"));
+                let why = p
+                    .and_then(|p| p.result.as_ref().and_then(|r| r.note.clone()).or_else(|| p.error.clone()))
+                    .unwrap_or_else(|| "Not available here: it needs polkit's pkexec and pkcheck (package pkexec or polkit).".into());
+                pages::row_text(ui, "Password for root jobs", Some(&why));
+            }
+            Some(pw) => {
+                let busy = d.act_running(Act::Set, Some("password"));
+                let ask = pw.options.first().cloned().unwrap_or_else(|| "Ask every time".into());
+                let none = pw.options.get(1).cloned().unwrap_or_else(|| "No password".into());
+                ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+                    pages::row_text(ui, "Ask for the password", Some(&pw.note));
+                    if busy {
+                        ui.spinner(14.0, cui::SpinnerStyle::Arc, None);
+                    }
+                    if ui.switch("##pw", &mut v.ask_password, busy) {
+                        let val = if v.ask_password { ask } else { none };
+                        v.set_value("password", &val);
+                    }
+                });
+            }
+        }
+    });
+    prefs_more(ui, d, v);
+}
+
+/// Care plugins this window has a place for. Any other care plugin's settings are drawn in Preferences by their
+/// shape, as the GTK window draws them: on or off, a choice, a number.
+const KNOWN_CARE: [&str; 8] = ["power", "battery", "passwords", "startup", "memory", "files", "app-data", "system-clean"];
+
+fn prefs_more(ui: &Ui, d: &Data, v: &mut View) {
+    let Some(care) = &d.care.data else { return };
+    let others: Vec<&model::CarePlugin> = care.plugins.iter().filter(|p| !KNOWN_CARE.contains(&p.plugin.as_str())).collect();
+    for (k, p) in others.into_iter().enumerate() {
+        ui.gap(8.0);
+        ui.separator();
+        ui.gap(8.0);
+        ui.id_scope(1000 + k, |ui| {
+            ui.column(L::new().w(FILL).gap(10.0), |ui| {
+                let r = p.result.as_ref();
+                let fallback = if p.name.is_empty() { p.plugin.as_str() } else { p.name.as_str() };
+                let title = r.and_then(|r| r.group.as_deref()).filter(|g| !g.is_empty()).unwrap_or(fallback);
+                ui.text(title, T::new().font(Font::MEDIUM).size(15.0));
+                if let Some(desc) = r.and_then(|r| r.description.as_deref()) {
+                    ui.text(desc, T::new().size(13.0).color(color::TEXT_SECONDARY));
+                }
+                let settings = r.map(|r| r.settings.as_slice()).unwrap_or(&[]);
+                if settings.is_empty() {
+                    let why = r.and_then(|r| r.note.clone()).or_else(|| p.error.clone()).unwrap_or_else(|| "Nothing to set here.".into());
+                    ui.text(&why, T::new().size(13.0).color(color::TEXT_MUTED));
+                }
+                for (j, s) in settings.iter().enumerate() {
+                    ui.id_scope(j, |ui| setting_row(ui, d, v, s));
+                }
+            });
+        });
+    }
+}
+
+/// One care setting by its shape: a switch for on or off, a segmented choice, a slider and Apply for a number
+/// (Apply, because a number such as a charge limit may ask for the password).
+fn setting_row(ui: &Ui, d: &Data, v: &mut View, s: &model::Setting) {
+    let busy = d.act_running(Act::Set, Some(&s.id));
+    let name = if s.name.is_empty() { s.id.as_str() } else { s.name.as_str() };
+    let note = (!s.note.is_empty()).then_some(s.note.as_str());
+    let ok_id = safe_arg(&s.id);
+    if matches!(s.value, serde_json::Value::Bool(_)) {
+        ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+            pages::row_text(ui, name, note);
+            if busy {
+                ui.spinner(14.0, cui::SpinnerStyle::Arc, None);
+            }
+            let mut on = s.value_bool();
+            if ui.switch("##set", &mut on, busy || !ok_id) {
+                v.set_value(&s.id, if on { "on" } else { "off" });
+            }
+        });
+    } else if !s.options.is_empty() {
+        ui.column(L::new().w(FILL).gap(8.0), |ui| {
+            pages::row_text(ui, name, note);
+            let cur = s.value_str();
+            let mut idx = s.options.iter().position(|o| *o == cur).unwrap_or(0);
+            let items: Vec<&str> = s.options.iter().map(String::as_str).collect();
+            if ui.segmented("##choice", &items, None, &mut idx, false)
+                && !busy
+                && ok_id
+                && let Some(val) = s.options.get(idx)
+                && safe_arg(val)
+            {
+                v.set_value(&s.id, val);
+            }
+        });
+    } else if let Some(cur) = s.value_num() {
+        let (min, max) = (s.min.unwrap_or(0.0) as f32, s.max.unwrap_or(100.0) as f32);
+        let step = s.step.filter(|x| *x > 0.0).unwrap_or(1.0) as f32;
+        let fmt = format!("{}{}", if step < 1.0 { "%.1f" } else { "%.0f" }, s.unit.replace('%', "%%"));
+        ui.column(L::new().w(FILL).gap(8.0), |ui| {
+            pages::row_text(ui, name, note);
+            ui.row(L::new().w(FILL).gap(16.0).align(Align::Center), |ui| {
+                let val = v.extra_num.entry(s.id.clone()).or_insert(cur as f32);
+                ui.column(L::new().w(FILL), |ui| {
+                    ui.slider("##num", val, min, max, step, &fmt);
+                });
+                let same = (*val as f64 - cur).abs() < (step as f64) / 2.0;
+                let text = if step < 1.0 { format!("{:.1}", *val) } else { format!("{:.0}", *val) };
+                ui.text(&format!("{text}{}", s.unit), T::new().font(Font::MEDIUM).tabular(true).nowrap(true));
+                let label = if busy { "Waiting" } else { "Apply" };
+                if ui.button(label, B::new().variant(Variant::Primary).sm().disabled(busy || same || !ok_id).loading(busy)) {
+                    v.set_value(&s.id, &text);
+                }
+            });
+        });
+    } else {
+        pages::row_text(ui, name, Some(&format!("{} (set it with penjing set {} VALUE)", s.value_str(), s.id)));
+    }
+}
+
+/// One source: its tool and version and where updates come from, or why it is not usable here and a Set up
+/// button when penjing can install what it needs.
+fn source_row(ui: &Ui, d: &Data, v: &mut View, k: usize, p: &model::PluginRow) {
+    let skipped = p.state == "skipped";
+    let name = if p.name.is_empty() { p.id.as_str() } else { p.name.as_str() };
+    let tool = match (&p.tool, &p.version) {
+        (Some(t), Some(ver)) => Some(format!("{t} {ver}")),
+        (Some(t), None) if !skipped => Some(t.clone()),
+        _ => None,
+    };
+    let sub = if skipped && !p.setup.is_empty() {
+        format!("Not installed. Set up installs {} (the password dialog asks).", p.setup.join(", "))
+    } else if skipped {
+        format!("Not usable here: {}.", p.why)
+    } else {
+        let mut parts = vec![];
+        parts.extend(tool);
+        if let Some(f) = &p.from {
+            parts.push(format!("from {f}"));
+        }
+        if p.state == "off" {
+            parts.push("off: never checked or updated".into());
+        }
+        parts.join(" · ")
+    };
+    ui.id_scope(k, |ui| {
+        ui.row(L::new().w(FILL).gap(12.0).pad_y(6.0).align(Align::Center), |ui| {
+            pages::row_text(ui, name, Some(&sub));
+            if skipped && !p.setup.is_empty() {
+                let label = format!("Set up {name}");
+                let running = d.job_label() == Some(label.as_str());
+                if ui.button("Set up", B::new().sm().variant(Variant::Primary).loading(running).disabled(d.job_busy())) && safe_arg(&p.id) {
+                    let note = p.setup_note.clone().unwrap_or_else(|| format!("{name} is set up: penjing checks it from now on."));
+                    v.job_with_note(label, argv(&["setup-source", &p.id, "-y"]), note);
+                }
+                return;
+            }
+            if skipped {
+                return;
+            }
+            let busy = d.act_running(Act::Enable, Some(&p.id));
+            if ui.switch("##src", &mut v.plugin_on[k], busy) {
+                if !safe_arg(&p.id) {
+                    v.plugin_on[k] = !v.plugin_on[k];
+                    return;
+                }
+                let on = v.plugin_on[k];
+                let label = if on { "enabled" } else { "disabled" };
+                v.act(Act::Enable, &p.id, label, argv(&[if on { "enable" } else { "disable" }, &p.id]));
+            }
+        });
+    });
+}
+
+fn prefs_sources(ui: &Ui, d: &Data, v: &mut View) {
+    ui.text("Where updates come from. A source that is off is never checked or updated.", T::new().color(color::TEXT_SECONDARY));
+    ui.gap(4.0);
+    let Some(pl) = &d.plugins.data else {
+        let s = if d.plugins.busy() { "Asking the engine ..." } else { "Could not list the plugins." };
+        ui.text(s, T::new().color(color::TEXT_MUTED));
+        return;
+    };
+    v.plugin_on.resize(pl.plugins.len(), false);
+    let on = |id: &str| pl.plugins.iter().any(|p| p.id == id && p.state != "skipped");
+    for (k, p) in pl.plugins.iter().enumerate() {
+        // Care plugins are part of the app, not sources; and one system package manager is enough to show.
+        let other_system = (p.id == "pacman" && on("system")) || (p.id == "system" && on("pacman"));
+        if p.kind == "care" || (p.state == "skipped" && other_system) {
+            continue;
+        }
+        source_row(ui, d, v, k, p);
+    }
+
+    ui.gap(10.0);
+    ui.separator();
+    ui.gap(8.0);
+    ui.text("Official repositories", T::new().font(Font::MEDIUM).size(15.0));
+    ui.text("Vendors' own signed repositories: their apps update with System packages.", T::new().size(13.0).color(color::TEXT_SECONDARY));
+    let Some(r) = &d.repos.data else {
+        let s = if d.repos.busy() { "Looking ..." } else if d.repos.err.is_empty() { "" } else { d.repos.err.as_str() };
+        ui.text(s, T::new().size(13.0).color(color::TEXT_MUTED));
+        return;
+    };
+    let here: Vec<&model::Vendor> = r.vendors.iter().filter(|x| x.added || x.existing.is_some()).collect();
+    if here.is_empty() {
+        ui.text("None set up here yet.", T::new().size(13.0).color(color::TEXT_MUTED));
+    }
+    for (k, x) in here.iter().enumerate() {
+        let what = match (&x.version, x.installed) {
+            (Some(ver), true) => format!("{} {ver}", x.package),
+            _ => format!("{} not installed", x.package),
+        };
+        let place = if x.added { format!("added by penjing, {}", x.file) } else { format!("set up in {}", x.existing.as_deref().unwrap_or("")) };
+        ui.id_scope(2000 + k, |ui| {
+            ui.row(L::new().w(FILL).gap(12.0).pad_y(6.0).align(Align::Center), |ui| {
+                pages::row_text(ui, &x.name, Some(&format!("{what} · {place}")));
+                ui.icon(icon::LOCK, 16.0, color::ACCENT);
+            });
+        });
+    }
+    let more: Vec<&str> = r.vendors.iter().filter(|x| !x.added && x.existing.is_none()).map(|x| x.name.as_str()).collect();
+    if !more.is_empty() {
+        ui.gap(4.0);
+        let s = format!("Also available: {}. Add one with + on the Updates page (its download link or a downloaded package).", more.join(", "));
+        ui.text(&s, T::new().size(12.5).color(color::TEXT_MUTED));
+    }
+}
+
+/// What penjing changed (penjing history): newest first, who asked, the command, how it ended, and what the
+/// plugins reported.
+fn prefs_history(ui: &Ui, d: &Data, v: &mut View) {
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        ui.column(L::new().w(FILL), |ui| {
+            ui.text("Every change penjing made: from this window, the command line, or an agent.", T::new().color(color::TEXT_SECONDARY));
+        });
+        if ui.icon_button(icon::REFRESH_CW, B::new().sm().variant(Variant::Ghost).tooltip("Look again").loading(d.history.busy())) {
+            v.read(ReadKind::History);
+        }
+    });
+    ui.gap(4.0);
+    let Some(h) = &d.history.data else {
+        let s = if d.history.busy() { "Reading ..." } else if d.history.err.is_empty() { "" } else { d.history.err.as_str() };
+        ui.text(s, T::new().color(color::TEXT_MUTED));
+        return;
+    };
+    if h.history.is_empty() {
+        ui.text("Nothing changed through penjing yet.", T::new().color(color::TEXT_MUTED));
+        return;
+    }
+    for (k, r) in h.history.iter().enumerate() {
+        ui.id_scope(3000 + k, |ui| {
+            ui.column(L::new().w(FILL).gap(3.0).pad_y(6.0), |ui| {
+                ui.row(L::new().w(FILL).gap(8.0).align(Align::Center), |ui| {
+                    let (mark, c) = if r.result == "done" { (icon::CHECK, color::ACCENT) } else { (icon::X, color::DANGER) };
+                    ui.icon(mark, 14.0, c);
+                    let who = match r.who.as_str() {
+                        "window" => "window",
+                        "agent" => "agent",
+                        _ => "command line",
+                    };
+                    ui.badge(who, None, cui::ControlSize::Sm, Tone::Neutral);
+                    ui.text(&format!("penjing {}", r.command.join(" ")), T::new().font(Font::MEDIUM).nowrap(true));
+                });
+                let time = r.time.rsplit_once(' ').map_or(r.time.as_str(), |(t, _)| t);
+                ui.text(time, T::new().size(12.0).color(color::TEXT_MUTED));
+                for n in r.notes.iter().take(6) {
+                    ui.text(n, T::new().size(12.5).color(color::TEXT_SECONDARY));
+                }
+                if r.notes.len() > 6 {
+                    ui.text(&format!("and {} more", r.notes.len() - 6), T::new().size(12.5).color(color::TEXT_MUTED));
+                }
+                if let Some(e) = &r.error {
+                    ui.text(e, T::new().size(12.5).color(color::DANGER));
+                }
+            });
+        });
+    }
+}
+
+fn prefs_about(ui: &Ui, d: &Data, v: &View) {
+    ui.column(L::new().w(FILL).gap(12.0).align(Align::Center).pad_y(8.0), |ui| {
+        if let Some(b) = v.bonsai {
+            ui.image(b, px(88.0), px(88.0));
+        }
+        ui.text("Penjing", T::new().font(Font::DISPLAY).size(24.0));
+        if !d.version.is_empty() {
+            ui.badge(&d.version, None, cui::ControlSize::Md, Tone::Neutral);
+        }
+        let center = |s: &str, size: f32, c: Color| ui.text(s, T::new().align(cui::TextAlign::Center).size(size).color(c));
+        center("Updates everything on your Linux laptop, from any source, and looks after it: power, battery, memory, startup apps, cleanup and big files.", 0.0, color::TEXT_SECONDARY);
+        center("Penjing is the Chinese art of shaping miniature trees, the art bonsai came from: small, patient care that keeps something healthy for years.", 12.0, color::TEXT_MUTED);
+        center("This window: CUI, driven from Rust.", 12.0, color::TEXT_MUTED);
+    });
+}
+
+fn preferences(ui: &Ui, d: &Data, v: &mut View) {
+    let mut open = v.prefs_open;
+    if v.prefs_open && v.prefs_tab == 1 && d.repos.data.is_none() && !d.repos.busy() && d.repos.err.is_empty() {
+        v.read(ReadKind::Repos);
+    }
+    if v.prefs_open && v.prefs_tab == 2 && d.history.data.is_none() && !d.history.busy() && d.history.err.is_empty() {
+        v.read(ReadKind::History);
+    }
+    ui.dialog("Preferences", &mut open, None, 560.0, |ui| {
+        ui.segmented("prefs-tab", &["General", "Sources", "History", "About"], None, &mut v.prefs_tab, true);
+        ui.gap(6.0);
+        ui.scroll("prefs-scroll", px(420.0), 4.0, |ui| match v.prefs_tab {
+            0 => prefs_general(ui, d, v),
+            1 => prefs_sources(ui, d, v),
+            2 => prefs_history(ui, d, v),
+            _ => prefs_about(ui, d, v),
+        });
+    });
+    v.prefs_open = open;
+}
+
+fn confirmation(ui: &Ui, v: &mut View) {
+    let Some(q) = v.question.take() else { return };
+    let mut open = v.confirm_open;
+    let (mut go, mut close) = (false, false);
+    let was_open = v.confirm_open;
+    ui.dialog(&q.title, &mut open, Some(&q.body), 440.0, |ui| {
+        ui.dialog_footer(|ui| {
+            if ui.button("Cancel", B::new()) {
+                close = true;
+            }
+            // Only while it is really open: a click while it fades out does nothing.
+            if ui.button(&q.action, B::new().variant(Variant::Danger)) && was_open {
+                go = true;
+                close = true;
+            }
+        });
+    });
+    v.confirm_open = open && !close;
+    if go {
+        match &q.what {
+            Confirm::Stop { id, name } => v.act(Act::Stop, id, name, argv(&["stop", id, "-y"])),
+            Confirm::Clear { id, app } => v.act(Act::Clear, id, app, argv(&["appdata", "clear", id, "-y"])),
+            Confirm::EmptyTrash { ids } => {
+                let mut args = argv(&["clean", "-y"]);
+                args.extend(ids.iter().cloned());
+                v.job("Cleanup", args, None);
+            }
+        }
+    }
+    v.question = Some(q); // kept while the dialog fades out
+}
+
+fn log_panel(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    let l = L::new().w(FILL).pad_x(18.0).pad_top(10.0).pad_bottom(12.0).gap(8.0).bg(color::SURFACE).border(1.0).border_color(edge).radius(18.0);
+    ui.column(l.elevation(cui::Elevation::Raised), |ui| {
+        ui.row(L::new().w(FILL).gap(8.0).align(Align::Center), |ui| {
+            ui.icon(icon::SQUARE_TERMINAL, 14.0, color::TEXT_SECONDARY);
+            ui.text("Log", T::new().font(Font::MEDIUM));
+            let what = if d.eng.bin() == "penjing" {
+                "What penjing prints, live.".to_string()
+            } else {
+                format!("What {} prints, live (PENJING_BIN).", util::base_name(d.eng.bin()))
+            };
+            ui.text(&what, T::new().size(12.0).color(color::TEXT_MUTED).nowrap(true));
+            ui.spacer();
+            if ui.icon_button(icon::X, B::new().tooltip("Hide the log").sm()) {
+                v.log_open = false;
+            }
+        });
+        ui.log_view("log", &mut v.log, 210.0);
+    });
+}
+
+// ------------------------------------------------------------------------------------------------------------
+// The frame
+// ------------------------------------------------------------------------------------------------------------
+
+// ------------------------------------------------------------------------------------------------------------
+// The window's own frame (CUI's client-side frame on X11): no title bar from GNOME, rounded corners
+// ------------------------------------------------------------------------------------------------------------
+
+/// Corner radius of the window, in points; the same in CUI's shape and in the edge drawn along it.
+const FRAME_RADIUS: f32 = 14.0;
+/// How far down from the window's top a press on empty space moves the window.
+const TITLE_HEIGHT: f32 = 52.0;
+
+/// Minimise, maximise and close, at the top right, as GNOME's own apps show them.
+fn window_buttons(ui: &Ui, maximized: bool) {
+    ui.row(L::new().w(FILL).h(px(34.0)).gap(6.0).pad_right(2.0).align(Align::Center).justify(cui::Justify::End), |ui| {
+        let b = || B::new().variant(Variant::Ghost).sm();
+        if ui.icon_button(icon::MINUS, b().tooltip("Minimise")) {
+            cui::frame::minimize();
+        }
+        let (i, tip) = if maximized { (icon::COPY, "Restore") } else { (icon::SQUARE, "Maximise") };
+        if ui.icon_button(i, b().tooltip(tip)) {
+            cui::frame::toggle_maximize();
+        }
+        if ui.icon_button(icon::X, b().tooltip("Close")) {
+            cui::frame::close();
+        }
+    });
+}
+
+/// A press on empty space near the top moves the window, a double press maximises it, a right press opens the
+/// window manager's menu, as on a title bar. `backdrop` is (hovered, pressed) of the backdrop canvas, which is
+/// under every widget: a press on a button or a row is theirs, not the backdrop's.
+fn title_area_input(ui: &Ui, v: &mut View, backdrop: (bool, bool)) {
+    let (x, y) = ui.mouse_pos();
+    let (hovered, pressed) = backdrop;
+    if y > TITLE_HEIGHT || !hovered || v.prefs_open || v.confirm_open || v.add.open {
+        return;
+    }
+    if ui.mouse_pressed(true) {
+        cui::frame::window_menu();
+    } else if pressed {
+        // A double press: soon after the last one, and in the same place (not the end of a short drag).
+        let now = ui.time();
+        let (px, py) = v.title_pressed_pos;
+        if now - v.title_pressed_at < 0.4 && (x - px).abs() < 5.0 && (y - py).abs() < 5.0 {
+            v.title_pressed_at = f64::NEG_INFINITY;
+            cui::frame::toggle_maximize();
+        } else {
+            v.title_pressed_at = now;
+            v.title_pressed_pos = (x, y);
+            cui::frame::begin_move();
+        }
+    }
+}
+
+fn first_frame(ui: &Ui, app: &mut App) {
+    if let Some(w) = ui.x11_window() {
+        desktop::WINDOW.store(w, std::sync::atomic::Ordering::Release);
+    }
+    app.v.bonsai = ui.image_create(144, 144, include_bytes!("../assets/bonsai-144.rgba"));
+    if !app.theme_from_env {
+        let dark = match app.v.style {
+            0 => false,
+            1 => true,
+            _ => app.dark_hint.take().and_then(|h| h.join().ok()).unwrap_or(false),
+        };
+        ui.set_theme_mode(if dark { ThemeMode::Dark } else { ThemeMode::Light });
+    }
+    // Persian: a system font with Arabic-script letters behind CUI's Latin fonts (shaped with CUI_TEXT_SHAPING).
+    if let Some(path) = app.font_hint.take().and_then(|h| h.join().ok()).flatten()
+        && let Some(fa) = ui.load_font(&path.to_string_lossy())
+    {
+        for role in [Font::BODY, Font::MEDIUM, Font::DISPLAY] {
+            ui.add_font_fallback(role, fa);
+        }
+    }
+}
+
+/// PENJING_CUI_FRAMES=1: every 30 frames, the time between frames and the time spent building one, on stderr.
+fn frame_stats(app: &mut App, built: std::time::Duration) {
+    let now = std::time::Instant::now();
+    let s = &mut app.stats;
+    if let Some(last) = s.last {
+        s.gaps += (now - last).as_secs_f64();
+        s.build += built.as_secs_f64();
+        s.n += 1;
+        if s.n == 30 {
+            eprintln!("frames: {:.1} ms apart, {:.2} ms to build", s.gaps / 30.0 * 1000.0, s.build / 30.0 * 1000.0);
+            (s.gaps, s.build, s.n) = (0.0, 0.0, 0);
+        }
+    }
+    s.last = Some(now);
+}
+
+#[derive(Default)]
+struct Stats {
+    on: bool,
+    last: Option<std::time::Instant>,
+    gaps: f64,
+    build: f64,
+    n: u32,
+}
+
+fn frame(ui: &Ui, app: &mut App) {
+    let t0 = std::time::Instant::now();
+    frame_inner(ui, app);
+    if app.stats.on {
+        frame_stats(app, t0.elapsed());
+    }
+}
+
+fn frame_inner(ui: &Ui, app: &mut App) {
+    if app.first {
+        app.first = false;
+        first_frame(ui, app);
+    }
+    app.v.edge = look::apply(ui);
+    poll(ui, app);
+    poll_system(ui, &mut app.d);
+    // A later start: Files' Open With, or a link. Showing the window is already done by the inbox.
+    for link in app.inbox.as_ref().map(desktop::Inbox::take).unwrap_or_default().into_iter().flatten() {
+        add::open(&mut app.v, Some(&link));
+    }
+    if app.v.dark_hint.as_ref().is_some_and(JoinHandle::is_finished)
+        && let Some(h) = app.v.dark_hint.take()
+    {
+        ui.set_theme_mode(if h.join().unwrap_or(false) { ThemeMode::Dark } else { ThemeMode::Light });
+    }
+    if !app.d.has_battery && app.v.page == Page::Battery {
+        app.v.page = Page::Updates;
+    }
+
+    let (d, v) = (&app.d, &mut app.v);
+    if !ui.wants_keyboard() {
+        if ui.shortcut(MOD_PRIMARY, Key::Comma) {
+            v.prefs_open = true;
+        }
+        if ui.shortcut(MOD_PRIMARY, Key::R) && !d.job_busy() {
+            v.read(ReadKind::Check);
+            v.read(ReadKind::Care);
+        }
+        if ui.shortcut(MOD_PRIMARY, Key::L) {
+            v.log_open = !v.log_open;
+        }
+    }
+
+    let dark = ui.theme_mode() == ThemeMode::Dark;
+    let own_frame = cui::frame::active();
+    let mut backdrop = (false, false);
+    let maximized = own_frame && cui::frame::maximized();
+    ui.boxed(Dir::Stack, L::new().w(FILL).h(FILL).bg(color::BACKGROUND), |ui| {
+        // The backdrop is under everything else: the mouse is on it exactly when it is on empty space.
+        backdrop = ui.canvas("backdrop", FILL, FILL, dark, look::paint_backdrop);
+        ui.row(L::new().w(FILL).h(FILL).align(Align::Stretch).pad(10.0), |ui| {
+            sidebar(ui, d, v);
+            ui.column(L::new().w(FILL).h(FILL).gap(if own_frame { 0.0 } else { 10.0 }), |ui| {
+                if own_frame {
+                    window_buttons(ui, maximized);
+                }
+                ui.scroll("page", cui::FIT, 0.0, |ui| {
+                    ui.row(L::new().w(FILL).justify(cui::Justify::Center), |ui| {
+                        let top = if own_frame { 6.0 } else { 40.0 };
+                        let l = L::new().w(FILL).max_width(840.0).pad_x(44.0).pad_top(top).pad_bottom(48.0).gap(20.0);
+                        ui.column(l, |ui| match v.page {
+                            Page::Updates => pages::updates(ui, d, v),
+                            Page::Cleanup => pages::cleanup(ui, d, v),
+                            Page::Storage => pages::storage(ui, d, v),
+                            Page::Memory => pages::memory(ui, d, v),
+                            Page::Startup => pages::startup(ui, d, v),
+                            Page::Battery => pages::battery(ui, d, v),
+                            Page::Health => pages::health(ui, d, v),
+                            Page::Backup => pages::backup(ui, d, v),
+                        });
+                    });
+                });
+                if v.log_open {
+                    ui.column(L::new().w(FILL).pad_left(10.0).pad_top(if own_frame { 10.0 } else { 0.0 }), |ui| log_panel(ui, d, v));
+                }
+            });
+        });
+        // The window's own edge, along its rounded shape (the window manager draws none).
+        if own_frame && !maximized {
+            ui.column(L::new().w(FILL).h(FILL).radius(FRAME_RADIUS).border(1.0).border_color(v.edge), |_| {});
+        }
+    });
+    preferences(ui, d, v);
+    confirmation(ui, v);
+    add::dialog(ui, d, v);
+    if own_frame {
+        title_area_input(ui, &mut app.v, backdrop);
+    }
+
+    exec(ui, app);
+    // While the engine works, look often; otherwise only for memory and free space, which change by themselves.
+    ui.request_wakeup(if app.d.waiting() || app.v.add.busy() || app.v.dark_hint.is_some() { 0.1 } else { 5.0 });
+}
+
+fn main() {
+    // Ask the desktop for light or dark and look for a Persian font while the window opens.
+    let style = look::load_style();
+    let theme_from_env = matches!(std::env::var("CUI_THEME").as_deref(), Ok("light" | "dark"));
+    let dark_hint = (style == look::SYSTEM && !theme_from_env).then(|| std::thread::spawn(look::system_prefers_dark));
+    let font_hint = Some(std::thread::spawn(look::find_persian_font));
+
+    let eng = Engine::from_env();
+    // `penjing-cui LINK-or-FILE` (Files' Open With gives a file:// URI): a window already open takes it.
+    let arg = std::env::args().nth(1).or_else(|| std::env::var("PENJING_CUI_ADD").ok()).filter(|l| !l.is_empty()).map(|a| desktop::normalize_arg(&a));
+    let inbox = match desktop::claim(eng.bin(), arg.as_deref()) {
+        desktop::Start::Handed => {
+            eprintln!("Penjing is open already: it was brought to the front{}.", if arg.is_some() { ", with Add an app" } else { "" });
+            return;
+        }
+        desktop::Start::First(inbox) => Some(inbox),
+        desktop::Start::Alone => None,
+    };
+    let mut d = Data {
+        check: Slot::new(),
+        coverage: Slot::new(),
+        care: Slot::new(),
+        checks: Slot::new(),
+        clean: Slot::new(),
+        plugins: Slot::new(),
+        repos: Slot::new(),
+        history: Slot::new(),
+        files: Slot::new(),
+        appdata: Slot::new(),
+        scan: Slot::new(),
+        version_task: Some(eng.run(&["--version"], false, None)),
+        version: String::new(),
+        checked_at: None,
+        appdata_progress: String::new(),
+        job: None,
+        job_note: None,
+        acts: vec![],
+        mem_used: 0.0,
+        mem_total: 0.0,
+        home_free: 0.0,
+        home_total: 0.0,
+        backup_time: None,
+        backup_path: String::new(),
+        backup_msg: String::new(),
+        polled_at: 0.0,
+        has_battery: std::fs::read_dir("/sys/class/power_supply")
+            .map(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with("BAT")))
+            .unwrap_or(false),
+        eng,
+    };
+    let mut v = View {
+        page: Page::Updates,
+        q: vec![],
+        edge: cui::rgba(0xffffff, 0.85),
+        bonsai: None,
+        clean_tick: vec![],
+        startup_on: vec![],
+        power_idx: 0,
+        charge: 80.0,
+        charge_now: 80.0,
+        ask_password: false,
+        extra_num: HashMap::new(),
+        plugin_on: vec![],
+        files_open: vec![],
+        app_open: vec![],
+        trashed: HashSet::new(),
+        cleared: HashSet::new(),
+        question: None,
+        confirm_open: false,
+        prefs_open: false,
+        prefs_tab: 0,
+        style,
+        log_open: std::env::var_os("PENJING_CUI_LOG").is_some(),
+        log: LogBuffer::new(4096, 512 * 1024),
+        add: add::AddView::new(),
+        dark_hint: None,
+        title_pressed_at: f64::NEG_INFINITY,
+        title_pressed_pos: (0.0, 0.0),
+    };
+    if let Ok(p) = std::env::var("PENJING_CUI_PAGE") {
+        v.page = Page::ALL.into_iter().find(|x| x.name() == p).unwrap_or(Page::Updates);
+    }
+    if let Ok(p) = std::env::var("PENJING_CUI_PREFS") {
+        v.prefs_open = true;
+        v.prefs_tab = match p.as_str() {
+            "sources" => 1,
+            "history" => 2,
+            "about" => 3,
+            _ => 0,
+        };
+    }
+    for k in [ReadKind::Check, ReadKind::Care, ReadKind::Plugins, ReadKind::Checks] {
+        start_read(&mut d, &mut v, k);
+    }
+    if std::env::var_os("PENJING_CUI_LOOK").is_some() {
+        start_read(&mut d, &mut v, ReadKind::Look);
+    }
+    // `penjing-cui LINK-or-FILE`: straight to Add an app.
+    if let Some(link) = &arg {
+        add::open(&mut v, Some(link));
+    }
+
+    cui::os::x11_guard_errors();
+    // The window draws its own frame (rounded, no GNOME title bar), unless PENJING_CUI_SYSTEM_FRAME=1.
+    if std::env::var_os("PENJING_CUI_SYSTEM_FRAME").is_none() {
+        cui::request_client_frame(FRAME_RADIUS, 6.0);
+    }
+    let app = App { d, v, first: true, theme_from_env, dark_hint, font_hint, inbox, stats: Stats { on: std::env::var_os("PENJING_CUI_FRAMES").is_some(), ..Stats::default() } };
+    let desc = cui::AppDesc {
+        title: "Penjing",
+        width: 1120,
+        height: 760,
+        min_width: 760,
+        min_height: 560,
+        accent: cui::Accent::Green,
+        app_id: Some("app.penjing.Penjing"),
+    };
+    match cui::run(&desc, app, frame) {
+        Ok((code, mut app)) => {
+            if let Some(i) = &app.inbox {
+                i.release(); // a start from now on opens a new window
+            }
+            app.v.add.close_chooser();
+            finish_job(app);
+            std::process::exit(code);
+        }
+        Err(app) => {
+            if let Some(i) = &app.inbox {
+                i.release();
+            }
+            std::process::exit(1)
+        }
+    }
+}
+
+/// The window closed while a job runs (an update, a cleanup): let the engine finish rather than leave it with
+/// closed pipes, which would kill it at its next line, maybe in the middle of a package operation. What it prints
+/// goes to stderr meanwhile.
+fn finish_job(app: App) {
+    let App { d, .. } = app;
+    let Some((task, label)) = d.job else { return };
+    eprintln!("penjing-cui: the window closed while \"{label}\" runs; waiting for it to finish.");
+    while !task.done() {
+        for (_, line) in d.eng.drain_log() {
+            eprintln!("{line}");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    for (_, line) in d.eng.drain_log() {
+        eprintln!("{line}");
+    }
+    eprintln!("penjing-cui: {label}: {}", if task.ok() { "done" } else { "failed" });
+}

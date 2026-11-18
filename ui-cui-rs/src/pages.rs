@@ -1,0 +1,969 @@
+//! The eight sections. Drawing reads `Data`, keeps its own state in
+//! `View`, and queues what it wants done (`View::job`, `View::act`, `View::read`, ...).
+
+use crate::cui::{Align, B, Color, ControlSize, Dir, Elevation, FILL, Font, Icon, Justify, L, SpinnerStyle, T, TextAlign, Tone, Ui,
+    Variant, color, icon, pct, px};
+use crate::model::{CheckRow, FileEntry, Folder};
+use crate::util::{base_name, date, dir_name, home_dir, human, safe_arg, tilde};
+use crate::{Act, Cmd, Confirm, Data, ReadKind, View, add, argv, memory_from_plugin, power_label};
+
+// ---- building blocks ----------------------------------------------------------------------------------------
+
+/// A glass surface without padding, for lists whose rows carry their own (a CUI card treats pad 0 as 24).
+pub fn panel<R>(ui: &Ui, edge: Color, f: impl FnOnce(&Ui) -> R) -> R {
+    let l = L::new().w(FILL).bg(color::SURFACE).border(1.0).border_color(edge).radius(18.0).elevation(Elevation::Raised);
+    ui.column(l, f)
+}
+
+/// A glass surface with padding, in place of a CUI card (which rests on a plain hairline).
+pub fn glass<R>(ui: &Ui, edge: Color, l: L, f: impl FnOnce(&Ui) -> R) -> R {
+    ui.column(l.bg(color::SURFACE).border(1.0).border_color(edge).radius(18.0).elevation(Elevation::Raised), f)
+}
+
+fn secondary(ui: &Ui, s: &str) {
+    ui.text(s, T::new().size(12.5).color(color::TEXT_SECONDARY));
+}
+
+fn muted(ui: &Ui, s: &str, size: f32) {
+    ui.text(s, T::new().size(size).color(color::TEXT_MUTED));
+}
+
+fn title_block(ui: &Ui, title: &str, sub: &str) {
+    ui.column(L::new().w(FILL).gap(6.0), |ui| {
+        ui.text(title, T::new().font(Font::DISPLAY).size(28.0));
+        if !sub.is_empty() {
+            ui.text(sub, T::new().size(14.0).color(color::TEXT_SECONDARY));
+        }
+    });
+}
+
+fn card_title(ui: &Ui, title: &str, desc: &str) {
+    ui.column(L::new().w(FILL).gap(4.0), |ui| {
+        ui.text(title, T::new().font(Font::MEDIUM).size(15.0));
+        if !desc.is_empty() {
+            secondary(ui, desc);
+        }
+    });
+}
+
+/// A list row: a title and a quieter line under it. The caller adds what goes at the end.
+pub fn row_text(ui: &Ui, title: &str, sub: Option<&str>) {
+    ui.column(L::new().w(FILL).gap(3.0), |ui| {
+        ui.text(title, T::new().font(Font::MEDIUM).nowrap(true));
+        if let Some(s) = sub.filter(|s| !s.is_empty()) {
+            secondary(ui, s);
+        }
+    });
+}
+
+/// "Home folder   138.4 GB of 474.4 GB", then the bar; amber over 75%, red over 90%.
+fn usage_bar(ui: &Ui, label: &str, used: f64, total: f64) {
+    let f = if total > 0.0 { (used / total) as f32 } else { 0.0 };
+    ui.row(L::new().w(FILL).gap(8.0).align(Align::Center), |ui| {
+        ui.text(label, T::new().font(Font::MEDIUM));
+        ui.spacer();
+        ui.text(&format!("{} of {}", human(used), human(total)), T::new().size(12.5).color(color::TEXT_SECONDARY).tabular(true));
+    });
+    let tone = if f > 0.9 {
+        Tone::Danger
+    } else if f > 0.75 {
+        Tone::Warning
+    } else {
+        Tone::Neutral
+    };
+    ui.progress(f, 8.0, tone, false, false);
+}
+
+fn size_text(ui: &Ui, s: &str) {
+    ui.text(s, T::new().size(13.0).color(color::TEXT_SECONDARY).tabular(true).nowrap(true));
+}
+
+fn row_sep(ui: &Ui) {
+    ui.column(L::new().w(FILL).pad_x(20.0), |ui| ui.separator());
+}
+
+fn refresh(ui: &Ui, tip: &str, loading: bool, disabled: bool) -> bool {
+    ui.icon_button(icon::REFRESH_CW, B::new().tooltip(tip).loading(loading).disabled(disabled))
+}
+
+fn skeletons(ui: &Ui, edge: Color, n: usize, w: impl Fn(usize) -> f32) {
+    glass(ui, edge, L::new().w(FILL).pad(24.0).gap(14.0), |ui| {
+        for k in 0..n {
+            ui.skeleton(pct(w(k)), 14.0);
+        }
+    });
+}
+
+// ---- Updates ------------------------------------------------------------------------------------------------
+
+pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    let (n, failed) = d.check.data.as_ref().map_or((0, false), |c| c.pending());
+    let mut sub = match &d.check.data {
+        None if d.check.busy() => "Checking every source ...".to_string(),
+        None => d.check.err.clone(),
+        Some(_) if n == 0 && failed => "Up to date, but a source could not be checked.".into(),
+        Some(_) if n == 0 => "Everything is up to date.".into(),
+        Some(_) if n == 1 => "1 update is waiting.".into(),
+        Some(_) => format!("{n} updates are waiting."),
+    };
+    if d.check.data.is_some()
+        && let Some(t) = d.checked_at
+    {
+        sub = format!("{sub}  Checked at {}.", crate::util::clock(t as f64));
+    }
+
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        title_block(ui, "Updates", &sub);
+        if ui.icon_button(icon::PLUS, B::new().tooltip("Add an app").disabled(d.job_busy() || v.add.busy())) {
+            add::open(v, None);
+        }
+        if ui.icon_button(icon::REFRESH_CW, B::new().tooltip("Check again").shortcut("Ctrl R").loading(d.check.busy()).disabled(d.job_busy())) {
+            v.read(ReadKind::Check);
+        }
+        let all = d.job_label() == Some("Update all");
+        let label = if n > 0 { format!("Update all ({n})###all") } else { "Update all###all".into() };
+        let b = B::new().variant(Variant::Primary).icon(icon::DOWNLOAD).disabled(n == 0 || (d.job_busy() && !all)).loading(all);
+        if ui.button(&label, b) {
+            v.job("Update all", argv(&["update", "-y", "--no-summary"]), None);
+        }
+    });
+
+    let Some(check) = &d.check.data else {
+        glass(ui, edge, L::new().w(FILL).pad(40.0).gap(14.0).align(Align::Center), |ui| {
+            if d.check.busy() {
+                ui.spinner(40.0, SpinnerStyle::Radar, Some(color::ACCENT));
+                ui.text("Checking every source", T::new().font(Font::MEDIUM).size(16.0));
+                ui.text("System packages, Flatpak and Snap, your tools and apps, and firmware. This takes a few seconds.",
+                    T::new().color(color::TEXT_SECONDARY).align(TextAlign::Center));
+            } else if ui.empty_state("The check failed", icon::CIRCLE_ALERT, &d.check.err, Some("Try again")) {
+                v.read(ReadKind::Check);
+            }
+        });
+        return;
+    };
+
+    // Sources with something to do (or an error) first, one card each.
+    for (pi, p) in check.plugins.iter().enumerate() {
+        let ups = &p.result.updates;
+        let held = &p.result.held;
+        if ups.is_empty() && held.is_empty() && p.error.is_none() {
+            continue;
+        }
+        ui.id_scope(pi, |ui| {
+            panel(ui, edge, |ui| {
+                ui.row(L::new().w(FILL).pad_x(20.0).pad_top(16.0).pad_bottom(6.0).gap(10.0).align(Align::Center), |ui| {
+                    ui.text(p.title(), T::new().font(Font::MEDIUM).size(15.0));
+                    if !ups.is_empty() {
+                        ui.badge(&ups.len().to_string(), None, ControlSize::Sm, Tone::Neutral);
+                    }
+                    ui.spacer();
+                    if p.manual {
+                        muted(ui, "Its own button installs it", 12.0);
+                    }
+                });
+                if let Some(e) = &p.error {
+                    ui.column(L::new().w(FILL).pad_x(20.0).pad_y(8.0), |ui| ui.alert("The check failed", e, Tone::Danger));
+                }
+                for (k, u) in ups.iter().enumerate() {
+                    ui.id_scope(k, |ui| {
+                        let name = if u.name.is_empty() { &u.id } else { &u.name };
+                        ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(16.0).align(Align::Center), |ui| {
+                            ui.column(L::new().w(FILL).gap(3.0), |ui| {
+                                ui.text(name, T::new().font(Font::MEDIUM).nowrap(true));
+                                ui.row(L::new().gap(6.0).align(Align::Center), |ui| {
+                                    let t = T::new().size(12.5).tabular(true).nowrap(true);
+                                    ui.text(u.installed.as_deref().unwrap_or("not installed"), t.color(color::TEXT_SECONDARY));
+                                    ui.icon(icon::ARROW_RIGHT, 12.0, color::TEXT_MUTED);
+                                    ui.text(u.available.as_deref().unwrap_or("?"), t.color(color::ACCENT_STRONG));
+                                    if u.unsure {
+                                        ui.badge("Order unknown", Some(icon::TRIANGLE_ALERT), ControlSize::Sm, Tone::Neutral);
+                                    }
+                                });
+                            });
+                            if (u.appstream.is_some() || u.homepage.is_some())
+                                && ui.icon_button(icon::INFO, B::new().sm().variant(Variant::Ghost).tooltip("More info"))
+                            {
+                                v.q.push(Cmd::MoreInfo { appstream: u.appstream.clone(), homepage: u.homepage.clone() });
+                            }
+                            if ui.button("Update", B::new().sm().disabled(d.job_busy())) {
+                                if safe_arg(&p.plugin) && safe_arg(&u.id) {
+                                    v.job(name.clone(), argv(&["update", "-p", &p.plugin, "-y", "--no-summary", &u.id]), None);
+                                } else {
+                                    v.toast(format!("{name}: the engine named it oddly; update it from a terminal."));
+                                }
+                            }
+                        });
+                        if k + 1 < ups.len() {
+                            row_sep(ui);
+                        }
+                    });
+                }
+                // Waiting, but nothing can install them yet (GNOME Software may still show them): no button.
+                if !held.is_empty() {
+                    if !ups.is_empty() {
+                        row_sep(ui);
+                    }
+                    ui.row(L::new().w(FILL).pad_x(20.0).pad_top(10.0).gap(8.0).align(Align::Center), |ui| {
+                        ui.icon(icon::CLOCK, 13.0, color::TEXT_MUTED);
+                        ui.text("Can't be installed yet", T::new().font(Font::MEDIUM).size(13.0).color(color::TEXT_SECONDARY));
+                    });
+                    for (k, h) in held.iter().enumerate() {
+                        ui.id_scope(500 + k, |ui| {
+                            ui.column(L::new().w(FILL).pad_x(20.0).pad_y(7.0).gap(2.0), |ui| {
+                                ui.row(L::new().gap(6.0).align(Align::Center), |ui| {
+                                    ui.text(&h.name, T::new().nowrap(true).color(color::TEXT_SECONDARY));
+                                    let t = T::new().size(12.5).tabular(true).nowrap(true).color(color::TEXT_MUTED);
+                                    ui.text(h.installed.as_deref().unwrap_or(""), t);
+                                    ui.icon(icon::ARROW_RIGHT, 12.0, color::TEXT_MUTED);
+                                    ui.text(h.available.as_deref().unwrap_or("?"), t);
+                                });
+                                ui.text(&format!("Waiting: {}. It installs once that arrives.", h.reason), T::new().size(12.5).color(color::TEXT_MUTED));
+                            });
+                        });
+                    }
+                }
+                ui.gap(6.0);
+            });
+        });
+    }
+
+    // Everything else is up to date: one quiet card with a tick per source.
+    let quiet: Vec<&str> =
+        check.plugins.iter().filter(|p| p.result.updates.is_empty() && p.result.held.is_empty() && p.error.is_none()).map(|p| p.title()).collect();
+    if !quiet.is_empty() {
+        glass(ui, edge, L::new().pad(20.0).gap(12.0).w(FILL), |ui| {
+            ui.row(L::new().gap(8.0).align(Align::Center), |ui| {
+                ui.icon(icon::CIRCLE_CHECK, 16.0, color::ACCENT);
+                ui.text("Up to date", T::new().font(Font::MEDIUM).size(15.0));
+            });
+            ui.row(L::new().w(FILL).gap(8.0).wrap(true), |ui| {
+                for name in &quiet {
+                    ui.badge(name, Some(icon::CHECK), ControlSize::Md, Tone::Neutral);
+                }
+            });
+        });
+    }
+    coverage_card(ui, d, v);
+}
+
+fn coverage_card(ui: &Ui, d: &Data, v: &mut View) {
+    let Some(cov) = &d.coverage.data else { return };
+    if cov.uncovered.is_empty() && cov.stale_python.is_empty() {
+        return;
+    }
+    let edge = v.edge;
+    let scan = d.scan.data.as_ref();
+    let found = scan.map_or(0, |s| s.items.iter().filter(|i| i.link.is_some()).count());
+    panel(ui, edge, |ui| {
+        ui.row(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(10.0).gap(12.0).align(Align::Start), |ui| {
+            let desc = if scan.is_some() {
+                format!("No source updates these. Find sources found a source for {found} of them: check it, then Add.")
+            } else {
+                "No source updates these. Find sources looks for each one on GitHub. Or mark one as updated by hand.".into()
+            };
+            card_title(ui, "Not updated by anything", &desc);
+            let label = if d.scan.busy() { "Searching" } else { "Find sources" };
+            if ui.button(label, B::new().sm().icon(icon::SEARCH).loading(d.scan.busy())) {
+                v.read(ReadKind::Scan);
+            }
+        });
+        for (i, r) in cov.uncovered.iter().enumerate() {
+            let src = scan.and_then(|s| s.items.iter().rev().find(|x| x.name == r.name));
+            let sub = match src {
+                Some(s) if s.link.is_some() => {
+                    let check_it = s.confidence == "same name" || s.confidence == "same version";
+                    format!("{}. On GitHub: {} ({}){}", r.why, s.repo, s.confidence,
+                        if check_it { ". Check it is the right project before you add it." } else { "" })
+                }
+                Some(s) => format!("{}. {}", r.why, s.note),
+                None => r.why.clone(),
+            };
+            ui.id_scope(i, |ui| {
+                row_sep(ui);
+                ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(8.0).align(Align::Center), |ui| {
+                    row_text(ui, &r.name, Some(&sub));
+                    if let Some(link) = src.and_then(|s| s.link.as_deref())
+                        && ui.button("Add", B::new().sm().variant(Variant::Primary).disabled(d.job_busy() || v.add.busy()))
+                    {
+                        add::open(v, Some(link));
+                    }
+                    if ui.button("Updated by hand", B::new().sm().variant(Variant::Ghost)) && safe_arg(&r.name) {
+                        v.act(Act::Known, &r.name, "", argv(&["coverage", "--known", &r.name]));
+                    }
+                });
+            });
+        }
+        for s in &cov.stale_python {
+            row_sep(ui);
+            ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(12.0).align(Align::Center), |ui| {
+                ui.icon(icon::TRIANGLE_ALERT, 16.0, color::WARNING);
+                let py = cov.system_python.as_deref().unwrap_or("?");
+                row_text(ui, &s.path, Some(&format!("{}: packages do not load on Python {py}. Rebuild it with uv.", s.why)));
+            });
+        }
+        ui.gap(8.0);
+    });
+}
+
+// ---- Cleanup ------------------------------------------------------------------------------------------------
+
+pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    let items = d.clean.data.as_ref().map(|c| c.items.as_slice()).unwrap_or(&[]);
+    v.clean_tick.resize(items.len(), false);
+    let total: f64 = d.clean.data.as_ref().map_or(0.0, crate::model::Clean::bytes);
+    let picked: Vec<&crate::model::CleanItem> = items.iter().zip(&v.clean_tick).filter(|(i, t)| **t && !i.info).map(|(i, _)| i).collect();
+    let picked_bytes: f64 = picked.iter().filter_map(|i| i.bytes).sum();
+    let permanent = picked.iter().any(|i| i.permanent);
+    let sub = if d.clean.data.is_none() {
+        "Looking for what can go ...".to_string()
+    } else if items.iter().all(|i| i.info) {
+        "All clean: nothing to remove right now.".into()
+    } else {
+        format!("About {} can go. Nothing is removed until you press Clean selected.", human(total))
+    };
+    let cleaning = d.job_label() == Some("Cleanup");
+    let ids: Vec<String> = picked.iter().map(|i| i.id.clone()).collect();
+    let n_picked = picked.len();
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        title_block(ui, "Cleanup", &sub);
+        if refresh(ui, "Look again", d.clean.busy(), false) {
+            v.read(ReadKind::Care);
+        }
+        let b = B::new().variant(Variant::Danger).icon(icon::TRASH_2).disabled(n_picked == 0 || (d.job_busy() && !cleaning)).loading(cleaning);
+        if ui.button("Clean selected", b) {
+            if ids.iter().any(|i| !safe_arg(i)) {
+                v.toast("An item has an odd id; clean it from a terminal.");
+            } else if permanent {
+                // Name what goes for good: the Trash, a worktree folder (deleted, not moved to the Trash).
+                let gone: Vec<&str> = picked.iter().filter(|i| i.permanent).map(|i| if i.name.is_empty() { i.id.as_str() } else { i.name.as_str() }).collect();
+                let only_trash = picked.iter().filter(|i| i.permanent).all(|i| i.id == "trash");
+                let (title, action) = if only_trash { ("Empty the Trash for good?", "Empty and clean") } else { ("Remove for good?", "Remove and clean") };
+                let shown = gone.iter().take(4).copied().collect::<Vec<_>>().join(", ");
+                let more = if gone.len() > 4 { format!(" and {} more", gone.len() - 4) } else { String::new() };
+                v.ask(Confirm::EmptyTrash { ids }, title.into(), format!("These cannot be restored afterwards: {shown}{more}."), action);
+            } else {
+                let mut args = argv(&["clean", "-y"]);
+                args.extend(ids);
+                v.job("Cleanup", args, None);
+            }
+        }
+    });
+    if d.clean.data.is_none() {
+        skeletons(ui, edge, 4, |k| if k % 2 == 1 { 60.0 } else { 85.0 });
+        return;
+    }
+    if items.is_empty() {
+        glass(ui, edge, L::new().w(FILL).pad(32.0), |ui| {
+            ui.empty_state("All clean", icon::SPARKLES, "Nothing to remove right now. Look again after the next updates.", None);
+        });
+        return;
+    }
+    panel(ui, edge, |ui| {
+        for (k, it) in items.iter().enumerate() {
+            ui.id_scope(k, |ui| {
+                if k > 0 {
+                    row_sep(ui);
+                }
+                ui.row(L::new().w(FILL).pad_x(20.0).pad_y(14.0).gap(14.0).align(Align::Start), |ui| {
+                    let name = if it.name.is_empty() { &it.id } else { &it.name };
+                    if it.info {
+                        // Big, but not safe to offer: no checkbox, and Clean selected never sends it.
+                        v.clean_tick[k] = false;
+                        ui.row(L::new().w(FILL).gap(10.0).align(Align::Start), |ui| {
+                            ui.column(L::new().pad_top(2.0), |ui| ui.icon(icon::INFO, 15.0, color::TEXT_MUTED));
+                            row_text_wrapped(ui, name, &it.detail);
+                        });
+                    } else {
+                        ui.column(L::new().w(FILL), |ui| {
+                            ui.checkbox(name, &mut v.clean_tick[k], Some(&it.detail));
+                        });
+                    }
+                    ui.row(L::new().gap(10.0).align(Align::Center).pad_top(1.0), |ui| {
+                        if it.info {
+                            ui.badge("Information only", None, ControlSize::Sm, Tone::Neutral);
+                        }
+                        if it.permanent {
+                            ui.badge("For good", Some(icon::TRIANGLE_ALERT), ControlSize::Sm, Tone::Neutral);
+                        }
+                        if it.root {
+                            ui.icon(icon::LOCK, 13.0, color::TEXT_MUTED);
+                        }
+                        size_text(ui, &it.bytes.map_or_else(|| "size unknown".into(), human));
+                    });
+                });
+            });
+        }
+    });
+    ui.row(L::new().w(FILL).pad_x(4.0).gap(8.0).align(Align::Center), |ui| {
+        ui.icon(icon::LOCK, 12.0, color::TEXT_MUTED);
+        muted(ui, "Needs the password: one for all, or none if Preferences says so.", 12.0);
+        ui.spacer();
+        ui.text(&format!("{n_picked} selected, {}", human(picked_bytes)), T::new().size(12.0).color(color::TEXT_SECONDARY).tabular(true));
+    });
+}
+
+// ---- Storage ------------------------------------------------------------------------------------------------
+
+fn icon_tool(ui: &Ui, i: Icon, tip: &str, loading: bool) -> bool {
+    ui.icon_button(i, B::new().tooltip(tip).sm().loading(loading))
+}
+
+fn file_row(ui: &Ui, d: &Data, v: &mut View, f: &FileEntry, root: &str, size: f64) {
+    if v.trashed.contains(&f.path) {
+        return;
+    }
+    let mut sub = format!("{}  ·  {}", tilde(dir_name(&f.path), root), date(f.modified));
+    if let Some(p) = &f.project {
+        sub = format!("{sub}  ·  in the project ~/{p}");
+    }
+    let busy = d.act_running(Act::Trash, Some(&f.path));
+    ui.row(L::new().w(FILL).pad_x(16.0).pad_y(8.0).gap(6.0).align(Align::Center), |ui| {
+        ui.icon(icon::FILE, 15.0, color::TEXT_MUTED);
+        ui.gap(4.0);
+        row_text(ui, base_name(&f.path), Some(&sub));
+        if size > 0.0 {
+            size_text(ui, &human(size));
+        }
+        ui.gap(6.0);
+        if icon_tool(ui, icon::FOLDER_OPEN, "Show in its folder", false) {
+            v.q.push(Cmd::OpenFolder(f.path.clone()));
+        }
+        if icon_tool(ui, icon::TRASH_2, "Move to the Trash", busy) && !busy {
+            if f.path.starts_with('/') && safe_arg(&f.path) {
+                v.act(Act::Trash, &f.path, "", argv(&["trash", &f.path, "-y"]));
+            } else {
+                v.toast("Not a full path; move it from Files.");
+            }
+        }
+    });
+}
+
+fn files_card(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    panel(ui, edge, |ui| {
+        ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(12.0), |ui| {
+            card_title(ui, "Big and duplicate files",
+                "In your home folder; hidden folders (app data) are left out. Files go only to the Trash, from where Files can restore them.");
+        });
+        let Some(files) = &d.files.data else {
+            ui.column(L::new().w(FILL).pad_x(20.0).pad_bottom(18.0), |ui| {
+                if d.files.busy() {
+                    ui.skeleton_group(|ui| {
+                        ui.skeleton(pct(70.0), 12.0);
+                        ui.skeleton(pct(45.0), 12.0);
+                    });
+                } else if !d.files.err.is_empty() {
+                    ui.alert("The search failed", &d.files.err, Tone::Danger);
+                } else {
+                    ui.text("Press Look to find files over 100 MB and copies of the same file.", T::new().color(color::TEXT_MUTED));
+                }
+            });
+            return;
+        };
+        let home = home_dir();
+        let root = files.root.as_deref().unwrap_or(&home);
+        let big: Vec<&FileEntry> = files.big.iter().filter(|b| !v.trashed.contains(&b.path)).collect();
+        let sum: f64 = big.iter().map(|b| b.bytes).sum();
+        v.files_open.resize(files.dups.len() + 1, false);
+        ui.column(L::new().w(FILL).pad_x(20.0).pad_bottom(4.0), |ui| {
+            if big.is_empty() && files.dups.is_empty() {
+                ui.text("No file over 100 MB and no duplicates.", T::new().color(color::TEXT_SECONDARY));
+            }
+            if !big.is_empty() {
+                let mut open = v.files_open[0];
+                ui.accordion(&format!("Big files: {} over 100 MB, {} in all###big", big.len(), human(sum)), &mut open, |ui| {
+                    for (i, b) in big.iter().enumerate() {
+                        ui.id_scope(i, |ui| file_row(ui, d, v, b, root, b.bytes));
+                    }
+                });
+                v.files_open[0] = open;
+            }
+            for (gi, g) in files.dups.iter().enumerate() {
+                let left: Vec<&FileEntry> = g.paths.iter().filter(|p| !v.trashed.contains(&p.path)).collect();
+                if left.len() < 2 {
+                    continue;
+                }
+                let first = base_name(&g.paths[0].path).to_string();
+                ui.id_scope(gi + 1, |ui| {
+                    let mut open = v.files_open[gi + 1];
+                    let title = format!("{first}: {} copies, {} could go###dup", left.len(), human(g.bytes * (left.len() - 1) as f64));
+                    ui.accordion(&title, &mut open, |ui| {
+                        ui.column(L::new().pad_x(16.0).pad_bottom(4.0), |ui| {
+                            muted(ui, &format!("{} each. Oldest first; keep at least one.", human(g.bytes)), 12.0);
+                        });
+                        for (i, p) in g.paths.iter().enumerate() {
+                            ui.id_scope(i, |ui| file_row(ui, d, v, p, root, 0.0));
+                        }
+                    });
+                    v.files_open[gi + 1] = open;
+                });
+            }
+        });
+        ui.column(L::new().w(FILL).pad_x(20.0).pad_y(12.0), |ui| {
+            muted(ui, &format!("Looked at {:.0} files in {:.1} s.", files.files, files.seconds), 12.0);
+        });
+    });
+}
+
+fn folder_row(ui: &Ui, d: &Data, v: &mut View, app: &str, f: &Folder, alone: bool) {
+    let cleared = v.cleared.contains(&f.id);
+    let hint = if cleared { "Moved to the Trash: empty the Trash under Cleanup to free the space." } else { &f.hint };
+    ui.row(L::new().w(FILL).pad_x(16.0).pad_y(9.0).gap(6.0).align(Align::Center), |ui| {
+        ui.icon(icon::FOLDER, 15.0, color::TEXT_MUTED);
+        ui.gap(4.0);
+        if alone {
+            row_text(ui, app, Some(&format!("~/{}  ·  {hint}", f.id)));
+        } else {
+            row_text(ui, &format!("~/{}", f.id), Some(hint));
+        }
+        size_text(ui, &human(f.bytes));
+        ui.gap(6.0);
+        if icon_tool(ui, icon::FOLDER_OPEN, "Show in Files", false) {
+            v.q.push(Cmd::OpenFolder(f.path.clone()));
+        }
+        if f.clear && !cleared {
+            let busy = d.act_running(Act::Clear, Some(&f.id));
+            if ui.button("Clear", B::new().sm().loading(busy).disabled(d.appdata.busy())) && !busy && safe_arg(&f.id) {
+                v.ask(Confirm::Clear { id: f.id.clone(), app: app.to_string() }, format!("Clear the cache of {app}?"),
+                    format!("~/{} ({}) moves to the Trash. {app} makes it again when needed, so it may start slower once. The space is free once the Trash is emptied; until then it can be restored.",
+                        f.id, human(f.bytes)),
+                    "Move to the Trash");
+            }
+        }
+    });
+}
+
+fn appdata_card(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    panel(ui, edge, |ui| {
+        let desc = match &d.appdata.data {
+            Some(a) => format!("{} in {:.0} hidden folders; {} of it in caches. Apps over 100 MB, biggest first. Only caches can be cleared; they go to the Trash.",
+                human(a.total), a.folders, human(a.apps.iter().map(|x| x.clearable).sum())),
+            None => "Hidden folders in your home folder: caches, settings and data of your apps. Only caches can be cleared; they go to the Trash. Settings and data go when you remove the app.".into(),
+        };
+        ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(12.0), |ui| card_title(ui, "Big app data", &desc));
+        let Some(ad) = &d.appdata.data else {
+            ui.column(L::new().w(FILL).pad_x(20.0).pad_bottom(18.0), |ui| {
+                if d.appdata.busy() {
+                    ui.skeleton_group(|ui| {
+                        ui.skeleton(pct(65.0), 12.0);
+                        ui.skeleton(pct(40.0), 12.0);
+                    });
+                } else if !d.appdata.err.is_empty() {
+                    ui.alert("Could not size the hidden folders", &d.appdata.err, Tone::Danger);
+                } else {
+                    ui.text("Press Look to size the hidden folders per app. It takes a little while.", T::new().color(color::TEXT_MUTED));
+                }
+            });
+            return;
+        };
+        v.app_open.resize(ad.apps.len(), false);
+        ui.column(L::new().w(FILL).pad_x(20.0).pad_bottom(4.0), |ui| {
+            for (i, a) in ad.apps.iter().enumerate() {
+                ui.id_scope(i, |ui| {
+                    if a.folders.len() == 1 {
+                        folder_row(ui, d, v, &a.name, &a.folders[0], true);
+                    } else {
+                        let t = if a.clearable > 0.0 {
+                            format!("{}: {}, {} of it cache###app", a.name, human(a.bytes), human(a.clearable))
+                        } else {
+                            format!("{}: {}###app", a.name, human(a.bytes))
+                        };
+                        let mut open = v.app_open[i];
+                        ui.accordion(&t, &mut open, |ui| {
+                            for (k, f) in a.folders.iter().enumerate() {
+                                ui.id_scope(k, |ui| folder_row(ui, d, v, &a.name, f, false));
+                            }
+                        });
+                        v.app_open[i] = open;
+                    }
+                });
+            }
+            if ad.apps.is_empty() {
+                ui.text("No app keeps more than 100 MB here.", T::new().color(color::TEXT_SECONDARY));
+            }
+        });
+        ui.column(L::new().w(FILL).pad_x(20.0).pad_y(12.0), |ui| muted(ui, &format!("Sized in {:.1} s.", ad.seconds), 12.0));
+    });
+}
+
+pub fn storage(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    let looking = d.files.busy() || d.appdata.busy();
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        let sub = if d.home_total > 0.0 { format!("{} free of {} in your home folder.", human(d.home_free), human(d.home_total)) } else { String::new() };
+        title_block(ui, "Storage", &sub);
+        let label = if looking {
+            "Looking"
+        } else if d.files.data.is_some() || d.appdata.data.is_some() {
+            "Look again"
+        } else {
+            "Look"
+        };
+        if ui.button(label, B::new().variant(Variant::Primary).icon(icon::SEARCH).loading(looking)) {
+            v.read(ReadKind::Look);
+        }
+    });
+    if d.home_total > 0.0 {
+        glass(ui, edge, L::new().w(FILL).pad(20.0).gap(8.0), |ui| usage_bar(ui, "Home folder", d.home_total - d.home_free, d.home_total));
+    }
+    if looking {
+        glass(ui, edge, L::new().w(FILL).pad(20.0).gap(10.0), |ui| {
+            ui.row(L::new().gap(10.0).align(Align::Center), |ui| {
+                ui.spinner(16.0, SpinnerStyle::Radar, Some(color::ACCENT));
+                let t = if d.appdata_progress.is_empty() {
+                    "Looking through your home folder ...".to_string()
+                } else {
+                    format!("Sizing ... {}", d.appdata_progress)
+                };
+                ui.text(&t, T::new().tabular(true));
+            });
+            ui.progress(0.0, 0.0, Tone::Neutral, true, true);
+        });
+    }
+    files_card(ui, d, v);
+    appdata_card(ui, d, v);
+}
+
+// ---- Memory -------------------------------------------------------------------------------------------------
+
+pub fn memory(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    let res = d.care.data.as_ref().and_then(|c| c.result("memory"));
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        title_block(ui, "Memory", "What your apps hold in memory right now. Stopping one frees it at once.");
+        if refresh(ui, "Look again", d.care.busy(), false) {
+            v.read(ReadKind::Care);
+        }
+    });
+    glass(ui, edge, L::new().w(FILL).pad(20.0).gap(8.0), |ui| match memory_from_plugin(d) {
+        Some((u, t, unit)) => {
+            let m = match unit.as_str() {
+                "GB" => 1073741824.0,
+                "MB" => 1048576.0,
+                "KB" => 1024.0,
+                _ => 1.0,
+            };
+            usage_bar(ui, "In use", u * m, t * m);
+        }
+        None => usage_bar(ui, "In use", d.mem_used, d.mem_total),
+    });
+    if d.care.data.is_none() {
+        skeletons(ui, edge, 4, |_| 80.0);
+        return;
+    }
+    let Some(res) = res else {
+        glass(ui, edge, L::new().w(FILL).pad(32.0), |ui| {
+            ui.empty_state("Not available here", icon::ACTIVITY, "The memory plugin did not answer.", None);
+        });
+        return;
+    };
+    let max = res.items.iter().map(|i| i.bytes).fold(1.0, f64::max);
+    panel(ui, edge, |ui| {
+        ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(8.0), |ui| {
+            card_title(ui, res.group.as_deref().unwrap_or("Running"), res.description.as_deref().unwrap_or(""));
+        });
+        if res.items.is_empty() {
+            ui.column(L::new().pad(20.0), |ui| ui.text("No app uses more than 20 MB.", T::new().color(color::TEXT_SECONDARY)));
+        }
+        for (k, it) in res.items.iter().enumerate() {
+            let name = if it.name.is_empty() { &it.id } else { &it.name };
+            ui.id_scope(k, |ui| {
+                row_sep(ui);
+                ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(16.0).align(Align::Center), |ui| {
+                    ui.column(L::new().w(FILL).gap(6.0), |ui| {
+                        ui.row(L::new().w(FILL).gap(8.0).align(Align::Center), |ui| {
+                            ui.text(name, T::new().font(Font::MEDIUM).nowrap(true));
+                            ui.text(&it.detail, T::new().size(12.0).color(color::TEXT_MUTED).nowrap(true));
+                            ui.spacer();
+                            size_text(ui, &human(it.bytes));
+                        });
+                        ui.progress((it.bytes / max) as f32, 4.0, Tone::Neutral, false, false);
+                    });
+                    if it.stop {
+                        let busy = d.act_running(Act::Stop, Some(&it.id));
+                        if ui.button("Stop", B::new().sm().loading(busy)) && !busy && safe_arg(&it.id) {
+                            v.ask(Confirm::Stop { id: it.id.clone(), name: name.clone() }, format!("Stop {name}?"),
+                                "It closes at once. Unsaved work in it may be lost.".into(), "Stop");
+                        }
+                    }
+                });
+            });
+        }
+        ui.gap(6.0);
+    });
+}
+
+// ---- Startup ------------------------------------------------------------------------------------------------
+
+pub fn startup(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    let res = d.care.data.as_ref().and_then(|c| c.result("startup"));
+    let settings = res.map(|r| r.settings.as_slice()).unwrap_or(&[]);
+    v.startup_on.resize(settings.len(), false);
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        let on = v.startup_on.iter().filter(|b| **b).count();
+        let sub = if d.care.data.is_some() { format!("{on} of {} start when you log in.", settings.len()) } else { "What starts when you log in.".into() };
+        title_block(ui, "Startup", &sub);
+        if refresh(ui, "Look again", d.care.busy(), false) {
+            v.read(ReadKind::Care);
+        }
+    });
+    if d.care.data.is_none() {
+        skeletons(ui, edge, 5, |_| 75.0);
+        return;
+    }
+    if let Some(desc) = res.and_then(|r| r.description.as_deref()) {
+        ui.column(L::new().w(FILL).pad_x(4.0), |ui| ui.text(desc, T::new().color(color::TEXT_SECONDARY)));
+    }
+    panel(ui, edge, |ui| {
+        if settings.is_empty() {
+            let note = res.and_then(|r| r.note.as_deref()).unwrap_or("Nothing starts at login.");
+            ui.column(L::new().pad(20.0), |ui| ui.text(note, T::new().color(color::TEXT_SECONDARY)));
+        }
+        for (k, s) in settings.iter().enumerate() {
+            ui.id_scope(k, |ui| {
+                if k > 0 {
+                    row_sep(ui);
+                }
+                ui.row(L::new().w(FILL).pad_x(20.0).pad_y(13.0).gap(16.0).align(Align::Center), |ui| {
+                    row_text(ui, if s.name.is_empty() { &s.id } else { &s.name }, Some(&s.note));
+                    let busy = d.act_running(Act::Set, Some(&s.id));
+                    if ui.switch("##on", &mut v.startup_on[k], busy) {
+                        if safe_arg(&s.id) {
+                            let val = if v.startup_on[k] { "on" } else { "off" };
+                            v.set_value(&s.id, val);
+                        } else {
+                            v.startup_on[k] = !v.startup_on[k];
+                        }
+                    }
+                });
+            });
+        }
+    });
+}
+
+// ---- Battery ------------------------------------------------------------------------------------------------
+
+pub fn battery(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    let care = d.care.data.as_ref();
+    let prof = care.and_then(|c| c.setting("power", "profile"));
+    let lim = care.and_then(|c| c.setting("battery", "charge-limit"));
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| title_block(ui, "Battery", "How this laptop uses power, and where charging stops."));
+    if care.is_none() {
+        skeletons(ui, edge, 3, |_| 70.0);
+        return;
+    }
+    if let Some(p) = prof
+        && !p.options.is_empty()
+    {
+        glass(ui, edge, L::new().w(FILL).pad(22.0).gap(16.0), |ui| {
+            card_title(ui, "Power mode", &p.note);
+            let names: Vec<&str> = p.options.iter().map(|o| power_label(o)).collect();
+            let icons: Vec<Icon> = p
+                .options
+                .iter()
+                .map(|o| match o.as_str() {
+                    "power-saver" => icon::BATTERY,
+                    "performance" => icon::ZAP,
+                    _ => icon::ACTIVITY,
+                })
+                .collect();
+            let id = if p.id.is_empty() { "profile" } else { p.id.as_str() };
+            let busy = d.act_running(Act::Set, Some(id));
+            let before = v.power_idx;
+            if ui.segmented("power", &names, Some(&icons), &mut v.power_idx, true) {
+                match p.options.get(v.power_idx) {
+                    // While a change is on its way, the control stays where it was: it shows what is being set.
+                    _ if busy => v.power_idx = before,
+                    Some(val) if safe_arg(id) && safe_arg(val) => v.set_value(id, val),
+                    _ => v.power_idx = before,
+                }
+            }
+        });
+    }
+    if let Some(l) = lim {
+        let (min, max, step) = (l.min.unwrap_or(0.0) as f32, l.max.unwrap_or(100.0) as f32, l.step.unwrap_or(1.0) as f32);
+        let busy = d.act_running(Act::Set, Some("charge-limit"));
+        glass(ui, edge, L::new().w(FILL).pad(22.0).gap(16.0), |ui| {
+            ui.row(L::new().w(FILL).gap(16.0).align(Align::Start), |ui| {
+                card_title(ui, "Charge limit", &l.note);
+                ui.text(&format!("{:.0}{}", v.charge, l.unit), T::new().font(Font::DISPLAY).size(34.0).tabular(true).color(color::ACCENT));
+            });
+            ui.row(L::new().w(FILL).gap(16.0).align(Align::Center), |ui| {
+                ui.column(L::new().w(FILL), |ui| {
+                    ui.slider("Stop charging at", &mut v.charge, min, max, step, "%.0f%%");
+                });
+                let same = (v.charge - v.charge_now).abs() < 0.5;
+                let label = if busy { "Waiting for the password" } else { "Apply" };
+                if ui.button(label, B::new().variant(Variant::Primary).sm().disabled(!busy && same).loading(busy)) && !busy {
+                    v.set_value("charge-limit", &format!("{:.0}", v.charge));
+                }
+            });
+        });
+    }
+    if prof.is_none() && lim.is_none() {
+        glass(ui, edge, L::new().w(FILL).pad(32.0), |ui| {
+            let note = care.and_then(|c| c.result("battery")).and_then(|r| r.note.as_deref()).unwrap_or("This laptop offers no power mode or charge limit.");
+            ui.empty_state("Nothing to set here", icon::BATTERY, note, None);
+        });
+    }
+}
+
+// ---- Backup -------------------------------------------------------------------------------------------------
+
+// ---- Health -------------------------------------------------------------------------------------------------
+
+/// A title and a quieter text under it that wraps (a detail of a few sentences).
+fn row_text_wrapped(ui: &Ui, title: &str, detail: &str) {
+    ui.column(L::new().w(FILL).gap(3.0), |ui| {
+        ui.text(title, T::new().font(Font::MEDIUM));
+        if !detail.is_empty() {
+            secondary(ui, detail);
+        }
+    });
+}
+
+/// One check: its mark, name and what was found. `green`: whether "ok" may be drawn as a green tick (Health); the
+/// backup check draws it plainly, as "nothing found where it looked" is not "safe".
+fn check_rows(ui: &Ui, edge: Color, rows: &[CheckRow], green: bool) {
+    panel(ui, edge, |ui| {
+        for (k, c) in rows.iter().enumerate() {
+            ui.id_scope(k, |ui| {
+                if k > 0 {
+                    row_sep(ui);
+                }
+                ui.row(L::new().w(FILL).pad_x(20.0).pad_y(14.0).gap(12.0).align(Align::Start), |ui| {
+                    let (i, col) = match c.level() {
+                        "ok" if green => (icon::CIRCLE_CHECK, color::SUCCESS),
+                        "ok" => (icon::CHECK, color::TEXT_MUTED),
+                        "warn" => (icon::TRIANGLE_ALERT, color::WARNING),
+                        "bad" => (icon::CIRCLE_ALERT, color::DANGER),
+                        _ => (icon::CIRCLE_HELP, color::TEXT_MUTED),
+                    };
+                    ui.column(L::new().pad_top(2.0), |ui| ui.icon(i, 16.0, col));
+                    row_text_wrapped(ui, if c.name.is_empty() { &c.id } else { &c.name }, &c.detail);
+                });
+            });
+        }
+    });
+}
+
+/// A checks plugin's answer, its error, or skeletons while it runs.
+fn checks_card(ui: &Ui, d: &Data, edge: Color, plugin: &str, green: bool) {
+    let data = d.checks.data.as_ref();
+    match (data.and_then(|c| c.result(plugin)), data.and_then(|c| c.plugin(plugin))) {
+        (Some(r), _) if !r.checks.is_empty() => check_rows(ui, edge, &r.checks, green),
+        (_, Some(p)) if p.error.is_some() => {
+            ui.alert("Could not look", p.error.as_deref().unwrap_or(""), Tone::Danger);
+        }
+        _ if d.checks.busy() || data.is_none() && d.checks.err.is_empty() => skeletons(ui, edge, 4, |k| if k % 2 == 1 { 55.0 } else { 80.0 }),
+        _ if !d.checks.err.is_empty() => ui.alert("Could not look", &d.checks.err, Tone::Danger),
+        _ => muted(ui, "This check is not installed or is switched off (Preferences > Sources).", 12.5),
+    }
+}
+
+pub fn health(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    let desc = d.checks.data.as_ref().and_then(|c| c.result("health")).and_then(|r| r.description.clone());
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        title_block(ui, "Health", desc.as_deref().unwrap_or("A few read-only checks. Nothing here changes the system."));
+        if refresh(ui, "Look again", d.checks.busy(), false) {
+            v.read(ReadKind::Checks);
+        }
+    });
+    checks_card(ui, d, edge, "health", true);
+}
+
+fn command_line(ui: &Ui, id: &str, cmd: &str) {
+    let l = L::new().w(FILL).gap(8.0).pad_left(14.0).pad_right(6.0).pad_y(6.0).radius(10.0).bg(color::SURFACE_MUTED).align(Align::Center);
+    ui.row(l, |ui| {
+        ui.text("$", T::new().font(Font::MONO).size(12.5).color(color::TEXT_MUTED));
+        ui.text(cmd, T::new().font(Font::MONO).size(12.5).width(FILL));
+        ui.copy_button(id, cmd);
+    });
+}
+
+pub fn backup(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    let busy = d.act_running(Act::Save, None);
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        title_block(ui, "Backup", "Record what is installed in one file, to set up a new laptop the same way.");
+    });
+    let shown = tilde(&d.backup_path, &home_dir());
+    glass(ui, edge, L::new().w(FILL).pad(22.0).gap(18.0), |ui| {
+        ui.row(L::new().w(FILL).gap(16.0).align(Align::Center), |ui| {
+            let l = L::new().w(px(44.0)).h(px(44.0)).radius(12.0).bg(color::ACCENT_SUBTLE).align(Align::Center).justify(Justify::Center);
+            ui.boxed(Dir::Stack, l, |ui| ui.icon(icon::ARCHIVE, 20.0, color::ACCENT));
+            ui.column(L::new().w(FILL).gap(3.0), |ui| {
+                ui.text("Setup snapshot", T::new().font(Font::MEDIUM).size(15.0));
+                secondary(ui, "System packages, Flatpaks, Snaps, developer tools, your apps, GNOME extensions and extra repositories (their addresses only).");
+            });
+            if ui.button(if busy { "Saving" } else { "Save snapshot" }, B::new().variant(Variant::Primary).icon(icon::SAVE).loading(busy)) && !busy {
+                v.act(Act::Save, "", "", argv(&["setup", "save"]));
+            }
+        });
+        ui.separator();
+        ui.row(L::new().w(FILL).gap(24.0), |ui| {
+            ui.column(L::new().gap(3.0), |ui| {
+                muted(ui, "Last saved", 12.0);
+                let when = d.backup_time.map_or_else(|| "Never".to_string(), |t| format!("{} at {}", date(t as f64), crate::util::clock(t as f64)));
+                ui.text(&when, T::new().font(Font::MEDIUM));
+            });
+            ui.column(L::new().w(FILL).gap(3.0), |ui| {
+                muted(ui, "Where", 12.0);
+                ui.text(&shown, T::new().font(Font::MONO).size(12.5));
+            });
+        });
+        if !d.backup_msg.is_empty() {
+            ui.text(&d.backup_msg, T::new().size(12.0).color(color::TEXT_SECONDARY));
+        }
+    });
+    let res = d.checks.data.as_ref().and_then(|c| c.result("backup-check"));
+    ui.row(L::new().w(FILL).gap(10.0).pad_top(6.0).align(Align::Center), |ui| {
+        card_title(
+            ui,
+            res.and_then(|r| r.group.as_deref()).unwrap_or("What else is backed up"),
+            res.and_then(|r| r.description.as_deref()).unwrap_or("Backup tools, and what in your home folder exists nowhere else."),
+        );
+        if refresh(ui, "Look again", d.checks.busy(), false) {
+            v.read(ReadKind::Checks);
+        }
+    });
+    checks_card(ui, d, edge, "backup-check", false);
+    glass(ui, edge, L::new().w(FILL).pad(22.0).gap(12.0), |ui| {
+        card_title(ui, "Restore on a new laptop", "Restoring stays on the command line. Look at what it would do first, then run it without --dry-run.");
+        ui.gap(2.0);
+        let quoted = shell_quote(&shown);
+        command_line(ui, "copy-dry", &format!("penjing setup restore {quoted} --dry-run"));
+        command_line(ui, "copy-real", &format!("penjing setup restore {quoted}"));
+        muted(ui, "A snapshot can name any package and app: restore your own snapshots, not one from someone else.", 12.0);
+    });
+}
+
+/// A path for a command line to copy: as it is when it is plain, otherwise in single quotes, so that pasting it
+/// runs exactly the command shown (`~/` stays outside the quotes, so the shell still expands it).
+pub fn shell_quote(p: &str) -> String {
+    let plain = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+,:@%".contains(c));
+    let (head, rest) = if let Some(r) = p.strip_prefix("~/") { ("~/", r) } else { ("", p) };
+    if plain(rest) && !rest.starts_with('-') {
+        return p.to_string();
+    }
+    format!("{head}'{}'", rest.replace('\'', "'\\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shell_quote;
+
+    #[test]
+    fn quoting() {
+        assert_eq!(shell_quote("~/.config/penjing/setup.toml"), "~/.config/penjing/setup.toml");
+        assert_eq!(shell_quote("~/my files/setup.toml"), "~/'my files/setup.toml'");
+        assert_eq!(shell_quote("/tmp/a'b;rm x"), "'/tmp/a'\\''b;rm x'");
+        assert_eq!(shell_quote("/x/$(id)"), "'/x/$(id)'");
+    }
+}

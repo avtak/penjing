@@ -1,0 +1,521 @@
+#!/usr/bin/env python3
+"""Containers and images that take space: rootless podman, and docker when this user may use a local daemon (the
+same logic for both; podman-docker, the `docker` that is podman, is not counted twice). A tool that talks to another
+machine (podman's remote service, a docker context or DOCKER_HOST that is not a local socket) is not looked at.
+Docker's daemon is shared by every user of the computer, so none of its items is ticked.
+
+Items:
+- untagged images that once had a name: older versions a newer build or pull of the same name replaced (podman
+  keeps each image's name history), with the unnamed build steps only they use. One item per tool, ticked (podman).
+- untagged images that never had a name: build steps, or the result of `commit`, `load` or `import` without a name,
+  which may be the only copy of a container's state. One item per tool, unticked, marked for good.
+  Both remove exactly the images listed, by ID, leaves first (`rmi`, never --force, never `image prune`, which would
+  also take images that turned untagged after the list): the unnamed parents whose every child goes too are part of
+  the list; an image a container uses (running or stopped, podman's build containers too) never is.
+- stopped containers (exited, created, dead), one item each. Ticked only when what was written inside is under 1 MB,
+  it has no volume (an anonymous volume, as databases have, is left with nothing pointing to it) and no systemd unit,
+  compose project, devcontainer or kind label says it is part of something; otherwise unticked, and marked for good
+  when more was written. Containers of a pod, toolbox and distrobox containers (someone's working environment), and
+  anything running or paused are not listed. `rm` without --force (a container that runs by then is refused) and
+  without --volumes. The item id changes when the container moves between ticked and unticked, so a container that
+  wrote data after the list is refused rather than removed.
+- tagged images no container refers to and no image is built on, one item each, unticked: "can be pulled again from
+  <registry>", or, built here (localhost/), "rebuilding may be slow" and marked for good. `rmi` by name, each name
+  checked to still point at the image, never --force.
+Never volumes, never `system prune`. `clean` judges everything again right before acting (without the slow sizes),
+and checks afterwards with `image exists` / `container exists`: an item counts as cleaned only when what it named is
+gone; a tool that cannot say is a failure, not a success.
+
+Sizes: images share layers, so an image's own size counts layers other images use too. What an item frees is the
+size of the layers only its images use: for podman's overlay storage from the layer sizes podman records
+(overlay-layers/layers.json, read only) and the layers `image inspect` names; otherwise `system df -v`'s UNIQUE SIZE.
+The detail says "up to" the full size, which more goes once the other images on the same layers go too.
+
+clean --dry-run   {"items": [...]}       clean [ID...]   {"cleaned": [...], "failed": [...]}"""
+import datetime, json, os, re, shutil, subprocess, sys
+
+SMALL = 1_000_000  # bytes written inside a stopped container that may go without the user choosing it
+STOPPED = {"exited", "created", "configured", "stopped", "dead"}
+ENV = dict(os.environ, LC_ALL="C")
+
+
+def human(n):
+    if n is None:
+        return "?"
+    for unit in ("B", "KB", "MB", "GB", "TB"):  # as the engine shows sizes: steps of 1024 from 1000 on
+        if n < 1000 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def ago(stamp):
+    """'3 days ago' from an RFC 3339 time as podman and docker print it; None when it cannot be read."""
+    if not stamp or stamp.startswith("0001-"):
+        return None
+    m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:\d\d)?", stamp)
+    if not m:
+        return None
+    t = datetime.datetime.fromisoformat(m.group(1) + (m.group(2) or "Z").replace("Z", "+00:00"))
+    age = datetime.datetime.now(datetime.timezone.utc) - t
+    days = age.days
+    if days < 1:
+        hours = age.seconds // 3600
+        return "within the hour" if hours < 1 else f"{hours} hour{'s' if hours != 1 else ''} ago"
+    if days < 60:
+        return f"{days} day{'s' if days != 1 else ''} ago"
+    return f"{days // 30} months ago"
+
+
+def short(i):
+    return i.removeprefix("sha256:")[:12]
+
+
+def full(i):
+    return i.removeprefix("sha256:")
+
+
+class Tool:
+    def __init__(self, cmd, shared=False):
+        self.cmd = cmd
+        self.shared = shared  # docker: one daemon for every user of the computer
+
+    def run(self, *args, timeout=120):
+        try:
+            return subprocess.run([self.cmd, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                  timeout=timeout, env=ENV)
+        except (subprocess.TimeoutExpired, OSError) as e:
+            return subprocess.CompletedProcess(args, 124, "", f"{self.cmd} {args[0]} did not answer: {e}")
+
+    def json(self, *args):
+        r = self.run(*args)
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr.strip() or f"{self.cmd} {' '.join(args)} failed")
+        return json.loads(r.stdout or "[]") or []
+
+    def exists(self, kind, ref):
+        """True, False, or None when the tool cannot say (locked, broken, timed out)."""
+        if self.cmd == "podman":
+            r = self.run(kind, "exists", ref)
+            return {0: True, 1: False}.get(r.returncode)
+        r = self.run(kind, "inspect", "--format", "{{.Id}}", ref)
+        if r.returncode == 0:
+            return True
+        return False if "no such" in r.stderr.lower() else None
+
+    def image_id(self, ref):
+        """(exists: True/False/None, full id)."""
+        r = self.run("image", "inspect", "--format", "{{.Id}}", ref)
+        if r.returncode == 0:
+            return True, full(r.stdout.strip())
+        return self.exists("image", ref), ""
+
+    def inspect(self, kind, ids, *extra):
+        """inspect in batches; one that vanished meanwhile is left out, a tool that fails otherwise raises."""
+        out = []
+        ids = list(dict.fromkeys(ids))
+        for k in range(0, len(ids), 100):
+            batch = ids[k:k + 100]
+            try:
+                out += self.json(kind, "inspect", *extra, *batch)
+            except (RuntimeError, ValueError):
+                for i in batch:
+                    try:
+                        out += self.json(kind, "inspect", *extra, i)
+                    except (RuntimeError, ValueError):
+                        if self.exists(kind, i) is not False:
+                            raise
+        return out
+
+
+def local_docker(t):
+    """True when docker talks to a daemon on this computer through a unix socket."""
+    host = os.environ.get("DOCKER_HOST", "")
+    if host and not host.startswith("unix://"):
+        return False
+    if not host:
+        r = t.run("context", "inspect", "--format", "{{.Endpoints.docker.Host}}", timeout=20)
+        if r.returncode != 0 or not r.stdout.strip().startswith("unix://"):
+            return False
+    return True
+
+
+def tools():
+    found = []
+    if shutil.which("podman"):
+        t = Tool("podman")
+        r = t.run("info", "--format", "{{.Host.ServiceIsRemote}}", timeout=60)
+        if r.returncode == 0 and r.stdout.strip() == "false":
+            found.append(t)
+        else:
+            print("containers: podman talks to another machine or did not answer: not looked at", file=sys.stderr)
+    if shutil.which("docker"):
+        t = Tool("docker", shared=True)
+        v = t.run("--version", timeout=20)
+        # podman-docker's docker is podman under another name: its images are podman's, listed once.
+        if v.returncode == 0 and "podman" not in v.stdout.lower():
+            if not local_docker(t):
+                print("containers: docker talks to another machine: not looked at", file=sys.stderr)
+            elif t.run("version", "--format", "{{.Server.Version}}", timeout=20).returncode == 0:
+                found.append(t)
+            else:
+                print("containers: docker is installed but this user cannot reach its daemon: not looked at", file=sys.stderr)
+    return found
+
+
+UNITS = {"B": 1, "KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12, "KIB": 1024, "MIB": 1024**2, "GIB": 1024**3, "TIB": 1024**4}
+
+
+def parse_size(text):
+    m = re.fullmatch(r"([\d.]+)\s*([kKMGT]?i?B)", text.strip())
+    return int(float(m.group(1)) * UNITS[m.group(2).upper()]) if m else None
+
+
+def unique_sizes(tool):
+    """{short id: bytes only this image holds} from `system df -v`'s image table, by its header's columns."""
+    r = tool.run("system", "df", "-v", timeout=300)
+    if r.returncode != 0:
+        return {}
+    out, cols = {}, None
+    for line in r.stdout.splitlines():
+        if line.startswith("REPOSITORY") and "UNIQUE SIZE" in line:
+            cols = {h: line.index(h) for h in ("IMAGE ID", "SHARED SIZE", "UNIQUE SIZE", "CONTAINERS")}
+            continue
+        if cols is None:
+            continue
+        if not line.strip() or line.endswith("space usage:"):
+            break
+        iid = line[cols["IMAGE ID"]:].split()[0] if len(line) > cols["IMAGE ID"] else ""
+        size = parse_size(line[cols["UNIQUE SIZE"]:cols["CONTAINERS"]])
+        if re.fullmatch(r"[0-9a-f]{12}", iid) and size is not None:
+            out[iid] = size
+    return out
+
+
+def layer_sizes(tool):
+    """{layer id: bytes} from podman's overlay storage, or None (docker, another storage driver, unreadable)."""
+    if tool.cmd != "podman":
+        return None
+    r = tool.run("info", "--format", "{{.Store.GraphRoot}}|{{.Store.GraphDriverName}}")
+    root, _, driver = r.stdout.strip().partition("|")
+    if r.returncode != 0 or driver != "overlay" or not root:
+        return None
+    sizes = {}
+    for name in ("layers.json", "volatile-layers.json"):
+        try:
+            with open(os.path.join(root, "overlay-layers", name)) as f:
+                for layer in json.load(f):
+                    if isinstance(layer.get("diff-size"), int):
+                        sizes[layer["id"]] = layer["diff-size"]
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            return None
+    return sizes
+
+
+def image_layers(img):
+    """The overlay layer ids an image is made of, from `image inspect`'s UpperDir and LowerDir."""
+    data = (img.get("GraphDriver") or {}).get("Data") or {}
+    text = f"{data.get('UpperDir') or ''}:{data.get('LowerDir') or ''}"
+    return set(re.findall(r"/overlay/([0-9a-f]{64})/diff", text))
+
+
+def registry(tag, tool):
+    """The registry a name pulls from: its first part when that is a host, else Docker Hub."""
+    first = tag.split("/", 1)[0]
+    if "/" in tag and ("." in first or ":" in first or first == "localhost"):
+        return first
+    return "docker.io"
+
+
+def real_names(img):
+    """The names an image once had, without the temporary <64 hex>-tmp names podman gives build steps and commits."""
+    return [n for n in img.get("NamesHistory") or [] if not re.search(r"(^|/)[0-9a-f]{64}-tmp(:[^/]*)?$", n)]
+
+
+def tags_of(img):
+    return [x for x in img.get("RepoTags") or [] if not x.endswith("<none>:<none>") and x != "<none>"]
+
+
+def survey(tool, sizes=True):
+    """{item id: item, with the private keys "_kind" and what acting needs}. Raises when the tool does not answer.
+    sizes=False (for clean) skips `system df -v` and the layer sizes, the slow part."""
+    items = {}
+    t = tool.cmd
+    T = t.capitalize()
+    ids = tool.run("ps", "-a", "-q", "--no-trunc")
+    if ids.returncode != 0:
+        raise RuntimeError(ids.stderr.strip() or f"{t} ps failed")
+    containers = tool.inspect("container", ids.stdout.split(), "--size")
+    used = {full(c.get("Image") or "") for c in containers}
+    if t == "podman":
+        # Build containers (buildah, podman build) are not in `ps -a`, and hold their image as much as any other.
+        used |= {full(c.get("ImageID") or "") for c in tool.json("ps", "-a", "--external", "--format", "json")}
+    r = tool.run("images", "-a", "-q", "--no-trunc")
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or f"{t} images failed")
+    images = {full(i["Id"]): i for i in tool.inspect("image", r.stdout.split())}
+    children = {}
+    for i, img in images.items():
+        if img.get("Parent"):
+            children.setdefault(full(img["Parent"]), set()).add(i)
+    r = tool.run("images", "-a", "-q", "--no-trunc", "--filter", "dangling=true")
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or f"{t} images failed")
+    dangling = {full(x) for x in r.stdout.split()}
+    unique = unique_sizes(tool) if sizes else {}
+    lsizes = layer_sizes(tool) if sizes else None
+    layers = {i: image_layers(img) for i, img in images.items()} if lsizes is not None else {}
+
+    def frees(group):
+        """Bytes removing all of group frees: the layers no other image uses. None when unknown."""
+        group = set(group)
+        if lsizes is not None and all(layers.get(i) for i in group):
+            mine = set().union(*(layers[i] for i in group))
+            others = set().union(*(l for i, l in layers.items() if i not in group))
+            if all(l in lsizes for l in mine - others):
+                return sum(lsizes[l] for l in mine - others)
+        if len(group) == 1:
+            return unique.get(next(iter(group))[:12])
+        found = [unique.get(i[:12]) for i in group]
+        return None if None in found else sum(found)  # a lower bound: layers shared only among them are left out
+
+    # Untagged images no container uses, and their unnamed parents whose every child goes too: what removing them
+    # by ID, leaves first, takes. Split by whether the leaf once had a name.
+    untagged = {i for i, img in images.items() if not tags_of(img)} - used
+    gone = {i for i in dangling if i in untagged}
+    group = {i: ("old" if real_names(images[i]) else "unnamed") for i in gone}
+    grew = True
+    while grew:
+        grew = False
+        for i in sorted(untagged - gone):
+            kids = children.get(i, set())
+            if kids and kids <= gone:
+                gone.add(i)
+                group[i] = "old" if all(group[k] == "old" for k in kids) else "unnamed"
+                grew = True
+    for kind in ("old", "unnamed"):
+        ids_ = sorted(i for i in gone if group[i] == kind)
+        if not ids_:
+            continue
+        known = frees(ids_)
+        full_size = max(images[i].get("Size") or 0 for i in ids_)
+        n = len(ids_)
+        names = sorted({real_names(images[i])[0] for i in ids_ if real_names(images[i])})
+        size = (f"Frees about {human(known)}; layers they share with other images stay. " if known is not None
+                else f"Up to {human(full_size)} or more; layers they share with other images stay. ")
+        how = (f"`{t} rmi` removes exactly these, by ID, never one a container uses; a later build that needs one "
+               f"makes it again, slower once. Tagged images and volumes stay.")
+        if kind == "old":
+            shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+            items[f"{t}-untagged"] = {
+                "id": f"{t}-untagged", "name": f"Old {t} images ({n})", "bytes": known,
+                "detail": (f"{n} image{'s' if n > 1 else ''} without a name any more: older versions of {shown} that a "
+                           f"newer build or pull of the same name replaced, and the unnamed build steps only they use. "
+                           f"No container uses them. {size}{how}"),
+                "root": False, "permanent": False, "default": not tool.shared,
+                "_kind": "untagged", "_group": "old"}
+        else:
+            items[f"{t}-unnamed"] = {
+                "id": f"{t}-unnamed", "name": f"Unnamed {t} images ({n})", "bytes": known,
+                "detail": (f"{n} image{'s' if n > 1 else ''} that never had a name: build steps, or what `{t} commit`, "
+                           f"`load` or `import` made without a name, which may be the only copy of a container's "
+                           f"state. No container uses them. {size}{how}"),
+                "root": False, "permanent": True, "default": False,
+                "_kind": "untagged", "_group": "unnamed"}
+        items[f"{t}-{'untagged' if kind == 'old' else 'unnamed'}"]["_ids"] = ids_
+
+    # Stopped containers, one item each.
+    for c in containers:
+        state = (c.get("State") or {}).get("Status", "").lower()
+        labels = (c.get("Config") or {}).get("Labels") or {}
+        if state not in STOPPED or c.get("Pod") or c.get("IsInfra"):
+            continue
+        if labels.get("com.github.containers.toolbox") == "true" or labels.get("manager") == "distrobox":
+            continue  # someone's working environment, with its own tool to remove it
+        cid = full(c["Id"])
+        name = (c.get("Name") or cid[:12]).lstrip("/")
+        image = (c.get("Config") or {}).get("Image") or c.get("ImageName") or short(c.get("Image", ""))
+        rw = c.get("SizeRw")
+        when = ago((c.get("State") or {}).get("FinishedAt"))
+        what = "Created, never started" if state in ("created", "configured") else f"Stopped {when or 'some time ago'}"
+        small = isinstance(rw, int) and rw <= SMALL
+        volumes = [m for m in c.get("Mounts") or [] if (m.get("Type") or "").lower() == "volume"]
+        unit = labels.get("PODMAN_SYSTEMD_UNIT")
+        compose = labels.get("com.docker.compose.project") or labels.get("io.podman.compose.project")
+        part = ("a devcontainer" if any(k.startswith("devcontainer.") for k in labels) else
+                "a kind cluster node" if any(k.startswith("io.x-k8s.kind") for k in labels) else None)
+        written = (f"Little was written inside it ({human(rw)})." if small else
+                   f"{human(rw)} written inside it (installed packages, changed files) go with it, for good."
+                   if isinstance(rw, int) else "How much was written inside it is unknown; that goes with it.")
+        extra = ""
+        if volumes:
+            shown = "; ".join(f"{(v.get('Name') or '?')[:20]} at {v.get('Destination') or '?'}" for v in volumes[:3])
+            extra += (f" Its volume{'s' if len(volumes) > 1 else ''} ({shown}) stay{'' if len(volumes) > 1 else 's'}, "
+                      f"but an unnamed one is then left with nothing pointing to it (`{t} volume ls` still shows it).")
+        if unit:
+            extra += f" The systemd unit {unit} runs it: that unit fails until it makes a new one."
+        if compose:
+            extra += f" Part of the compose project {compose}: `compose up` makes it again, without what was written."
+        if part:
+            extra += f" It is {part}: remove it with that tool instead."
+        tick = small and not volumes and not unit and not compose and not part and not tool.shared
+        iid = f"{t}-container-{cid[:12]}" + ("" if tick else "-chosen")
+        items[iid] = {
+            "id": iid,
+            "name": f"{'Unstarted' if state in ('created', 'configured') else 'Stopped'} {t} container {name}",
+            "bytes": rw if isinstance(rw, int) else None,
+            "detail": (f"{what}, from {image}. {written}{extra} Its image stays. "
+                       f"`{t} rm` removes it, and refuses if it runs by then."),
+            "root": False, "permanent": not small, "default": tick,
+            "_kind": "container", "_cid": cid}
+
+    # Tagged images no container refers to, one item each, never ticked.
+    for iid, img in sorted(images.items(), key=lambda kv: -(kv[1].get("Size") or 0)):
+        tags = tags_of(img)
+        if not tags or iid in used or children.get(iid):
+            continue
+        built = any(x.startswith("localhost/") for x in tags) or not img.get("RepoDigests")
+        regs = sorted({registry(x, t) for x in tags if not x.startswith("localhost/")})
+        size, mine = img.get("Size"), (frees([iid]) if sizes else None)
+        when = ago(img.get("Created"))
+        names = ", ".join(tags[:3]) + (f" and {len(tags) - 3} more names" if len(tags) > 3 else "")
+        if built:
+            where = ("Built on this computer: rebuilding it may be slow, and it may hold changes no Containerfile has."
+                     + (f" Also named for {', '.join(regs)}, which may have a copy." if regs else ""))
+        else:
+            where = f"Can be pulled again from {', '.join(regs)}, if the registry still has this version."
+        freed = ((f"Frees {human(mine)}" + (f", up to {human(size)} once the other images built on the same layers go too."
+                                             if size and size > mine * 1.05 else "."))
+                 if mine is not None else f"Up to {human(size)}; layers other images share stay.")
+        items[f"{t}-image-{iid[:12]}"] = {
+            "id": f"{t}-image-{iid[:12]}", "name": f"{T} image {tags[0]}" + (f" (+{len(tags) - 1})" if len(tags) > 1 else ""),
+            "bytes": mine if mine is not None else size,
+            "detail": (f"{names}, made {when or 'at an unknown time'}. No container uses it. {where} {freed} "
+                       f"`{t} rmi` removes each name; the image goes with the last."),
+            "root": False, "permanent": built, "default": False,
+            "_kind": "image", "_iid": iid, "_tags": tags}
+    for it in items.values():
+        it["_children"] = children
+    return items
+
+
+def everything(sizes=True):
+    out = []
+    for tool in tools():
+        try:
+            out.append((tool, survey(tool, sizes)))
+        except (RuntimeError, ValueError, OSError, TypeError, KeyError, AttributeError) as e:
+            print(f"containers: {tool.cmd} did not answer: {e}", file=sys.stderr)
+    return out
+
+
+def public(item):
+    return {k: v for k, v in item.items() if not k.startswith("_")}
+
+
+def dry_run():
+    items = []
+    for _tool, found in everything():
+        kinds = {"untagged": 0, "container": 1, "image": 2}
+        items += [public(i) for i in sorted(found.values(), key=lambda i: kinds[i["_kind"]])]
+    return {"items": items}
+
+
+def act(tool, item):
+    """None when done and checked, else the error."""
+    t = tool.cmd
+    if item["_kind"] == "container":
+        cid = item["_cid"]
+        r = tool.run("rm", cid, timeout=300)  # no --force: a container that runs by now is refused; no --volumes
+        there = tool.exists("container", cid)
+        if there is None:
+            return f"{t} cannot say whether it is gone: {r.stderr.strip()}"
+        if there:
+            return r.stderr.strip() or "still there"
+        print(f"-> {t} rm {cid[:12]}", file=sys.stderr)
+        return None
+    if item["_kind"] == "untagged":
+        left = set(item["_ids"])
+        kids = {i: set(c) & left for i, c in item["_children"].items() if i in left}
+        errors = []
+        while left:
+            leaves = sorted(i for i in left if not kids.get(i))
+            if not leaves:
+                break
+            r = tool.run("rmi", *leaves, timeout=900)  # by ID, never --force: one a container uses is refused
+            if r.returncode != 0 and r.stderr.strip():
+                errors.append(r.stderr.strip().splitlines()[-1])
+            done = set()
+            for i in leaves:
+                there = tool.exists("image", i)
+                if there is None:
+                    return f"{t} cannot say whether {i[:12]} is gone"
+                if not there:
+                    done.add(i)
+            if not done:
+                break
+            left -= done
+            for v in kids.values():
+                v -= done
+        n = len(item["_ids"])
+        print(f"-> {t} rmi: {n - len(left)} of {n} untagged images removed", file=sys.stderr)
+        if left:
+            return (errors[-1] + "; " if errors else "") + f"{len(left)} of {n} are still there"
+        return None
+    iid = item["_iid"]
+    names = []
+    for tag in item["_tags"]:
+        there, now = tool.image_id(tag)
+        if there is None:
+            return f"{t} cannot say what {tag} names now: left alone"
+        if there and now != iid:
+            return f"{tag} names another image by now: left alone"
+        if there:
+            names.append(tag)
+    r = tool.run("rmi", *names, timeout=300) if names else None  # by name, never --force
+    there = tool.exists("image", iid)
+    if there is None:
+        return f"{t} cannot say whether it is gone"
+    if there:
+        err = (r.stderr.strip() if r else "") or "still there"
+        gone = [x for x in names if tool.exists("image", x) is False]
+        return err + (f" (names removed: {', '.join(gone)}; the image stays)" if gone else "")
+    print(f"-> {t} rmi {' '.join(names)}", file=sys.stderr)
+    return None
+
+
+def clean(ids):
+    found = everything(sizes=False)  # judged again: something may have changed since the dry run
+    current = {iid: (tool, item) for tool, items in found for iid, item in items.items()}
+    if not ids:  # what the engine cleans without names: the ticked items, nothing lost for good
+        ids = [i for i, (_t, it) in current.items() if it["default"] and not it["permanent"]]
+    order = {"untagged": 0, "container": 1, "image": 2}
+    cleaned, failed = [], []
+    for iid in sorted(ids, key=lambda i: order.get(current[i][1]["_kind"], 3) if i in current else 9):
+        if iid not in current:
+            failed.append({"id": iid, "error": "nothing to remove by that name now (it changed since the list, or is in use)"})
+            continue
+        tool, item = current[iid]
+        err = act(tool, item)
+        if err:
+            failed.append({"id": iid, "error": err})
+        else:
+            cleaned.append(iid)
+    return {"cleaned": cleaned, "failed": failed}
+
+
+def main(argv):
+    sub = argv[1] if len(argv) > 1 else ""
+    if sub == "clean" and argv[2:3] == ["--dry-run"]:
+        print(json.dumps(dry_run()))
+    elif sub == "clean":
+        print(json.dumps(clean(argv[2:])))
+    else:
+        print(f"containers: unknown subcommand {sub!r}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

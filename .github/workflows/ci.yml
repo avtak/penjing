@@ -1,0 +1,42 @@
+# Build and test both crates (stable and the minimum Rust in Cargo.toml), clippy, shellcheck, Python syntax.
+# The distribution matrix runs in VMs on a maintainer's machine (test/vm/), not here: it needs KVM and real systemd.
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: [stable, "1.89"]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q libx11-dev
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+          components: clippy
+      - name: Build
+        run: make build
+      - name: Test
+        run: make test
+      - name: Clippy
+        if: matrix.rust == 'stable'
+        run: |
+          cargo clippy --release --all-targets -- -D warnings
+          cd ui-cui-rs && cargo clippy --release --all-targets -- -D warnings
+  scripts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: shellcheck
+        run: |
+          files=$( { git ls-files '*.sh' helper/penjing-root helper/install.sh; grep -rlE '^#!.*(ba)?sh' plugins | grep -v '\.py$'; } | sort -u)
+          shellcheck -S warning $files
+      - name: Python syntax
+        run: python3 -m py_compile $(git ls-files 'plugins/*.py' 'plugins/**/*.py')

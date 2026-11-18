@@ -1,0 +1,8 @@
+contract = 1
+id = "startup"
+name = "Apps at startup"
+kind = "care"
+exec = "startup.sh"
+order = 130
+needs = ["systemctl", "awk"]
+subcommands = ["status", "set"]

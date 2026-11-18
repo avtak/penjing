@@ -1,0 +1,38 @@
+# Roadmap
+
+Where Penjing is going. Open an issue if something here matters to you, or if something is missing.
+
+## 0.1 (now): a preview, Linux only
+
+Everything in the [README](README.md): updates from every source, cleanup, storage, memory, startup, battery,
+health, backup check, history, the window, the command line and the MCP server.
+
+Before 0.1 is announced:
+
+- The repository on GitHub, with CI green and the first release published from its draft (the ready-built
+  download, so Rust is not needed to install).
+- Done: a test round in fresh VMs of Fedora, Ubuntu, Debian, openSUSE and Arch (`test/vm/`); `penjing doctor` and
+  an issue form; the release workflow and AppStream data.
+
+## Next
+
+- ARM64 (aarch64) builds: Raspberry Pi 5, Snapdragon laptops, Asahi Linux. Adding an app from GitHub then picks
+  the aarch64 file. Marked untested until someone runs it on ARM hardware.
+- Uninstall an app together with the files it leaves behind (settings, caches, hidden data), with a dry run
+  first and everything to the Trash.
+- Packages: a signed Fedora COPR repository with AppStream data (so GNOME Software and Discover list Penjing), the AUR,
+  then openSUSE's Build Service for more distributions.
+- Updates held back by a missing dependency, with the reason, on apt and zypper too (dnf has it).
+
+## Later
+
+- Interface languages.
+- Screen reader support and native Wayland for the window (with the CUI library).
+- macOS: the engine with a Homebrew source. Windows is further away.
+- Backing up your files, not only the list of what is installed.
+
+## Not verified yet
+
+Known gaps in testing, so you know what is less sure: the root helper's password dialog on desktops other than GNOME (system updates on KDE work), a real
+firmware update, a real setup restore, the docker and libvirt paths of the cleanup, the window on HiDPI and under
+a non-admin user.

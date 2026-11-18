@@ -1,0 +1,650 @@
+//! penjing: update and look after a Linux machine through plugins (contract: PLUGINS.md).
+
+mod apps;
+mod care;
+mod config;
+mod coverage;
+mod doctor;
+mod history;
+mod info;
+mod mcp;
+mod paths;
+mod plugin;
+mod repos;
+mod setup;
+mod sources;
+
+use plugin::Plugin;
+use serde_json::{Value, json};
+use std::io::{IsTerminal, Write};
+use std::process::ExitCode;
+
+/// println! that ends quietly when the reader goes away (`penjing list | head`).
+/// println! that goes on quietly when the reader goes away (`penjing list | head`): a change keeps running to its
+/// end, and to its history line, rather than stopping halfway because nobody reads its output.
+macro_rules! say {
+    ($($t:tt)*) => {{
+        let _ = writeln!(std::io::stdout().lock(), $($t)*);
+    }};
+}
+
+const HELP: &str = "\
+penjing: update everything on this machine, one plugin per source.
+
+Usage:
+  penjing doctor                      what a bug report needs: system, desktop, tools, sources, last failures
+  penjing plugins [--json]            every plugin found, and whether it is on (--json: also each
+                                      source's tool, version and where its updates come from)
+  penjing setup-source ID [-y]        install what a source needs (snapd for Snap, say), with the
+                                      password dialog
+  penjing list   [--plugin ID] [--json]
+  penjing check  [--plugin ID] [--json]
+  penjing update [--plugin ID] [-y] [--no-summary] [ITEM...]
+                                      ITEM names need --plugin
+  penjing add LINK|FILE [--write] [--file-only] [--json]
+                                      find where an app's new versions come from (a GitHub
+                                      or download page, a latest-version link, an update feed, or a
+                                      downloaded .rpm or .AppImage) and draft its manifest;
+                                      --write saves it and installs the file if not installed.
+                                      A vendor with an official signed repository (repos/vendors.toml)
+                                      gives a repository draft instead (a link by its address, a downloaded
+                                      .rpm or .deb by its package name); --write adds it (penjing repo add),
+                                      --file-only drafts the file's manifest instead
+  penjing repo list [--json]          the vendors penjing knows, and which are added here
+  penjing repo add ID [-y]            add a vendor's signed repository (key checked against its pinned
+                                      fingerprint) and install its app; it then updates with System packages
+  penjing repo remove ID              take the repository out again (the app stays)
+  penjing coverage [--json]           installs no plugin updates, and Python left on an old version
+  penjing coverage --known NAME       NAME is updated by hand: never name it again
+  penjing scan [--json]               look on GitHub for the source of each of those
+  penjing care [--json]               settings: power mode, battery charge limit
+  penjing checks [-p ID] [--json]     read-only checks: failed services, disk wear, battery health, boot time,
+                                      filesystem errors (health); backup tools and what exists nowhere else (backup)
+  penjing set SETTING VALUE           e.g. penjing set profile power-saver, penjing set charge-limit 80
+  penjing stop APP                    stop a running app from the Memory list in `penjing care` [-y]
+  penjing files                       big files and duplicates in your home folder (hidden folders left out)
+  penjing trash PATH...               move files to the Trash; they can be restored [-y]
+  penjing appdata [--json]            what hidden folders (app data, caches) hold, per app
+  penjing appdata clear ID            move one cache folder to the Trash, e.g. .cache/pip [-y]
+  penjing clean --dry-run [--json]    what can be cleaned, and how much
+  penjing clean [-y] [ITEM...]        clean all but the Trash, or the items named (trash empties it for good)
+  penjing setup save [FILE]           record what is installed (packages, Flatpaks, Snaps, developer tools,
+                                      your app manifests, GNOME extensions, extra repositories) in one file;
+                                      default ~/.config/penjing/setup.toml
+  penjing setup restore FILE --dry-run
+                                      what a restore would install here, and what it skips and why
+  penjing setup restore FILE [-y]     install it, then check that each item really arrived
+  penjing enable ID | disable ID
+  penjing mcp                         serve penjing to AI agents over MCP (stdio): reading tools, and
+                                      changes the agent's client asks you about first; never permanent
+                                      cleanups, repositories, installs or the password setting.
+                                      Claude Code: claude mcp add penjing -- penjing mcp
+  penjing history [N] [--json]       the last N changes penjing made (default 50): when, who asked
+                                      (window, command line, agent), what, and how it ended
+  penjing --version
+
+Plugins: PLUGINS.md. Config: ~/.config/penjing/config.toml";
+
+struct Args {
+    cmd: String,
+    plugin: Option<String>,
+    json: bool,
+    yes: bool,
+    /// update: no "== Done" block; a caller (update-all) prints its own.
+    no_summary: bool,
+    /// save-app: the downloaded file to install with the manifest.
+    install_file: Option<String>,
+    /// coverage: a name to mark as known.
+    known: Option<String>,
+    /// clean: only show.
+    dry_run: bool,
+    rest: Vec<String>,
+}
+
+fn parse_args() -> Result<Args, String> {
+    let mut it = std::env::args().skip(1);
+    let mut a = Args { cmd: String::new(), plugin: None, json: false, yes: false, no_summary: false, install_file: None, known: None, dry_run: false, rest: vec![] };
+    while let Some(x) = it.next() {
+        match x.as_str() {
+            "--json" => a.json = true,
+            "--no-summary" => a.no_summary = true,
+            "--write" | "--file-only" => a.rest.push(x.clone()),
+            "-y" | "--yes" => a.yes = true,
+            "--dry-run" => a.dry_run = true,
+            "--known" => a.known = Some(it.next().ok_or("--known needs a name")?),
+            "--install-file" => a.install_file = Some(it.next().ok_or("--install-file needs a path")?),
+            "--plugin" | "-p" => a.plugin = Some(it.next().ok_or("--plugin needs an ID")?),
+            "-h" | "--help" => a.cmd = "help".into(),
+            "-V" | "--version" => a.cmd = "version".into(),
+            s if s.starts_with('-') => return Err(format!("Unknown option: {s} (see --help)")),
+            _ if a.cmd.is_empty() => a.cmd = x,
+            _ => a.rest.push(x),
+        }
+    }
+    if a.cmd.is_empty() {
+        a.cmd = "help".into();
+    }
+    Ok(a)
+}
+
+fn main() -> ExitCode {
+    // Built-in plugins answer through the same contract as outside ones (plugins/github-release).
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw.first().map(String::as_str) == Some("plugin-github-release") {
+        return ExitCode::from(apps::main(&raw[1..]) as u8);
+    }
+    let args = match parse_args() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    // A change goes into the history (history.rs): the command line as typed, and how it ended.
+    let records = history::changes(&args.cmd, &args.rest, args.dry_run, args.known.is_some(), args.rest.iter().any(|x| x == "--write") || args.yes)
+        && !args.rest.iter().any(|x| x == "-h" || x == "--help");
+    if records {
+        history::record(&raw, "started", None);
+    }
+    let result = run(args);
+    if records {
+        match &result {
+            Ok(true) => history::record(&raw, "done", None),
+            Ok(false) => history::record(&raw, "failed", None),
+            Err(e) => history::record(&raw, "failed", Some(e)),
+        }
+    }
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(e) => {
+            eprintln!("penjing: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// Ok(false) = it ran, but a plugin failed.
+fn run(a: Args) -> Result<bool, String> {
+    match a.cmd.as_str() {
+        "help" => {
+            say!("{HELP}");
+            Ok(true)
+        }
+        "version" => {
+            say!("penjing {}", env!("CARGO_PKG_VERSION"));
+            Ok(true)
+        }
+        "plugins" => cmd_plugins(a.json),
+        "doctor" => doctor::run(),
+        "enable" | "disable" => {
+            let id = a.rest.first().ok_or("enable and disable need a plugin ID")?;
+            let p = plugin::find(id)?;
+            // An agent switches update sources, never a care plugin or the system's own packages.
+            if history::agent() && (p.kind != "packages" || p.critical) {
+                return Err(format!("{id} is the user's to switch, in Penjing's Preferences"));
+            }
+            config::set_enabled(id, a.cmd == "enable")?;
+            say!("{id}: {}d", a.cmd);
+            Ok(true)
+        }
+        "list" | "check" => cmd_query(&a),
+        "add" => cmd_add(&a),
+        "setup-source" => {
+            let id = a.rest.first().ok_or("setup-source needs a plugin ID (see: penjing plugins)")?;
+            sources::setup(id, a.yes)
+        }
+        "repo" => match (a.rest.first().map(String::as_str), a.rest.get(1)) {
+            (Some("list"), None) => repos::list(a.json),
+            (Some("add"), Some(id)) if a.rest.len() == 2 => repos::add(id, a.yes),
+            (Some("remove"), Some(id)) if a.rest.len() == 2 => repos::remove(id),
+            _ => Err("repo list [--json] | repo add ID [-y] | repo remove ID".into()),
+        },
+        // The window's Save: the manifest (maybe edited by the user) on stdin.
+        "save-app" => {
+            let mut toml = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut toml).map_err(|e| e.to_string())?;
+            match apps::save(&toml, a.install_file.as_deref()) {
+                Ok(msg) => {
+                    say!("{msg}");
+                    Ok(true)
+                }
+                Err(e) => {
+                    eprintln!("penjing: {e}");
+                    Ok(false)
+                }
+            }
+        }
+        "update" => cmd_update(&a),
+        "mcp" => mcp::serve(),
+        "history" => {
+            let n = a.rest.first().and_then(|x| x.parse().ok()).unwrap_or(50);
+            history::show(n, a.json)
+        }
+        "scan" => coverage::scan_sources(a.json),
+        "care" => care::status(a.json),
+        "checks" => care::checks(a.plugin.as_deref(), a.json),
+        "set" => match a.rest.as_slice() {
+            [s, _] if history::agent() && s == "password" => Err("the password setting is the user's to change".into()),
+            [s, v] => care::set(s, v),
+            _ => Err("set needs a setting and a value: penjing set profile balanced".into()),
+        },
+        "stop" => match a.rest.as_slice() {
+            [id] => care::stop(id, a.yes),
+            _ => Err("stop needs one app from the list: penjing stop 'app:Calculator'".into()),
+        },
+        "files" => care::files(a.json),
+        "trash" => care::trash(&a.rest, a.yes),
+        "appdata" => match a.rest.as_slice() {
+            [] => care::appdata(a.json),
+            [c, id] if c == "clear" => care::appdata_clear(id, a.yes),
+            _ => Err("appdata takes nothing, or clear and one cache: penjing appdata clear .cache/pip".into()),
+        },
+        "clean" => care::clean(a.plugin.as_deref(), &a.rest, a.dry_run, a.yes, a.json),
+        "setup" => match a.rest.first().map(String::as_str) {
+            Some("save") if a.rest.len() <= 2 => setup::save(a.rest.get(1).map(String::as_str)),
+            Some("restore") if a.rest.len() <= 2 => setup::restore(a.rest.get(1).map(String::as_str), a.dry_run, a.yes),
+            _ => Err("setup save [FILE] | setup restore FILE [--dry-run] [-y]".into()),
+        },
+        "coverage" => match &a.known {
+            Some(n) => {
+                config::add_known(n)?;
+                say!("{n}: marked as known; coverage will not name it again.");
+                Ok(true)
+            }
+            None => coverage::run(a.json),
+        },
+        other => Err(format!("Unknown command: {other} (see --help)")),
+    }
+}
+
+/// The plugins a command acts on: one named plugin, or every one that is on and usable.
+fn selected(a: &Args, sub: &str) -> Result<Vec<Plugin>, String> {
+    if let Some(id) = &a.plugin {
+        let p = plugin::find(id)?;
+        if !p.answers(sub) {
+            return Err(format!("{id} does not answer `{sub}`"));
+        }
+        return Ok(vec![p]);
+    }
+    if !a.rest.is_empty() {
+        return Err("Item names need --plugin ID".into());
+    }
+    let cfg = config::load()?;
+    Ok(plugin::discover()?
+        .into_iter()
+        .filter(|p| !cfg.disabled.contains(&p.id) && p.answers(sub) && p.usable().is_ok())
+        .collect())
+}
+
+fn heading(p: &Plugin) {
+    eprintln!("\n\x1b[1m== {}\x1b[0m", p.name);
+}
+
+fn cmd_plugins(as_json: bool) -> Result<bool, String> {
+    let cfg = config::load()?;
+    let ps = plugin::discover()?;
+    if as_json {
+        let rows: Vec<Value> = ps
+            .iter()
+            .map(|p| {
+                let usable = p.usable();
+                let (state, why) = if cfg.disabled.contains(&p.id) {
+                    ("off", None)
+                } else {
+                    match &usable {
+                        Ok(()) => ("on", None),
+                        Err(w) => ("skipped", Some(w.clone())),
+                    }
+                };
+                let mut row = json!({"id": p.id, "name": p.name, "kind": p.kind, "state": state, "why": why, "manual": p.manual});
+                if p.kind == "packages"
+                    && let (Some(o), Value::Object(more)) = (row.as_object_mut(), sources::describe(p, usable.is_ok()))
+                {
+                    o.extend(more);
+                }
+                row
+            })
+            .collect();
+        say!("{}", json!({ "plugins": rows }));
+        return Ok(true);
+    }
+    if ps.is_empty() {
+        say!("No plugins found. Search path: PLUGINS.md, \"Where penjing finds plugins\".");
+    }
+    for p in ps {
+        let state = if cfg.disabled.contains(&p.id) {
+            "off".to_string()
+        } else {
+            match p.usable() {
+                Ok(()) => "on".into(),
+                Err(why) => format!("skipped: {why}"),
+            }
+        };
+        say!("{:<16} {:<9} {:<28} {}", p.id, p.kind, p.name, state);
+    }
+    Ok(true)
+}
+
+fn cmd_query(a: &Args) -> Result<bool, String> {
+    let mut ok = true;
+    let mut all = vec![];
+    for p in selected(a, &a.cmd)? {
+        if !a.json {
+            heading(&p);
+        }
+        match p.call(&a.cmd, &[], a.yes) {
+            Ok(mut v) => {
+                if !a.json {
+                    print_result(&a.cmd, &v);
+                } else if a.cmd == "check" {
+                    info::add_pages(&p.id, &mut v);
+                }
+                all.push(json!({"plugin": p.id, "name": p.name, "manual": p.manual, "result": v}));
+            }
+            Err(e) => {
+                ok = false;
+                eprintln!("!! {}: {e}", p.id);
+                all.push(json!({"plugin": p.id, "name": p.name, "manual": p.manual, "error": e}));
+            }
+        }
+    }
+    if a.json {
+        say!("{}", json!({ "plugins": all }));
+    }
+    Ok(ok)
+}
+
+fn print_result(sub: &str, v: &Value) {
+    let key = if sub == "list" { "items" } else { "updates" };
+    let rows = v[key].as_array().cloned().unwrap_or_default();
+    // Waiting but not installable yet (dnf: a dependency no repository has), with the reason.
+    let held = |v: &Value| {
+        for h in v["held"].as_array().into_iter().flatten() {
+            let s = |k: &str| h[k].as_str().unwrap_or("?").to_string();
+            say!("  {:<52} {} -> {}  (can't be installed yet: {})", s("name"), s("installed"), s("available"), s("reason"));
+        }
+    };
+    if rows.is_empty() {
+        say!("{}", if sub == "list" { "Nothing installed." } else { "Up to date." });
+        held(v);
+        return;
+    }
+    for r in rows {
+        let s = |k: &str| r[k].as_str().unwrap_or("").to_string();
+        let label = if s("name").is_empty() || s("name") == s("id") { s("id") } else { format!("{} [{}]", s("name"), s("id")) };
+        if sub == "list" {
+            say!("  {:<52} {}", label, s("version"));
+        } else {
+            let have = r["installed"].as_str().unwrap_or("?");
+            say!("  {:<52} {} -> {}", label, have, s("available"));
+        }
+    }
+    held(v);
+}
+
+fn cmd_update(a: &Args) -> Result<bool, String> {
+    // An agent (penjing mcp) updates only sources that are on, and never a manual one (firmware): those are the
+    // user's to choose.
+    if history::agent()
+        && let Some(id) = &a.plugin
+    {
+        let p = plugin::find(id)?;
+        if config::load()?.disabled.contains(id) {
+            return Err(format!("{id} is switched off; only the user can update it"));
+        }
+        if p.manual {
+            return Err(format!("{id} is installed only when the user asks (firmware); not by an agent"));
+        }
+        if p.kind != "packages" {
+            return Err(format!("{id} is not an update source"));
+        }
+    }
+    let mut failed = vec![];
+    let mut notes = vec![];
+    for p in selected(a, "update")? {
+        heading(&p);
+        if p.manual && a.plugin.is_none() {
+            match p.call("check", &[], a.yes) {
+                Ok(v) => print_result("check", &v),
+                Err(e) => eprintln!("!! {}: check failed: {e}", p.id),
+            }
+            say!("-> Only checked. Install with: penjing update -p {}", p.id);
+            continue;
+        }
+        // Ask what is new first, so an app that is open can be left alone.
+        let want: Vec<String> = if !a.rest.is_empty() {
+            a.rest.clone()
+        } else if p.answers("check") {
+            match p.call("check", &[], a.yes) {
+                Ok(v) => {
+                    print_result("check", &v);
+                    ids(&v["updates"])
+                }
+                Err(e) => {
+                    eprintln!("!! {}: check failed: {e}", p.id);
+                    failed.push(p.id.clone());
+                    if p.critical {
+                        eprintln!("!! {} is critical; stopping before anything else changes.", p.id);
+                        break;
+                    }
+                    continue;
+                }
+            }
+        } else {
+            vec![]
+        };
+        if p.answers("check") && want.is_empty() {
+            continue; // print_result said "Up to date."
+        }
+        let mut go = want.clone();
+        if p.answers("running") {
+            go.retain(|id| match p.call("running", &[id.as_str()], a.yes) {
+                Ok(v) if v["running"] == json!(true) => {
+                    say!("-> {id} is open, skipped. Close it and run: penjing update -p {} {id}", p.id);
+                    false
+                }
+                _ => true,
+            });
+            if go.is_empty() {
+                continue;
+            }
+        }
+        // Ask, as dnf did in update-all. -y, or no terminal, means yes.
+        if !a.yes && std::io::stdin().is_terminal() {
+            if p.answers("check") {
+                eprint!("Install {} update(s) from {}? [Y/n] ", go.len(), p.name);
+            } else {
+                eprint!("Run the updaters of {}? [Y/n] ", p.name); // no check: the count is unknown
+            }
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            if line.trim().eq_ignore_ascii_case("n") {
+                say!("-> Skipped.");
+                continue;
+            }
+        }
+        // Everything new: no names, so the plugin can do one transaction.
+        let names: Vec<&str> =
+            if a.rest.is_empty() && go.len() == want.len() { vec![] } else { go.iter().map(String::as_str).collect() };
+        match p.call("update", &names, a.yes) {
+            Ok(v) => {
+                let up: Vec<&str> = v["updated"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                let failed_here = v["failed"].as_array().is_some_and(|f| !f.is_empty());
+                if !up.is_empty() {
+                    history::note(format!("{}: updated {}", p.id, up.join(", ")));
+                } else if !failed_here {
+                    // Some plugins do not list what they updated (flatpak, uv): what was asked for, then.
+                    history::note(format!("{}: asked to update {}", p.id, if go.is_empty() { "everything waiting".into() } else { go.join(", ") }));
+                }
+                for f in v["failed"].as_array().into_iter().flatten() {
+                    let id = f["id"].as_str().unwrap_or("?");
+                    eprintln!("!! {id}: {}", f["error"].as_str().unwrap_or(""));
+                    history::note(format!("{}: {id} failed: {}", p.id, f["error"].as_str().unwrap_or("")));
+                    failed.push(format!("{}:{id}", p.id));
+                }
+                // Each note shows in its plugin's section. One that asks the user to act
+                // (reboot, restart an app) is repeated at the end, where it is not missed.
+                for n in v["notes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    say!("-> {n}");
+                    if n.contains("Reboot") || n.contains("Restart") {
+                        notes.push(n.to_string());
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("!! {}: update failed: {e}", p.id);
+                history::note(format!("{}: update failed: {e}", p.id));
+                failed.push(p.id.clone());
+                if p.critical {
+                    eprintln!("!! {} is critical; stopping before anything else changes.", p.id);
+                    break;
+                }
+            }
+        }
+    }
+    if !a.no_summary {
+        eprintln!("\n\x1b[1m== Done\x1b[0m");
+    }
+    for n in &notes {
+        say!("-> {n}");
+    }
+    if failed.is_empty() {
+        if !a.no_summary {
+            say!("All steps OK.");
+        }
+        Ok(true)
+    } else {
+        say!("Failed: {}", failed.join(" "));
+        Ok(false)
+    }
+}
+
+fn cmd_add(a: &Args) -> Result<bool, String> {
+    let link = a.rest.iter().find(|x| !x.starts_with("--")).ok_or("add needs a link or a file: a GitHub repo, a download page, a \"latest\" link, an update feed, or a downloaded .rpm or .AppImage")?;
+    let write = a.rest.iter().any(|x| x == "--write") || a.yes;
+    let file_only = a.rest.iter().any(|x| x == "--file-only");
+    // A vendor with an official signed repository: that first, not a manifest. A link is matched by its address, a
+    // downloaded .rpm or .deb by the package name (or homepage) in its header; nothing is fetched until the
+    // repository is added. --file-only skips this, for installing just the file.
+    let mut repo_note = None;
+    let local = std::path::Path::new(link.strip_prefix("file://").unwrap_or(link));
+    let from_file = !link.contains("://") || link.starts_with("file://");
+    let canon = if from_file { std::fs::canonicalize(local).ok() } else { None };
+    let vendor = if file_only {
+        None
+    } else if from_file {
+        canon
+            .as_deref()
+            .and_then(repos::file_package)
+            .and_then(|(name, ver, url)| repos::vendor_for_package(&name, &url).map(|v| (v, Some((name, ver)))))
+    } else {
+        repos::match_link(link).map(|v| (v, None))
+    };
+    if let Some((v, pkg)) = vendor {
+        match repos::system().ok_or_else(|| "this system has no dnf, apt or zypper".to_string()).and_then(|s| repos::resolve(&v, &s)) {
+            Ok(def) => {
+                // From a file: the file stays the second choice, as the manifest drafted for it.
+                let file_draft = match (&pkg, &canon) {
+                    (Some(_), Some(p)) => apps::add(&p.to_string_lossy()).ok(),
+                    _ => None,
+                };
+                return cmd_add_repo(a, &def, write, pkg, file_draft);
+            }
+            Err(why) => repo_note = Some(format!("{why}, so penjing looks for another way to keep it up to date.")),
+        }
+    }
+    let d = match apps::add(link) {
+        Ok(mut d) => {
+            d.notes.splice(0..0, repo_note);
+            d
+        }
+        Err(e) => {
+            let e = match repo_note {
+                Some(n) => format!("{n} {e}"),
+                None => e,
+            };
+            if a.json {
+                say!("{}", json!({ "error": e }));
+            } else {
+                eprintln!("penjing: {e}");
+            }
+            return Ok(false);
+        }
+    };
+    if a.json {
+        let path = apps::manifest_path(&d.id);
+        say!("{}", json!({"toml": d.toml, "id": d.id, "notes": d.notes, "installed": d.installed, "file": d.file, "path": path}));
+        return Ok(true);
+    }
+    for n in &d.notes {
+        eprintln!("-> {n}");
+    }
+    say!("{}", d.toml);
+    if !write {
+        eprintln!("Not saved. Check the lines above, then run again with --write to save it as {}.", apps::manifest_path(&d.id).display());
+        if d.file.is_some() {
+            eprintln!("--write also installs the file, because the app is not installed yet.");
+        }
+        return Ok(true);
+    }
+    match apps::save(&d.toml, d.file.as_deref()) {
+        Ok(msg) => {
+            say!("{msg}");
+            Ok(true)
+        }
+        Err(e) => {
+            eprintln!("penjing: {e}");
+            Ok(false)
+        }
+    }
+}
+
+fn cmd_add_repo(a: &Args, def: &repos::Def, write: bool, pkg: Option<(String, String)>, file: Option<apps::Draft>) -> Result<bool, String> {
+    let mut draft = repos::draft(def);
+    if let Some((name, ver)) = &pkg {
+        let v = &def.vendor;
+        let mut notes = vec![Value::from(format!(
+            "This file is {}'s own package ({name} {ver}). Adding {}'s official repository installs the same app and keeps it up to date; installing only this file leaves it without updates.",
+            v.name, v.name
+        ))];
+        notes.extend(draft["notes"].as_array().cloned().unwrap_or_default());
+        draft["notes"] = Value::from(notes);
+        // The second choice: the manifest drafted for the file, as `penjing add FILE` gives it (Save installs it).
+        if let Some(f) = file {
+            draft["toml"] = Value::from(f.toml);
+            draft["file"] = json!(f.file);
+            draft["path"] = json!(apps::manifest_path(&f.id));
+            draft["file_installed"] = Value::from(f.installed);
+        }
+    }
+    if a.json {
+        say!("{draft}");
+        return Ok(true);
+    }
+    for n in draft["notes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        eprintln!("-> {n}");
+    }
+    let r = &draft["repo"];
+    let s = |k: &str| r[k].as_str().unwrap_or("").to_string();
+    say!("Vendor:      {} (official signed repository)", s("name"));
+    say!("Repository:  {} {} {}", s("url"), s("suite"), s("components"));
+    say!("Key:         {}", s("key_url"));
+    say!("Fingerprint: {}", def.fingerprints.join(", "));
+    say!("Package:     {}", s("package"));
+    say!("File:        {}", s("file"));
+    if !write {
+        eprintln!("Not added. Run `penjing repo add {}` (or this again with --write) to add it and install {}.", def.vendor.id, def.vendor.package);
+        if pkg.is_some() {
+            eprintln!("To install only this file instead (no updates): penjing add {link} --file-only --write", link = a.rest.iter().find(|x| !x.starts_with("--")).map(String::as_str).unwrap_or("FILE"));
+        }
+        return Ok(true);
+    }
+    repos::add(&def.vendor.id, true)
+}
+
+/// The ids of `check` rows to install. A row marked "unsure" (its version order is not known, so it could be
+/// a downgrade) is only shown; its own button in the window, or naming its id, installs it.
+fn ids(v: &Value) -> Vec<String> {
+    v.as_array().into_iter().flatten().filter(|r| r["unsure"] != json!(true)).filter_map(|r| r["id"].as_str().map(String::from)).collect()
+}

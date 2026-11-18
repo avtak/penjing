@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- penjing's root jobs. pkexec picks the action from the helper path and its first argument.
+     All ask for an admin password by default; 50-penjing.rules (written by set-policy) lifts
+     that for the jobs the user chose. Changing that choice always asks. -->
+<policyconfig>
+  <vendor>penjing</vendor>
+
+  <action id="org.penjing.battery-limit">
+    <description>Set the battery charge limit</description>
+    <message>Penjing wants to set the battery charge limit</message>
+    <icon_name>battery-symbolic</icon_name>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/penjing-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">battery-limit</annotate>
+  </action>
+
+  <action id="org.penjing.clean">
+    <description>Clean system caches, logs, crash dumps, old kernels and unused packages</description>
+    <message>Penjing wants to clean system caches, logs, crash dumps, old kernels or unused packages</message>
+    <icon_name>edit-clear-all-symbolic</icon_name>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/penjing-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">clean</annotate>
+  </action>
+
+  <action id="org.penjing.set-policy">
+    <description>Choose which penjing jobs need a password</description>
+    <message>Penjing wants to change which of its jobs need your password</message>
+    <icon_name>dialog-password-symbolic</icon_name>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/penjing-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">set-policy</annotate>
+  </action>
+  <!-- Installing software always asks: set-policy can never list this job. -->
+  <action id="org.penjing.system-upgrade">
+    <description>Update the whole system (Arch: pacman -Syu)</description>
+    <message>Penjing wants to update all system packages</message>
+    <icon_name>software-update-available-symbolic</icon_name>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/penjing-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">system-upgrade</annotate>
+  </action>
+  <!-- Installing software always asks: set-policy can never list this job. -->
+  <action id="org.penjing.install">
+    <description>Install packages (Arch: pacman -S, for a setup restore)</description>
+    <message>Penjing wants to install packages from your setup snapshot</message>
+    <icon_name>system-software-install-symbolic</icon_name>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/penjing-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">install</annotate>
+  </action>
+  <!-- A new software source always asks: set-policy can never list this job. Only vendors in the root-owned
+       /usr/local/share/penjing/vendors.toml, with the address and signing keys pinned there. -->
+  <action id="org.penjing.add-repo">
+    <description>Add a vendor's official signed software repository</description>
+    <message>Penjing wants to add a vendor's official software repository and trust its signing key</message>
+    <icon_name>system-software-install-symbolic</icon_name>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/penjing-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">add-repo</annotate>
+  </action>
+  <!-- Changing software sources always asks: set-policy can never list this job. -->
+  <action id="org.penjing.remove-repo">
+    <description>Remove a software repository penjing added</description>
+    <message>Penjing wants to remove a software repository it added</message>
+    <icon_name>system-software-install-symbolic</icon_name>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/penjing-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove-repo</annotate>
+  </action>
+</policyconfig>

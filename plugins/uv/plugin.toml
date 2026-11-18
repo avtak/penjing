@@ -1,0 +1,13 @@
+contract = 1
+id = "uv"
+name = "uv tools"
+kind = "packages"
+exec = "uv.sh"
+order = 40
+needs = ["uv"]
+subcommands = ["list", "check", "update", "remove", "clean --dry-run", "clean", "snapshot", "restore"]
+
+[source]
+from = "PyPI"
+# Only Fedora packages uv; elsewhere it installs itself (astral.sh/uv).
+setup = { dnf = ["uv"] }

@@ -1,0 +1,9 @@
+contract = 1
+id = "power"
+name = "Power mode"
+kind = "care"
+exec = "power.sh"
+order = 100
+# The power-profiles D-Bus service: power-profiles-daemon, or tuned-ppd on Fedora (GNOME's power-mode menu).
+needs = ["busctl"]
+subcommands = ["status", "set"]

@@ -1,0 +1,12 @@
+contract = 1
+id = "agent-leftovers"
+name = "AI agent leftovers"
+kind = "care"
+exec = "agent_leftovers.py"
+order = 126
+# Scratch folders of finished Claude Code background jobs, older Claude Code versions (to the Trash), and Claude
+# desktop's virtual machine (information only). Each rule acts only on the layout it was checked against
+# (see agent_leftovers.py); anything else is kept.
+# Order 126, after system-clean (120): a cleanup that also empties the Trash empties it before this fills it.
+needs = ["python3", "du", "gio"]
+subcommands = ["clean --dry-run", "clean"]

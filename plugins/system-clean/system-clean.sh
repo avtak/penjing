@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# penjing plugin: what a Linux system piles up (contract: PLUGINS.md, "Care plugins").
+#   autoremove   packages nothing needs any more (dnf, apt, pacman orphans)   root, off by default
+#   pkg-cache    downloaded packages (dnf, apt, zypper; pacman keeps the 2 newest)   root
+#   old-kernels  Fedora: kernels beyond the newest two; dnf keeps the running one   root, off by default
+#   journal      system logs beyond 200 MB, oldest first         root
+#   coredumps    systemd's crash dumps older than 7 days, with what keeps crashing (30 days)   root
+#   thumbnails   picture previews; made again when needed
+#   trash        the Trash, emptied for good                     permanent
+# Every root step runs in one pkexec call, so one password (or none: helper/install.sh, Care > Passwords).
+set -uo pipefail
+s() {   # a JSON string: \ and " escaped, and control characters (tab, newline, ...) as \uXXXX
+  local x="${1//\\/\\\\}" o="" c i; x="${x//\"/\\\"}"
+  if [[ $x == *[[:cntrl:]]* ]]; then
+    for ((i = 0; i < ${#x}; i++)); do c="${x:i:1}"; [[ $c == [[:cntrl:]] ]] && printf -v c '\\u%04x' "'$c"; o+="$c"; done
+    x="$o"
+  fi
+  printf '"%s"' "$x"
+}
+join() { local IFS=,; echo "$*"; }
+KEEP_KERNELS=2; JOURNAL_MAX=200M; JOURNAL_MAX_B=$((200*1024*1024))
+bytes_of() { [ $# -gt 0 ] || { echo 0; return; }; du -sb "$@" 2>/dev/null | awk '{t+=$1} END {print t+0}'; }
+human() { numfmt --to=iec --suffix=B "$1" 2>/dev/null || echo "$1 B"; }
+
+if command -v dnf5 >/dev/null; then PM=dnf5; elif command -v dnf >/dev/null; then PM=dnf
+elif command -v apt-get >/dev/null; then PM=apt; elif command -v zypper >/dev/null; then PM=zypper
+elif command -v pacman >/dev/null; then PM=pacman; else PM=""; fi
+
+# "name bytes" per package nothing needs. openSUSE has no safe equivalent of autoremove: none offered.
+unneeded() {
+  case "$PM" in
+    dnf5|dnf) "$PM" -q repoquery --unneeded --installed --disablerepo='*' --qf $'%{name} %{size}\n' 2>/dev/null ;;
+    apt) LANG=C apt-get -s autoremove 2>/dev/null | awk '/^Remv / {print $2}' \
+           | while read -r n; do echo "$n $(( $(dpkg-query -W -f '${Installed-Size}' "$n" 2>/dev/null || echo 0) * 1024 ))"; done ;;
+    pacman) local o; o="$(pacman -Qdtq 2>/dev/null)"; [ -n "$o" ] || return 0
+            # shellcheck disable=SC2086
+            LANG=C pacman -Qi $o | awk -F': ' '/^Name/ {n=$2} /^Installed Size/ {split($2,a," "); m=(a[2]=="KiB")?1024:(a[2]=="MiB")?1048576:(a[2]=="GiB")?1073741824:1; printf "%s %d\n", n, a[1]*m}' ;;
+  esac
+}
+# Bytes the package cache item would free.
+cache_bytes() {
+  case "$PM" in
+    dnf5|dnf) bytes_of /var/cache/libdnf5 /var/cache/dnf "$HOME/.cache/libdnf5" ;;
+    apt) bytes_of /var/cache/apt/archives/*.deb ;;
+    zypper) bytes_of /var/cache/zypp/packages ;;
+    pacman) command -v paccache >/dev/null || { echo 0; return; }
+            # "==> finished dry run: 3 candidates (disk space saved: 12.34 MiB)"
+            paccache -dk2 2>/dev/null | sed -n 's/.*disk space saved: \([0-9.]*\) \([KMG]\)iB.*/\1\2/p' | numfmt --from=iec 2>/dev/null || echo 0 ;;
+    *) echo 0 ;;
+  esac
+}
+# Kernel versions to remove: all but the newest KEEP_KERNELS (by version), never the running one.
+old_kernels() {
+  local run; run="$(uname -r)"
+  case "$PM" in dnf5|dnf) ;; *) return 0 ;; esac   # Ubuntu: autoremove; openSUSE: purge-kernels; Arch: one kernel
+  rpm -q kernel-core --qf '%{version}-%{release}.%{arch}\n' 2>/dev/null | sort -V | head -n -"$KEEP_KERNELS" | grep -vxF "$run"
+}
+kernel_bytes() { local v t=0; for v in "$@"; do t=$((t + $(rpm -qa 'kernel*' --qf "%{version}-%{release}.%{arch} %{size}\n" | awk -v v="$v" '$1==v {s+=$2} END {print s+0}'))); done; echo "$t"; }
+journal_bytes() {
+  local u; u="$(journalctl --disk-usage 2>/dev/null | grep -oE '[0-9.]+[KMGT]' | head -n1)"
+  [ -n "$u" ] || { echo 0; return; }
+  local b; b="$(numfmt --from=iec "$u" 2>/dev/null || echo 0)"
+  [ "$b" -gt "$JOURNAL_MAX_B" ] && echo $((b - JOURNAL_MAX_B)) || echo 0
+}
+HELPER=/usr/local/libexec/penjing-root
+INSTALL_CMD="sudo $(cd "$(dirname "$0")/../.." && pwd)/helper/install.sh"
+# Crash dumps: the same files the helper's coredumps job removes (helper/penjing-root, COREDUMP_RE); the folder
+# is readable, and each dump is readable by the user it belongs to.
+COREDUMP_DIR=/var/lib/systemd/coredump; COREDUMP_DAYS=7
+COREDUMP_RE='core\.[^./]+\.[0-9]+\.[0-9a-f]{32}\.[0-9]+\.[0-9]+(\.(zst|xz|lz4))?'
+old_coredumps() {  # "bytes" per dump old enough to go
+  [ -d "$COREDUMP_DIR" ] || return 0
+  find -P "$COREDUMP_DIR" -xdev -mindepth 1 -maxdepth 1 -type f -mmin +$((COREDUMP_DAYS * 24 * 60)) \
+    -regextype posix-extended -regex "$COREDUMP_DIR/$COREDUMP_RE" -printf '%s\n' 2>/dev/null
+}
+# What keeps crashing: crashes per program over 30 days, most first, from the journal (read-only).
+crash_summary() {
+  command -v coredumpctl >/dev/null && command -v python3 >/dev/null || return 0
+  coredumpctl list --json=short --since=-30d --no-pager 2>/dev/null | python3 -c '
+import collections, json, os, sys
+try:
+    rows = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+n = collections.Counter(os.path.basename(r.get("exe") or "?") for r in rows if isinstance(r, dict))
+if n:
+    top = ", ".join(f"{p} {c}x" for p, c in n.most_common(6))
+    more = f" and {len(n) - 6} more" if len(n) > 6 else ""
+    print(f"What crashed in the last 30 days: {top}{more}.")'
+}
+# The installed helper knows the coredumps job only from this version on: until it is installed again, the item
+# says so and is never sent to it (an old helper refuses the whole call over an item it does not know).
+helper_has() { [ -x "$HELPER" ] && grep -qE "(^|[|( ])$1\)" "$HELPER" 2>/dev/null; }
+TRASH="$HOME/.local/share/Trash"; THUMBS="$HOME/.cache/thumbnails"
+
+item() {  # id name bytes detail root permanent [default]: default false = not ticked, cleaned only when named
+  echo "{\"id\":$(s "$1"),\"name\":$(s "$2"),\"bytes\":$3,\"detail\":$(s "$4"),\"root\":$5,\"permanent\":$6,\"default\":${7:-true}}"
+}
+# Every Trash folder `gio trash --empty` empties: the home one and each mounted drive's (.Trash-UID, .Trash/UID).
+trash_dirs() {
+  local u m d; u="$(id -u)"
+  echo "$TRASH/files"
+  findmnt -rn -o TARGET 2>/dev/null | while read -r m; do
+    m="$(printf '%b' "$m")"   # findmnt writes a space as \x20
+    for d in "$m/.Trash-$u/files" "$m/.Trash/$u/files"; do [ -d "$d" ] && echo "$d"; done
+  done | sort -u
+}
+
+dry_run() {
+  local rows=() n b
+  n="$(unneeded | wc -l)"; b="$(unneeded | awk '{t+=$2} END {print t+0}')"
+  # Not ticked by default, and every name shown: dnf's idea of "unneeded" can include something you use.
+  local what="nothing needs any more, by ${PM}'s count"; [ "$PM" = pacman ] && what="installed as dependencies that nothing needs any more (orphans)"
+  [ "$n" -gt 0 ] && rows+=("$(item autoremove "Unused packages" "$b" "$n package(s) $what. Read the list before you tick it: $(unneeded | awk '{print $1}' | paste -sd, - | sed 's/,/, /g')." true false false)")
+  b="$(cache_bytes)"
+  local cdetail="Downloaded packages; fetched again when needed."; [ "$PM" = pacman ] && cdetail="Old downloaded packages; the two newest versions of each stay, to go back to."
+  [ "${b:-0}" -gt 0 ] && rows+=("$(item pkg-cache "Package cache" "$b" "$cdetail" true false)")
+  mapfile -t ks < <(old_kernels)
+  [ "${#ks[@]}" -gt 0 ] && rows+=("$(item old-kernels "Old kernels" "$(kernel_bytes "${ks[@]}")" "${ks[*]}. The newest $KEEP_KERNELS stay, and the running one always. Not ticked: an older kernel is the way back if a new one fails." true false false)")
+  b="$(journal_bytes)"
+  [ "$b" -gt 0 ] && rows+=("$(item journal "System logs" "$b" "Logs are $(journalctl --disk-usage 2>/dev/null | grep -oE '[0-9.]+[KMGT]' | head -n1); the oldest go until $JOURNAL_MAX are left." true false)")
+  mapfile -t cds < <(old_coredumps)
+  if [ "${#cds[@]}" -gt 0 ]; then
+    b="$(printf '%s\n' "${cds[@]}" | awk '{t+=$1} END {print t+0}')"
+    local cd="${#cds[@]} crash dump(s) older than $COREDUMP_DAYS days in $COREDUMP_DIR, for debugging crashes; deleted for good. Newer ones stay."
+    local why; why="$(crash_summary)"; [ -n "$why" ] && cd+=" $why"
+    local tick=true   # unticked while the installed helper is too old for it: cleaning it would only fail
+    [ -e "$HELPER" ] && ! helper_has coredumps && { cd+=" Needs the updated root helper first: $INSTALL_CMD"; tick=false; }
+    rows+=("$(item coredumps "Crash dumps" "$b" "$cd" true false "$tick")")
+  fi
+  b="$(bytes_of "$THUMBS")"
+  [ "$b" -gt 0 ] && rows+=("$(item thumbnails "Picture previews" "$b" "Thumbnails of files; made again when you open a folder." false false)")
+  mapfile -t tds < <(trash_dirs)
+  command -v gio >/dev/null || tds=()   # emptying needs gio (GLib); without it the Trash is not offered
+  b=0; [ ${#tds[@]} -gt 0 ] && b="$(bytes_of "${tds[@]}")"   # du with no path would measure the current folder
+  n="$(for d in "${tds[@]}"; do find "$d" -mindepth 1 -maxdepth 1 2>/dev/null; done | wc -l)"
+  drives=$(( ${#tds[@]} - 1 )); where=""; [ "$drives" -gt 0 ] && where=", on this disk and $drives other drive(s)"
+  [ "$n" -gt 0 ] && rows+=("$(item trash "Trash" "$b" "$n item(s)$where. Emptied for good: they cannot be restored." false true)")
+  echo "{\"items\":[$(join "${rows[@]}")]}"
+}
+
+clean() {
+  local want=("$@") ids=() done_=() failed=() id
+  # No names: everything the dry run lists except what is lost for good (the Trash) or off by default
+  # (unused packages, old kernels): those go only when named (safety review, 16.11.2026).
+  [ ${#want[@]} -gt 0 ] || mapfile -t want < <(dry_run | python3 -c 'import json,sys; [print(i["id"]) for i in json.load(sys.stdin)["items"] if not i["permanent"] and i.get("default", True)]')
+  for id in "${want[@]}"; do
+    case "$id" in
+      autoremove|old-kernels|journal) ids+=("$id") ;;
+      coredumps)   if [ -e "$HELPER" ] && ! helper_has coredumps; then
+                     failed+=("{\"id\":\"coredumps\",\"error\":$(s "the installed root helper is older and has no coredumps job; install it again: $INSTALL_CMD")}")
+                   else ids+=(coredumps); fi ;;
+      pkg-cache|dnf-cache) ids+=(pkg-cache)
+                   case "$PM" in dnf5|dnf) "$PM" clean all >/dev/null 2>&1 ;; esac ;;   # also the user's own dnf cache
+      thumbnails)  find "$THUMBS" -type f -delete 2>/dev/null; done_+=("$(s thumbnails)") ;;
+      trash)       if gio trash --empty; then done_+=("$(s trash)"); else failed+=("{\"id\":\"trash\",\"error\":\"gio trash --empty failed\"}"); fi ;;
+      *)           failed+=("{\"id\":$(s "$id"),\"error\":\"unknown item\"}") ;;
+    esac
+  done
+  if [ ${#ids[@]} -gt 0 ]; then
+    # Root work only through the installed helper, whose dialog names the job; no "pkexec /bin/sh" fallback.
+    if ! command -v pkexec >/dev/null; then
+      for id in "${ids[@]}"; do failed+=("{\"id\":$(s "$id"),\"error\":\"pkexec is not installed (package pkexec or polkit)\"}"); done
+    elif ! { [ -x "$HELPER" ] && [ "$(stat -c %u "$HELPER")" = 0 ]; }; then
+      for id in "${ids[@]}"; do failed+=("{\"id\":$(s "$id"),\"error\":$(s "needs penjing's root helper: $INSTALL_CMD")}"); done
+    else
+      echo "Root jobs (one password at most): ${ids[*]}" >&2
+      out="$(pkexec "$HELPER" clean "${ids[@]}" 2>&1)"; rc=$?
+      printf '%s\n' "$out" | grep -v '^cleaned: \|^failed: ' >&2
+      while read -r k v; do
+        case "$k" in cleaned:) done_+=("$(s "$v")") ;; failed:) failed+=("{\"id\":$(s "$v"),\"error\":\"see the log\"}") ;; esac
+      done <<<"$out"
+      if [ "$rc" -ne 0 ] && ! grep -q '^cleaned: \|^failed: ' <<<"$out"; then
+        failed+=("{\"id\":\"root\",\"error\":\"password dialog closed or refused; nothing that needs root was done\"}")
+      fi
+    fi
+  fi
+  echo "{\"cleaned\":[$(join "${done_[@]}")],\"failed\":[$(join "${failed[@]}")]}"
+}
+
+case "${1:-}" in
+  clean) shift; if [ "${1:-}" = --dry-run ]; then dry_run; else clean "$@"; fi ;;
+  *) echo "system-clean plugin: unknown subcommand ${1:-}" >&2; exit 2 ;;
+esac

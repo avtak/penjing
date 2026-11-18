@@ -1,0 +1,8 @@
+contract = 1
+id = "battery"
+name = "Battery charge limit"
+kind = "care"
+exec = "battery.sh"
+order = 110
+needs = ["pkexec", "systemctl"]
+subcommands = ["status", "set"]

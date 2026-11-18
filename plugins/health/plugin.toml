@@ -1,0 +1,11 @@
+contract = 1
+id = "health"
+name = "Health"
+kind = "care"
+exec = "health.py"
+order = 130
+# Read-only checks (health.py): failed services, disk wear (UDisks), battery health, start-up time, filesystem
+# errors in this start's kernel log. `penjing checks`; the window's Health section.
+needs = ["python3", "systemctl"]
+checks = true
+subcommands = ["status"]

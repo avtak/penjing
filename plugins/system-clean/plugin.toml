@@ -1,0 +1,9 @@
+contract = 1
+id = "system-clean"
+name = "System cleanup"
+kind = "care"
+exec = "system-clean.sh"
+order = 120
+# Package items follow the package manager (dnf, apt, zypper, pacman); root items need the helper.
+needs = ["journalctl", "awk"]
+subcommands = ["clean --dry-run", "clean"]

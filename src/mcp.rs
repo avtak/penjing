@@ -1,0 +1,333 @@
+//! `penjing mcp`: penjing as an MCP server (Model Context Protocol, stdio transport: one JSON-RPC message per
+//! line), so an agent such as Claude Code can read what penjing knows and ask it for changes:
+//!
+//!     claude mcp add penjing -- penjing mcp
+//!
+//! Reading tools say so (`readOnlyHint`), so a client may run them without asking. Change tools carry
+//! `readOnlyHint: false` (and `destructiveHint` where something goes), so the client asks the user before each
+//! call; root jobs still show the polkit dialog unless the user turned it off. Some things are never offered to an
+//! agent, because an agent can be talked into them by what it reads: anything that cannot be undone (items marked
+//! permanent: the Trash, worktrees), adding or removing repositories, installing tools or apps, restoring a setup,
+//! moving files to the Trash, and the password setting itself. Those stay in the window and the command line.
+//!
+//! Each tool runs this same penjing binary with `PENJING_CALLER=agent`, so every change lands in the history
+//! (history.rs) as "agent".
+
+use serde_json::{Value, json};
+use std::io::{BufRead, Write};
+use std::process::{Command, Stdio};
+
+const PROTOCOL: &str = "2025-06-18";
+/// Versions this server speaks; a client asking for another gets PROTOCOL and decides.
+const SUPPORTED: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+
+struct Tool {
+    name: &'static str,
+    description: &'static str,
+    /// JSON Schema of the arguments.
+    input: fn() -> Value,
+    read_only: bool,
+    destructive: bool,
+}
+
+fn no_args() -> Value {
+    json!({"type": "object", "properties": {}, "additionalProperties": false})
+}
+
+fn tools() -> Vec<Tool> {
+    vec![
+        Tool { name: "check_updates", description: "What updates are waiting, per source (system packages, Flatpak, Snap, developer tools, apps from GitHub and vendor feeds, firmware), with installed and newest versions.", input: no_args, read_only: true, destructive: false },
+        Tool { name: "list_cleanup", description: "What Cleanup would remove and how much it frees, per item, with its id. Items marked permanent cannot be cleaned through this server.", input: no_args, read_only: true, destructive: false },
+        Tool { name: "care_status", description: "Power mode, battery charge limit, memory per app (with ids for stop_app), apps and background jobs at startup.", input: no_args, read_only: true, destructive: false },
+        Tool { name: "list_sources", description: "Every update source: on, off or not usable here and why, its tool and version, where its updates come from.", input: no_args, read_only: true, destructive: false },
+        Tool { name: "coverage", description: "Installs no source updates (apps from a file, AppImages, programs in ~/.local/bin), and Python environments left on an old Python.", input: no_args, read_only: true, destructive: false },
+        Tool { name: "repositories", description: "Vendors with an official signed repository that penjing knows, and which are set up here.", input: no_args, read_only: true, destructive: false },
+        Tool { name: "big_files", description: "Big and duplicate files in the home folder (hidden folders left out). Can take a minute.", input: no_args, read_only: true, destructive: false },
+        Tool { name: "app_data", description: "What hidden folders (app data and caches) hold, per app.", input: no_args, read_only: true, destructive: false },
+        Tool { name: "history", description: "The last changes penjing made: when, who asked (window, command line, agent), the command, how it ended.",
+            input: || json!({"type": "object", "properties": {"count": {"type": "integer", "minimum": 1, "maximum": 500, "description": "how many, newest first (default 50)"}}, "additionalProperties": false}),
+            read_only: true, destructive: false },
+        Tool { name: "update", description: "Install waiting updates: all of them, one source, or named items of one source (ids from check_updates). Not a source the user switched off, and not firmware: those are the user's. Root steps show the password dialog to the user. Apps that are open are skipped.",
+            input: || json!({"type": "object", "properties": {
+                "source": {"type": "string", "description": "a source id from check_updates (e.g. flatpak); omit for every source"},
+                "items": {"type": "array", "items": {"type": "string"}, "description": "item ids of that source; needs source"}},
+                "additionalProperties": false}),
+            read_only: false, destructive: false },
+        Tool { name: "clean", description: "Clean the named Cleanup items (ids from list_cleanup). Only items marked permanent: false and not default: false; the rest (the Trash, unused packages, old kernels, worktrees) are the user's, in the window.",
+            input: || json!({"type": "object", "properties": {"items": {"type": "array", "items": {"type": "string"}, "minItems": 1}}, "required": ["items"], "additionalProperties": false}),
+            read_only: false, destructive: true },
+        Tool { name: "set", description: "Change a care setting: the power profile (e.g. profile power-saver), the battery charge limit (charge-limit 80), an app or job at startup (app:<file>.desktop on|off, job:<unit> on|off). Not the password setting.",
+            input: || json!({"type": "object", "properties": {"setting": {"type": "string"}, "value": {"type": "string"}}, "required": ["setting", "value"], "additionalProperties": false}),
+            read_only: false, destructive: false },
+        Tool { name: "stop_app", description: "Stop a running app from the memory list (id from care_status, e.g. app:Google Chrome). Unsaved work in it is lost.",
+            input: || json!({"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "additionalProperties": false}),
+            read_only: false, destructive: true },
+        Tool { name: "set_source", description: "Switch an update source on or off (id from list_sources). A source that is off is never checked or updated. Not care plugins, not the system's own packages.",
+            input: || json!({"type": "object", "properties": {"id": {"type": "string"}, "on": {"type": "boolean"}}, "required": ["id", "on"], "additionalProperties": false}),
+            read_only: false, destructive: false },
+    ]
+}
+
+/// An argument penjing gets as one word: never an option, never empty, no control characters.
+fn plain(s: &str) -> Result<&str, String> {
+    if s.is_empty() || s.starts_with('-') || s.chars().any(char::is_control) || s.len() > 512 {
+        return Err(format!("not a valid id or value: {s:?}"));
+    }
+    Ok(s)
+}
+
+fn strings(v: &Value, key: &str) -> Result<Vec<String>, String> {
+    match v.get(key) {
+        None | Some(Value::Null) => Ok(vec![]),
+        Some(Value::Array(a)) => a.iter().map(|x| x.as_str().map(str::to_string).ok_or(format!("{key} must be strings"))).collect(),
+        _ => Err(format!("{key} must be a list of strings")),
+    }
+}
+
+fn string(v: &Value, key: &str) -> Result<String, String> {
+    v.get(key).and_then(Value::as_str).map(str::to_string).ok_or(format!("{key} is required"))
+}
+
+/// Runs this penjing with `args` as the agent; (exit ok, stdout, stderr).
+fn penjing(args: &[String]) -> Result<(bool, String, String), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let o = Command::new(exe)
+        .args(args)
+        .env("PENJING_CALLER", "agent")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run penjing: {e}"))?;
+    Ok((o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned()))
+}
+
+fn args_of(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
+}
+
+/// What a tool call runs, after its checks: the penjing command line.
+fn command_for(name: &str, a: &Value) -> Result<Vec<String>, String> {
+    Ok(match name {
+        "check_updates" => args_of(&["check", "--json"]),
+        "list_cleanup" => args_of(&["clean", "--dry-run", "--json"]),
+        "care_status" => args_of(&["care", "--json"]),
+        "list_sources" => args_of(&["plugins", "--json"]),
+        "coverage" => args_of(&["coverage", "--json"]),
+        "repositories" => args_of(&["repo", "list", "--json"]),
+        "big_files" => args_of(&["files", "--json"]),
+        "app_data" => args_of(&["appdata", "--json"]),
+        "history" => {
+            let n = a.get("count").and_then(Value::as_u64).unwrap_or(50).clamp(1, 500);
+            vec!["history".into(), n.to_string(), "--json".into()]
+        }
+        "update" => {
+            let mut c = args_of(&["update", "-y", "--no-summary"]);
+            let items = strings(a, "items")?;
+            match a.get("source").and_then(Value::as_str) {
+                Some(s) => {
+                    c.extend(["-p".to_string(), plain(s)?.to_string()]);
+                    for i in &items {
+                        c.push(plain(i)?.to_string());
+                    }
+                }
+                None if !items.is_empty() => return Err("items need a source".into()),
+                None => {}
+            }
+            c
+        }
+        "clean" => {
+            let items = strings(a, "items")?;
+            if items.is_empty() {
+                return Err("name the items to clean (ids from list_cleanup)".into());
+            }
+            // What each item is now: a permanent one (the Trash, a worktree) is the user's to do, in the window.
+            let (ok, out, err) = penjing(&args_of(&["clean", "--dry-run", "--json"]))?;
+            let list: Value = serde_json::from_str(&out).map_err(|_| format!("could not read the cleanup list: {}", err.trim()))?;
+            let all = list["items"].as_array().cloned().unwrap_or_default();
+            // The same rule the engine enforces (care.rs): only items that can be had again and are ticked by default.
+            for i in &items {
+                plain(i)?;
+                let it = all.iter().find(|x| x["id"] == json!(i)).ok_or(format!("{i}: not in the cleanup list now"))?;
+                if it["permanent"] != json!(false) || it["default"] == json!(false) {
+                    return Err(format!("{i} is the user's to clean, in Penjing's Cleanup (it cannot be undone, or it is never ticked by default)"));
+                }
+            }
+            if !ok && all.is_empty() {
+                return Err(format!("the cleanup list failed: {}", err.trim()));
+            }
+            let mut c = args_of(&["clean", "-y"]);
+            c.extend(items);
+            c
+        }
+        "set" => {
+            let (s, v) = (string(a, "setting")?, string(a, "value")?);
+            if s == "password" {
+                return Err("the password setting is the user's to change, in Penjing's Preferences".into());
+            }
+            vec!["set".into(), plain(&s)?.into(), plain(&v)?.into()]
+        }
+        "stop_app" => vec!["stop".into(), plain(&string(a, "id")?)?.into(), "-y".into()],
+        "set_source" => {
+            let id = string(a, "id")?;
+            let on = a.get("on").and_then(Value::as_bool).ok_or("on is required (true or false)")?;
+            vec![if on { "enable" } else { "disable" }.into(), plain(&id)?.into()]
+        }
+        other => return Err(format!("no tool named {other}")),
+    })
+}
+
+/// The arguments against the tool's schema: an object, only its properties, each of its type. Anything else is
+/// refused rather than ignored (an ignored key such as "plugin" would have widened `update` to every source).
+fn check_args(t: &Tool, a: &Value) -> Result<(), String> {
+    let schema = (t.input)();
+    let props = schema["properties"].as_object().cloned().unwrap_or_default();
+    let obj = a.as_object().ok_or("arguments must be an object")?;
+    for (k, v) in obj {
+        let spec = props.get(k).ok_or(format!("unknown argument {k:?} for {}", t.name))?;
+        let ok = match spec["type"].as_str() {
+            Some("string") => v.is_string(),
+            Some("boolean") => v.is_boolean(),
+            Some("integer") => v.is_i64() || v.is_u64(),
+            Some("array") => v.as_array().is_some_and(|xs| xs.iter().all(Value::is_string)),
+            _ => false,
+        };
+        if !ok {
+            return Err(format!("{k} for {} must be a {}", t.name, spec["type"].as_str().unwrap_or("?")));
+        }
+    }
+    for r in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        if !obj.contains_key(r) {
+            return Err(format!("{r} is required for {}", t.name));
+        }
+    }
+    Ok(())
+}
+
+fn call(name: &str, a: &Value) -> Value {
+    let checked = tools().into_iter().find(|t| t.name == name).ok_or(format!("no tool named {name}")).and_then(|t| check_args(&t, a));
+    let result = checked.and_then(|()| command_for(name, a)).and_then(|c| penjing(&c));
+    match result {
+        Ok((ok, out, err)) => {
+            let mut text = out.trim().to_string();
+            // Changes report on stderr (what was updated, cleaned, what failed): the agent needs both.
+            if !err.trim().is_empty() {
+                if !text.is_empty() {
+                    text.push_str("\n\n");
+                }
+                text.push_str(err.trim());
+            }
+            if text.len() > 200_000 {
+                let mut cut = 200_000;
+                while !text.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                text.truncate(cut);
+                text.push_str("\n[cut: more than 200 KB]");
+            }
+            json!({"content": [{"type": "text", "text": if text.is_empty() { "done".into() } else { text }}], "isError": !ok})
+        }
+        Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
+    }
+}
+
+fn list() -> Value {
+    let t: Vec<Value> = tools()
+        .iter()
+        .map(|t| {
+            json!({"name": t.name, "description": t.description, "inputSchema": (t.input)(),
+                "annotations": {"readOnlyHint": t.read_only, "destructiveHint": t.destructive, "openWorldHint": false}})
+        })
+        .collect();
+    json!({ "tools": t })
+}
+
+fn answer(req: &Value) -> Option<Value> {
+    let id = req.get("id").cloned()?; // a notification gets no answer
+    let method = req["method"].as_str().unwrap_or("");
+    let result = match method {
+        "initialize" => {
+            let asked = req["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL);
+            let want = if SUPPORTED.contains(&asked) { asked } else { PROTOCOL };
+            Ok(json!({
+                "protocolVersion": want,
+                "capabilities": {"tools": {"listChanged": false}},
+                "serverInfo": {"name": "penjing", "version": env!("CARGO_PKG_VERSION")},
+                "instructions": "Penjing updates and looks after this Linux laptop. Read with check_updates, list_cleanup, care_status, list_sources and history; change only what the user asked for. Permanent cleanups, repositories, installs and the password setting are not available here: tell the user to use Penjing's window."
+            }))
+        }
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(list()),
+        "tools/call" => {
+            let name = req["params"]["name"].as_str().unwrap_or("");
+            if !tools().iter().any(|t| t.name == name) {
+                Err((-32602, format!("no tool named {name}")))
+            } else {
+                Ok(call(name, req["params"].get("arguments").unwrap_or(&json!({}))))
+            }
+        }
+        _ => Err((-32601, format!("method not found: {method}"))),
+    };
+    Some(match result {
+        Ok(r) => json!({"jsonrpc": "2.0", "id": id, "result": r}),
+        Err((code, msg)) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": msg}}),
+    })
+}
+
+/// Serves MCP on stdin and stdout until stdin closes. Nothing else may print to stdout.
+pub fn serve() -> Result<bool, String> {
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(req) => answer(&req),
+            Err(e) => Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": format!("parse error: {e}")}})),
+        };
+        if let Some(r) = reply {
+            writeln!(stdout, "{r}").map_err(|e| e.to_string())?;
+            stdout.flush().map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_refuse_what_an_agent_may_not_do() {
+        assert!(command_for("set", &json!({"setting": "password", "value": "No password"})).is_err());
+        assert!(command_for("set", &json!({"setting": "--rm", "value": "x"})).is_err());
+        assert!(command_for("update", &json!({"items": ["firefox"]})).is_err(), "items without a source");
+        assert!(command_for("update", &json!({"source": "system", "items": ["-y"]})).is_err());
+        assert!(command_for("clean", &json!({"items": []})).is_err());
+        assert!(command_for("trash", &json!({})).is_err(), "no such tool");
+        assert_eq!(command_for("set", &json!({"setting": "profile", "value": "power-saver"})).unwrap(), args_of(&["set", "profile", "power-saver"]));
+        assert_eq!(command_for("set_source", &json!({"id": "snap", "on": false})).unwrap(), args_of(&["disable", "snap"]));
+        assert_eq!(command_for("history", &json!({"count": 9999})).unwrap(), args_of(&["history", "500", "--json"]));
+        let upd = tools().into_iter().find(|t| t.name == "update").unwrap();
+        assert!(check_args(&upd, &json!({"plugin": "flatpak"})).is_err(), "an unknown key is refused, not ignored");
+        assert!(check_args(&upd, &json!({"source": 5})).is_err());
+        assert!(check_args(&upd, &json!({"source": "flatpak", "items": ["a"]})).is_ok());
+    }
+
+    #[test]
+    fn protocol_answers() {
+        let init = answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})).unwrap();
+        assert_eq!(init["result"]["serverInfo"]["name"], "penjing");
+        assert!(answer(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
+        let tl = answer(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
+        let names: Vec<&str> = tl["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+        assert!(names.contains(&"check_updates") && names.contains(&"clean") && !names.contains(&"trash"));
+        let clean = tl["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "clean").unwrap();
+        assert_eq!(clean["annotations"]["readOnlyHint"], false);
+        assert_eq!(clean["annotations"]["destructiveHint"], true);
+        let odd = answer(&json!({"jsonrpc": "2.0", "id": 9, "method": "initialize", "params": {"protocolVersion": "1999-01-01"}})).unwrap();
+        assert_eq!(odd["result"]["protocolVersion"], PROTOCOL);
+        let bad = answer(&json!({"jsonrpc": "2.0", "id": 3, "method": "nope"})).unwrap();
+        assert_eq!(bad["error"]["code"], -32601);
+    }
+}

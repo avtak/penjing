@@ -1,0 +1,10 @@
+contract = 1
+id = "downloads"
+name = "Installers in Downloads"
+kind = "care"
+exec = "downloads.py"
+order = 130
+# Installers in the download folder whose package is installed at the same or a newer version, matched by the
+# package's own metadata (never the file name), and installer images (ISO), unticked. To the Trash, never deleted.
+needs = ["python3", "gio", "xdg-user-dir"]
+subcommands = ["clean --dry-run", "clean"]

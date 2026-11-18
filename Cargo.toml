@@ -1,0 +1,14 @@
+[package]
+name = "penjing"
+version = "0.1.0"
+edition = "2024"
+description = "Updates everything on a Linux laptop, from any source, and looks after it"
+license = "GPL-3.0-or-later"
+rust-version = "1.89"
+
+[dependencies]
+base64 = "0.23.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.1"
+toml = "1.2.1"

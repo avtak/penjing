@@ -1,0 +1,11 @@
+id = "spotifast"
+name = "Spotifast"
+process = ["spotifast"]
+
+[source]
+github = "crmne/spotifast"
+asset = "-x86_64.flatpak"
+
+[install]
+kind = "flatpak-bundle"
+flatpak = "rocks.spotifast.Spotifast"

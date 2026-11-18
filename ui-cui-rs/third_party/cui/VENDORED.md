@@ -1,0 +1,26 @@
+# Vendored CUI
+
+A pinned copy of [CUI](https://github.com/yappologistic/CUI), MIT (see `LICENSE`; the embedded fonts and data
+are listed in `THIRD_PARTY.md`, their license texts are in `assets/fonts/` and `third_party/`).
+
+- Commit: `a8f71c05be29eb441bf3ff72dba67b279e68384f` (`git describe`: `v1.4.0-77-ga8f71c0`, 13.11.2026)
+- Copied: `include/`, `src/` (all backends), `third_party/`, `LICENSE`, `THIRD_PARTY.md`, and the font license
+  texts from `assets/fonts/` (the `.ttf` files are not needed: `src/cui_font_data.c` embeds them).
+- Changed: one file, `src/platform/cui_app_x11.c`, with `../patches/0001-x11-net-wm-sync-request.patch` (17.11.2026):
+  the X11 backend answers `_NET_WM_SYNC_REQUEST`, so GNOME (and other compositors) wait for a frame at each new
+  size and a resize looks smooth instead of stretched and late; libXext is loaded at runtime, and without it
+  nothing changes. Meant for upstream.
+- Changed with `../patches/0002-x11-client-side-frame.patch` (17.11.2026, on top of 0001): `include/cui/cui_app.h`
+  and the same X11 file. `cui_app_request_client_frame(radius, edge)` before the app starts: the window manager
+  draws no frame (`_MOTIF_WM_HINTS`), the window is shaped with rounded corners (SHAPE, square while maximized),
+  resize edges are handled by the backend (`_NET_WM_MOVERESIZE`, with edge cursors), and the app calls
+  `cui_app_begin_move`, `cui_app_show_window_menu`, `cui_app_minimize`, `cui_app_toggle_maximize` and
+  `cui_app_is_maximized` from its own title area. X11 only; the other backends need stubs before upstream takes
+  it. Not in `src/cui/bindings.rs` (generated from upstream): `src/cui/mod.rs` declares them.
+- Every other file is byte for byte the one at that commit. `build.rs`
+  compiles them with the `cc` crate.
+
+To update: copy the same paths from a newer CUI checkout (`git archive <commit> include src third_party LICENSE
+THIRD_PARTY.md | tar -x -C ui-cui-rs/third_party/cui`), update the commit above, regenerate `src/cui/bindings.rs`
+(see `ui-cui-rs/README.md`), apply `../patches/*.patch` that upstream has not taken (`patch -p1 -d
+ui-cui-rs/third_party/cui < ...`), and check that the build and `cargo test` pass.

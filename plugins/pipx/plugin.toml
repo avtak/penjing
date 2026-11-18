@@ -1,0 +1,12 @@
+contract = 1
+id = "pipx"
+name = "pipx tools"
+kind = "packages"
+exec = "pipx.py"
+order = 41
+needs = ["pipx", "python3"]
+subcommands = ["list", "check", "update", "snapshot", "restore"]
+
+[source]
+from = "PyPI"
+setup = { dnf = ["pipx"], apt = ["pipx"] }

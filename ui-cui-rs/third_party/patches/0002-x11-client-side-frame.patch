@@ -1,0 +1,366 @@
+--- a/include/cui/cui_app.h
++++ b/include/cui/cui_app.h
+@@ -108,6 +108,21 @@
+ } cui_file_dialog_opts;
+ CUI_API bool cui_app_file_dialog(cui_app *app, const cui_file_dialog_opts *opts, char *out, size_t cap);
+ 
++/* Client-side frame (X11 backend). Call before the app is created. The window manager then draws no title bar
++ * or border: the window gets rounded corners of `radius` points (a shaped window; square while maximized) and
++ * resize edges `edge` points wide along its sides, which the backend handles itself. The app draws its own
++ * title area and window buttons and calls the functions below from them. cui_app_has_client_frame says whether
++ * it took effect (it does not where the backend is not X11 or the SHAPE extension is missing). */
++CUI_API void cui_app_request_client_frame(float radius, float edge);
++CUI_API bool cui_app_has_client_frame(cui_app *app);
++/* From a left-button press in the app's title area: the window manager moves the window with the pointer. */
++CUI_API void cui_app_begin_move(cui_app *app);
++/* From a right-button press in the title area: the window manager's window menu, where it offers one. */
++CUI_API void cui_app_show_window_menu(cui_app *app);
++CUI_API void cui_app_minimize(cui_app *app);
++CUI_API void cui_app_toggle_maximize(cui_app *app);
++CUI_API bool cui_app_is_maximized(cui_app *app);
++
+ /* Opens a URL or file with the system's default handler. */
+ CUI_API bool cui_app_open_url(const char *url);
+ 
+--- a/src/platform/cui_app_x11.c
++++ b/src/platform/cui_app_x11.c
+@@ -10,6 +10,7 @@
+ #include <X11/cursorfont.h>
+ #include <X11/Xresource.h>
+ #include <dlfcn.h>
++#include <math.h>
+ #include <locale.h>
+ #include <sys/select.h>
+ #include <time.h>
+@@ -72,6 +73,14 @@
+     bool sync_pending;
+     int (*SyncSetCounter)(Display *, unsigned long, cui__xsync_value);
+     int (*SyncDestroyCounter)(Display *, unsigned long);
++    /* Client-side frame (cui_app_request_client_frame): no window manager frame, a rounded window shape, and
++     * resize edges handled here. */
++    bool csd, maximized, square, edge_cursor;
++    int shaped_w, shaped_h, shaped_r;
++    Cursor edge_cursors[8];
++    Atom net_wm_moveresize, net_wm_state, net_wm_state_max_v, net_wm_state_max_h, net_wm_state_fullscreen, gtk_show_window_menu;
++    void (*ShapeCombineRectangles)(Display *, Window, int, int, int, XRectangle *, int, int, int);
++    void (*ShapeCombineMask)(Display *, Window, int, int, int, Pixmap, int);
+     Cursor cursors[CUI_CURSOR_COUNT];
+     cui_cursor current_cursor;
+     int width, height;     /* pixels */
+@@ -180,6 +189,211 @@
+     XSetWMProtocols(x->dpy, x->win, protocols, 2);
+ }
+ 
++/* ---- client-side frame ---------------------------------------------------------------------------------- */
++
++static float cui__x11_frame_radius = -1.0f, cui__x11_frame_edge = 6.0f;
++
++void cui_app_request_client_frame(float radius, float edge) {
++    cui__x11_frame_radius = radius < 0 ? 0 : radius;
++    cui__x11_frame_edge = edge < 1 ? 1 : edge;
++}
++
++/* _NET_WM_MOVERESIZE directions, clockwise from the top left corner; 8 moves. */
++enum { CUI__MR_TOPLEFT = 0, CUI__MR_TOP, CUI__MR_TOPRIGHT, CUI__MR_RIGHT, CUI__MR_BOTTOMRIGHT, CUI__MR_BOTTOM,
++       CUI__MR_BOTTOMLEFT, CUI__MR_LEFT, CUI__MR_MOVE };
++
++static void cui__x11_frame_init(cui__x11 *x) {
++    if (cui__x11_frame_radius < 0) return;
++    if (!x->libxext) x->libxext = dlopen("libXext.so.6", RTLD_LAZY | RTLD_LOCAL);
++    if (!x->libxext) return;
++    Bool (*query)(Display *, int *, int *) = (Bool (*)(Display *, int *, int *))dlsym(x->libxext, "XShapeQueryExtension");
++    x->ShapeCombineRectangles = (void (*)(Display *, Window, int, int, int, XRectangle *, int, int, int))dlsym(x->libxext, "XShapeCombineRectangles");
++    x->ShapeCombineMask = (void (*)(Display *, Window, int, int, int, Pixmap, int))dlsym(x->libxext, "XShapeCombineMask");
++    int ev = 0, er = 0;
++    if (!query || !x->ShapeCombineRectangles || !x->ShapeCombineMask || !query(x->dpy, &ev, &er)) return;
++    /* Motif hints: decorations off. Mutter, KWin, Xfwm and others read them. */
++    Atom motif = XInternAtom(x->dpy, "_MOTIF_WM_HINTS", False);
++    long hints[5] = { 2 /* MWM_HINTS_DECORATIONS */, 0, 0, 0, 0 };
++    XChangeProperty(x->dpy, x->win, motif, motif, 32, PropModeReplace, (unsigned char *)hints, 5);
++    x->net_wm_moveresize = XInternAtom(x->dpy, "_NET_WM_MOVERESIZE", False);
++    x->net_wm_state = XInternAtom(x->dpy, "_NET_WM_STATE", False);
++    x->net_wm_state_max_v = XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_VERT", False);
++    x->net_wm_state_max_h = XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_HORZ", False);
++    x->net_wm_state_fullscreen = XInternAtom(x->dpy, "_NET_WM_STATE_FULLSCREEN", False);
++    x->gtk_show_window_menu = XInternAtom(x->dpy, "_GTK_SHOW_WINDOW_MENU", False);
++    unsigned int shapes[8] = { XC_top_left_corner, XC_top_side, XC_top_right_corner, XC_right_side,
++                               XC_bottom_right_corner, XC_bottom_side, XC_bottom_left_corner, XC_left_side };
++    for (int i = 0; i < 8; i++) x->edge_cursors[i] = XCreateFontCursor(x->dpy, shapes[i]);
++    /* _NET_WM_STATE changes (maximized) arrive as PropertyNotify */
++    XWindowAttributes wa;
++    if (XGetWindowAttributes(x->dpy, x->win, &wa)) XSelectInput(x->dpy, x->win, wa.your_event_mask | PropertyChangeMask);
++    x->csd = true;
++}
++
++/* The window's shape: a rectangle with rounded corners, or a plain one while maximized. Set again when the size
++ * or the state changes. */
++static void cui__x11_frame_shape(cui__x11 *x) {
++    if (!x->csd) return;
++    int w = x->width, h = x->height;
++    int r = x->square ? 0 : (int)(cui__x11_frame_radius * x->scale + 0.5f);
++    if (r * 2 > w) r = w / 2;
++    if (r * 2 > h) r = h / 2;
++    if (w == x->shaped_w && h == x->shaped_h && r == x->shaped_r) return;
++    x->shaped_w = w;
++    x->shaped_h = h;
++    x->shaped_r = r;
++    if (r <= 0) {
++        x->ShapeCombineMask(x->dpy, x->win, 0 /* ShapeBounding */, 0, 0, None, 0 /* ShapeSet */);
++        return;
++    }
++    XRectangle *rects = calloc((size_t)(2 * r + 1), sizeof *rects);
++    if (!rects) return;
++    int n = 0;
++    for (int y = 0; y < r; y++) {
++        float dy = (float)r - (float)y - 0.5f;
++        float in = (float)r - sqrtf((float)(r * r) - dy * dy);
++        int dx = (int)(in + 0.5f);
++        rects[n++] = (XRectangle){ (short)dx, (short)y, (unsigned short)(w - 2 * dx), 1 };
++        rects[n++] = (XRectangle){ (short)dx, (short)(h - 1 - y), (unsigned short)(w - 2 * dx), 1 };
++    }
++    rects[n++] = (XRectangle){ 0, (short)r, (unsigned short)w, (unsigned short)(h - 2 * r) };
++    x->ShapeCombineRectangles(x->dpy, x->win, 0 /* ShapeBounding */, 0, 0, rects, n, 0 /* ShapeSet */, 0 /* Unsorted */);
++    free(rects);
++}
++
++static void cui__x11_frame_read_state(cui__x11 *x) {
++    Atom type;
++    int format;
++    unsigned long n = 0, after = 0;
++    unsigned char *data = NULL;
++    bool v = false, hz = false, full = false;
++    if (XGetWindowProperty(x->dpy, x->win, x->net_wm_state, 0, 64, False, XA_ATOM, &type, &format, &n, &after, &data) == Success && data) {
++        Atom *a = (Atom *)data;
++        for (unsigned long i = 0; i < n; i++) {
++            if (a[i] == x->net_wm_state_max_v) v = true;
++            if (a[i] == x->net_wm_state_max_h) hz = true;
++            if (a[i] == x->net_wm_state_fullscreen) full = true;
++        }
++        XFree(data);
++    }
++    /* The maximise button's state: both directions. Square corners and no resize edges also for a window tiled
++     * to one side (Mutter sets one direction) and for fullscreen. */
++    x->maximized = v && hz;
++    x->square = v || hz || full;
++}
++
++/* Which resize edge (a _NET_WM_MOVERESIZE direction) is at a point of the window, or -1. Corners are wider. */
++static int cui__x11_frame_edge_at(cui__x11 *x, int px, int py) {
++    if (!x->csd || x->square) return -1;
++    int e = (int)(cui__x11_frame_edge * x->scale + 0.5f), c = e * 3;
++    int w = x->width, h = x->height;
++    bool l = px < e, r = px >= w - e, t = py < e, b = py >= h - e;
++    bool lc = px < c, rc = px >= w - c, tc = py < c, bc = py >= h - c;
++    if ((t && lc) || (l && tc)) return CUI__MR_TOPLEFT;
++    if ((t && rc) || (r && tc)) return CUI__MR_TOPRIGHT;
++    if ((b && lc) || (l && bc)) return CUI__MR_BOTTOMLEFT;
++    if ((b && rc) || (r && bc)) return CUI__MR_BOTTOMRIGHT;
++    if (t) return CUI__MR_TOP;
++    if (b) return CUI__MR_BOTTOM;
++    if (l) return CUI__MR_LEFT;
++    if (r) return CUI__MR_RIGHT;
++    return -1;
++}
++
++/* Hands the pointer to the window manager for a move or resize (EWMH _NET_WM_MOVERESIZE). */
++static void cui__x11_frame_moveresize(cui__x11 *x, int dir, int root_x, int root_y, int button) {
++    XUngrabPointer(x->dpy, CurrentTime);
++    XEvent e;
++    memset(&e, 0, sizeof e);
++    e.xclient.type = ClientMessage;
++    e.xclient.window = x->win;
++    e.xclient.message_type = x->net_wm_moveresize;
++    e.xclient.format = 32;
++    e.xclient.data.l[0] = root_x;
++    e.xclient.data.l[1] = root_y;
++    e.xclient.data.l[2] = dir;
++    e.xclient.data.l[3] = button;
++    e.xclient.data.l[4] = 1; /* source: an application */
++    XSendEvent(x->dpy, RootWindow(x->dpy, x->screen), False, SubstructureRedirectMask | SubstructureNotifyMask, &e);
++    XFlush(x->dpy);
++}
++
++static bool cui__x11_pointer(cui__x11 *x, int *root_x, int *root_y) {
++    Window root, child;
++    int wx, wy;
++    unsigned int mask;
++    return XQueryPointer(x->dpy, x->win, &root, &child, root_x, root_y, &wx, &wy, &mask);
++}
++
++/* The app these functions act on when passed NULL: the one whose window this backend made last. */
++static cui_app *cui__x11_app;
++static cui__x11 *cui__x11_of(cui_app *app) {
++    if (!app) app = cui__x11_app;
++    return app ? cui__x(app) : NULL;
++}
++
++bool cui_app_has_client_frame(cui_app *app) {
++    cui__x11 *x = cui__x11_of(app);
++    return x && x->csd;
++}
++
++void cui_app_begin_move(cui_app *app) {
++    cui__x11 *x = cui__x11_of(app);
++    int rx, ry;
++    if (!x || !x->csd || !cui__x11_pointer(x, &rx, &ry)) return;
++    cui__x11_frame_moveresize(x, CUI__MR_MOVE, rx, ry, 1);
++    /* The window manager now holds the pointer: the release never reaches the app, so end the press here. */
++    cui_input_mouse_button((app ? app : cui__x11_app)->ui, CUI_MOUSE_LEFT, false);
++}
++
++void cui_app_show_window_menu(cui_app *app) {
++    cui__x11 *x = cui__x11_of(app);
++    int rx, ry;
++    if (!x || !x->csd || !cui__x11_pointer(x, &rx, &ry)) return;
++    XUngrabPointer(x->dpy, CurrentTime);
++    XEvent e;
++    memset(&e, 0, sizeof e);
++    e.xclient.type = ClientMessage;
++    e.xclient.window = x->win;
++    e.xclient.message_type = x->gtk_show_window_menu;
++    e.xclient.format = 32;
++    e.xclient.data.l[0] = 0; /* device: the core pointer */
++    e.xclient.data.l[1] = rx;
++    e.xclient.data.l[2] = ry;
++    XSendEvent(x->dpy, RootWindow(x->dpy, x->screen), False, SubstructureRedirectMask | SubstructureNotifyMask, &e);
++    XFlush(x->dpy);
++    cui_input_mouse_button((app ? app : cui__x11_app)->ui, CUI_MOUSE_RIGHT, false);
++}
++
++void cui_app_minimize(cui_app *app) {
++    cui__x11 *x = cui__x11_of(app);
++    if (!x) return;
++    XIconifyWindow(x->dpy, x->win, x->screen);
++    XFlush(x->dpy);
++}
++
++void cui_app_toggle_maximize(cui_app *app) {
++    cui__x11 *x = cui__x11_of(app);
++    if (!x) return;
++    XEvent e;
++    memset(&e, 0, sizeof e);
++    e.xclient.type = ClientMessage;
++    e.xclient.window = x->win;
++    e.xclient.message_type = x->net_wm_state ? x->net_wm_state : XInternAtom(x->dpy, "_NET_WM_STATE", False);
++    e.xclient.format = 32;
++    e.xclient.data.l[0] = 2; /* _NET_WM_STATE_TOGGLE */
++    e.xclient.data.l[1] = (long)XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_VERT", False);
++    e.xclient.data.l[2] = (long)XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_HORZ", False);
++    e.xclient.data.l[3] = 1;
++    XSendEvent(x->dpy, RootWindow(x->dpy, x->screen), False, SubstructureRedirectMask | SubstructureNotifyMask, &e);
++    XFlush(x->dpy);
++}
++
++bool cui_app_is_maximized(cui_app *app) {
++    cui__x11 *x = cui__x11_of(app);
++    return x && x->maximized;
++}
++
+ /* After a frame reached the window: tell the window manager the size it asked for is drawn. */
+ static void cui__x11_sync_done(cui__x11 *x) {
+     if (!x->sync_pending || !x->sync_counter) return;
+@@ -248,6 +462,9 @@
+     x->cui_sel = XInternAtom(x->dpy, "CUI_SELECTION", False);
+     XSetWMProtocols(x->dpy, x->win, &x->wm_delete, 1);
+     cui__x11_sync_init(x);
++    cui__x11_frame_init(x);
++    cui__x11_frame_shape(x);
++    cui__x11_app = app;
+     /* accept files dragged from file managers (XDND version 5) */
+     x->xdnd_aware = XInternAtom(x->dpy, "XdndAware", False);
+     x->xdnd_enter = XInternAtom(x->dpy, "XdndEnter", False);
+@@ -314,6 +531,7 @@
+ 
+ void cui__plat_shutdown(cui_app *app) {
+     cui__x11 *x = cui__x(app);
++    if (cui__x11_app == app) cui__x11_app = NULL;
+     if (!x) return;
+     if (x->ctx) { x->MakeCurrent(x->dpy, None, NULL); x->DestroyContext(x->dpy, x->ctx); }
+     if (x->image) { x->image->data = NULL; XDestroyImage(x->image); }
+@@ -322,6 +540,7 @@
+     for (int i = 0; i < CUI_CURSOR_COUNT; i++) if (x->cursors[i]) XFreeCursor(x->dpy, x->cursors[i]);
+     if (x->gc) XFreeGC(x->dpy, x->gc);
+     if (x->sync_counter) x->SyncDestroyCounter(x->dpy, x->sync_counter);
++    for (int i = 0; i < 8; i++) if (x->edge_cursors[i]) XFreeCursor(x->dpy, x->edge_cursors[i]);
+     XDestroyWindow(x->dpy, x->win);
+     XFreeColormap(x->dpy, x->cmap);
+     XCloseDisplay(x->dpy);
+@@ -440,7 +659,8 @@
+     cui__x11 *x = cui__x(app);
+     if (c == x->current_cursor || (int)c < 0 || c >= CUI_CURSOR_COUNT) return;
+     x->current_cursor = c;
+-    XDefineCursor(x->dpy, x->win, x->cursors[c]);
++    /* over a resize edge the edge's cursor stays; leaving the edge puts this one back */
++    if (!x->edge_cursor) XDefineCursor(x->dpy, x->win, x->cursors[c]);
+     XFlush(x->dpy);
+ }
+ 
+@@ -687,6 +907,14 @@
+         if (ev->xconfigure.width != x->width || ev->xconfigure.height != x->height) {
+             x->width = ev->xconfigure.width;
+             x->height = ev->xconfigure.height;
++            cui__x11_frame_shape(x);
++            cui_request_redraw(ui);
++        }
++        break;
++    case PropertyNotify:
++        if (x->csd && ev->xproperty.atom == x->net_wm_state) {
++            cui__x11_frame_read_state(x);
++            cui__x11_frame_shape(x);
+             cui_request_redraw(ui);
+         }
+         break;
+@@ -694,19 +922,51 @@
+         app->force_present = true;
+         cui_request_redraw(ui);
+         break;
+-    case MotionNotify:
++    case MotionNotify: {
++        int edge = cui_mouse_down(ui, CUI_MOUSE_LEFT) ? -1 : cui__x11_frame_edge_at(x, ev->xmotion.x, ev->xmotion.y);
++        if (edge >= 0) {
++            /* over a resize edge: its cursor, and the app sees the pointer leave */
++            XDefineCursor(x->dpy, x->win, x->edge_cursors[edge]);
++            if (!x->edge_cursor) cui_input_mouse_leave(ui);
++            x->edge_cursor = true;
++            break;
++        }
++        if (x->edge_cursor) {
++            x->edge_cursor = false;
++            XDefineCursor(x->dpy, x->win, x->cursors[x->current_cursor]);
++        }
+         cui_input_mouse_move(ui, ev->xmotion.x / s, ev->xmotion.y / s);
+         break;
+-    case EnterNotify:
++    }
++    case EnterNotify: {
++        int edge = cui__x11_frame_edge_at(x, ev->xcrossing.x, ev->xcrossing.y);
++        if (edge >= 0) {
++            XDefineCursor(x->dpy, x->win, x->edge_cursors[edge]);
++            x->edge_cursor = true;
++            break; /* entering over a resize edge: the app does not see the pointer yet */
++        }
++        if (x->edge_cursor) {
++            x->edge_cursor = false;
++            XDefineCursor(x->dpy, x->win, x->cursors[x->current_cursor]);
++        }
+         cui_input_mouse_move(ui, ev->xcrossing.x / s, ev->xcrossing.y / s);
+         break;
++    }
+     case LeaveNotify:
++        x->edge_cursor = false; /* the next Enter decides again */
+         if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) cui_input_mouse_leave(ui);
+         break;
+     case ButtonPress:
+     case ButtonRelease: {
+         bool down = ev->type == ButtonPress;
+         unsigned int b = ev->xbutton.button;
++        if (down && b == Button1) {
++            int edge = cui__x11_frame_edge_at(x, ev->xbutton.x, ev->xbutton.y);
++            if (edge >= 0) {
++                cui__x11_frame_moveresize(x, edge, ev->xbutton.x_root, ev->xbutton.y_root, 1);
++                break; /* the window manager resizes; the app never sees this press */
++            }
++        }
+         cui_input_mouse_move(ui, ev->xbutton.x / s, ev->xbutton.y / s);
+         if (b == Button1) cui_input_mouse_button(ui, CUI_MOUSE_LEFT, down);
+         else if (b == Button2) cui_input_mouse_button(ui, CUI_MOUSE_MIDDLE, down);

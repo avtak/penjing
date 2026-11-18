@@ -1,0 +1,13 @@
+id = "maia"
+name = "Maia"
+process = ["maia"]
+process_ignore = ["--portal"]   # the Open/Save dialog helper runs all session; it is not a window
+
+[source]
+github = "yappologistic/Maia"
+asset = "maia-linux-x86_64"
+
+[install]
+kind = "binary"
+path = "~/.local/bin/maia"
+version_cmd = "maia -V"

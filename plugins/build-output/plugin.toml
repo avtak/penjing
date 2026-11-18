@@ -1,0 +1,10 @@
+contract = 1
+id = "build-output"
+name = "Build output in projects"
+kind = "care"
+exec = "build_output.py"
+order = 126
+# target, node_modules, .dart_tool, Flutter's build, .venv and __pycache__ in git repositories under home that have
+# not changed for 14 days and nothing uses: one item per repository, unticked, deleted for good (see build_output.py).
+needs = ["git", "python3", "du", "find"]
+subcommands = ["clean --dry-run", "clean"]

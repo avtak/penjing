@@ -1,0 +1,6 @@
+# Arch with systemd and polkit: Penjing's pacman plugin and root helper (test/distros/run.sh).
+FROM docker.io/library/archlinux:latest
+RUN pacman -Syu --noconfirm --needed systemd polkit pacman-contrib python jq curl && pacman -Scc --noconfirm
+# Rootless podman: polkitd's hardened unit fails; a plain unit, test only.
+RUN printf "[Unit]\nDescription=Authorization Manager (plain, for a rootless test container)\n[Service]\nType=dbus\nBusName=org.freedesktop.PolicyKit1\nExecStart=/usr/lib/polkit-1/polkitd --no-debug\n" > /etc/systemd/system/polkit.service
+CMD ["/usr/lib/systemd/systemd"]
