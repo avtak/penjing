@@ -60,7 +60,7 @@ uninstall() {
   fi
   rm -f -- "$units/penjing-remind.service" "$units/penjing-remind.timer"
   rm -rf -- "${share:?}/plugins" "${share:?}/apps" "${share:?}/helper" "${share:?}/repos"
-  rm -f -- "$list" "$share/LICENSE" "$share/LICENSE.CUI"
+  rm -f -- "$list" "$share/LICENSE" "$share/LICENSE.CUI" "$share/THIRD-PARTY-NOTICES"
   rmdir "$share" 2>/dev/null || true
   refresh_desktop
   echo "Removed penjing from $prefix."
@@ -115,6 +115,7 @@ mkdir -p "$prefix/share/metainfo"
 put 644 "$src/data/$id.metainfo.xml" "$prefix/share/metainfo/$id.metainfo.xml"
 put 644 "$src/LICENSE" "$share/LICENSE"
 put 644 "$src/ui-cui-rs/third_party/cui/LICENSE" "$share/LICENSE.CUI"   # the window has CUI built in (MIT)
+put 644 "$src/THIRD-PARTY-NOTICES" "$share/THIRD-PARTY-NOTICES"   # the licences of CUI's fonts and icons and of the Rust crates
 # Plugins, the app catalogue, the helper's sources and the vendor list, as in this folder (no build output).
 for d in plugins apps helper repos; do
   rm -rf -- "${share:?}/$d"

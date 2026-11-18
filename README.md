@@ -294,4 +294,7 @@ contributors. You may use it, change it and share it; whatever you share, change
 licence, with its source. The name and the logo are not part of the licence: [TRADEMARKS.md](TRADEMARKS.md).
 
 The window is drawn with [CUI](https://github.com/yappologistic/CUI) (MIT), vendored with three small patches in
-`ui-cui-rs/third_party/`.
+`ui-cui-rs/third_party/`. The programs also contain CUI's embedded fonts (Inter and Geist, SIL Open Font License),
+the Lucide icons (ISC), Unicode data, stb (public domain or MIT) and Rust crates (mostly MIT or Apache-2.0); their
+licence texts are in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES), which every download and install includes
+(`/usr/share/doc/penjing/` for the packages). `tools/notices.py` writes it from Cargo.lock and the vendored CUI.

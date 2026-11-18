@@ -98,6 +98,7 @@ arguments may be, and refuses permanent cleanup items too. An agent can be talke
 - Plugin contract: `PLUGINS.md`. App manifests: `APPS.md`. Window: `ui-cui-rs/README.md`. Behaviour in detail:
   `docs/DETAILS.md`.
 - A tested distribution: the README's "Tested on" table, after a VM round.
+- A change to `Cargo.lock` or the vendored CUI: run `tools/notices.py` and commit `THIRD-PARTY-NOTICES` (CI checks it).
 
 ## Pull requests
 

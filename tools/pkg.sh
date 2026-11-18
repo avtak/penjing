@@ -20,8 +20,8 @@ rm -f "$root/usr/share/penjing/installed-files" "$root/usr/share/applications/mi
   "$root/usr/share/icons/hicolor/icon-theme.cache"
 ! grep -rl --binary-files=without-match "$work" "$root" || { echo "a file still names the staging folder" >&2; exit 1; }
 install -d "$root/usr/share/doc/penjing"
-install -m 644 README.md CHANGELOG.md SECURITY.md TRADEMARKS.md LICENSE "$root/usr/share/doc/penjing/"
-# The window has CUI built in: its MIT notice travels with every copy.
+install -m 644 README.md CHANGELOG.md SECURITY.md TRADEMARKS.md THIRD-PARTY-NOTICES LICENSE "$root/usr/share/doc/penjing/"
+# The window has CUI built in (and its fonts, icons and the Rust crates): their notices travel with every copy.
 install -m 644 ui-cui-rs/third_party/cui/LICENSE "$root/usr/share/doc/penjing/LICENSE.CUI"
 
 summary="Update everything on your laptop, and look after it"
@@ -51,7 +51,8 @@ deb="$work/deb"; cp -a "$root" "$deb"; mkdir -p "$deb/DEBIAN"
   echo "Description: $summary"
   sed 's/^/ /' <<<"$about"
 } > "$deb/DEBIAN/control"
-cp LICENSE "$deb/usr/share/doc/penjing/copyright"
+{ echo "Penjing is under the GPL-3.0-or-later, below. The licences of what it contains (CUI, fonts, icons, Rust crates)"
+  echo "are in /usr/share/doc/penjing/THIRD-PARTY-NOTICES."; echo; cat LICENSE; } > "$deb/usr/share/doc/penjing/copyright"
 debfile="dist/penjing_${ver}_$(dpkg --print-architecture).deb"
 dpkg-deb --root-owner-group -Zxz --build "$deb" "$debfile" >/dev/null
 

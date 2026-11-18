@@ -25,6 +25,9 @@ jobs:
         run: make build
       - name: Test
         run: make test
+      - name: Licence notices are current
+        if: matrix.rust == 'stable'
+        run: python3 tools/notices.py --check
       - name: Clippy
         if: matrix.rust == 'stable'
         run: |
