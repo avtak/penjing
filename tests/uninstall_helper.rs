@@ -54,6 +54,11 @@ fn a_plan_inside_what_penjing_planned_is_accepted() {
     // PackageKit's own spelling, with a description after it.
     let (code, answer, _) = run("pk", &["foo_1.2-3.fc45_x86_64  Interactive thing", "libfoo-common_1.2-3.fc45_noarch  Shared"], "foo,libfoo-common");
     assert_eq!((code, answer.as_str()), (0, "y"));
+    // openSUSE's: name_version.arch (seen in the VM, 19.11.2026).
+    let (code, answer, _) = run("suse", &["foo_1.4.7+git20260501.6e39144-1.2.x86_64  Usage and stats for processes"], "foo");
+    assert_eq!((code, answer.as_str()), (0, "y"));
+    let (code, answer, _) = run("suse-more", &["foo_1.4.7+git20260501.6e39144-1.2.x86_64  A", "bar_2.0-1.1.noarch  B"], "foo");
+    assert_eq!((code, answer.as_str()), (3, "n"));
 }
 
 #[test]
@@ -116,4 +121,18 @@ fn a_plan_whose_header_was_not_read_is_refused() {
     // Another kind of change in a removal is refused too.
     let (code, answer, _, _) = run_with("installs", "The following packages have to be installed:", &["foo-1.2-3.amd64"], "foo", &["foo"]);
     assert_eq!((code, answer.as_str()), (3, "n"));
+}
+
+#[test]
+fn a_name_is_what_comes_before_a_version_that_starts_with_a_digit() {
+    // python3-requests is another package than python3, whatever its version looks like.
+    let (code, answer, _) = run("pyreq", &["python3-requests-2.31.all"], "foo,python3");
+    assert_eq!((code, answer.as_str()), (3, "n"));
+    let (code, answer, _) = run("pyreq-ok", &["python3-requests-2.31.all"], "foo,python3-requests");
+    assert_eq!((code, answer.as_str()), (0, "y"));
+    // The same in PackageKit's spelling, and with an epoch.
+    let (code, answer, _) = run("pyreq-pk", &["python3-requests_2.31_all  Http"], "foo,python3");
+    assert_eq!((code, answer.as_str()), (3, "n"));
+    let (code, answer, _) = run("epoch", &["foo-1:2.0-1.amd64"], "foo");
+    assert_eq!((code, answer.as_str()), (0, "y"));
 }

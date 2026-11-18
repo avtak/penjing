@@ -15,23 +15,27 @@ MAX_PLAN = 8 * 1024 * 1024  # bytes of pkcon output between two questions that a
 NOISE = (b"Status:", b"Percentage:", b"Transaction:", b"Package:")
 
 
+ARCHES = {"x86_64", "i686", "i586", "i386", "amd64", "aarch64", "arm64", "armhf", "armv7hl", "armv6hl", "ppc64le", "ppc64", "s390x",
+          "riscv64", "loong64", "noarch", "all", "any", "src"}
+VERSION = re.compile(r"^(\d+:)?\d")  # a version starts with a digit (an epoch first, maybe): the rule of dpkg and rpm
+
+
 def names_of(printable):
-    """'hello-2.12-1.fc43.x86_64', 'hello-2.10-5.amd64' and PackageKit's 'hello_2.12-1.fc43_x86_64' -> {'hello'}.
-    Every way of reading the version is tried; the caller accepts a package when one of them is on its list."""
+    """The names a printed package can have: 'hello-2.12-1.fc43.x86_64', 'hello-2.10-5.amd64', PackageKit's
+    'hello_2.12-1.fc43_x86_64' and openSUSE's 'hello_2.12-1.2.x86_64' -> {'hello'}. A name is only what comes
+    before a '-' or '_' that a version follows, and a version starts with a digit: 'python3-requests-2.31.all'
+    is python3-requests, never python3. The caller accepts a package when one of the names is on its list."""
     p = printable.strip().split(";")[0].split("\t")[0].strip()
     if not p:
         return set()
     out = {p}
-    if "_" in p:
-        parts = p.split("_")
-        out.add(parts[0])
-        if len(parts) >= 3:
-            out.add("_".join(parts[:-2]))
-    q = p.rsplit(".", 1)[0] if re.search(r"\.[A-Za-z0-9_]+$", p) else p
-    parts = q.split("-")
-    for cut in (1, 2):
-        if len(parts) > cut:
-            out.add("-".join(parts[:-cut]))
+    for arch in ARCHES:  # the architecture: '.x86_64' or '_x86_64', whatever else it is called
+        for sep in (".", "_"):
+            if p.endswith(sep + arch):
+                p = p[: -len(arch) - 1]
+    for i, c in enumerate(p):
+        if c in "-_" and i > 0 and VERSION.match(p[i + 1:]):
+            out.add(p[:i])
     return out
 
 
