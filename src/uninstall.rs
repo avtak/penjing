@@ -346,6 +346,19 @@ pub fn named(app: &App) -> Vec<Leftover> {
     out
 }
 
+/// Settings are small. A `~/.config/NAME` over this size is more likely the app's whole data (an Electron app keeps
+/// its profile, sessions and databases there: 247 MB for `ai.opencode.desktop` in the review of 18.11.2026), so it
+/// is offered as Data, unticked.
+const SETTINGS_CAP: u64 = 5 * 1024 * 1024;
+
+fn settings_or_data(mut l: Leftover, bytes: u64) -> Leftover {
+    if l.label == "Settings" && bytes > SETTINGS_CAP {
+        l.label = "Data";
+        l.why = "named exactly like the app, but too big to be only settings: it may hold your data (profile, messages)";
+    }
+    l
+}
+
 /// The leftovers to offer: those that exist, are not links, and are not also named for another installed app.
 pub fn leftovers(app: &App, others: &[App], home: &Path) -> Vec<(Leftover, u64)> {
     let theirs: BTreeSet<String> = others.iter().filter(|o| o.id != app.id).flat_map(|o| named(o).into_iter().map(|l| l.rel)).collect();
@@ -357,7 +370,7 @@ pub fn leftovers(app: &App, others: &[App], home: &Path) -> Vec<(Leftover, u64)>
             let md = std::fs::symlink_metadata(&p).ok()?;
             (!md.file_type().is_symlink() && (md.is_dir() || md.is_file())).then(|| {
                 let b = installed::tree_bytes(&p);
-                (l, b)
+                (settings_or_data(l, b), b)
             })
         })
         .collect()
@@ -899,6 +912,27 @@ mod tests {
         // Two packages that share a curated folder (Chrome and its stable build): neither is offered it.
         let both = app("system", "google-chrome", &["google-chrome"]);
         assert!(rels(&chrome, &[both]).is_empty());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_big_settings_folder_is_data_and_not_ticked() {
+        let home = std::env::temp_dir().join(format!("penjing-settings-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for d in [".config/small-app", ".config/big-app", ".cache/big-app", ".local/state/big-app"] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        std::fs::write(home.join(".config/small-app/rc"), vec![0u8; 4096]).unwrap();
+        let big = vec![0u8; (SETTINGS_CAP + 1) as usize];
+        for f in [".config/big-app/profile.db", ".cache/big-app/c", ".local/state/big-app/s"] {
+            std::fs::write(home.join(f), &big).unwrap();
+        }
+        let got = |name: &str| leftovers(&app("system", name, &[]), &[], &home).into_iter().map(|(l, _)| (l.rel.clone(), l.label, l.ticked())).collect::<Vec<_>>();
+        assert_eq!(got("small-app"), [(".config/small-app".to_string(), "Settings", true)]);
+        // The big settings folder is offered, as Data, unticked; a big cache and state stay ticked.
+        let g = got("big-app");
+        assert!(g.contains(&(".config/big-app".to_string(), "Data", false)), "{g:?}");
+        assert!(g.contains(&(".cache/big-app".to_string(), "Cache", true)) && g.contains(&(".local/state/big-app".to_string(), "State", true)), "{g:?}");
         let _ = std::fs::remove_dir_all(&home);
     }
 
