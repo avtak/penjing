@@ -111,6 +111,12 @@ if [ "${PENJING_SHOTS_ONLY:-}" = welcome ]; then
     for accent in neutral violet blue amber orange coral rose; do
         shot "updates-$accent-light" 2.5 CUI_THEME=light PENJING_CUI_ACCENT=$accent
     done
+    for accent in violet amber rose; do
+        shot "updates-$accent-dark" 2.5 CUI_THEME=dark PENJING_CUI_ACCENT=$accent
+    done
+    # The welcome's second step has the colour row.
+    clicked welcome-2-rose-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_WELCOME=2 PENJING_CUI_ACCENT=rose
+    clicked welcome-2-violet-dark 760x560 'sleep 0.5' CUI_THEME=dark PENJING_CUI_WELCOME=2 PENJING_CUI_ACCENT=violet
     # About has the welcome's two buttons.
     shot "about-dark" 2.5 CUI_THEME=dark PENJING_CUI_PREFS=about
     clicked about-newer-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_PREFS=about PENJING_FAKE_NEWER=1
