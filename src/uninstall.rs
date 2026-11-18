@@ -130,7 +130,7 @@ fn simulate(m: Manager, pkg: &str) -> Sim {
             let Some((_, clean)) = run_c("zypper", &["-n", "remove", "--dry-run", "--clean-deps", "--", pkg]) else { return fail("zypper did not run") };
             let (a, err) = parse_zypper(&plain);
             let (b, _) = parse_zypper(&clean);
-            from_two(pkg, a, b, err)
+            from_two(pkg, a, b, &[], err)
         }
         Manager::Rpm => {
             let Some((_, t)) = run_c("dnf", &["remove", "--assumeno", "--", pkg]) else { return fail("dnf did not run") };
@@ -141,11 +141,15 @@ fn simulate(m: Manager, pkg: &str) -> Sim {
             s
         }
         Manager::Apt => {
+            // apt's auto-remove is global: it also lists every package that was an orphan before this app. Only what
+            // removing the app newly orphans is its unused dependencies, so the orphans of today are taken out of it.
             let Some((_, plain)) = run_c("apt-get", &["-s", "remove", "--", pkg]) else { return fail("apt-get did not run") };
             let Some((_, auto)) = run_c("apt-get", &["-s", "remove", "--auto-remove", "--", pkg]) else { return fail("apt-get did not run") };
+            let Some((_, before)) = run_c("apt-get", &["-s", "autoremove"]) else { return fail("apt-get did not run") };
             let (a, err) = parse_apt(&plain);
             let (b, _) = parse_apt(&auto);
-            from_two(pkg, a, b, err)
+            let (already, _) = parse_apt(&before);
+            from_two(pkg, a, b, &already, err)
         }
         Manager::Pacman => {
             // Without -s: only the package; it fails when something installed needs it. With -s: its unused dependencies too.
@@ -153,18 +157,19 @@ fn simulate(m: Manager, pkg: &str) -> Sim {
             let Some((_, deep)) = run_c("pacman", &["-Rs", "--print", "--print-format", "%n", "--", pkg]) else { return fail("pacman did not run") };
             let (a, err) = parse_pacman(&plain);
             let (b, _) = parse_pacman(&deep);
-            from_two(pkg, a, b, err)
+            from_two(pkg, a, b, &[], err)
         }
     }
 }
 
-/// `plain`: the package and what needs it. `deep`: and the dependencies nothing else uses.
-fn from_two(pkg: &str, plain: Vec<String>, deep: Vec<String>, err: Option<String>) -> Sim {
+/// `plain`: the package and what needs it. `deep`: and the dependencies nothing else uses. `already`: what the
+/// manager would remove anyway, with or without this package (apt's orphans of today): never this app's.
+fn from_two(pkg: &str, plain: Vec<String>, deep: Vec<String>, already: &[String], err: Option<String>) -> Sim {
     if plain.is_empty() {
         return Sim { error: Some(err.unwrap_or_else(|| "the package manager lists nothing to remove".into())), ..Sim::default() };
     }
     let dependents = plain.iter().filter(|n| *n != pkg).cloned().collect();
-    let unused = deep.iter().filter(|n| !plain.contains(n)).cloned().collect();
+    let unused = deep.iter().filter(|n| !plain.contains(n) && !already.contains(n)).cloned().collect();
     Sim { removes: vec![pkg.to_string()], dependents, unused, error: None }
 }
 
@@ -582,7 +587,7 @@ fn remove_app(plan: &Plan) -> Result<(), String> {
             let script = helper("plugins/system/pkcon_remove.py")?;
             let allow = plan.packages.join(",");
             eprintln!("-> Removing {} through PackageKit. Your system asks for your password.", app.package);
-            let st = Command::new("python3").arg("-I").arg(&script).args(["--allow", &allow, "--", &app.package]).stdin(Stdio::null()).status().map_err(|e| e.to_string())?;
+            let st = Command::new("python3").arg("-I").arg(&script).args(["--allow", &allow, "--"]).args(&plan.packages).stdin(Stdio::null()).status().map_err(|e| e.to_string())?;
             if package_installed(m, &app.package) {
                 return Err(format!("{} is still installed{}.", app.package, if st.success() { " although PackageKit said it was done" } else { "; see the log above" }));
             }
@@ -767,10 +772,32 @@ mod tests {
 
     #[test]
     fn two_runs_make_dependents_and_unused() {
-        let s = from_two("hello", vec!["hello".into(), "hello-plugin".into()], vec!["hello".into(), "hello-plugin".into(), "libhello".into()], None);
+        let s = from_two("hello", vec!["hello".into(), "hello-plugin".into()], vec!["hello".into(), "hello-plugin".into(), "libhello".into()], &[], None);
         assert_eq!(s.dependents, ["hello-plugin"]);
         assert_eq!(s.unused, ["libhello"]);
-        assert!(from_two("x", vec![], vec![], Some("Unable to locate".into())).error.is_some());
+        assert!(from_two("x", vec![], vec![], &[], Some("Unable to locate".into())).error.is_some());
+    }
+
+    #[test]
+    fn apts_orphans_of_today_are_not_the_apps_unused_dependencies() {
+        // The reviewer's case (Ubuntu 24.04): jq is marked auto, so `apt-get -s autoremove` lists jq, libjq1 and
+        // libonig5 already; `apt-get -s remove --auto-remove curl` lists them again, with libcurl4t64, which only
+        // removing curl orphans.
+        let apt = |t: &str| parse_apt(t).0;
+        let plain = apt("Remv curl [8.5.0]\n");
+        let auto = apt("Remv curl [8.5.0]\nRemv jq [1.7.1]\nRemv libcurl4t64:amd64 [8.5.0]\nRemv libjq1 [1.7.1]\nRemv libonig5 [6.9.9]\n");
+        let before = apt("Remv jq [1.7.1]\nRemv libjq1 [1.7.1]\nRemv libonig5 [6.9.9]\n");
+        let s = from_two("curl", plain.clone(), auto.clone(), &before, None);
+        assert_eq!(s.unused, ["libcurl4t64"]);
+        assert!(s.dependents.is_empty());
+        assert!(judge("curl", &s).is_ok());
+        // Old kernels among the orphans of today no longer make every removal refused.
+        let before_k = apt("Remv linux-image-6.8.0-50-generic [6.8.0]\nRemv linux-modules-6.8.0-50-generic [6.8.0]\n");
+        let auto_k = apt("Remv curl [8.5.0]\nRemv linux-image-6.8.0-50-generic [6.8.0]\nRemv linux-modules-6.8.0-50-generic [6.8.0]\n");
+        let s = from_two("curl", plain, auto_k, &before_k, None);
+        assert!(s.unused.is_empty() && judge("curl", &s).is_ok(), "{s:?}");
+        // Without the orphans of today (the old behaviour) the plan took them all.
+        assert_eq!(from_two("curl", vec!["curl".into()], auto, &[], None).unused.len(), 4);
     }
 
     #[test]

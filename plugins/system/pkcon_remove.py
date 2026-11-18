@@ -2,11 +2,12 @@
 """Remove packages through PackageKit, so polkit may show the password dialog, and only the planned ones.
 
 `penjing uninstall` plans a removal from the package manager's own simulation and passes the packages that plan
-names in --allow. This runs `pkcon remove --autoremove` in a pseudo-terminal (as pkcon_ask.py does for updates:
+names in --allow, and the same names to remove (the app and the dependencies nothing else uses). No --autoremove:
+that is global on apt and would take every orphan of today with it. This runs `pkcon remove` in a pseudo-terminal (as pkcon_ask.py does for updates:
 `pkcon -y` would forbid the password dialog), reads PackageKit's own list of what "has to be removed" and answers
 "y" to "Proceed with changes? [N/y]" only when every package on it is in --allow. Anything else, or any other
 question, is answered "n". Exit code: pkcon's; 3 when the plan was refused.
-Usage: pkcon_remove.py --allow NAME,NAME -- PACKAGE..."""
+Usage: pkcon_remove.py --allow NAME,NAME -- PACKAGE...   (PACKAGE: exactly the names to remove)"""
 import os, pty, re, subprocess, sys, time
 
 PROCEED = b"Proceed with changes? [N/y]"
@@ -76,7 +77,7 @@ def main(argv):
         # English, whatever the session's language: the plan is read by its words (pkcon_ask.py says why).
         os.environ["LC_ALL"] = "C.UTF-8"
         os.environ.pop("LANGUAGE", None)
-        os.execvp("pkcon", ["pkcon", "-p", "remove", "--autoremove", "--", *pkgs])
+        os.execvp("pkcon", ["pkcon", "-p", "remove", "--", *pkgs])
     seen = b""
     refused = False
     pending = b""
