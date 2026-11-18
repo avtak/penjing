@@ -14,10 +14,10 @@ jobs:
       matrix:
         rust: [stable, "1.89"]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build dependencies
         run: sudo apt-get update -q && sudo apt-get install -y -q libx11-dev
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15; the toolchain is chosen below
         with:
           toolchain: ${{ matrix.rust }}
           components: clippy
@@ -33,7 +33,7 @@ jobs:
   scripts:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: shellcheck
         run: |
           files=$( { git ls-files '*.sh' helper/penjing-root helper/install.sh; grep -rlE '^#!.*(ba)?sh' plugins | grep -v '\.py$'; } | sort -u)
