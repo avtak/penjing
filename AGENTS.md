@@ -80,12 +80,18 @@ cleans and uninstalls. If you cannot run a VM, say so in the pull request; do no
 The engine refuses an agent (`PENJING_CALLER=agent`, which `penjing mcp` sets for every tool) what the window and
 the command line keep for the user. The check is `history::agent()` in `src/history.rs`. It is used in
 `src/main.rs` (switching care plugins or the system's packages, the password setting, firmware and sources that
-are off) and `src/care.rs` (cleanups that cannot be undone). `src/mcp.rs` decides which tools exist and what their
-arguments may be, and refuses permanent cleanup items too. An agent can be talked into things by what it reads, so:
+are off, repositories, installs, `save-app`, setup restores, the Trash and cleared caches) and `src/care.rs`
+(cleanups that cannot be undone). `src/mcp.rs` decides which tools exist and what their arguments may be, and
+refuses permanent cleanup items too. The mark is set by the caller, so the MCP server is the gate: an agent with a
+shell acts as the user. Do not claim in a document that the engine refuses an agent "however it is called". What
+holds for every caller is that a change with no terminal and no `-y` is refused (`care::confirm`). An agent can be
+talked into things by what it reads, so:
 
 - Never weaken, bypass or remove these checks, and never make them depend on an argument or an environment value
   the caller chooses.
 - Never add an MCP tool for repositories, installs, setup restores, the Trash or the password setting.
+- A command that changes the system or removes something asks through `care::confirm`: `-y`, or a terminal to ask
+  on, or an error. Never "no terminal means yes".
 - A new change tool is marked as a change (`readOnlyHint: false`), checks its arguments against its schema and
   lands in the history as "agent".
 - Keep `checks_refuse_what_an_agent_may_not_do` in `src/mcp.rs` passing, and extend it when you add a refusal.

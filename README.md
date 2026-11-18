@@ -238,9 +238,14 @@ Reading is free. Every change (update, clean, a setting, stopping an app, switch
 so your agent asks you before each call, and root steps still show the password dialog. Some things an agent can
 never do, because an agent can be talked into things by what it reads: cleanups that cannot be undone or are not
 ticked by default, updating a source you switched off, firmware, repositories, installing apps, and the password
-setting. The engine itself refuses an agent the cleanups, the switched-off sources, firmware and the password
-setting, however it is called; repositories and installs are simply not offered to agents. Every change an agent
-makes is in the history.
+setting. The MCP server is the gate: it offers an agent only the tools above, and marks each of its calls as an
+agent's, so the engine refuses it those things (and uninstalling, the Trash, restoring a setup) even if a tool were
+asked in a roundabout way. Every change an agent makes is in the history.
+
+An agent that can also run shell commands does not have to use MCP. It runs `penjing` as you, and Penjing cannot
+tell it from you, so the gate does not apply to it. What still holds: with no terminal to ask on, Penjing changes
+nothing unless the command has `-y`, and an agent's own shell access is only as safe as the confirmations you
+keep on in your agent's client. Give your agent the MCP server, and keep the prompts for shell commands on.
 Details: [docs/MCP.md](docs/MCP.md).
 
 ## Where it is going

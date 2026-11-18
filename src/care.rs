@@ -20,6 +20,23 @@ fn out(s: String) {
     let _ = writeln!(std::io::stdout().lock(), "{s}");
 }
 
+/// Asks before a change that cannot be left to chance. `-y` is the answer when the caller already gave it. With no
+/// terminal to ask on, the answer is an error, never a silent yes: a command that runs without anyone to ask (a
+/// script, an agent's shell) must say it knows what it does with `-y`. `Ok(true)` goes ahead, `Ok(false)` is a no.
+pub fn confirm(question: &str, yes: bool, default_yes: bool) -> Result<bool, String> {
+    if yes {
+        return Ok(true);
+    }
+    if !std::io::stdin().is_terminal() {
+        return Err("there is no terminal to ask on. Run it in a terminal, or add -y".into());
+    }
+    eprint!("{question} {} ", if default_yes { "[Y/n]" } else { "[y/N]" });
+    let mut line = String::new();
+    let _ = std::io::stdin().read_line(&mut line);
+    let a = line.trim();
+    Ok(if default_yes { !a.eq_ignore_ascii_case("n") } else { a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes") })
+}
+
 pub fn human(b: u64) -> String {
     let u = ["B", "KB", "MB", "GB", "TB"];
     let (mut v, mut i) = (b as f64, 0);
@@ -253,15 +270,10 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
         out("Nothing chosen. Items marked \"only when named\" go only when named: penjing clean autoremove".into());
         return Ok(true);
     }
-    if !yes && std::io::stdin().is_terminal() {
-        let ids: Vec<&str> = chosen.iter().filter_map(|i| i.v["id"].as_str()).collect();
-        eprint!("Clean {}? [y/N] ", ids.join(", "));
-        let mut line = String::new();
-        let _ = std::io::stdin().read_line(&mut line);
-        if !line.trim().eq_ignore_ascii_case("y") {
-            out("-> Nothing cleaned.".into());
-            return Ok(true);
-        }
+    let ids: Vec<&str> = chosen.iter().filter_map(|i| i.v["id"].as_str()).collect();
+    if !confirm(&format!("Clean {}?", ids.join(", ")), yes, false)? {
+        out("-> Nothing cleaned.".into());
+        return Ok(true);
     }
     // One call per plugin, so a plugin can ask for the password once for all its root items.
     let mut ok = true;
@@ -294,20 +306,15 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
     Ok(ok)
 }
 
-/// `penjing stop ID`: stop a running app from a care plugin's list (memory per app). Asks first on a terminal.
+/// `penjing stop ID`: stop a running app from a care plugin's list (memory per app). Asks first on a terminal; without one it needs -y.
 pub fn stop(id: &str, yes: bool) -> Result<bool, String> {
     for p in active("stop", None)? {
         let Ok(v) = p.call("status", &[], false) else { continue };
         let Some(item) = v["items"].as_array().into_iter().flatten().find(|i| i["id"] == id) else { continue };
         let name = item["name"].as_str().unwrap_or(id);
-        if !yes && std::io::stdin().is_terminal() {
-            eprint!("Stop {name}? Unsaved work in it may be lost. [y/N] ");
-            let mut line = String::new();
-            let _ = std::io::stdin().read_line(&mut line);
-            if !line.trim().eq_ignore_ascii_case("y") {
-                out("-> Not stopped.".into());
-                return Ok(true);
-            }
+        if !confirm(&format!("Stop {name}? Unsaved work in it may be lost."), yes, false)? {
+            out("-> Not stopped.".into());
+            return Ok(true);
         }
         return match p.call("stop", &[id], false) {
             Ok(r) => {
@@ -353,20 +360,15 @@ pub fn files(as_json: bool) -> Result<bool, String> {
     Ok(true)
 }
 
-/// `penjing trash PATH...`: move files to the Trash (they can be restored from there). Asks first on a terminal.
+/// `penjing trash PATH...`: move files to the Trash (they can be restored from there). Asks first on a terminal; without one it needs -y.
 pub fn trash(paths: &[String], yes: bool) -> Result<bool, String> {
     if paths.is_empty() {
         return Err("trash needs one or more files: penjing trash ~/Downloads/old.iso".into());
     }
     let Some(p) = active("trash", None)?.into_iter().next() else { return Err("No plugin moves files to the Trash here.".into()) };
-    if !yes && std::io::stdin().is_terminal() {
-        eprint!("Move {} to the Trash? [y/N] ", paths.join(", "));
-        let mut line = String::new();
-        let _ = std::io::stdin().read_line(&mut line);
-        if !line.trim().eq_ignore_ascii_case("y") {
-            out("-> Nothing moved.".into());
-            return Ok(true);
-        }
+    if !confirm(&format!("Move {} to the Trash?", paths.join(", ")), yes, false)? {
+        out("-> Nothing moved.".into());
+        return Ok(true);
     }
     let args: Vec<&str> = paths.iter().map(String::as_str).collect();
     let r = p.call("trash", &args, false)?;
@@ -410,18 +412,13 @@ pub fn appdata(as_json: bool) -> Result<bool, String> {
 }
 
 /// `penjing appdata clear ID`: move one cache folder (`.cache/NAME`, `.var/app/APP/cache`) to the Trash.
-/// The plugin refuses anything else, and refuses while the app uses it. Asks first on a terminal.
+/// The plugin refuses anything else, and refuses while the app uses it. Asks first on a terminal; without one it needs -y.
 pub fn appdata_clear(id: &str, yes: bool) -> Result<bool, String> {
     let Some(p) = active("clear", None)?.into_iter().next() else { return Err("No plugin clears app caches here.".into()) };
     let id = id.trim_start_matches("~/");
-    if !yes && std::io::stdin().is_terminal() {
-        eprint!("Move the cache ~/{id} to the Trash? The app makes it again when needed. [y/N] ");
-        let mut line = String::new();
-        let _ = std::io::stdin().read_line(&mut line);
-        if !line.trim().eq_ignore_ascii_case("y") {
-            out("-> Nothing moved.".into());
-            return Ok(true);
-        }
+    if !confirm(&format!("Move the cache ~/{id} to the Trash? The app makes it again when needed."), yes, false)? {
+        out("-> Nothing moved.".into());
+        return Ok(true);
     }
     match p.call("clear", &[id], false) {
         Ok(r) => {
