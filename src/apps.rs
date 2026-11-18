@@ -1243,6 +1243,58 @@ pub fn homepage(id: &str) -> Option<String> {
     (page.starts_with("https://") && !page.chars().any(|c| c.is_whitespace() || c.is_control())).then_some(page)
 }
 
+/// What penjing installed (or keeps updated) for one manifest, for the Apps section and for uninstalling it.
+pub struct Own {
+    pub id: String,
+    pub name: String,
+    /// appimage, tar, deb-unpack, binary, updater, rpm, deb, flatpak-bundle
+    pub kind: String,
+    /// The install (a file or a folder), for the kinds that put one in the home folder.
+    pub path: Option<PathBuf>,
+    /// `~/.local/bin/<link>`.
+    pub link: Option<PathBuf>,
+    pub version_file: Option<PathBuf>,
+    /// The package (rpm, deb) or Flatpak ID the manifest keeps updated.
+    pub package: Option<String>,
+    /// The user's manifest file; None for one that ships with penjing.
+    pub manifest: Option<PathBuf>,
+    /// Old installs and leftovers of an update beside the install: `.bak-VERSION-TIME` folders, `.old`, `.part`.
+    pub backups: Vec<PathBuf>,
+}
+
+/// Every app penjing has a manifest for on this machine (the user's, and built-in ones whose app is here).
+pub fn own() -> Vec<Own> {
+    manifests()
+        .into_iter()
+        .map(|m| {
+            let path = m.install.path.as_deref().map(expand);
+            let backups = path
+                .as_deref()
+                .and_then(|p| Some((p.parent()?, p.file_name()?.to_str()?)))
+                .map(|(dir, base)| {
+                    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+                        .map(|rd| rd.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| backup_stamp(n, base).is_some() || *n == format!("{base}.old") || *n == format!("{base}.part")).map(|n| dir.join(n)).collect())
+                        .unwrap_or_default();
+                    v.sort();
+                    v
+                })
+                .unwrap_or_default();
+            let user_file = manifest_path(&m.id);
+            Own {
+                package: m.install.rpm.clone().or(m.install.deb.clone()).or(m.install.flatpak.clone()),
+                link: m.install.link.as_ref().map(|l| home().join(".local/bin").join(l)),
+                version_file: m.install.version_file.as_deref().map(expand),
+                manifest: (!m.builtin && user_file.is_file()).then_some(user_file),
+                kind: m.install.kind.clone(),
+                id: m.id,
+                name: m.name,
+                path,
+                backups,
+            }
+        })
+        .collect()
+}
+
 pub fn manifest_path(id: &str) -> PathBuf {
     apps_dir().join(format!("{id}.toml"))
 }
