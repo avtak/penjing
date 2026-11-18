@@ -260,6 +260,10 @@ impl Font {
     pub const MEDIUM: Font = Font(ffi::CUI_FONT_MEDIUM as c_int);
     pub const DISPLAY: Font = Font(ffi::CUI_FONT_DISPLAY as c_int);
     pub const MONO: Font = Font(ffi::CUI_FONT_MONO as c_int);
+    /// The embedded Inter Regular and Inter Medium themselves, not the roles that point at them. CUI loads its
+    /// five embedded fonts first, in role order (`cui__fonts_init`), and loaded fonts count from 16.
+    pub const INTER_REGULAR: Font = Font(16);
+    pub const INTER_MEDIUM: Font = Font(17);
 }
 
 /// The shortcut modifier: Ctrl here (Command on macOS).
@@ -1129,6 +1133,13 @@ impl Ui<'_> {
         (f >= 0).then_some(Font(f))
     }
 
+    /// Makes `role` (BODY, MEDIUM, ...) use `font`: one of the embedded fonts or one from `load_font`. Takes
+    /// effect at once for every text drawn from now on.
+    pub fn set_font_role(&self, role: Font, font: Font) {
+        // SAFETY: live context; CUI ignores a role or font it does not know.
+        unsafe { ffi::cui_font_set_role(self.ctx, role.0, font.0) };
+    }
+
     /// Glyphs missing from `font` come from `fallback`.
     pub fn add_font_fallback(&self, font: Font, fallback: Font) {
         // SAFETY: live context; both are fonts of this context.
@@ -1265,7 +1276,8 @@ pub struct AppDesc<'a> {
 /// One app at a time: CUI keeps the running app in a process global.
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-// The client-side frame (vendored patch 0002, cui_app.h): not in bindings.rs, which is generated from upstream.
+// The client-side frame and the scale factor (vendored patches 0002 and 0003, cui_app.h): not in bindings.rs,
+// which is generated from upstream.
 unsafe extern "C" {
     fn cui_app_request_client_frame(radius: f32, edge: f32);
     fn cui_app_has_client_frame(app: *mut ffi::cui_app) -> bool;
@@ -1274,6 +1286,14 @@ unsafe extern "C" {
     fn cui_app_minimize(app: *mut ffi::cui_app);
     fn cui_app_toggle_maximize(app: *mut ffi::cui_app);
     fn cui_app_is_maximized(app: *mut ffi::cui_app) -> bool;
+    fn cui_app_set_scale_factor(factor: f32);
+}
+
+/// The person's own text size (vendored patch 0003): the window's scale is the system's times `factor`, so 1.15
+/// makes everything 15% larger on top of a HiDPI scale. Call before `run`; it is read when the window opens.
+pub fn set_scale_factor(factor: f32) {
+    // SAFETY: sets one number CUI reads when it creates the window.
+    unsafe { cui_app_set_scale_factor(factor) }
 }
 
 /// The window draws its own frame: no title bar from the window manager, rounded corners of `radius` points,

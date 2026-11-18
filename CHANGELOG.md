@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Bold text and Text size** in Preferences > General > Appearance, for people who find the text too thin or too
+  small. Bold text (a switch, off by default) gives ordinary text a heavier weight at once; with a SemiBold or
+  Bold Inter installed (the `rsms-inter-fonts` package), labels use it. Text size is Normal, Larger (115%) or
+  Largest (130%), on top of the screen's own scale; it applies the next time the window opens, and **Restart
+  now** opens a new window right away. Both are kept in `window.ini` (`bold=1`, `text_size=larger`). On a small
+  screen the first window is cut to the screen. The window gets a third small patch to CUI
+  (`ui-cui-rs/third_party/patches/0003-x11-scale-factor.patch`).
 - **A welcome on the first start**, in three short steps: what Penjing does and promises; your choices (the style,
   the update reminder, and the optional root helper with the command that installs it and a Copy button); and
   the no-warranty sentence with where help is. It is shown once. Preferences > About has **Show the welcome

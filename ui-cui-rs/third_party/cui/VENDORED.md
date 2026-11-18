@@ -17,6 +17,11 @@ are listed in `THIRD_PARTY.md`, their license texts are in `assets/fonts/` and `
   `cui_app_begin_move`, `cui_app_show_window_menu`, `cui_app_minimize`, `cui_app_toggle_maximize` and
   `cui_app_is_maximized` from its own title area. X11 only; the other backends need stubs before upstream takes
   it. Not in `src/cui/bindings.rs` (generated from upstream): `src/cui/mod.rs` declares them.
+- Changed with `../patches/0003-x11-scale-factor.patch` (18.11.2026, on top of 0002): `include/cui/cui_app.h` and the
+  same X11 file. `cui_app_set_scale_factor(factor)` before the app starts: the window's scale is the system's
+  (`CUI_SCALE`, else `Xft.dpi`, to quarters) times `factor`, so a person's text size is added to a HiDPI scale
+  instead of replacing it. With a factor above 1 the first window size is cut to the screen. X11 only, like 0002.
+  Not in `src/cui/bindings.rs`: `src/cui/mod.rs` declares it.
 - Every other file is byte for byte the one at that commit. `build.rs`
   compiles them with the `cc` crate.
 

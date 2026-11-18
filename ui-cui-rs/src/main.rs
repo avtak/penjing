@@ -275,6 +275,12 @@ pub struct View {
     pub style: usize,
     /// The accent colour (CUI's eight), kept in window.ini next to the style.
     pub accent: cui::Accent,
+    /// Bold text: ordinary text in a heavier weight, applied at once (`bold=1` in window.ini).
+    pub bold: bool,
+    /// The text size chosen (an index of `look::TEXT_SIZES`) and the one this window opened with. A size
+    /// applies when the window opens, so while they differ Preferences offers to restart.
+    pub text_size: usize,
+    pub text_size_now: usize,
     /// The desktop asks for fewer animations: the welcome shows a still picture.
     pub reduced_motion: bool,
     pub log_open: bool,
@@ -326,13 +332,25 @@ pub fn argv(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| s.to_string()).collect()
 }
 
+/// Bold text: whether it is applied to CUI's font roles now, and the heavier Inter from the system's fonts.
+#[derive(Default)]
+struct Weight {
+    applied: bool,
+    /// The system's Persian font, loaded: every font that is used for text needs it as a fallback.
+    persian: Option<Font>,
+    /// The system's SemiBold or Bold Inter, not loaded until Bold text is first turned on.
+    heavy_path: Option<std::path::PathBuf>,
+    heavy: Option<Font>,
+}
+
 pub struct App {
     d: Data,
     v: View,
     first: bool,
     theme_from_env: bool,
     dark_hint: Option<JoinHandle<bool>>,
-    font_hint: Option<JoinHandle<Option<std::path::PathBuf>>>,
+    font_hint: Option<JoinHandle<look::SystemFonts>>,
+    weight: Weight,
     /// Whether the desktop asks for fewer animations (asked while the window opens).
     motion_hint: Option<JoinHandle<bool>>,
     /// Later starts of penjing-cui, when this is the first window.
@@ -870,11 +888,58 @@ pub fn accent_row(ui: &Ui, v: &mut View, sub: Option<&str>) {
     });
 }
 
+/// Bold text: a switch. Applied at once and kept in window.ini.
+fn bold_row(ui: &Ui, v: &mut View, sub: Option<&str>) {
+    ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+        pages::row_text(ui, "Bold text", sub);
+        if ui.switch("##bold", &mut v.bold, false) {
+            if let Err(e) = look::save_bold(v.bold) {
+                v.toast(format!("Could not keep the choice: {e}"));
+            }
+            ui.request_wakeup(0.0); // the next frame draws with the new weight
+        }
+    });
+}
+
+/// The text size: Normal, Larger, Largest. CUI fixes its scale when the window opens, so the choice is kept in
+/// window.ini and a note with Restart now shows while it differs from what this window has.
+fn text_size_row(ui: &Ui, d: &Data, v: &mut View, sub: Option<&str>) {
+    ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+        pages::row_text(ui, "Text size", sub);
+        let names: Vec<&str> = look::TEXT_SIZES.iter().map(|t| t.1).collect();
+        let mut i = v.text_size;
+        if ui.segmented("##text-size", &names, None, &mut i, false) {
+            v.text_size = i;
+            if let Err(e) = look::save_text_size(i) {
+                v.toast(format!("Could not keep the text size: {e}"));
+            }
+        }
+    });
+    if v.text_size != v.text_size_now {
+        ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+            pages::secondary(ui, "Applies the next time the window opens.");
+            ui.spacer();
+            let busy = d.job_busy();
+            if ui.button("Restart now", B::new().sm().variant(Variant::Primary).disabled(busy)) {
+                match desktop::restart() {
+                    Ok(()) => cui::frame::close(),
+                    Err(e) => v.toast(format!("Could not start a new window: {e}")),
+                }
+            }
+            if busy {
+                ui.tooltip("A job is running. It can finish first.");
+            }
+        });
+    }
+}
+
 fn prefs_general(ui: &Ui, d: &Data, v: &mut View) {
     ui.column(L::new().w(FILL).gap(10.0), |ui| {
         ui.text("Appearance", T::new().font(Font::MEDIUM).size(15.0));
         style_row(ui, v, Some("Light, dark, or as the system says."));
         accent_row(ui, v, Some("Buttons, switches and the background."));
+        bold_row(ui, v, Some("Heavier letters, easier to read."));
+        text_size_row(ui, d, v, Some("Makes everything in the window larger."));
     });
     ui.gap(8.0);
     ui.separator();
@@ -1379,13 +1444,44 @@ fn first_frame(ui: &Ui, app: &mut App) {
     app.v.reduced_motion = reduced;
     ui.set_reduced_motion(reduced);
     // Persian: a system font with Arabic-script letters behind CUI's Latin fonts (shaped with CUI_TEXT_SHAPING).
-    if let Some(path) = app.font_hint.take().and_then(|h| h.join().ok()).flatten()
+    let fonts = app.font_hint.take().and_then(|h| h.join().ok()).unwrap_or_default();
+    if let Some(path) = fonts.persian
         && let Some(fa) = ui.load_font(&path.to_string_lossy())
     {
         for role in [Font::BODY, Font::MEDIUM, Font::DISPLAY] {
             ui.add_font_fallback(role, fa);
         }
+        app.weight.persian = Some(fa);
     }
+    app.weight.heavy_path = fonts.heavy_inter;
+}
+
+/// Bold text on or off, when it changed (also at the start). On: body text uses Inter Medium, and the labels a
+/// heavier Inter (SemiBold or Bold) if the system has one, otherwise they stay Inter Medium. Off: CUI's own
+/// roles again. Persian letters follow whichever font is in use.
+fn apply_weight(ui: &Ui, app: &mut App) {
+    let on = app.v.bold;
+    let w = &mut app.weight;
+    if w.applied == on {
+        return;
+    }
+    w.applied = on;
+    if !on {
+        ui.set_font_role(Font::BODY, Font::INTER_REGULAR);
+        ui.set_font_role(Font::MEDIUM, Font::INTER_MEDIUM);
+        return;
+    }
+    if w.heavy.is_none()
+        && let Some(path) = w.heavy_path.take()
+        && let Some(h) = ui.load_font(&path.to_string_lossy())
+    {
+        if let Some(fa) = w.persian {
+            ui.add_font_fallback(h, fa);
+        }
+        w.heavy = Some(h);
+    }
+    ui.set_font_role(Font::BODY, Font::INTER_MEDIUM);
+    ui.set_font_role(Font::MEDIUM, w.heavy.unwrap_or(Font::INTER_MEDIUM));
 }
 
 /// PENJING_CUI_FRAMES=1: every 30 frames, the time between frames and the time spent building one, on stderr.
@@ -1428,6 +1524,7 @@ fn frame_inner(ui: &Ui, app: &mut App) {
     }
     let (edge, tint) = look::apply(ui, app.v.accent);
     app.v.edge = edge;
+    apply_weight(ui, app);
     poll(ui, app);
     poll_system(ui, &mut app.d);
     // A later start: Files' Open With, or a link. Showing the window is already done by the inbox.
@@ -1513,11 +1610,16 @@ fn frame_inner(ui: &Ui, app: &mut App) {
 }
 
 fn main() {
+    // A window that a restart started waits for the old one to end, so that it does not hand its start to it.
+    desktop::wait_for_previous();
     // Ask the desktop for light or dark and look for a Persian font while the window opens.
     let style = look::load_style();
+    // The text size is the window's scale factor, on top of the system's own scale: read before the window opens.
+    let text_size = look::load_text_size();
+    cui::set_scale_factor(look::TEXT_SIZES[text_size].2);
     let theme_from_env = matches!(std::env::var("CUI_THEME").as_deref(), Ok("light" | "dark"));
     let dark_hint = (style == look::SYSTEM && !theme_from_env).then(|| std::thread::spawn(look::system_prefers_dark));
-    let font_hint = Some(std::thread::spawn(look::find_persian_font));
+    let font_hint = Some(std::thread::spawn(look::find_system_fonts));
     let motion_hint = Some(std::thread::spawn(look::reduced_motion));
 
     let eng = Engine::from_env();
@@ -1597,6 +1699,9 @@ fn main() {
         prefs_tab: 0,
         style,
         accent: look::load_accent(),
+        bold: look::load_bold(),
+        text_size,
+        text_size_now: text_size,
         reduced_motion: false,
         log_open: std::env::var_os("PENJING_CUI_LOG").is_some(),
         log: LogBuffer::new(4096, 512 * 1024),
@@ -1647,7 +1752,7 @@ fn main() {
     if std::env::var_os("PENJING_CUI_SYSTEM_FRAME").is_none() {
         cui::request_client_frame(FRAME_RADIUS, 6.0);
     }
-    let app = App { d, v, first: true, theme_from_env, dark_hint, font_hint, motion_hint, inbox, stats: Stats { on: std::env::var_os("PENJING_CUI_FRAMES").is_some(), ..Stats::default() } };
+    let app = App { d, v, first: true, theme_from_env, dark_hint, font_hint, weight: Weight::default(), motion_hint, inbox, stats: Stats { on: std::env::var_os("PENJING_CUI_FRAMES").is_some(), ..Stats::default() } };
     let accent_at_start = app.v.accent;
     let desc = cui::AppDesc {
         title: "Penjing",

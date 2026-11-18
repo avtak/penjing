@@ -293,5 +293,5 @@ Penjing is free software under the GPL-3.0-or-later ([LICENSE](LICENSE)). Copyri
 contributors. You may use it, change it and share it; whatever you share, changed or not, stays under the same
 licence, with its source. The name and the logo are not part of the licence: [TRADEMARKS.md](TRADEMARKS.md).
 
-The window is drawn with [CUI](https://github.com/yappologistic/CUI) (MIT), vendored with two small patches in
+The window is drawn with [CUI](https://github.com/yappologistic/CUI) (MIT), vendored with three small patches in
 `ui-cui-rs/third_party/`.

@@ -1,0 +1,59 @@
+--- a/include/cui/cui_app.h
++++ b/include/cui/cui_app.h
+@@ -123,6 +123,11 @@ CUI_API void cui_app_minimize(cui_app *app);
+ CUI_API void cui_app_toggle_maximize(cui_app *app);
+ CUI_API bool cui_app_is_maximized(cui_app *app);
+ 
++/* The user's own size setting (X11 backend). Call before the app is created. The window's scale is the system's
++ * (CUI_SCALE, else Xft.dpi) times `factor`, so 1.15 makes everything 15% larger on top of a HiDPI scale of 2.
++ * Values outside 0.5 to 4 count as 1. With a factor above 1 the first window size is cut to the screen. */
++CUI_API void cui_app_set_scale_factor(float factor);
++
+ /* Opens a URL or file with the system's default handler. */
+ CUI_API bool cui_app_open_url(const char *url);
+ 
+--- a/src/platform/cui_app_x11.c
++++ b/src/platform/cui_app_x11.c
+@@ -126,7 +126,14 @@ int cui__plat_system_dark(void) {
+     return -1;
+ }
+ 
+-static float cui__x11_dpi_scale(Display *dpy) {
++/* cui_app_set_scale_factor: the user's own size setting, on top of the system's scale. */
++static float cui__x11_scale_factor = 1.0f;
++
++void cui_app_set_scale_factor(float factor) {
++    cui__x11_scale_factor = (factor >= 0.5f && factor <= 4.0f) ? factor : 1.0f;
++}
++
++static float cui__x11_system_scale(Display *dpy) {
+     const char *env = getenv("CUI_SCALE");
+     if (env) { float s = (float)atof(env); if (s > 0.25f && s < 8) return s; }
+     char *rms = XResourceManagerString(dpy);
+@@ -148,6 +155,11 @@ static float cui__x11_dpi_scale(Display *dpy) {
+     return roundf(scale * 4) / 4;
+ }
+ 
++/* The system's scale (CUI_SCALE, else Xft.dpi, to quarters) times the app's factor. */
++static float cui__x11_dpi_scale(Display *dpy) {
++    return cui__x11_system_scale(dpy) * cui__x11_scale_factor;
++}
++
+ static const char *cui__x11_get_clip(void *user);
+ static void cui__x11_set_clip(void *user, const char *utf8);
+ static void cui__x11_set_cursor(void *user, cui_cursor c);
+@@ -449,6 +461,14 @@ bool cui__plat_init(cui_app *app) {
+                      PointerMotionMask | EnterWindowMask | LeaveWindowMask | StructureNotifyMask | FocusChangeMask;
+     x->width = (int)(app->desc.width * x->scale);
+     x->height = (int)(app->desc.height * x->scale);
++    /* With a scale factor above 1 the first size can be larger than the screen: keep it on the screen, and never
++     * below the smallest size. */
++    if (cui__x11_scale_factor > 1.0f) {
++        int sw = DisplayWidth(x->dpy, x->screen), sh = DisplayHeight(x->dpy, x->screen);
++        int mw = (int)(app->desc.min_width * x->scale), mh = (int)(app->desc.min_height * x->scale);
++        if (x->width > sw) x->width = sw > mw ? sw : mw;
++        if (x->height > sh) x->height = sh > mh ? sh : mh;
++    }
+     x->win = XCreateWindow(x->dpy, root, 0, 0, (unsigned)x->width, (unsigned)x->height, 0, x->depth, InputOutput, x->visual,
+                            CWColormap | CWBorderPixel | CWBackPixel | CWEventMask, &swa);
+     if (!x->win) { XCloseDisplay(x->dpy); free(x); app->plat = NULL; return false; }

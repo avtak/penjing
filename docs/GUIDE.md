@@ -240,6 +240,19 @@ The gear in the sidebar, or Ctrl+,. Four tabs.
 - **Style.** Light, dark, or as the system says. It applies at once and is kept for the next start.
 - **Colour.** The accent of buttons, switches and the background: neutral, violet, blue, green (the default),
   amber, orange, coral or rose. Point at a swatch for its name. It applies at once and is kept for the next start.
+- **Bold text.** A switch, off by default. Ordinary text gets a heavier weight, which is easier to read for many
+  people. It applies at once and is kept for the next start. If the laptop has a SemiBold or Bold Inter font
+  (for example from the `rsms-inter-fonts` package), the labels and headings use it, so they stay a step heavier
+  than the text under them.
+- **Text size.** **Normal**, **Larger** (115%) or **Largest** (130%). Everything in the window grows with it,
+  on top of the screen's own scale. A new size applies the next time the window opens: Preferences says so under
+  the control, and **Restart now** closes the window and opens a new one at once. It is not offered while an
+  update or a cleanup is running.
+
+  ![Bold text on, Larger chosen: the note and Restart now](../ui-cui-rs/screenshots/preferences-text-light.png)
+
+  ![The Updates page at Largest, on a 1366x768 screen](../ui-cui-rs/screenshots/updates-largest-light.png)
+
 - **Reminders.** **Tell me when updates are waiting** is off until you turn it on. See below.
 - **Security.** **Ask for the password** is a switch for the battery limit and the root cleanups. On, every one
   asks. Off, they run without the dialog. It needs the root helper (see below); without it the page says so and
