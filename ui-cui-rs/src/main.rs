@@ -9,6 +9,7 @@
 //! PENJING_CUI_FRAMES=1 prints the time between frames and to build one (every 30 frames) on stderr.
 
 mod add;
+mod ask;
 mod cui;
 mod desktop;
 mod engine;
@@ -121,14 +122,17 @@ pub struct Action {
 pub enum Confirm {
     Stop { id: String, name: String },
     Clear { id: String, app: String },
-    EmptyTrash { ids: Vec<String> },
+    Clean { ids: Vec<String> },
+    UpdateAll,
+    UpdateOne { plugin: String, id: String, name: String },
+    AddRepo { id: String, name: String },
+    SetupSource { id: String, name: String, note: String },
+    ChargeLimit { value: String },
 }
 
 pub struct Question {
     pub what: Confirm,
-    pub title: String,
-    pub body: String,
-    pub action: String,
+    pub words: ask::Words,
 }
 
 /// What the engine said and what is running. Drawing only reads it.
@@ -251,8 +255,9 @@ pub struct View {
 }
 
 impl View {
-    pub fn ask(&mut self, what: Confirm, title: String, body: String, action: &str) {
-        self.question = Some(Question { what, title, body, action: action.into() });
+    /// Asks before a change, in the one shape (ask.rs). Nothing runs until the user presses the button.
+    pub fn ask(&mut self, what: Confirm, words: ask::Words) {
+        self.question = Some(Question { what, words });
         self.confirm_open = true;
     }
 
@@ -907,7 +912,7 @@ fn source_row(ui: &Ui, d: &Data, v: &mut View, k: usize, p: &model::PluginRow) {
                 let running = d.job_label() == Some(label.as_str());
                 if ui.button("Set up", B::new().sm().variant(Variant::Primary).loading(running).disabled(d.job_busy())) && safe_arg(&p.id) {
                     let note = p.setup_note.clone().unwrap_or_else(|| format!("{name} is set up: penjing checks it from now on."));
-                    v.job_with_note(label, argv(&["setup-source", &p.id, "-y"]), note);
+                    v.ask(Confirm::SetupSource { id: p.id.clone(), name: name.to_string(), note }, ask::setup_source(p));
                 }
                 return;
             }
@@ -1070,18 +1075,37 @@ fn preferences(ui: &Ui, d: &Data, v: &mut View) {
     v.prefs_open = open;
 }
 
+/// One line of a confirmation: a mark, then the sentence.
+fn ask_line(ui: &Ui, mark: Icon, tone: Color, text: &str) {
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Start), |ui| {
+        ui.column(L::new().pad_top(2.0), |ui| ui.icon(mark, 15.0, tone));
+        ui.column(L::new().w(FILL), |ui| ui.text(text, T::new().size(14.0)));
+    });
+}
+
 fn confirmation(ui: &Ui, v: &mut View) {
     let Some(q) = v.question.take() else { return };
     let mut open = v.confirm_open;
     let (mut go, mut close) = (false, false);
     let was_open = v.confirm_open;
-    ui.dialog(&q.title, &mut open, Some(&q.body), 440.0, |ui| {
+    let w = &q.words;
+    ui.dialog(&w.title, &mut open, None, 440.0, |ui| {
+        ui.column(L::new().w(FILL).gap(10.0).pad_bottom(4.0), |ui| {
+            ask_line(ui, icon::INFO, color::TEXT_SECONDARY, &w.happens);
+            ask_line(ui, icon::LOCK, color::TEXT_SECONDARY, &w.asks);
+            if w.final_ {
+                ask_line(ui, icon::TRIANGLE_ALERT, if w.danger { color::DANGER } else { color::WARNING }, &w.undo);
+            } else {
+                ask_line(ui, icon::CIRCLE_CHECK, color::ACCENT, &w.undo);
+            }
+        });
         ui.dialog_footer(|ui| {
             if ui.button("Cancel", B::new()) {
                 close = true;
             }
             // Only while it is really open: a click while it fades out does nothing.
-            if ui.button(&q.action, B::new().variant(Variant::Danger)) && was_open {
+            let b = B::new().variant(if w.danger { Variant::Danger } else { Variant::Primary });
+            if ui.button(&w.action, b) && was_open {
                 go = true;
                 close = true;
             }
@@ -1092,11 +1116,20 @@ fn confirmation(ui: &Ui, v: &mut View) {
         match &q.what {
             Confirm::Stop { id, name } => v.act(Act::Stop, id, name, argv(&["stop", id, "-y"])),
             Confirm::Clear { id, app } => v.act(Act::Clear, id, app, argv(&["appdata", "clear", id, "-y"])),
-            Confirm::EmptyTrash { ids } => {
+            Confirm::Clean { ids } => {
                 let mut args = argv(&["clean", "-y"]);
                 args.extend(ids.iter().cloned());
                 v.job("Cleanup", args, None);
             }
+            Confirm::UpdateAll => v.job("Update all", argv(&["update", "-y", "--no-summary"]), None),
+            Confirm::UpdateOne { plugin, id, name } => v.job(name.clone(), argv(&["update", "-p", plugin, "-y", "--no-summary", id]), None),
+            Confirm::AddRepo { id, name } => {
+                v.add.open = false;
+                let note = format!("{name}'s official repository is added. It now updates with System packages.");
+                v.job_with_note(format!("Add {name}"), argv(&["repo", "add", id, "-y"]), note);
+            }
+            Confirm::SetupSource { id, name, note } => v.job_with_note(format!("Set up {name}"), argv(&["setup-source", id, "-y"]), note.clone()),
+            Confirm::ChargeLimit { value } => v.set_value("charge-limit", value),
         }
     }
     v.question = Some(q); // kept while the dialog fades out
@@ -1311,8 +1344,8 @@ fn frame_inner(ui: &Ui, app: &mut App) {
         }
     });
     preferences(ui, d, v);
-    confirmation(ui, v);
     add::dialog(ui, d, v);
+    confirmation(ui, v); // last, so it is on top of Preferences and Add an app
     if own_frame {
         title_area_input(ui, &mut app.v, backdrop);
     }

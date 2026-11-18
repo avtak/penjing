@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **One question before every change.** Update all, updating one app, Clean selected, adding a vendor's
+  repository, setting up a source and the battery charge limit now ask first, in the same shape as Stop, Clear
+  and the Trash: a title with the count, then what happens, what it may ask (the password dialog) and whether it
+  can be undone.
+
 ## 0.1.0 (preview)
 
 The first public version. Linux only. Free software under the GPL-3.0-or-later; the name and logo: TRADEMARKS.md.

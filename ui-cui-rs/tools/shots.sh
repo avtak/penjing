@@ -58,6 +58,27 @@ shot() {
     echo "$out/$name.png"
 }
 
+# clicked NAME SIZE 'XDOTOOL STEPS' [VAR=VALUE ...]: start the window, make it SIZE (760x560 is the smallest it
+# opens at; empty keeps 1120x760), run the steps as a person would, and save the top left corner of that size.
+clicked() {
+    local name=$1 size=$2 steps=$3
+    shift 3
+    rm -f "$sandbox/state.json"
+    env PENJING_FAKE_STATE="$sandbox/state.json" "$@" "$bin" >/dev/null 2>&1 &
+    pid=$!
+    sleep 2.5
+    if [ -n "$size" ]; then
+        xdotool search --name Penjing windowsize "${size%x*}" "${size#*x}"
+        sleep 0.8
+    fi
+    eval "$steps"
+    sleep 1
+    import -display "$disp" -window root ${size:+-crop "$size+0+0" +repage} "$out/$name.png"
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    echo "$out/$name.png"
+}
+
 for theme in light dark; do
     for page in updates cleanup memory startup battery health backup; do
         shot "$page-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_PAGE=$page
@@ -75,13 +96,15 @@ shot "add-repo-dark" 3 CUI_THEME=dark PENJING_CUI_ADD=https://anydesk.com/en/dow
 shot "add-repo-file-light" 3 CUI_THEME=light PENJING_CUI_ADD=/home/user/Downloads/anydesk_8.1.0-1_x86_64.rpm
 shot "add-repo-file-dark" 3 CUI_THEME=dark PENJING_CUI_ADD=/home/user/Downloads/anydesk_8.1.0-1_x86_64.rpm
 
-# Clicks, as a person would (coordinates for the 1120x760 window at scale 1): Update all with the live log,
-# then the confirmations for Stop and for emptying the Trash.
+# Clicks, as a person would (coordinates for the 1120x760 window at scale 1): Update all (the question, then
+# the live log), then the confirmations for Stop and for emptying the Trash.
 rm -f "$sandbox/state.json"
 env PENJING_FAKE_STATE="$sandbox/state.json" CUI_THEME=light "$bin" >/dev/null 2>&1 &
 pid=$!
 sleep 2.5
-xdotool mousemove 997 83 click 1                    # Update all
+xdotool mousemove 997 83 click 1                    # Update all asks first
+sleep 0.8
+xdotool mousemove 710 477 click 1                   # ... and goes on
 sleep 1.3
 import -display "$disp" -window root "$out/update-running-light.png"; echo "$out/update-running-light.png"
 sleep 3
@@ -101,3 +124,11 @@ sleep 1
 import -display "$disp" -window root "$out/confirm-trash-light.png"; echo "$out/confirm-trash-light.png"
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
+
+# The question before a change, at the smallest size (760x560): Update all, one item, a cleanup with the Trash
+# ticked (for good), a source's Set up over Preferences, and the charge limit.
+clicked confirm-update-light 760x560 'xdotool mousemove 640 94 click 1' CUI_THEME=light
+clicked confirm-update-one-light 760x560 'xdotool mousemove 654 232 click 1' CUI_THEME=light
+clicked confirm-clean-light 760x560 'xdotool mousemove 339 200 click 1; sleep 0.5; xdotool mousemove 635 103 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
+clicked confirm-setup-light 760x560 'xdotool mousemove 606 337 click 1' CUI_THEME=light PENJING_CUI_PREFS=sources
+clicked confirm-battery-light 760x560 'xdotool mousemove 538 466 click 1; sleep 0.3; xdotool key Left Left Left Left Left; sleep 0.5; xdotool mousemove 655 456 click 1' CUI_THEME=light PENJING_CUI_PAGE=battery

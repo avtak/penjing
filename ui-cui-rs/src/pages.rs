@@ -5,7 +5,7 @@ use crate::cui::{Align, B, Color, ControlSize, Dir, Elevation, FILL, Font, Icon,
     Variant, color, icon, pct, px};
 use crate::model::{CheckRow, FileEntry, Folder};
 use crate::util::{base_name, date, dir_name, home_dir, human, safe_arg, tilde};
-use crate::{Act, Cmd, Confirm, Data, ReadKind, View, add, argv, memory_from_plugin, power_label};
+use crate::{Act, Cmd, Confirm, Data, ReadKind, View, add, argv, ask, memory_from_plugin, power_label};
 
 // ---- building blocks ----------------------------------------------------------------------------------------
 
@@ -124,8 +124,10 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
         let all = d.job_label() == Some("Update all");
         let label = if n > 0 { format!("Update all ({n})###all") } else { "Update all###all".into() };
         let b = B::new().variant(Variant::Primary).icon(icon::DOWNLOAD).disabled(n == 0 || (d.job_busy() && !all)).loading(all);
-        if ui.button(&label, b) {
-            v.job("Update all", argv(&["update", "-y", "--no-summary"]), None);
+        if ui.button(&label, b)
+            && let Some(c) = &d.check.data
+        {
+            v.ask(Confirm::UpdateAll, ask::update_all(c));
         }
     });
 
@@ -188,7 +190,8 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
                             }
                             if ui.button("Update", B::new().sm().disabled(d.job_busy())) {
                                 if safe_arg(&p.plugin) && safe_arg(&u.id) {
-                                    v.job(name.clone(), argv(&["update", "-p", &p.plugin, "-y", "--no-summary", &u.id]), None);
+                                    let what = Confirm::UpdateOne { plugin: p.plugin.clone(), id: u.id.clone(), name: name.clone() };
+                                    v.ask(what, ask::update_one(&p.plugin, name));
                                 } else {
                                     v.toast(format!("{name}: the engine named it oddly; update it from a terminal."));
                                 }
@@ -315,7 +318,6 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     let total: f64 = d.clean.data.as_ref().map_or(0.0, crate::model::Clean::bytes);
     let picked: Vec<&crate::model::CleanItem> = items.iter().zip(&v.clean_tick).filter(|(i, t)| **t && !i.info).map(|(i, _)| i).collect();
     let picked_bytes: f64 = picked.iter().filter_map(|i| i.bytes).sum();
-    let permanent = picked.iter().any(|i| i.permanent);
     let sub = if d.clean.data.is_none() {
         "Looking for what can go ...".to_string()
     } else if items.iter().all(|i| i.info) {
@@ -335,18 +337,9 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
         if ui.button("Clean selected", b) {
             if ids.iter().any(|i| !safe_arg(i)) {
                 v.toast("An item has an odd id; clean it from a terminal.");
-            } else if permanent {
-                // Name what goes for good: the Trash, a worktree folder (deleted, not moved to the Trash).
-                let gone: Vec<&str> = picked.iter().filter(|i| i.permanent).map(|i| if i.name.is_empty() { i.id.as_str() } else { i.name.as_str() }).collect();
-                let only_trash = picked.iter().filter(|i| i.permanent).all(|i| i.id == "trash");
-                let (title, action) = if only_trash { ("Empty the Trash for good?", "Empty and clean") } else { ("Remove for good?", "Remove and clean") };
-                let shown = gone.iter().take(4).copied().collect::<Vec<_>>().join(", ");
-                let more = if gone.len() > 4 { format!(" and {} more", gone.len() - 4) } else { String::new() };
-                v.ask(Confirm::EmptyTrash { ids }, title.into(), format!("These cannot be restored afterwards: {shown}{more}."), action);
             } else {
-                let mut args = argv(&["clean", "-y"]);
-                args.extend(ids);
-                v.job("Cleanup", args, None);
+                // Always asked first; what goes for good (the Trash, a worktree folder) is named in the question.
+                v.ask(Confirm::Clean { ids }, ask::clean(&picked));
             }
         }
     });
@@ -526,10 +519,7 @@ fn folder_row(ui: &Ui, d: &Data, v: &mut View, app: &str, f: &Folder, alone: boo
         if f.clear && !cleared {
             let busy = d.act_running(Act::Clear, Some(&f.id));
             if ui.button("Clear", B::new().sm().loading(busy).disabled(d.appdata.busy())) && !busy && safe_arg(&f.id) {
-                v.ask(Confirm::Clear { id: f.id.clone(), app: app.to_string() }, format!("Clear the cache of {app}?"),
-                    format!("~/{} ({}) moves to the Trash. {app} makes it again when needed, so it may start slower once. The space is free once the Trash is emptied; until then it can be restored.",
-                        f.id, human(f.bytes)),
-                    "Move to the Trash");
+                v.ask(Confirm::Clear { id: f.id.clone(), app: app.to_string() }, ask::clear(app, &f.id, f.bytes));
             }
         }
     });
@@ -685,8 +675,7 @@ pub fn memory(ui: &Ui, d: &Data, v: &mut View) {
                     if it.stop {
                         let busy = d.act_running(Act::Stop, Some(&it.id));
                         if ui.button("Stop", B::new().sm().loading(busy)) && !busy && safe_arg(&it.id) {
-                            v.ask(Confirm::Stop { id: it.id.clone(), name: name.clone() }, format!("Stop {name}?"),
-                                "It closes at once. Unsaved work in it may be lost.".into(), "Stop");
+                            v.ask(Confirm::Stop { id: it.id.clone(), name: name.clone() }, ask::stop(name));
                         }
                     }
                 });
@@ -800,7 +789,8 @@ pub fn battery(ui: &Ui, d: &Data, v: &mut View) {
                 let same = (v.charge - v.charge_now).abs() < 0.5;
                 let label = if busy { "Waiting for the password" } else { "Apply" };
                 if ui.button(label, B::new().variant(Variant::Primary).sm().disabled(!busy && same).loading(busy)) && !busy {
-                    v.set_value("charge-limit", &format!("{:.0}", v.charge));
+                    let value = format!("{:.0}", v.charge);
+                    v.ask(Confirm::ChargeLimit { value: value.clone() }, ask::charge_limit(&value, &l.unit, max));
                 }
             });
         });
