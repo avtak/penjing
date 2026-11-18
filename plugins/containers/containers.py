@@ -6,16 +6,20 @@ Docker's daemon is shared by every user of the computer, so none of its items is
 
 Items:
 - untagged images that once had a name: older versions a newer build or pull of the same name replaced (podman
-  keeps each image's name history), with the unnamed build steps only they use. One item per tool, ticked (podman).
+  keeps each image's name history), with the unnamed build steps only they use. One item per tool, ticked (podman),
+  when a registry can give them again (a name that is not localhost/, and a digest from a pull). Replaced images
+  built here cannot be had again: their own item, unticked, marked for good.
 - untagged images that never had a name: build steps, or the result of `commit`, `load` or `import` without a name,
   which may be the only copy of a container's state. One item per tool, unticked, marked for good.
   Both remove exactly the images listed, by ID, leaves first (`rmi`, never --force, never `image prune`, which would
   also take images that turned untagged after the list): the unnamed parents whose every child goes too are part of
   the list; an image a container uses (running or stopped, podman's build containers too) never is.
-- stopped containers (exited, created, dead), one item each. Ticked only when what was written inside is under 1 MB,
-  it has no volume (an anonymous volume, as databases have, is left with nothing pointing to it) and no systemd unit,
-  compose project, devcontainer or kind label says it is part of something; otherwise unticked, and marked for good
-  when more was written. Containers of a pod, toolbox and distrobox containers (someone's working environment), and
+- stopped containers (exited, created, dead), one item each. `rm` is for good: whatever was written inside goes with
+  it. So an item is ticked only when nothing was written inside (the size is known and 0), its image can be pulled
+  again (a registry name and a digest from a pull, not built here), it has no volume (an anonymous volume, as
+  databases have, is left with nothing pointing to it) and no systemd unit, compose project, devcontainer or kind
+  label says it is part of something. Any written byte, an unknown size, or an image that cannot be pulled again:
+  unticked and marked for good. Containers of a pod, toolbox and distrobox containers (someone's working environment), and
   anything running or paused are not listed. `rm` without --force (a container that runs by then is refused) and
   without --volumes. The item id changes when the container moves between ticked and unticked, so a container that
   wrote data after the list is refused rather than removed.
@@ -34,7 +38,6 @@ The detail says "up to" the full size, which more goes once the other images on 
 clean --dry-run   {"items": [...]}       clean [ID...]   {"cleaned": [...], "failed": [...]}"""
 import datetime, json, os, re, shutil, subprocess, sys
 
-SMALL = 1_000_000  # bytes written inside a stopped container that may go without the user choosing it
 STOPPED = {"exited", "created", "configured", "stopped", "dead"}
 ENV = dict(os.environ, LC_ALL="C")
 
@@ -237,6 +240,15 @@ def tags_of(img):
     return [x for x in img.get("RepoTags") or [] if not x.endswith("<none>:<none>") and x != "<none>"]
 
 
+def built_here(img):
+    """True when a registry cannot give the image again: no registry name (a name that is not localhost/ and one it
+    had, or has), or no digest from a pull. Rebuilding, or never having it, is then the only way back."""
+    if img is None:
+        return True
+    names = tags_of(img) + real_names(img)
+    return not names or any(x.startswith("localhost/") for x in names) or not img.get("RepoDigests")
+
+
 def survey(tool, sizes=True):
     """{item id: item, with the private keys "_kind" and what acting needs}. Raises when the tool does not answer.
     sizes=False (for clean) skips `system df -v` and the layer sizes, the slow part."""
@@ -284,7 +296,8 @@ def survey(tool, sizes=True):
     # by ID, leaves first, takes. Split by whether the leaf once had a name.
     untagged = {i for i, img in images.items() if not tags_of(img)} - used
     gone = {i for i in dangling if i in untagged}
-    group = {i: ("old" if real_names(images[i]) else "unnamed") for i in gone}
+    # "old": replaced, and a registry can give it again. "local": replaced, built here: gone for good. "unnamed".
+    group = {i: (("local" if built_here(images[i]) else "old") if real_names(images[i]) else "unnamed") for i in gone}
     grew = True
     while grew:
         grew = False
@@ -292,9 +305,10 @@ def survey(tool, sizes=True):
             kids = children.get(i, set())
             if kids and kids <= gone:
                 gone.add(i)
-                group[i] = "old" if all(group[k] == "old" for k in kids) else "unnamed"
+                kinds = {group[k] for k in kids}
+                group[i] = "old" if kinds == {"old"} else "local" if kinds <= {"old", "local"} else "unnamed"
                 grew = True
-    for kind in ("old", "unnamed"):
+    for kind in ("old", "local", "unnamed"):
         ids_ = sorted(i for i in gone if group[i] == kind)
         if not ids_:
             continue
@@ -315,6 +329,17 @@ def survey(tool, sizes=True):
                            f"No container uses them. {size}{how}"),
                 "root": False, "permanent": False, "default": not tool.shared,
                 "_kind": "untagged", "_group": "old"}
+        elif kind == "local":
+            shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+            items[f"{t}-replaced-local"] = {
+                "id": f"{t}-replaced-local", "name": f"Replaced {t} images built here ({n})",
+                "bytes": known,
+                "detail": (f"{n} image{'s' if n > 1 else ''} built on this computer, or never pulled from a registry, "
+                           f"that a newer build of the same name replaced: older versions of {shown}, and the unnamed "
+                           f"build steps only they use. No container uses them. No registry can give them again, and "
+                           f"rebuilding the old version may not be possible. {size}{how}"),
+                "root": False, "permanent": True, "default": False,
+                "_kind": "untagged", "_group": "local"}
         else:
             items[f"{t}-unnamed"] = {
                 "id": f"{t}-unnamed", "name": f"Unnamed {t} images ({n})", "bytes": known,
@@ -323,7 +348,7 @@ def survey(tool, sizes=True):
                            f"state. No container uses them. {size}{how}"),
                 "root": False, "permanent": True, "default": False,
                 "_kind": "untagged", "_group": "unnamed"}
-        items[f"{t}-{'untagged' if kind == 'old' else 'unnamed'}"]["_ids"] = ids_
+        items[{"old": f"{t}-untagged", "local": f"{t}-replaced-local", "unnamed": f"{t}-unnamed"}[kind]]["_ids"] = ids_
 
     # Stopped containers, one item each.
     for c in containers:
@@ -339,16 +364,19 @@ def survey(tool, sizes=True):
         rw = c.get("SizeRw")
         when = ago((c.get("State") or {}).get("FinishedAt"))
         what = "Created, never started" if state in ("created", "configured") else f"Stopped {when or 'some time ago'}"
-        small = isinstance(rw, int) and rw <= SMALL
+        # `rm` is for good: what was written inside goes with the container, and an image no registry can give
+        # again goes with nothing. Only a container with nothing written and a pullable image is ticked.
+        untouched = isinstance(rw, int) and rw == 0
+        pullable = not built_here(images.get(full(c.get("Image") or "")))
         volumes = [m for m in c.get("Mounts") or [] if (m.get("Type") or "").lower() == "volume"]
         unit = labels.get("PODMAN_SYSTEMD_UNIT")
         compose = labels.get("com.docker.compose.project") or labels.get("io.podman.compose.project")
         part = ("a devcontainer" if any(k.startswith("devcontainer.") for k in labels) else
                 "a kind cluster node" if any(k.startswith("io.x-k8s.kind") for k in labels) else None)
-        written = (f"Little was written inside it ({human(rw)})." if small else
+        written = ("Nothing was written inside it." if untouched else
                    f"{human(rw)} written inside it (installed packages, changed files) go with it, for good."
-                   if isinstance(rw, int) else "How much was written inside it is unknown; that goes with it.")
-        extra = ""
+                   if isinstance(rw, int) else "How much was written inside it is unknown; that goes with it, for good.")
+        extra = "" if pullable else " Its image cannot be pulled again (built here, or never pulled from a registry)."
         if volumes:
             shown = "; ".join(f"{(v.get('Name') or '?')[:20]} at {v.get('Destination') or '?'}" for v in volumes[:3])
             extra += (f" Its volume{'s' if len(volumes) > 1 else ''} ({shown}) stay{'' if len(volumes) > 1 else 's'}, "
@@ -359,15 +387,15 @@ def survey(tool, sizes=True):
             extra += f" Part of the compose project {compose}: `compose up` makes it again, without what was written."
         if part:
             extra += f" It is {part}: remove it with that tool instead."
-        tick = small and not volumes and not unit and not compose and not part and not tool.shared
+        tick = untouched and pullable and not volumes and not unit and not compose and not part and not tool.shared
         iid = f"{t}-container-{cid[:12]}" + ("" if tick else "-chosen")
         items[iid] = {
             "id": iid,
             "name": f"{'Unstarted' if state in ('created', 'configured') else 'Stopped'} {t} container {name}",
             "bytes": rw if isinstance(rw, int) else None,
             "detail": (f"{what}, from {image}. {written}{extra} Its image stays. "
-                       f"`{t} rm` removes it, and refuses if it runs by then."),
-            "root": False, "permanent": not small, "default": tick,
+                       f"`{t} rm` removes it for good, and refuses if it runs by then."),
+            "root": False, "permanent": not (untouched and pullable), "default": tick,
             "_kind": "container", "_cid": cid}
 
     # Tagged images no container refers to, one item each, never ticked.
@@ -375,7 +403,7 @@ def survey(tool, sizes=True):
         tags = tags_of(img)
         if not tags or iid in used or children.get(iid):
             continue
-        built = any(x.startswith("localhost/") for x in tags) or not img.get("RepoDigests")
+        built = built_here(img)
         regs = sorted({registry(x, t) for x in tags if not x.startswith("localhost/")})
         size, mine = img.get("Size"), (frees([iid]) if sizes else None)
         when = ago(img.get("Created"))

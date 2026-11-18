@@ -208,3 +208,77 @@ fn worktrees_keep_an_ignored_folder_no_tool_vouches_for() {
     assert!(home.join("dev/wt-log/run.log").is_file());
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// A fake `podman` (canned JSON, no real container tool is touched): two pulled images, one built here, two replaced
+/// versions of them, and stopped containers with and without something written inside.
+const FAKE_PODMAN: &str = r#"#!/usr/bin/env python3
+import json, sys
+H = lambda c: c * 64
+def img(i, tags=(), digests=(), names=(), parent=""):
+    return {"Id": i, "Parent": parent, "RepoTags": list(tags), "RepoDigests": list(digests), "NamesHistory": list(names),
+            "Size": 5000000, "Created": "2026-01-01T00:00:00Z", "GraphDriver": {"Data": {}}}
+IMAGES = {
+  H("a"): img(H("a"), ["docker.io/library/alpine:latest"], ["docker.io/library/alpine@sha256:" + H("1")]),
+  H("b"): img(H("b"), ["localhost/mine:latest"]),
+  H("c"): img(H("c"), [], ["docker.io/library/alpine@sha256:" + H("2")], ["docker.io/library/alpine:3.1"]),
+  H("d"): img(H("d"), [], [], ["localhost/mine:old"]),
+}
+def ctr(n, image, rw):
+    return {"Id": H(n), "Name": "c-" + n, "Image": image, "ImageName": "x", "SizeRw": rw, "Pod": "", "IsInfra": False,
+            "State": {"Status": "exited", "FinishedAt": "2026-01-01T00:00:00Z"}, "Config": {"Labels": {}, "Image": "x"}, "Mounts": []}
+CONTAINERS = {H("1"): ctr("1", H("a"), 0), H("2"): ctr("2", H("a"), 4096), H("3"): ctr("3", H("b"), 0),
+              H("4"): ctr("4", H("a"), None)}
+a = sys.argv[1:]
+if a[:1] == ["info"]:
+    print("false" if "ServiceIsRemote" in a[-1] else "|")
+elif a[:1] == ["--version"]:
+    print("podman version 5.0.0")
+elif a[:2] == ["ps", "-a"] and "--external" in a:
+    print("[]")
+elif a[:2] == ["ps", "-a"]:
+    print("\n".join(CONTAINERS))
+elif a[:3] == ["container", "inspect", "--size"]:
+    print(json.dumps([CONTAINERS[i] for i in a[3:] if i in CONTAINERS]))
+elif a[:2] == ["images", "-a"] and "dangling=true" in a:
+    print(H("c")); print(H("d"))
+elif a[:2] == ["images", "-a"]:
+    print("\n".join(IMAGES))
+elif a[:2] == ["image", "inspect"]:
+    print(json.dumps([IMAGES[i] for i in a[2:] if i in IMAGES]))
+else:
+    sys.exit(1)  # system df -v, rm, rmi: not answered
+"#;
+
+#[test]
+fn containers_untick_and_mark_for_good_what_podman_rm_and_rmi_cannot_give_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = temp_home("containers");
+    let bin = home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("podman"), FAKE_PODMAN).unwrap();
+    std::fs::set_permissions(bin.join("podman"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let exe = plugin("containers", "containers.py");
+    let o = Command::new("python3")
+        .args([exe.to_str().unwrap(), "clean", "--dry-run"])
+        .env("HOME", &home)
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env_remove("DOCKER_HOST")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let all = v["items"].as_array().unwrap();
+    let item = |starts: &str| all.iter().find(|i| i["id"].as_str().unwrap().starts_with(starts)).unwrap_or_else(|| panic!("{starts} in {all:?}"));
+    let flags = |i: &serde_json::Value| (i["permanent"].as_bool().unwrap(), i["default"].as_bool().unwrap());
+    let h = |c: &str| c.repeat(12);
+    // Nothing written, an image a registry gives again: the one container left ticked.
+    assert_eq!(flags(item(&format!("podman-container-{}", h("1")))), (false, true));
+    // Something written, an unknown size, an image built here: unticked, for good.
+    assert_eq!(flags(item(&format!("podman-container-{}-chosen", h("2")))), (true, false));
+    assert_eq!(flags(item(&format!("podman-container-{}-chosen", h("4")))), (true, false));
+    assert_eq!(flags(item(&format!("podman-container-{}-chosen", h("3")))), (true, false));
+    // A replaced image a registry gives again is ticked; one built here is unticked and for good.
+    assert_eq!(flags(item("podman-untagged")), (false, true));
+    assert_eq!(flags(item("podman-replaced-local")), (true, false));
+    let _ = std::fs::remove_dir_all(&home);
+}

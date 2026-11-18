@@ -262,13 +262,15 @@ the app's scope or Flatpak instance runs. Settings and data are shown read-only:
 `plugins/containers` (rootless podman, and docker when the user can reach a local daemon; a remote podman service, docker
 context or `DOCKER_HOST` is not looked at; podman-docker is not counted twice; docker's items are never ticked, as its
 daemon is shared by all users). Untagged images no container uses, with their unnamed parents whose every child goes
-too, as two items per tool: those that once had a name (podman's name history, `<hash>-tmp` build names left out:
-older versions a newer build replaced), ticked; those that never had one (a nameless `commit`, `load`, `import`, which
-may be the only copy of a container's state), unticked and `permanent`. Both remove exactly that list by ID, leaves
+too, as up to three items per tool: those that once had a name (podman's name history, `<hash>-tmp` build names left
+out: older versions a newer build replaced) that a registry can give again (a registry name and a digest from a pull),
+ticked; the same built here (`localhost/`, no digest), unticked and `permanent`; those that never had a name (a
+nameless `commit`, `load`, `import`, which may be the only copy of a container's state), unticked and `permanent`. Both remove exactly that list by ID, leaves
 first (`rmi`, never `image prune`, never `--force`). Stopped containers one each (`rm`, never `--force` or
-`--volumes`): ticked only with under 1 MB written inside, no volume (an anonymous one would be left with nothing
-pointing to it) and no systemd unit, compose, devcontainer or kind label; otherwise unticked, and `permanent` with more
-written; the id changes with that, so a container that wrote data after the list is refused. Toolbox, distrobox and
+`--volumes`) is for good, so: ticked only with nothing written inside (size known and 0), an image a registry can give
+again, no volume (an anonymous one would be left with nothing pointing to it) and no systemd unit, compose,
+devcontainer or kind label; any written byte, an unknown size or an image built here: unticked and `permanent`; the id
+changes with that, so a container that wrote data after the list is refused. Toolbox, distrobox and
 pod containers are not listed. Tagged images no container refers to (podman's build containers included) and no image
 is built on, one each, unticked (`rmi` by name, each name checked to still point at the image): "can be pulled again
 from REGISTRY", or built here (`localhost/`), `permanent`. Never volumes. Sizes: the layers only those images use
