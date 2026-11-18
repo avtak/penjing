@@ -60,3 +60,10 @@ The first public version. Linux only. Free software under the GPL-3.0-or-later; 
   system needs. The files it leaves behind are found by exact names only (settings and caches ticked,
   the app's data unticked) and go to the Trash. Penjing checks afterwards that the app is gone, and records it in the history. Agents can read the list
   (`list_apps`) but never uninstall.
+- **Arch: the plan is read first.** Before an upgrade, Penjing reads pacman's own plan from a private copy of the
+  package lists and refuses one that would replace (remove) an installed package, with the reason and nothing
+  changed; the root helper checks it again before it upgrades. A conflict is stopped by pacman itself.
+- **A click on the reminder opens the window** as a service of its own (it was started as a child of the reminder's
+  oneshot service, which could end it).
+- **Licence notices** for everything inside the programs (CUI's fonts and icons, Unicode data, the Rust crates) in
+  `THIRD-PARTY-NOTICES`, shipped with every download and install.
