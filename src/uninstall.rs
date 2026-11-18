@@ -182,13 +182,27 @@ const PROTECTED: &[&str] = &[
 ];
 
 /// More protected names, in the same way: the desktop and the system's own meta packages, and the display server.
-const PROTECTED_MORE: &[&str] =
-    &["ubuntu-desktop", "ubuntu-minimal", "fedora-release", "fedora-workstation-product", "gnome-control-center", "xorg-x11-server", "xserver-xorg", "budgie-desktop", "xfwm4", "sudo-rs", "initramfs-tools", "dracut"];
+const PROTECTED_MORE: &[&str] = &[
+    "ubuntu-desktop", "ubuntu-minimal", "ubuntu-standard", "ubuntu-server", "fedora-release", "fedora-workstation-product", "fedora-repos", "fedora-gpg-keys", "opensuse-release", "archlinux-keyring",
+    "gnome-control-center", "gnome-settings-daemon", "gnome-core", "gdm3", "kde-plasma-desktop", "kde-standard", "kubuntu-desktop", "xubuntu-desktop", "lubuntu-desktop", "task-gnome-desktop", "task-kde-desktop",
+    "task-xfce-desktop", "budgie-desktop", "xfwm4", "xorg-x11-server", "xserver-xorg", "xorg-server", "xwayland", "sudo-rs", "initramfs-tools", "dracut", "mkinitcpio", "init",
+];
+
+/// The same things under the other distributions' spellings (Debian's `network-manager`, `polkitd`, `libc-bin`,
+/// Arch's `base` and `shadow`, the boot, the file systems, the microcode, and snapd, which every snap needs).
+const PROTECTED_SPELLINGS: &[&str] = &[
+    "network-manager", "wpa_supplicant", "wpasupplicant", "polkitd", "libc-bin", "udev", "pam", "login", "passwd", "shadow", "shadow-utils", "base", "base-files", "filesystem", "e2fsprogs", "btrfs-progs",
+    "xfsprogs", "cryptsetup", "lvm2", "snapd", "intel-ucode", "amd-ucode", "amd64-microcode", "intel-microcode", "microcode_ctl", "penjing",
+];
+
+/// Libraries of the system's own tools, by what their names start with: Debian names them with the version
+/// (`libapt-pkg6.0t64`, `libsystemd0`, `libpam0g`), so an exact name would never match.
+const PROTECTED_LIBS: &[&str] = &["libapt-pkg", "libsystemd", "libudev", "libpam0", "libpam-", "libdnf", "librpm", "libzypp", "libalpm", "libpolkit", "libc6"];
 
 /// A package the system needs: one of the names above, or one of their parts (`systemd-libs`, `kernel-core`).
 pub fn protected(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
-    PROTECTED.iter().chain(PROTECTED_MORE.iter()).any(|p| n == *p || n.starts_with(&format!("{p}-")) || n.starts_with(&format!("{p}_")))
+    PROTECTED.iter().chain(PROTECTED_MORE).chain(PROTECTED_SPELLINGS).any(|p| n == *p || n.starts_with(&format!("{p}-")) || n.starts_with(&format!("{p}_"))) || PROTECTED_LIBS.iter().any(|p| n.starts_with(p))
 }
 
 /// Whether the plan may go ahead. Err: the reason, in plain words.
@@ -825,7 +839,12 @@ mod tests {
         let why = judge("libfoo", &dep).unwrap_err();
         assert!(why.contains("gimp, inkscape and 1 more") && why.contains("needs it"), "{why}");
         // The system's own: refused, even as an unused dependency.
-        for p in ["systemd-libs", "kernel-core", "PackageKit-glib", "gnome-shell", "dnf5", "linux-image-6.8.0", "glibc", "NetworkManager-wifi"] {
+        for p in [
+            "systemd-libs", "kernel-core", "PackageKit-glib", "gnome-shell", "dnf5", "linux-image-6.8.0", "glibc", "NetworkManager-wifi",
+            // The other distributions' spellings: Debian and Ubuntu, Arch, openSUSE.
+            "network-manager", "network-manager-gnome", "xorg-server", "xorg-server-xwayland", "gdm3", "polkitd", "libsystemd0", "libapt-pkg6.0t64", "libpam0g", "libpam-modules", "libc-bin", "wpasupplicant",
+            "snapd", "mkinitcpio", "base-files", "ubuntu-standard", "grub-efi-amd64", "intel-ucode", "kde-plasma-desktop", "penjing",
+        ] {
             let s = Sim { removes: vec!["app".into()], unused: vec![p.into()], ..Sim::default() };
             let why = judge("app", &s).unwrap_err();
             assert!(why.contains(p), "{why}");
@@ -833,7 +852,7 @@ mod tests {
         // The manager's own refusal is passed on.
         assert!(judge("x", &Sim { error: Some("protected packages: dnf5".into()), ..Sim::default() }).unwrap_err().contains("would not remove"));
         // Names that only start alike are not protected.
-        for p in ["kernelshark", "systemdgui", "polkit-gnome-agent-x", "dnfdragora", "bashtop", "rpm-plugin-dbus-announce"] {
+        for p in ["kernelshark", "systemdgui", "polkit-gnome-agent-x", "dnfdragora", "bashtop", "rpm-plugin-dbus-announce", "libpamac", "baseball", "initial-setup", "network-managerx", "penjingx", "xorg-xclock-extra-app"] {
             assert_eq!(protected(p), p == "polkit-gnome-agent-x", "{p}");
         }
     }
