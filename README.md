@@ -196,7 +196,11 @@ exactly what it can do.
 
 ## Uninstall
 
-Remove the root helper first, if you installed it (`--remove`, with the same path as above). If you turned on
+**Remove the root helper first**, if you installed it: `sudo /usr/share/penjing/helper/install.sh --remove` (from the
+tarball or source: `sudo ~/.local/share/penjing/helper/install.sh --remove`). Removing the `.deb` or `.rpm` or running
+`make uninstall` does not remove it: the helper, its polkit actions and, if you chose it, the no-password rule stay
+on the system until you do. It also leaves what it set up before: vendor repositories you added (take them out first
+with `penjing repo remove NAME`) and the charge limit's boot service; it lists them. If you turned on
 update reminders, turning them off in Preferences first is tidy (`make uninstall` does it for a home install; a
 package removed with the reminders on leaves a timer that does nothing without Penjing). Then:
 

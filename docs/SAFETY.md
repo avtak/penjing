@@ -38,7 +38,11 @@ asks, and what it never does.
 `sudo <prefix>/share/penjing/helper/install.sh` installs `/usr/local/libexec/penjing-root`, its polkit actions
 (`/usr/share/polkit-1/actions/org.penjing.policy`) and the vendor list (`/usr/local/share/penjing/vendors.toml`),
 all owned by root. The installer copies the files to a folder only root can write, shows their SHA-256 sums and
-asks before installing. `--remove` takes everything out again.
+asks before installing. `--remove` takes out the helper, its policy, the no-password rule and the vendor list; what
+the helper did before stays, because it belongs to the system now: vendor repositories with their keys (take them out
+first with `penjing repo remove NAME`, which needs the helper; `--remove` lists any that are left) and the charge
+limit's boot service (`/etc/systemd/system/penjing-battery-limit.service`; set the limit to 100 first, or disable
+that service).
 
 The helper runs only these jobs, each its own polkit action, so the dialog says which job is asking:
 

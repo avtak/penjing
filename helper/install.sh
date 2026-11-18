@@ -2,7 +2,8 @@
 # Installs penjing's root helper and its polkit actions. Run once with sudo:
 #   sudo <prefix>/share/penjing/helper/install.sh            install or update (shows the SHA-256 sums, asks y/N)
 #   sudo <prefix>/share/penjing/helper/install.sh --yes      the same without asking, for scripts
-#   sudo <prefix>/share/penjing/helper/install.sh --remove   take it all out again
+#   sudo <prefix>/share/penjing/helper/install.sh --remove   take the helper, its policy and its rules out again
+#                                                           (vendor repositories and the charge limit it set stay)
 # (<prefix> is where penjing is installed, ~/.local by default; in a source checkout: sudo helper/install.sh)
 # It also installs repos/vendors.toml, root-owned: the only vendors whose repositories the add-repo job adds.
 set -eu
@@ -25,7 +26,14 @@ RULES=/etc/polkit-1/rules.d/50-penjing.rules
 if [ $remove = 1 ]; then
   rm -f "$BIN" "$POLICY" "$RULES" "$VENDORS"
   rmdir /usr/local/share/penjing 2>/dev/null || true
-  echo "Removed. penjing asks for the password again with the plain dialog."
+  echo "Removed the helper, its polkit actions, the no-password rule and the vendor list. penjing asks for the password again with the plain dialog."
+  # What the helper did earlier stays: it is the system's now, and taking a repository away would stop its updates.
+  left="$(ls -d /etc/apt/sources.list.d/penjing-*.sources /etc/yum.repos.d/penjing-*.repo /etc/zypp/repos.d/penjing-*.repo /etc/systemd/system/penjing-battery-limit.service 2>/dev/null || true)"
+  if [ -n "$left" ]; then
+    echo "Left as they are (remove them yourself if you want them gone):"
+    echo "$left" | sed 's/^/  /'
+    echo "  A vendor repository (penjing-NAME) goes with 'penjing repo remove NAME', which needs the helper: do that before --remove."
+  fi
   exit 0
 fi
 # The source folder is the user's: anything running as the user could change these files. Copy them
