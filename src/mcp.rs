@@ -44,6 +44,7 @@ fn tools() -> Vec<Tool> {
         Tool { name: "repositories", description: "Vendors with an official signed repository that penjing knows, and which are set up here.", input: no_args, read_only: true, destructive: false },
         Tool { name: "big_files", description: "Big and duplicate files in the home folder (hidden folders left out). Can take a minute.", input: no_args, read_only: true, destructive: false },
         Tool { name: "app_data", description: "What hidden folders (app data and caches) hold, per app.", input: no_args, read_only: true, destructive: false },
+        Tool { name: "list_apps", description: "The apps installed here that have a launcher (system packages, Flatpak, Snap, AppImages, apps penjing installs): id, name, source, package or app ID, size, icon file. Reading only: uninstalling is the user's, in Penjing's Apps.", input: no_args, read_only: true, destructive: false },
         Tool { name: "history", description: "The last changes penjing made: when, who asked (window, command line, agent), the command, how it ended.",
             input: || json!({"type": "object", "properties": {"count": {"type": "integer", "minimum": 1, "maximum": 500, "description": "how many, newest first (default 50)"}}, "additionalProperties": false}),
             read_only: true, destructive: false },
@@ -115,6 +116,7 @@ fn command_for(name: &str, a: &Value) -> Result<Vec<String>, String> {
         "repositories" => args_of(&["repo", "list", "--json"]),
         "big_files" => args_of(&["files", "--json"]),
         "app_data" => args_of(&["appdata", "--json"]),
+        "list_apps" => args_of(&["apps", "--json"]),
         "history" => {
             let n = a.get("count").and_then(Value::as_u64).unwrap_or(50).clamp(1, 500);
             vec!["history".into(), n.to_string(), "--json".into()]

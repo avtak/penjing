@@ -78,12 +78,36 @@ shows GitHub your address; it sends nothing else. The answer is used only if it 
 The window shows what the timer last saw (About, and a quiet line on Updates) and never asks the network itself.
 An AI agent cannot switch reminders on or off.
 
+## What uninstall can remove
+
+`penjing uninstall` (the Apps section) removes an app and the files it leaves behind. What it touches:
+
+- **The app, with what the package manager would remove with it.** It first asks the package manager to simulate
+  the removal. It goes ahead only when that is the app's own package and the dependencies nothing else uses. It is
+  refused, with the reason, when other installed software needs the app, or when the plan contains something the
+  system needs: the kernel, systemd, PackageKit, the package manager (dnf, apt, zypper, pacman), the desktop shell
+  and login manager, glibc, sudo and polkit, NetworkManager, the boot loader and the like. PackageKit then shows its
+  own plan, and Penjing's helper answers its question only when that plan holds nothing beyond Penjing's.
+- **Through the system's own tools:** system packages through PackageKit (the password dialog), Flatpak with
+  `flatpak uninstall`, snaps with `snap remove`. An AppImage or an app Penjing installed goes to the Trash with its
+  older copies, its link and menu entry. A manifest that kept a removed package updated goes to the Trash too.
+- **Files it leaves behind, by exact names only:** `~/.config/NAME`, `~/.cache/NAME`, `~/.local/share/NAME`,
+  `~/.local/state/NAME`, `~/.var/app/FLATPAK-ID`, `~/snap/NAME`, and a short list of known paths (Firefox's
+  `~/.mozilla/firefox`). Never a guess, never a symbolic link, never a folder the desktop shares, never a folder
+  another installed app is also named for. Only settings, caches and state named exactly like the app are ticked; its data (profiles, mail, messages) is offered unticked. They go to the Trash,
+  where they can be restored.
+- **Checked afterwards:** the package is looked for again, the files are looked for again. A failure is said, not hidden.
+- **Never an agent:** the engine refuses `uninstall` to an agent, also as a dry run. MCP can only list apps.
+
+Nothing else is removed: no other package, no hidden folder that merely looks similar, nothing outside the home folder
+except through the package manager's own plan.
+
 ## AI agents
 
 `penjing mcp` gives agents reading tools and a few change tools; their client asks you before each change. The
 engine itself refuses an agent cleanups that cannot be undone or are not ticked by default, firmware, sources you
 switched off, switching care plugins or the system's packages, and the password setting. Repositories, installs,
-setup restores and moving files to the Trash are not offered to agents at all. See [MCP.md](MCP.md).
+setup restores, moving files to the Trash and uninstalling an app are not offered to agents at all. See [MCP.md](MCP.md).
 
 ## What Penjing never does
 

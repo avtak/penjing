@@ -162,7 +162,7 @@ pub fn changes(cmd: &str, rest: &[String], dry_run: bool, known: bool, write: bo
     let first = rest.first().map(String::as_str);
     match cmd {
         "update" | "set" | "stop" | "trash" | "enable" | "disable" | "setup-source" | "save-app" => true,
-        "clean" => !dry_run,
+        "clean" | "uninstall" => !dry_run,
         "repo" => matches!(first, Some("add" | "remove")),
         "appdata" => first == Some("clear"),
         "setup" => first == Some("save") || (first == Some("restore") && !dry_run),
@@ -183,6 +183,9 @@ mod tests {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         assert!(changes("update", &[], false, false, false));
         assert!(!changes("clean", &[], true, false, false));
+        assert!(changes("uninstall", &s(&["system:cowsay"]), false, false, false));
+        assert!(!changes("uninstall", &s(&["system:cowsay"]), true, false, false));
+        assert!(!changes("apps", &[], false, false, false));
         assert!(changes("clean", &s(&["journal"]), false, false, false));
         assert!(!changes("check", &[], false, false, false));
         assert!(!changes("repo", &s(&["list"]), false, false, false));

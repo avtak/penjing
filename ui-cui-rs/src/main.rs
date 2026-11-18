@@ -10,6 +10,7 @@
 
 mod add;
 mod ask;
+mod apps;
 mod cui;
 mod desktop;
 mod engine;
@@ -33,6 +34,7 @@ use util::{config_dir, home_dir, human, safe_arg};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Updates,
+    Apps,
     Cleanup,
     Storage,
     Memory,
@@ -43,15 +45,15 @@ pub enum Page {
 }
 
 impl Page {
-    const ALL: [Page; 8] = [Page::Updates, Page::Cleanup, Page::Storage, Page::Memory, Page::Startup, Page::Battery, Page::Health, Page::Backup];
+    const ALL: [Page; 9] = [Page::Updates, Page::Apps, Page::Cleanup, Page::Storage, Page::Memory, Page::Startup, Page::Battery, Page::Health, Page::Backup];
     fn name(self) -> &'static str {
-        ["updates", "cleanup", "storage", "memory", "startup", "battery", "health", "backup"][self as usize]
+        ["updates", "apps", "cleanup", "storage", "memory", "startup", "battery", "health", "backup"][self as usize]
     }
     fn title(self) -> &'static str {
-        ["Updates", "Cleanup", "Storage", "Memory", "Startup", "Battery", "Health", "Backup"][self as usize]
+        ["Updates", "Apps", "Cleanup", "Storage", "Memory", "Startup", "Battery", "Health", "Backup"][self as usize]
     }
     fn icon(self) -> Icon {
-        [icon::DOWNLOAD, icon::SPARKLES, icon::FOLDER, icon::ACTIVITY, icon::ROCKET, icon::BATTERY, icon::HEART, icon::ARCHIVE][self as usize]
+        [icon::DOWNLOAD, icon::PACKAGE, icon::SPARKLES, icon::FOLDER, icon::ACTIVITY, icon::ROCKET, icon::BATTERY, icon::HEART, icon::ARCHIVE][self as usize]
     }
 }
 
@@ -153,6 +155,9 @@ pub struct Data {
     pub scan: Slot<Scan>,
     /// The reminder switch and the newest Penjing last seen (`penjing remind status --json`: local, no network).
     pub remind: Slot<Remind>,
+    /// The installed apps, and the plan for the one in the uninstall dialog.
+    pub apps: Slot<model::Apps>,
+    pub plan: Slot<model::Plan>,
     version_task: Option<Task>,
     pub version: String,
     pub checked_at: Option<i64>,
@@ -189,7 +194,7 @@ impl Data {
             || !self.acts.is_empty()
             || self.version_task.is_some()
             || [self.check.busy(), self.coverage.busy(), self.care.busy(), self.checks.busy(), self.clean.busy(), self.plugins.busy(), self.repos.busy(), self.history.busy(), self.files.busy(),
-                self.appdata.busy(), self.scan.busy(), self.remind.busy()]
+                self.appdata.busy(), self.scan.busy(), self.remind.busy(), self.apps.busy(), self.plan.busy()]
             .into_iter()
             .any(|b| b)
     }
@@ -209,6 +214,9 @@ pub enum ReadKind {
     Scan,
     Remind,
     Look,
+    Apps,
+    /// The dry run for the app in the uninstall dialog.
+    Plan,
 }
 
 /// What drawing asks for; done after the frame's widgets, when nothing is borrowed.
@@ -253,6 +261,7 @@ pub struct View {
     pub log_open: bool,
     pub log: LogBuffer,
     pub add: add::AddView,
+    pub apps: apps::AppsView,
     /// The desktop's light or dark, being asked after System was picked in Preferences.
     dark_hint: Option<JoinHandle<bool>>,
     /// When and where the title area was last pressed (a second press soon after, in the same place, maximises).
@@ -330,6 +339,18 @@ fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
         ReadKind::Coverage => d.coverage.start(&eng, &["coverage", "--json"], 300),
         ReadKind::Scan => d.scan.start(&eng, &["scan", "--json"], 600),
         ReadKind::Remind => d.remind.start(&eng, &["remind", "status", "--json"], 30),
+        ReadKind::Apps => d.apps.start(&eng, &["apps", "--json"], 120),
+        ReadKind::Plan => {
+            // The plan of the app in the dialog; one for another app is dropped.
+            if let Some(t) = &v.apps.target
+                && !d.plan.busy()
+                && crate::util::safe_arg(&t.id)
+            {
+                d.plan.data = None;
+                d.plan.err.clear();
+                d.plan.start(&eng, &["uninstall", &t.id, "--dry-run", "--json"], 180);
+            }
+        }
         ReadKind::Look => {
             d.files.start(&eng, &["files", "--json"], 600);
             if !d.appdata.busy() {
@@ -405,6 +426,8 @@ fn poll(ui: &Ui, app: &mut App) {
     if d.remind.take("remind status") {
         v.remind_on = d.remind.data.as_ref().is_some_and(|r| r.on);
     }
+    d.apps.take("apps");
+    d.plan.take("uninstall");
     if d.version_task.as_ref().is_some_and(Task::done)
         && let Some(t) = d.version_task.take()
         && t.ok()
@@ -446,6 +469,10 @@ fn poll(ui: &Ui, app: &mut App) {
         }
         if d.history.data.is_some() {
             start_read(d, v, ReadKind::History);
+        }
+        // An app was removed (or not): the list says what is there now.
+        if d.apps.data.is_some() {
+            start_read(d, v, ReadKind::Apps);
         }
     }
 
@@ -620,6 +647,10 @@ fn status_line(d: &Data, v: &View, p: Page) -> String {
                 }
             }
         },
+        Page::Apps => match &d.apps.data {
+            None => String::new(),
+            Some(a) => format!("{} installed", a.apps.len()),
+        },
         Page::Cleanup => match &d.clean.data {
             None => "Looking ...".into(),
             Some(c) => {
@@ -708,6 +739,7 @@ fn sidebar(ui: &Ui, d: &Data, v: &mut View) {
             }
         });
         nav_row(ui, d, v, Page::Updates, compact);
+        nav_row(ui, d, v, Page::Apps, compact);
         separator_pad(ui);
         for p in [Page::Cleanup, Page::Storage, Page::Memory, Page::Startup] {
             nav_row(ui, d, v, p, compact);
@@ -1376,6 +1408,7 @@ fn frame_inner(ui: &Ui, app: &mut App) {
                         let l = L::new().w(FILL).max_width(840.0).pad_x(44.0).pad_top(top).pad_bottom(48.0).gap(20.0);
                         ui.column(l, |ui| match v.page {
                             Page::Updates => pages::updates(ui, d, v),
+                            Page::Apps => apps::page(ui, d, v),
                             Page::Cleanup => pages::cleanup(ui, d, v),
                             Page::Storage => pages::storage(ui, d, v),
                             Page::Memory => pages::memory(ui, d, v),
@@ -1398,6 +1431,7 @@ fn frame_inner(ui: &Ui, app: &mut App) {
     });
     preferences(ui, d, v);
     add::dialog(ui, d, v);
+    apps::dialog(ui, d, v);
     confirmation(ui, v); // last, so it is on top of Preferences and Add an app
     if own_frame {
         title_area_input(ui, &mut app.v, backdrop);
@@ -1439,6 +1473,8 @@ fn main() {
         appdata: Slot::new(),
         scan: Slot::new(),
         remind: Slot::new(),
+        apps: Slot::new(),
+        plan: Slot::new(),
         version_task: Some(eng.run(&["--version"], false, None)),
         version: String::new(),
         checked_at: None,
@@ -1485,6 +1521,7 @@ fn main() {
         log_open: std::env::var_os("PENJING_CUI_LOG").is_some(),
         log: LogBuffer::new(4096, 512 * 1024),
         add: add::AddView::new(),
+        apps: apps::AppsView::new(),
         dark_hint: None,
         title_pressed_at: f64::NEG_INFINITY,
         title_pressed_pos: (0.0, 0.0),
@@ -1501,7 +1538,7 @@ fn main() {
             _ => 0,
         };
     }
-    for k in [ReadKind::Check, ReadKind::Care, ReadKind::Plugins, ReadKind::Checks, ReadKind::Remind] {
+    for k in [ReadKind::Check, ReadKind::Care, ReadKind::Plugins, ReadKind::Checks, ReadKind::Remind, ReadKind::Apps] {
         start_read(&mut d, &mut v, k);
     }
     if std::env::var_os("PENJING_CUI_LOOK").is_some() {

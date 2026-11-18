@@ -200,6 +200,7 @@ pub mod icon {
     pub const SQUARE: Icon = Icon(ffi::CUI_ICON_SQUARE);
     pub const COPY: Icon = Icon(ffi::CUI_ICON_COPY);
     pub const ZAP: Icon = Icon(ffi::CUI_ICON_ZAP);
+    pub const PACKAGE: Icon = Icon(ffi::CUI_ICON_PACKAGE);
 }
 
 /// Rust enums for CUI's C enums: the first variant is CUI's default (0).
@@ -935,6 +936,18 @@ impl Ui<'_> {
         };
         // SAFETY: live context; the texture came from cui_image_create on this context.
         unsafe { ffi::cui_image_ex(self.ctx, t.0, &o) };
+    }
+
+    /// Loads a PNG or JPEG file (CUI decodes it with stb_image; an SVG cannot be drawn). None when it cannot be read.
+    pub fn image_load(&self, path: &str) -> Option<Texture> {
+        if path.contains('\0') || path.is_empty() {
+            return None;
+        }
+        let p = self.s(path);
+        let (mut w, mut h): (c_int, c_int) = (0, 0);
+        // SAFETY: live context; `p` is a terminated string valid for the call; `w` and `h` are valid to write.
+        let t = unsafe { ffi::cui_image_load(self.ctx, p, &mut w, &mut h) };
+        (t != 0).then_some(Texture(t))
     }
 
     /// Uploads `w` x `h` RGBA pixels. None when the size does not match the data.

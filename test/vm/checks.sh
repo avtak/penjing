@@ -67,11 +67,51 @@ else fail "add: draft" "$(head -c 300 ~/checks/add-draft.log)"; fi
 run setup-save penjing setup save && pass "setup save" || fail "setup save" "$(tail -2 ~/checks/setup-save.log | tr '\n' ';')"
 run setup-restore penjing setup restore ~/.config/penjing/setup.toml --dry-run && pass "setup restore --dry-run" || fail "setup restore --dry-run" "$(tail -2 ~/checks/setup-restore.log | tr '\n' ';')"
 
+# Uninstall an app (btop: small, with a visible launcher and nothing that depends on it, on every distribution): the list, the plan, the removal
+# through PackageKit, a check that it is gone, and the files it left behind in the Trash. A real removal: VMs only.
+if command -v dnf >/dev/null; then pm_install="sudo dnf install -y -q btop"
+elif command -v apt-get >/dev/null; then pm_install="sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q btop"
+elif command -v zypper >/dev/null; then pm_install="sudo zypper -n -q install btop"
+elif command -v pacman >/dev/null; then pm_install="sudo pacman -S --noconfirm -q btop"
+else pm_install=""; fi
+if [ -n "$pm_install" ] && run uninstall-prepare bash -c "$pm_install"; then
+  mkdir -p ~/.config/btop ~/.config/btopper ~/.cache/btop
+  echo "a=1" > ~/.config/btop/btoprc; echo "keep" > ~/.config/btopper/keep.txt; echo "c" > ~/.cache/btop/c.txt
+  run apps-list penjing apps --json
+  python3 - ~/checks/apps-list.log <<'PY' && pass "apps: btop is listed (system, with a name)" || fail "apps list" "btop is not in penjing apps: $(head -c 300 ~/checks/apps-list.log)"
+import json, sys
+a = json.load(open(sys.argv[1]))["apps"]
+h = [x for x in a if x["id"] == "system:btop"]
+sys.exit(0 if h and h[0]["source"] == "system" and h[0]["name"] else 1)
+PY
+  run apps-plan penjing uninstall system:btop --dry-run --json
+  python3 - ~/checks/apps-plan.log <<'PY' && pass "uninstall: dry run names the app and only its exact leftovers" || fail "uninstall dry run" "$(head -c 400 ~/checks/apps-plan.log)"
+import json, sys
+p = json.load(open(sys.argv[1]))
+ids = [l["id"] for l in p["leftovers"]]
+ok = (p["refused"] is None and any(i["name"] == "btop" and i["role"] == "app" for i in p["removes"])
+      and ".config/btop" in ids and ".cache/btop" in ids and ".config/btopper" not in ids
+      and all(l["default"] for l in p["leftovers"]))
+sys.exit(0 if ok else 1)
+PY
+  PENJING_CALLER=agent penjing uninstall system:btop --dry-run >/dev/null 2>&1 && fail "uninstall: refused to an agent" "an agent was allowed to uninstall" || pass "uninstall: refused to an agent"
+  run uninstall-btop penjing uninstall system:btop -y
+  pkg_present() { if command -v rpm >/dev/null; then rpm -q "$1" >/dev/null 2>&1; elif command -v dpkg-query >/dev/null; then dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; else pacman -Q "$1" >/dev/null 2>&1; fi; }
+  pkg_present btop && fail "uninstall" "btop is still installed: $(tail -4 ~/checks/uninstall-btop.log | tr '\n' ';')" || pass "uninstall: btop is gone"
+  { [ ! -e ~/.config/btop ] && [ ! -e ~/.cache/btop ] && [ -e ~/.local/share/Trash/files/btop ]; } && pass "uninstall: its folders went to the Trash" || note "uninstall leftovers" "$(tail -3 ~/checks/uninstall-btop.log | tr '\n' ';') (gio: $(command -v gio || echo missing))"
+  [ -f ~/.config/btopper/keep.txt ] && pass "uninstall: a folder with a similar name stayed" || fail "uninstall" "$HOME/.config/btopper was touched"
+  penjing history 2>/dev/null | grep -q "uninstall system:btop" && pass "uninstall: recorded in the history" || fail "uninstall history" "no uninstall line"
+  # Ubuntu's server image has ubuntu-server depend on htop: removing it would take that too, which is refused.
+  if dpkg-query -W -f='${Status}' ubuntu-server 2>/dev/null | grep -q 'install ok installed' && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q htop >/dev/null 2>&1; then
+    penjing uninstall system:htop --dry-run >/dev/null 2>&1 && fail "uninstall: refused when something needs the app" "htop was allowed although ubuntu-server needs it" || pass "uninstall: refused when something needs the app (htop, ubuntu-server)"
+  fi
+else note uninstall "could not install btop here: $(tail -2 ~/checks/uninstall-prepare.log 2>/dev/null | tr '\n' ';')"; fi
+
 n="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | penjing mcp 2>/dev/null | python3 -c 'import json,sys; ls=[json.loads(l) for l in sys.stdin]; print(len(ls[-1]["result"]["tools"]))' 2>/dev/null)"
-[ "$n" = 14 ] && pass "mcp (14 tools)" || fail mcp "tools: ${n:-none}"
+[ "$n" = 15 ] && pass "mcp (15 tools)" || fail mcp "tools: ${n:-none}"
 
 run history penjing history
-grep -qE "done +penjing (update|clean|add|setup)" ~/checks/history.log && pass "history records changes" || fail history "$(head -3 ~/checks/history.log | tr '\n' ';')"
+grep -qE "done +penjing (update|clean|add|setup|uninstall)" ~/checks/history.log && pass "history records changes" || fail history "$(head -3 ~/checks/history.log | tr '\n' ';')"
 
 missing="$(ldd "$HOME/.local/bin/penjing-cui" 2>/dev/null | grep 'not found' | tr -s ' ' | tr '\n' ';')"
 [ -z "$missing" ] && pass "window: all libraries present" || fail "window libraries" "$missing"

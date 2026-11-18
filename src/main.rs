@@ -6,7 +6,9 @@ mod config;
 mod coverage;
 mod doctor;
 mod history;
+mod icons;
 mod info;
+mod installed;
 mod mcp;
 mod paths;
 mod plugin;
@@ -14,6 +16,7 @@ mod remind;
 mod repos;
 mod setup;
 mod sources;
+mod uninstall;
 
 use plugin::Plugin;
 use serde_json::{Value, json};
@@ -63,6 +66,13 @@ Usage:
                                       filesystem errors (health); backup tools and what exists nowhere else (backup)
   penjing set SETTING VALUE           e.g. penjing set profile power-saver, penjing set charge-limit 80
   penjing stop APP                    stop a running app from the Memory list in `penjing care` [-y]
+  penjing apps [--json]               the apps with a launcher (system packages, Flatpak, Snap, AppImages, apps
+                                      penjing installs), each with its icon and size
+  penjing uninstall ID --dry-run [--json]
+                                      what removing an app would take with it, and the files it leaves behind
+  penjing uninstall ID [-y] [--keep-leftovers | --leftovers PATH,PATH]
+                                      remove it (system packages with the password dialog), move the leftovers
+                                      you keep ticked to the Trash, and check that it is gone
   penjing files                       big files and duplicates in your home folder (hidden folders left out)
   penjing trash PATH...               move files to the Trash; they can be restored [-y]
   penjing appdata [--json]            what hidden folders (app data, caches) hold, per app
@@ -104,12 +114,16 @@ struct Args {
     known: Option<String>,
     /// clean: only show.
     dry_run: bool,
+    /// uninstall: leave the files the app leaves behind where they are.
+    keep_leftovers: bool,
+    /// uninstall: exactly these leftovers (the paths from --dry-run, comma separated).
+    leftovers: Option<String>,
     rest: Vec<String>,
 }
 
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
-    let mut a = Args { cmd: String::new(), plugin: None, json: false, yes: false, no_summary: false, install_file: None, known: None, dry_run: false, rest: vec![] };
+    let mut a = Args { cmd: String::new(), plugin: None, json: false, yes: false, no_summary: false, install_file: None, known: None, dry_run: false, keep_leftovers: false, leftovers: None, rest: vec![] };
     while let Some(x) = it.next() {
         match x.as_str() {
             "--json" => a.json = true,
@@ -117,6 +131,8 @@ fn parse_args() -> Result<Args, String> {
             "--write" | "--file-only" => a.rest.push(x.clone()),
             "-y" | "--yes" => a.yes = true,
             "--dry-run" => a.dry_run = true,
+            "--keep-leftovers" => a.keep_leftovers = true,
+            "--leftovers" => a.leftovers = Some(it.next().ok_or("--leftovers needs a list of paths")?),
             "--known" => a.known = Some(it.next().ok_or("--known needs a name")?),
             "--install-file" => a.install_file = Some(it.next().ok_or("--install-file needs a path")?),
             "--plugin" | "-p" => a.plugin = Some(it.next().ok_or("--plugin needs an ID")?),
@@ -249,6 +265,13 @@ fn run(a: Args) -> Result<bool, String> {
         "stop" => match a.rest.as_slice() {
             [id] => care::stop(id, a.yes),
             _ => Err("stop needs one app from the list: penjing stop 'app:Calculator'".into()),
+        },
+        "apps" => installed::run(a.json),
+        // Uninstalling is the user's: an agent reads the list (list_apps) and nothing more.
+        "uninstall" if history::agent() => Err("uninstalling an app is the user's to do, in Penjing's Apps".into()),
+        "uninstall" => match a.rest.as_slice() {
+            [id] => uninstall::run(id, a.dry_run, a.json, a.yes, a.keep_leftovers, a.leftovers.as_deref()),
+            _ => Err("uninstall needs one app from the list: penjing uninstall system:cowsay --dry-run".into()),
         },
         "files" => care::files(a.json),
         "trash" => care::trash(&a.rest, a.yes),

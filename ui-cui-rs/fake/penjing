@@ -11,8 +11,10 @@ XDG_CONFIG_HOME points somewhere other than ~/.config (a sandbox).
 import json
 import os
 import pwd
+import struct
 import sys
 import time
+import zlib
 
 HOME = "/home/user"
 GB = 1024 ** 3
@@ -24,7 +26,7 @@ STATE_FILE = os.environ.get("PENJING_FAKE_STATE")
 
 
 def load_state():
-    st = {"set": {}, "stopped": [], "cleaned": [], "updated": [], "trashed": [], "cleared": [], "disabled": [], "known": []}
+    st = {"set": {}, "stopped": [], "cleaned": [], "updated": [], "trashed": [], "cleared": [], "disabled": [], "known": [], "uninstalled": []}
     if STATE_FILE and os.path.exists(STATE_FILE):
         try:
             st.update(json.load(open(STATE_FILE)))
@@ -426,6 +428,158 @@ def cmd_save_app(args):
     print(f"Saved {ident} to {HOME}/.config/penjing/apps/{ident}.toml (fake: nothing saved)")
 
 
+# ---- Apps and uninstall -------------------------------------------------------------------------------------
+
+# (id, name, source, package, bytes, icon colour or None for no icon, extra)
+APPS = [
+    ("system:firefox", "Firefox", "system", "firefox", 281 * MB, (0xE8, 0x6C, 0x2B), {}),
+    ("system:gnome-calculator", "Calculator", "system", "gnome-calculator", 9 * MB, (0x3D, 0x7E, 0xC8), {}),
+    ("system:libreoffice-writer", "LibreOffice Writer", "system", "libreoffice-writer", 61 * MB, (0x2F, 0x9E, 0x5B), {}),
+    ("system:vlc", "VLC media player", "system", "vlc", 112 * MB, (0xF0, 0x98, 0x1B), {}),
+    ("system:anydesk", "AnyDesk", "system", "anydesk", 44 * MB, (0xD9, 0x3B, 0x3B), {"penjing": "anydesk"}),
+    ("system:gnome-software", "Software", "system", "gnome-software", 13 * MB, (0x56, 0x9F, 0x7A), {}),
+    ("flatpak:com.spotify.Client", "Spotify", "flatpak", "com.spotify.Client", 14 * MB, (0x1D, 0xB9, 0x54), {"installation": "system"}),
+    ("flatpak:org.telegram.desktop", "Telegram", "flatpak", "org.telegram.desktop", 259 * MB, (0x2A, 0x9F, 0xDB), {"installation": "system"}),
+    ("flatpak:md.obsidian.Obsidian", "Obsidian", "flatpak", "md.obsidian.Obsidian", 674 * MB, (0x7A, 0x4F, 0xD4), {"installation": "system"}),
+    ("flatpak-user:org.example.Yaddasht", "یادداشت‌های روزانه", "flatpak", "org.example.Yaddasht", 12 * MB, (0xC0, 0x8A, 0x2E), {"installation": "user"}),
+    ("penjing:t3code", "T3 Code", "penjing", "t3code", 256 * MB, None, {"penjing": "t3code"}),
+    ("penjing:zcode", "ZCode", "penjing", "zcode", 264 * MB, (0x44, 0x55, 0x66), {"penjing": "zcode"}),
+    ("appimage:Kdenlive.AppImage", "Kdenlive", "appimage", "Kdenlive.AppImage", 301 * MB, None, {}),
+]
+
+# What each removal would do: (what goes: (name, role, bytes)), leftovers (id, label, bytes, ticked, why), how, password
+LEFT_CERTAIN = "named exactly like the app"
+PLANS = {
+    "system:firefox": ([("firefox", "app", 281 * MB), ("mozilla-filesystem", "unused", 8_000), ("firefox-langpacks", "unused", 3 * MB)],
+                       [(".mozilla/firefox", "Data", 1_450 * MB, False, "where this app keeps its data")],
+                       "packagekit", True),
+    "system:gnome-calculator": ([("gnome-calculator", "app", 9 * MB)], [(".cache/gnome-calculator", "Cache", 28_000, True, LEFT_CERTAIN)], "packagekit", True),
+    "system:libreoffice-writer": ([("libreoffice-writer", "app", 61 * MB), ("libreoffice-ure", "unused", 12 * MB)], [], "packagekit", True),
+    "system:gnome-software": ([], [], "packagekit", True),
+    "system:vlc": ([("vlc", "app", 112 * MB), ("vlc-plugins-base", "unused", 4 * MB)],
+                   [(".config/vlc", "Settings", 64_000, True, LEFT_CERTAIN), (".local/share/vlc", "Data", 2 * MB, False, LEFT_CERTAIN)], "packagekit", True),
+    "system:anydesk": ([("anydesk", "app", 44 * MB), ("Penjing's note to keep it updated: ~/.config/penjing/apps/anydesk.toml", "file", 400)],
+                       [(".anydesk", "Data", 90_000, False, "has the app's name, but is not certain to be only its own")], "packagekit", True),
+    "flatpak:com.spotify.Client": ([("com.spotify.Client (system)", "app", 14 * MB)],
+                                   [(".var/app/com.spotify.Client", "Flatpak data", 1_030 * MB, True, "this Flatpak's own folder")], "flatpak", True),
+    "flatpak:org.telegram.desktop": ([("org.telegram.desktop (system)", "app", 259 * MB)],
+                                     [(".var/app/org.telegram.desktop", "Flatpak data", 322 * MB, True, "this Flatpak's own folder")], "flatpak", True),
+    "flatpak:md.obsidian.Obsidian": ([("md.obsidian.Obsidian (system)", "app", 674 * MB)],
+                                     [(".var/app/md.obsidian.Obsidian", "Flatpak data", 9 * MB, True, "this Flatpak's own folder"),
+                                      (".config/Obsidian", "Settings", 40_000, False, "has the app's name, but is not certain to be only its own")], "flatpak", True),
+    "flatpak-user:org.example.Yaddasht": ([("org.example.Yaddasht (user)", "app", 12 * MB)],
+                                          [(".var/app/org.example.Yaddasht", "Flatpak data", 3 * MB, True, "this Flatpak's own folder")], "flatpak", False),
+    "penjing:t3code": ([("T3 Code: ~/Applications/T3-Code.AppImage", "app", 244 * MB), ("An older copy: ~/Applications/T3-Code.AppImage.old", "file", 241 * MB),
+                        ("Its version note: ~/Applications/T3-Code.version", "file", 30), ("Its command: ~/.local/bin/t3code", "file", 42),
+                        ("Its menu entry: ~/.local/share/applications/t3code.desktop", "file", 235)],
+                       [(".cache/t3code", "Cache", 15 * MB, False, "has the app's name, but is not certain to be only its own")], "trash", False),
+    "penjing:zcode": ([("ZCode: ~/Applications/ZCode.AppImage", "app", 250 * MB)], [], "trash", False),
+    "appimage:Kdenlive.AppImage": ([("Kdenlive: ~/Applications/Kdenlive.AppImage", "app", 301 * MB)], [], "trash", False),
+}
+REFUSED = {
+    "system:gnome-software": "It would remove dnf5daemon-server, which this computer needs to run or to manage its software.",
+}
+
+
+def png(rgb, size=64):
+    """A small rounded square with a lighter disc, as an RGBA PNG: stand-in for an app's own icon."""
+    r0 = size * 0.22
+    rows = []
+    for y in range(size):
+        row = bytearray([0])
+        for x in range(size):
+            dx = max(r0 - x, x - (size - 1 - r0), 0)
+            dy = max(r0 - y, y - (size - 1 - r0), 0)
+            inside = dx * dx + dy * dy <= r0 * r0
+            disc = (x - size / 2) ** 2 + (y - size / 2) ** 2 <= (size * 0.24) ** 2
+            if not inside:
+                row += bytes((0, 0, 0, 0))
+            elif disc:
+                row += bytes((min(255, rgb[0] + 70), min(255, rgb[1] + 70), min(255, rgb[2] + 70), 255))
+            else:
+                row += bytes((*rgb, 255))
+        rows.append(bytes(row))
+    raw = b"".join(rows)
+
+    def chunk(t, d):
+        c = struct.pack(">I", len(d)) + t + d
+        return c + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def icon_file(app_id, rgb):
+    d = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"), "penjing-fake-icons")
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, app_id.replace(":", "_").replace("/", "_") + ".png")
+    if not os.path.exists(p):
+        with open(p, "wb") as f:
+            f.write(png(rgb))
+    return p
+
+
+def cmd_apps(rest):
+    rows = []
+    for ident, name, source, package, size, rgb, extra in APPS:
+        if ident in ST["uninstalled"]:
+            continue
+        row = {"id": ident, "name": name, "source": source, "package": package, "bytes": size, "icon": icon_file(ident, rgb) if rgb else None}
+        row.update(extra)
+        rows.append(row)
+    rows.sort(key=lambda r: r["name"].lower())
+    out({"apps": rows})
+
+
+def plan_for(ident):
+    app = next((a for a in APPS if a[0] == ident and ident not in ST["uninstalled"]), None)
+    if not app:
+        print(f'penjing: No app "{ident}" in the list (see: penjing apps)', file=sys.stderr)
+        sys.exit(2)
+    goes, left, how, password = PLANS[ident]
+    return app, {
+        "id": ident, "name": app[1], "source": app[2], "package": app[3], "icon": icon_file(ident, app[5]) if app[5] else None,
+        "how": how, "refused": REFUSED.get(ident), "password": password,
+        "removes": [{"name": n, "role": r, "path": None, "bytes": b} for n, r, b in (goes if ident not in REFUSED else [])],
+        "leftovers": [{"id": i, "path": f"{HOME}/{i}", "label": l, "bytes": b, "default": t, "why": w} for i, l, b, t, w in left],
+    }
+
+
+def cmd_uninstall(rest):
+    ids = [r for r in rest if not r.startswith("-")]
+    ident = ids[0] if ids else ""
+    if ident not in PLANS and ident not in REFUSED:
+        print(f'penjing: No app "{ident}" in the list (see: penjing apps)', file=sys.stderr)
+        sys.exit(2)
+    if "--dry-run" in rest:
+        app, plan = plan_for(ident)
+        out(plan)
+        sys.exit(1 if plan["refused"] else 0)
+    app, plan = plan_for(ident)
+    if plan["refused"]:
+        print(f"penjing: {app[1]} is not removed: {plan['refused']}", file=sys.stderr)
+        sys.exit(1)
+    if "--keep-leftovers" in rest:
+        chosen = []
+    elif "--leftovers" in rest:
+        chosen = rest[rest.index("--leftovers") + 1].split(",")
+    else:
+        chosen = [l["id"] for l in plan["leftovers"] if l["default"]]
+    err(f"== Removing {app[1]}", delay=0.4)
+    if plan["how"] == "packagekit":
+        err(f"-> Removing {app[3]} through PackageKit. Your system asks for your password. (fake: nothing removed)", delay=0.8)
+    elif plan["how"] == "flatpak":
+        err(f"-> Removing {app[3]} with Flatpak. (fake: nothing removed)", delay=0.8)
+    else:
+        for i in plan["removes"]:
+            err(f"-> To the Trash: {i['name'].split(': ', 1)[-1]} (fake: nothing moved)", delay=0.3)
+    for c in chosen:
+        err(f"-> To the Trash: ~/{c} (fake: nothing moved)", delay=0.3)
+    ST["uninstalled"].append(ident)
+    save_state(ST)
+    n = len(chosen)
+    extra = f", and {n} folder{'s' if n != 1 else ''} moved to the Trash (restore them from the Trash if you need them)" if n else ""
+    print(f"{app[1]} is removed{extra}.")
+
+
 def main():
     a = sys.argv[1:]
     cmd = a[0] if a else "help"
@@ -487,6 +641,10 @@ def main():
         ST.setdefault("repos", []).append(rest[1])
         save_state(ST)
         print("AnyDesk 8.1.0 is installed from its official repository. It now updates with System packages.")
+    elif cmd == "apps":
+        cmd_apps(rest)
+    elif cmd == "uninstall":
+        cmd_uninstall(rest)
     elif cmd == "scan":
         cmd_scan()
     elif cmd == "care":
