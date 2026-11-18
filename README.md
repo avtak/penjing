@@ -20,6 +20,7 @@
   <a href="#install">Install</a> ·
   <a href="#what-it-does">What it does</a> ·
   <a href="#why-you-can-trust-it">Trust</a> ·
+  <a href="#light-by-design">Light</a> ·
   <a href="#tested-on">Tested on</a> ·
   <a href="#where-it-is-going">Roadmap</a> ·
   <a href="#contributing">Contributing</a>
@@ -93,6 +94,24 @@ Everything in the window is also a command (`penjing --help`), and AI agents can
   open and credits its authors. CI checks every change.
 
 What Penjing touches, and exactly what the root helper can do: [docs/SAFETY.md](docs/SAFETY.md).
+
+## Light by design
+
+Penjing is small, and it stays out of the way when you are not using it. Measured on Fedora 45 (18.11.2026):
+
+| | Penjing |
+|---|---|
+| Download | 1.4 MB (`.deb`) to 1.9 MB (`.rpm`) |
+| Installed | about 5.5 MB: the command (3.3 MB), the window (1.5 MB), plugins and data (0.7 MB) |
+| Libraries it needs | the window: the C library and X11, six in all; the command: only the C library |
+| Memory, window open | 18 MB, with 43 apps and their icons loaded |
+| CPU when idle | 0%: the window draws only when something changes |
+| First frame on screen | 150 ms |
+
+No browser engine, no Electron, no bundled runtime: the window is drawn with [CUI](https://github.com/yappologistic/CUI),
+a small C library, and the plugins are short scripts run by the Python and shell every Linux desktop already has.
+Nothing runs in the background: Penjing works when you open it or run a command, and the optional update reminder
+looks once a day. For comparison, GNOME Software on the same laptop is a 13.5 MB package that links 137 libraries.
 
 ## Tested on
 
