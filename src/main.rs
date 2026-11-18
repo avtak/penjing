@@ -37,6 +37,8 @@ penjing: update everything on this machine, one plugin per source.
 
 Usage:
   penjing doctor                      what a bug report needs: system, desktop, tools, sources, last failures
+  penjing helper [--json]             is the optional root helper installed here, and the command that
+                                      installs it
   penjing plugins [--json]            every plugin found, and whether it is on (--json: also each
                                       source's tool, version and where its updates come from)
   penjing setup-source ID [-y]        install what a source needs (snapd for Snap, say), with the
@@ -199,6 +201,7 @@ fn run(a: Args) -> Result<bool, String> {
         }
         "plugins" => cmd_plugins(a.json),
         "doctor" => doctor::run(),
+        "helper" => doctor::helper(a.json),
         "enable" | "disable" => {
             let id = a.rest.first().ok_or("enable and disable need a plugin ID")?;
             let p = plugin::find(id)?;

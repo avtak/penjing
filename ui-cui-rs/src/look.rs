@@ -108,16 +108,34 @@ pub fn style_from_ini(text: &str) -> usize {
     style
 }
 
-/// The file with `style=` set under `[window]`, every other line kept.
-pub fn ini_with_style(old: &str, style: usize) -> String {
-    let line = format!("style={}", STYLES[style.min(SYSTEM)]);
+/// The value of `key` under `[window]`.
+pub fn ini_value(text: &str, key: &str) -> Option<String> {
+    let mut in_window = false;
+    let mut found = None;
+    for line in text.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            in_window = l == "[window]";
+        } else if in_window
+            && let Some((k, v)) = l.split_once('=')
+            && k.trim() == key
+        {
+            found = Some(v.trim().to_string());
+        }
+    }
+    found
+}
+
+/// The file with `key=value` set under `[window]` (added if missing), every other line kept.
+pub fn ini_with(old: &str, key: &str, value: &str) -> String {
+    let line = format!("{key}={value}");
     let mut out = String::new();
     let (mut in_window, mut done) = (false, false);
     for l in old.lines() {
         let t = l.trim();
         if t.starts_with('[') {
             in_window = t == "[window]";
-        } else if in_window && t.split_once('=').is_some_and(|(k, _)| k.trim() == "style") {
+        } else if in_window && t.split_once('=').is_some_and(|(k, _)| k.trim() == key) {
             continue; // replaced
         }
         out.push_str(l);
@@ -136,15 +154,29 @@ pub fn ini_with_style(old: &str, style: usize) -> String {
     out
 }
 
-pub fn save_style(style: usize) -> std::io::Result<()> {
+/// Writes `key=value` under `[window]` in window.ini, keeping the rest.
+fn save_key(key: &str, value: &str) -> std::io::Result<()> {
     let path = window_ini();
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let old = std::fs::read_to_string(&path).unwrap_or_default();
     let tmp = path.with_extension("ini.tmp");
-    std::fs::write(&tmp, ini_with_style(&old, style))?;
+    std::fs::write(&tmp, ini_with(&old, key, value))?;
     std::fs::rename(&tmp, &path)
+}
+
+/// Whether the welcome was shown once already (`welcomed=1` in window.ini).
+pub fn welcomed() -> bool {
+    std::fs::read_to_string(window_ini()).ok().and_then(|t| ini_value(&t, "welcomed")).is_some_and(|v| v == "1")
+}
+
+pub fn set_welcomed() -> std::io::Result<()> {
+    save_key("welcomed", "1")
+}
+
+pub fn save_style(style: usize) -> std::io::Result<()> {
+    save_key("style", STYLES[style.min(SYSTEM)])
 }
 
 /// Whether the desktop prefers dark: the freedesktop portal's `color-scheme` (1 dark, 2 light), else GNOME's
@@ -244,10 +276,20 @@ mod tests {
         assert_eq!(style_from_ini(""), SYSTEM);
         assert_eq!(style_from_ini("[window]\nstyle=dark\n"), 1);
         assert_eq!(style_from_ini("[other]\nstyle=dark\n[window]\nwidth=3\n style = light \n"), 0);
-        let t = ini_with_style("[window]\nwidth=900\nstyle=dark\n[x]\nstyle=keep\n", 0);
+        let t = ini_with("[window]\nwidth=900\nstyle=dark\n[x]\nstyle=keep\n", "style", "light");
         assert_eq!(t, "[window]\nstyle=light\nwidth=900\n[x]\nstyle=keep\n");
-        assert_eq!(ini_with_style("", 2), "[window]\nstyle=system\n");
-        assert_eq!(style_from_ini(&ini_with_style("[a]\nb=1\n", 1)), 1);
+        assert_eq!(ini_with("", "style", "system"), "[window]\nstyle=system\n");
+        assert_eq!(style_from_ini(&ini_with("[a]\nb=1\n", "style", "dark")), 1);
+    }
+
+    #[test]
+    fn the_welcome_is_remembered_next_to_the_style() {
+        assert_eq!(ini_value("", "welcomed"), None);
+        let t = ini_with("[window]\nstyle=dark\n", "welcomed", "1");
+        assert_eq!(ini_value(&t, "welcomed").as_deref(), Some("1"));
+        assert_eq!(style_from_ini(&t), 1);
+        assert_eq!(ini_value(&ini_with(&t, "welcomed", "0"), "welcomed").as_deref(), Some("0"));
+        assert_eq!(ini_value("[other]\nwelcomed=1\n", "welcomed"), None);
     }
 
     #[test]

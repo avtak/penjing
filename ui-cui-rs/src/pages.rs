@@ -892,7 +892,7 @@ pub fn health(ui: &Ui, d: &Data, v: &mut View) {
     checks_card(ui, d, edge, "health", true);
 }
 
-fn command_line(ui: &Ui, id: &str, cmd: &str) {
+pub fn command_line(ui: &Ui, id: &str, cmd: &str) {
     let l = L::new().w(FILL).gap(8.0).pad_left(14.0).pad_right(6.0).pad_y(6.0).radius(10.0).bg(color::SURFACE_MUTED).align(Align::Center);
     ui.row(l, |ui| {
         ui.text("$", T::new().font(Font::MONO).size(12.5).color(color::TEXT_MUTED));
