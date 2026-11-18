@@ -451,13 +451,13 @@ APPS = [
 LEFT_CERTAIN = "named exactly like the app"
 PLANS = {
     "system:firefox": ([("firefox", "app", 281 * MB), ("mozilla-filesystem", "unused", 8_000), ("firefox-langpacks", "unused", 3 * MB)],
-                       [(".mozilla/firefox", "Data", 1_450 * MB, True, "where this app keeps its data")],
+                       [(".mozilla/firefox", "Data", 1_450 * MB, False, "where this app keeps its data")],
                        "packagekit", True),
     "system:gnome-calculator": ([("gnome-calculator", "app", 9 * MB)], [(".cache/gnome-calculator", "Cache", 28_000, True, LEFT_CERTAIN)], "packagekit", True),
     "system:libreoffice-writer": ([("libreoffice-writer", "app", 61 * MB), ("libreoffice-ure", "unused", 12 * MB)], [], "packagekit", True),
     "system:gnome-software": ([], [], "packagekit", True),
     "system:vlc": ([("vlc", "app", 112 * MB), ("vlc-plugins-base", "unused", 4 * MB)],
-                   [(".config/vlc", "Settings", 64_000, True, LEFT_CERTAIN), (".local/share/vlc", "Data", 2 * MB, True, LEFT_CERTAIN)], "packagekit", True),
+                   [(".config/vlc", "Settings", 64_000, True, LEFT_CERTAIN), (".local/share/vlc", "Data", 2 * MB, False, LEFT_CERTAIN)], "packagekit", True),
     "system:anydesk": ([("anydesk", "app", 44 * MB), ("Penjing's note to keep it updated: ~/.config/penjing/apps/anydesk.toml", "file", 400)],
                        [(".anydesk", "Data", 90_000, False, "has the app's name, but is not certain to be only its own")], "packagekit", True),
     "flatpak:com.spotify.Client": ([("com.spotify.Client (system)", "app", 14 * MB)],

@@ -6,8 +6,9 @@
 //!    package manager itself).
 //! 2. The files it leaves behind, found only by exact names: `~/.config/NAME`, `~/.cache/NAME`,
 //!    `~/.local/share/NAME`, `~/.local/state/NAME`, `~/.var/app/FLATPAK-ID`, `~/snap/NAME`, and a few paths of known
-//!    apps (a short list below). Never a guess. A folder another installed app also uses is never offered, and
-//!    only those named exactly like the app's package, Flatpak ID or snap are ticked.
+//!    apps (a short list below). Never a guess. A folder another installed app also uses is never offered. Only
+//!    settings, caches and state named exactly like the app are ticked; its data (profiles, messages, libraries)
+//!    is offered unticked.
 //! 3. The removal, through the right tool, then a check that the app is really gone. Leftovers go to the Trash.
 //!
 //! An agent never gets here (main.rs refuses it): uninstalling is the user's.
@@ -258,6 +259,15 @@ pub struct Leftover {
     pub label: &'static str,
     pub certain: bool,
     pub why: &'static str,
+}
+
+impl Leftover {
+    /// Ticked at first: certain to be the app's own AND only settings, cache or state. The app's data (a browser
+    /// profile, mail, messages, a game library, a Flatpak's or snap's whole folder) is offered unticked: the
+    /// person removing the app may still want it, and an emptied Trash cannot give it back (review, 18.11.2026).
+    pub fn ticked(&self) -> bool {
+        self.certain && matches!(self.label, "Settings" | "Cache" | "State")
+    }
 }
 
 /// The exact names an app may have in the home folder's data folders: (name, certain).
@@ -524,7 +534,7 @@ impl Plan {
             "password": matches!(self.how, "packagekit" | "snap") || (self.how == "flatpak" && self.app.installation.as_deref() != Some("user")),
             "removes": self.items.iter().map(|i| json!({"name": i.name, "role": i.role, "path": i.path, "bytes": i.bytes})).collect::<Vec<_>>(),
             "leftovers": self.leftovers.iter().map(|(l, b)| json!({
-                "id": l.rel, "path": home().join(&l.rel), "label": l.label, "bytes": b, "default": l.certain, "why": l.why,
+                "id": l.rel, "path": home().join(&l.rel), "label": l.label, "bytes": b, "default": l.ticked(), "why": l.why,
             })).collect::<Vec<_>>(),
         })
     }
@@ -634,9 +644,9 @@ fn describe(plan: &Plan) {
     } else {
         println!("\nFiles it leaves behind (they go to the Trash: you can restore them):");
         for (l, b) in &plan.leftovers {
-            println!("  [{}] ~/{}  {}  {}: {}", if l.certain { "x" } else { " " }, l.rel, human(*b), l.label, l.why);
+            println!("  [{}] ~/{}  {}  {}: {}", if l.ticked() { "x" } else { " " }, l.rel, human(*b), l.label, l.why);
         }
-        println!("Ticked ones go with the app. Choose with --leftovers PATH,PATH (the paths after ~/, as in .config/NAME), or none with --keep-leftovers.");
+        println!("Ticked ones go with the app: settings and caches. The app's data (profiles, messages, a library) is not ticked: name it to remove it too. Choose with --leftovers PATH,PATH (the paths after ~/, as in .config/NAME), or none with --keep-leftovers.");
     }
 }
 
@@ -667,7 +677,7 @@ pub fn run(id: &str, dry_run: bool, as_json: bool, yes: bool, keep: bool, chosen
             }
             v
         }
-        (false, None) => plan.leftovers.iter().filter(|(l, _)| l.certain).collect(),
+        (false, None) => plan.leftovers.iter().filter(|(l, _)| l.ticked()).collect(),
     };
     if !yes && std::io::stdin().is_terminal() {
         describe(&plan);
@@ -784,6 +794,14 @@ mod tests {
         for p in ["kernelshark", "systemdgui", "polkit-gnome-agent-x", "dnfdragora", "bashtop", "rpm-plugin-dbus-announce"] {
             assert_eq!(protected(p), p == "polkit-gnome-agent-x", "{p}");
         }
+    }
+
+    #[test]
+    fn data_is_offered_but_not_ticked() {
+        let l = |label, certain| Leftover { rel: String::new(), label, certain, why: "" };
+        assert!(l("Settings", true).ticked() && l("Cache", true).ticked() && l("State", true).ticked());
+        assert!(!l("Data", true).ticked() && !l("Flatpak data", true).ticked() && !l("Snap data", true).ticked());
+        assert!(!l("Cache", false).ticked());
     }
 
     #[test]

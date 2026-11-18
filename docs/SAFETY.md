@@ -71,7 +71,7 @@ repositories always ask.
 - **Files it leaves behind, by exact names only:** `~/.config/NAME`, `~/.cache/NAME`, `~/.local/share/NAME`,
   `~/.local/state/NAME`, `~/.var/app/FLATPAK-ID`, `~/snap/NAME`, and a short list of known paths (Firefox's
   `~/.mozilla/firefox`). Never a guess, never a symbolic link, never a folder the desktop shares, never a folder
-  another installed app is also named for. Only those named exactly like the app are ticked. They go to the Trash,
+  another installed app is also named for. Only settings, caches and state named exactly like the app are ticked; its data (profiles, mail, messages) is offered unticked. They go to the Trash,
   where they can be restored.
 - **Checked afterwards:** the package is looked for again, the files are looked for again. A failure is said, not hidden.
 - **Never an agent:** the engine refuses `uninstall` to an agent, also as a dry run. MCP can only list apps.

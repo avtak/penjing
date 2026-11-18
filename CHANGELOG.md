@@ -6,8 +6,8 @@
   AppImages and apps Penjing installs.
 - **Uninstall** (`penjing uninstall ID`, the Uninstall button): shows what would go first, then removes the app
   with everything the package manager would remove with it, refusing a plan that would take more or anything the
-  system needs. The files it leaves behind are found by exact names only, ticked only when certain, and go to the
-  Trash. Penjing checks afterwards that the app is gone, and records it in the history. Agents can read the list
+  system needs. The files it leaves behind are found by exact names only (settings and caches ticked,
+  the app's data unticked) and go to the Trash. Penjing checks afterwards that the app is gone, and records it in the history. Agents can read the list
   (`list_apps`) but never uninstall.
 
 ## 0.1.0 (preview)

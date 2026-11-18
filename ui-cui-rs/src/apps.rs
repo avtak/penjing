@@ -195,6 +195,9 @@ pub fn how_lines(p: &Plan) -> Vec<&'static str> {
     if p.how == "trash" || !p.leftovers.is_empty() || p.removes.iter().any(|i| i.role == "file") {
         v.push("Files go to the Trash: you can restore them.");
     }
+    if p.leftovers.iter().any(|l| !l.ticked) {
+        v.push("Your own data in it (profiles, messages, a library) is not ticked: tick it to remove it too.");
+    }
     v
 }
 
@@ -331,8 +334,11 @@ mod tests {
     fn the_dialog_says_how_the_app_goes() {
         let mut p = Plan { how: "packagekit".into(), password: true, ..Plan::default() };
         assert_eq!(how_lines(&p), ["The app is removed with your system's password dialog."]);
-        p.leftovers.push(crate::model::Leftover::default());
+        p.leftovers.push(crate::model::Leftover { ticked: true, ..crate::model::Leftover::default() });
         assert_eq!(how_lines(&p), ["The app is removed with your system's password dialog.", "Files go to the Trash: you can restore them."]);
+        // The app's data is offered unticked, and the dialog says so.
+        p.leftovers.push(crate::model::Leftover::default());
+        assert_eq!(how_lines(&p).last(), Some(&"Your own data in it (profiles, messages, a library) is not ticked: tick it to remove it too."));
         let t = Plan { how: "trash".into(), ..Plan::default() };
         assert_eq!(how_lines(&t), ["Files go to the Trash: you can restore them."]);
     }
