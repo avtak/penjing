@@ -80,21 +80,38 @@ pub fn parse_apt(text: &str) -> (Vec<String>, Option<String>) {
     (names, err)
 }
 
-/// `zypper -n remove --dry-run`: "The following 2 packages are going to be REMOVED:" and indented names.
-pub fn parse_zypper(text: &str) -> (Vec<String>, Option<String>) {
-    let mut names = vec![];
-    let mut on = false;
+/// `rpm -e --test PKG`, which needs no root: it prints "error: Failed dependencies:" and one line per installed
+/// package that needs it ("libjq.so.1()(64bit) is needed by (installed) jq-1.8.2-3.1.x86_64"). `names`: PKG itself
+/// when rpm has nothing against it; `dependents`: the names of those other packages.
+pub fn parse_rpm_test(pkg: &str, text: &str) -> Sim {
+    let mut s = Sim::default();
     for l in text.lines() {
-        if l.contains("going to be REMOVED") {
-            on = true;
-        } else if on && l.starts_with(' ') {
-            names.extend(l.split_whitespace().map(|n| n.trim_end_matches('-').to_string()));
-        } else {
-            on = false;
+        let l = l.trim();
+        if let Some((_, who)) = l.split_once(" is needed by (installed) ") {
+            let n = rpm_name(who.trim());
+            if n != pkg && !s.dependents.contains(&n) {
+                s.dependents.push(n);
+            }
+        } else if l.starts_with("error:") && !l.contains("Failed dependencies") && s.error.is_none() {
+            s.error = Some(l.trim_start_matches("error:").trim().to_string());
         }
     }
-    let err = text.lines().find(|l| l.contains("not found") || l.starts_with("Problem:") || l.contains("Root privileges")).map(|l| l.trim().to_string());
-    (names, err)
+    if s.error.is_none() && s.dependents.is_empty() && text.contains("is not installed") {
+        s.error = Some(format!("{pkg} is not installed"));
+    }
+    if s.error.is_none() {
+        s.removes.push(pkg.to_string());
+    }
+    s
+}
+
+/// `jq-1.8.2-3.1.x86_64` (name-version-release.arch) -> `jq`.
+fn rpm_name(nevra: &str) -> String {
+    let no_arch = nevra.rsplit_once('.').map_or(nevra, |x| x.0);
+    let mut parts = no_arch.rsplitn(3, '-');
+    parts.next();
+    parts.next();
+    parts.next().unwrap_or(no_arch).to_string()
 }
 
 /// `pacman -Rs --print --print-format %n`: one name per line; anything else is a complaint.
@@ -126,11 +143,12 @@ fn simulate(m: Manager, pkg: &str) -> Sim {
     let fail = |why: &str| Sim { error: Some(why.to_string()), ..Sim::default() };
     match m {
         Manager::Rpm if on_path("zypper") => {
-            let Some((_, plain)) = run_c("zypper", &["-n", "remove", "--dry-run", "--", pkg]) else { return fail("zypper did not run") };
-            let Some((_, clean)) = run_c("zypper", &["-n", "remove", "--dry-run", "--clean-deps", "--", pkg]) else { return fail("zypper did not run") };
-            let (a, err) = parse_zypper(&plain);
-            let (b, _) = parse_zypper(&clean);
-            from_two(pkg, a, b, &[], err)
+            // `zypper remove --dry-run` needs root (rc 5, "Root privileges are required"), and Penjing never runs as
+            // root for a plan. rpm tells without it which installed packages need the app. What zypper would call
+            // unneeded afterwards cannot be told without root, so on openSUSE only the app's own package goes; its
+            // dependencies stay (the Cleanup page lists unused packages).
+            let Some((_, t)) = run_c("rpm", &["-e", "--test", "--", pkg]) else { return fail("rpm did not run") };
+            parse_rpm_test(pkg, &t)
         }
         Manager::Rpm => {
             let Some((_, t)) = run_c("dnf", &["remove", "--assumeno", "--", pkg]) else { return fail("dnf did not run") };
@@ -531,6 +549,16 @@ fn manifest_item(app: &App) -> Option<Item> {
     o.manifest.map(|m| item_file(m, "Penjing's note to keep it updated"))
 }
 
+/// Why a system package is not removed when PackageKit is missing: there is no other path that asks for the
+/// password in the system's own dialog, and the root helper has no job that removes packages.
+fn no_packagekit(m: Manager) -> String {
+    let pkg = match m {
+        Manager::Apt | Manager::Pacman => "packagekit",
+        Manager::Rpm => "PackageKit",
+    };
+    format!("PackageKit is not installed, and Penjing removes system packages only through it (your system asks for your password in its own dialog). Install the package {pkg} to remove apps here.")
+}
+
 pub fn plan(id: &str) -> Result<Plan, String> {
     let (app, all) = find(id)?;
     let mut plan = Plan { how: "trash", items: vec![], refused: None, leftovers: leftovers(&app, &all, &home()), packages: vec![], app: app.clone() };
@@ -539,7 +567,7 @@ pub fn plan(id: &str) -> Result<Plan, String> {
             plan.how = "packagekit";
             let m = installed::manager().ok_or("this computer has no package manager penjing knows")?;
             if !crate::plugin::on_path("pkcon") {
-                plan.refused = Some("PackageKit is not installed, and penjing removes system packages only through it (it asks for your password in the system's own dialog).".into());
+                plan.refused = Some(no_packagekit(m));
             }
             let sim = simulate(m, &app.package);
             match judge(&app.package, &sim) {
@@ -799,17 +827,33 @@ mod tests {
     }
 
     #[test]
-    fn apt_zypper_pacman_plans() {
+    fn apt_rpm_pacman_plans() {
         let (n, e) = parse_apt("Reading package lists...\nRemv hello [2.10-3]\nRemv libhello:amd64 [1.0]\n");
         assert_eq!(n, ["hello", "libhello"]);
         assert!(e.is_none());
         assert_eq!(parse_apt("E: Unable to locate package nope\n").1.as_deref(), Some("Unable to locate package nope"));
-        let (n, _) = parse_zypper("The following 2 packages are going to be REMOVED:\n  cowsay perl-Foo\n\nOverall download size: 0 B.\n");
-        assert_eq!(n, ["cowsay", "perl-Foo"]);
         let (n, e) = parse_pacman("hello\nlibhello\n");
         assert_eq!(n, ["hello", "libhello"]);
         assert!(e.is_none());
         assert!(parse_pacman("error: failed to prepare transaction (could not satisfy dependencies)\n").1.is_some());
+    }
+
+    #[test]
+    fn rpm_test_plans_without_root() {
+        // `rpm -e --test` run as an ordinary user on openSUSE: nothing against it.
+        let ok = parse_rpm_test("btop", "");
+        assert_eq!((ok.removes.as_slice(), ok.dependents.len(), ok.error.is_none()), (&["btop".to_string()][..], 0, true));
+        assert!(judge("btop", &ok).is_ok());
+        // Something installed needs it: named once, by name, without version and architecture.
+        let t = "error: Failed dependencies:\n\tlibjq.so.1()(64bit) is needed by (installed) jq-1.8.2-3.1.x86_64\n\tlibjq1 = 1.8.2 is needed by (installed) jq-1.8.2-3.1.x86_64\n\tlibjq1 is needed by (installed) python313-jq-1.0.0-1.2.noarch\n";
+        let s = parse_rpm_test("libjq1", t);
+        assert_eq!(s.dependents, ["jq", "python313-jq"]);
+        assert!(judge("libjq1", &s).unwrap_err().contains("needs it"));
+        // Not installed, or rpm's own complaint.
+        assert!(parse_rpm_test("nope", "error: package nope is not installed\n").error.is_some());
+        assert!(parse_rpm_test("x", "error: cannot open Packages database in /var/lib/rpm\n").error.unwrap().contains("cannot open"));
+        assert_eq!(rpm_name("kernel-default-6.12.0-1.1.x86_64"), "kernel-default");
+        assert_eq!(rpm_name("jq-1.8.2-3.1.x86_64"), "jq");
     }
 
     #[test]
