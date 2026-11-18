@@ -230,7 +230,25 @@ c_enum!(Elevation: ffi::cui_elevation { None = ffi::CUI_ELEVATION_NONE, Raised =
 c_enum!(LogLevel: ffi::cui_log_level { Info = ffi::CUI_LOG_INFO, Trace = ffi::CUI_LOG_TRACE, Debug = ffi::CUI_LOG_DEBUG,
     Warn = ffi::CUI_LOG_WARN, Error = ffi::CUI_LOG_ERROR });
 c_enum!(ThemeMode: ffi::cui_theme_mode { Light = ffi::CUI_THEME_LIGHT, Dark = ffi::CUI_THEME_DARK });
-c_enum!(Accent: ffi::cui_accent { Neutral = ffi::CUI_ACCENT_NEUTRAL, Green = ffi::CUI_ACCENT_GREEN });
+c_enum!(Accent: ffi::cui_accent { Neutral = ffi::CUI_ACCENT_NEUTRAL, Violet = ffi::CUI_ACCENT_VIOLET, Blue = ffi::CUI_ACCENT_BLUE,
+    Green = ffi::CUI_ACCENT_GREEN, Amber = ffi::CUI_ACCENT_AMBER, Orange = ffi::CUI_ACCENT_ORANGE, Coral = ffi::CUI_ACCENT_CORAL,
+    Rose = ffi::CUI_ACCENT_ROSE });
+
+impl Accent {
+    /// CUI's eight accents, in its order.
+    pub const ALL: [Accent; 8] = [Accent::Neutral, Accent::Violet, Accent::Blue, Accent::Green, Accent::Amber, Accent::Orange, Accent::Coral, Accent::Rose];
+
+    /// CUI's name for it (`cui_accent_name`): "green", "rose", ...
+    pub fn name(self) -> &'static str {
+        // SAFETY: a pure lookup returning a static, NUL-terminated string.
+        unsafe { std::ffi::CStr::from_ptr(ffi::cui_accent_name(self.raw())) }.to_str().unwrap_or("neutral")
+    }
+
+    /// The accent with this name, as `name` gives it.
+    pub fn from_name(s: &str) -> Option<Accent> {
+        Accent::ALL.into_iter().find(|a| a.name() == s)
+    }
+}
 c_enum!(Key: ffi::cui_key { Comma = ffi::CUI_KEY_COMMA, R = ffi::CUI_KEY_R, L = ffi::CUI_KEY_L });
 
 /// A font: one of CUI's roles, or one loaded with `Ui::load_font`.
@@ -963,6 +981,12 @@ impl Ui<'_> {
     /// A canvas the size of `w` x `h` that `paint` draws into when the frame is drawn. `data` is copied.
     /// A painted area. It takes the mouse: returns (hovered, pressed this frame) for it.
     pub fn canvas<D: Copy + 'static>(&self, id: &str, w: Size, h: Size, data: D, paint: fn(&Painter, Rect, &D)) -> (bool, bool) {
+        let (h, p, _) = self.canvas_click(id, w, h, data, paint);
+        (h, p)
+    }
+
+    /// Like `canvas`, and also whether it was clicked this frame: (hovered, pressed, clicked).
+    pub fn canvas_click<D: Copy + 'static>(&self, id: &str, w: Size, h: Size, data: D, paint: fn(&Painter, Rect, &D)) -> (bool, bool, bool) {
         #[repr(C)]
         struct Payload<D> {
             paint: fn(&Painter, Rect, &D),
@@ -986,7 +1010,7 @@ impl Ui<'_> {
             ffi::cui_canvas(self.ctx, i, w.0, h.0, Some(trampoline::<D>), (&payload as *const Payload<D>).cast(),
                 std::mem::size_of::<Payload<D>>())
         };
-        (r.hovered, r.pressed)
+        (r.hovered, r.pressed, r.clicked)
     }
 
     pub fn toast(&self, title: &str, description: Option<&str>, tone: Tone) {
@@ -1027,6 +1051,47 @@ impl Ui<'_> {
     pub fn theme_mode(&self) -> ThemeMode {
         // SAFETY: live context.
         if unsafe { ffi::cui_get_theme_mode(self.ctx) } == ffi::CUI_THEME_DARK { ThemeMode::Dark } else { ThemeMode::Light }
+    }
+
+    pub fn accent(&self) -> Accent {
+        // SAFETY: live context.
+        let a = unsafe { ffi::cui_get_accent(self.ctx) };
+        Accent::ALL.into_iter().find(|x| x.raw() == a).unwrap_or_default()
+    }
+
+    /// Changes the accent: the theme moves to it over a third of a second.
+    pub fn set_accent(&self, a: Accent) {
+        // SAFETY: live context; a valid accent.
+        unsafe { ffi::cui_set_accent(self.ctx, a.raw()) };
+    }
+
+    /// A theme colour as it is now (a token is only a name until it is drawn).
+    pub fn token_color(&self, t: Token) -> Color {
+        // SAFETY: live context; a valid token.
+        unsafe { ffi::cui_token_color(self.ctx, t.raw() as ffi::cui_token) }
+    }
+
+    /// Reduced motion: every CUI animation jumps to its end.
+    pub fn set_reduced_motion(&self, reduced: bool) {
+        // SAFETY: live context.
+        unsafe { ffi::cui_set_reduced_motion(self.ctx, reduced) };
+    }
+
+    /// A value that eases towards `target` (0.4 s), remembered under `id`; frames are asked for while it moves.
+    pub fn animate(&self, id: &str, target: f32) -> f32 {
+        let i = self.s(id);
+        // SAFETY: live context; the string lives in the frame arena.
+        unsafe {
+            let id = ffi::cui_make_id(self.ctx, i);
+            ffi::cui_animate(self.ctx, id, target)
+        }
+    }
+
+    /// Tooltip for the previous component.
+    pub fn tooltip(&self, text: &str) {
+        let t = self.s(text);
+        // SAFETY: live context; the string lives in the frame arena.
+        unsafe { ffi::cui_tooltip(self.ctx, t) };
     }
 
     pub fn set_theme_mode(&self, m: ThemeMode) {
@@ -1106,6 +1171,45 @@ impl Painter {
         let c = ffi::cui_corners { tl: radius, tr: radius, br: radius, bl: radius };
         // SAFETY: called by CUI while it draws the canvas, with the live context.
         unsafe { ffi::cui_draw_rect_gradient(self.ctx, r, c, top, bottom) };
+    }
+
+    /// A filled rounded rectangle.
+    pub fn rect(&self, r: Rect, radius: f32, c: Color) {
+        self.rect_gradient(r, radius, c, c);
+    }
+
+    pub fn circle(&self, x: f32, y: f32, radius: f32, c: Color) {
+        // SAFETY: called by CUI while it draws the canvas, with the live context.
+        unsafe { ffi::cui_draw_circle(self.ctx, ffi::cui_vec2 { x, y }, radius, c) };
+    }
+
+    /// A circle's outline: an arc over the whole turn.
+    pub fn ring(&self, x: f32, y: f32, radius: f32, thickness: f32, c: Color) {
+        // SAFETY: as in `circle`.
+        unsafe { ffi::cui_draw_arc(self.ctx, ffi::cui_vec2 { x, y }, radius, 0.0, std::f32::consts::TAU, thickness, c) };
+    }
+
+    pub fn line(&self, a: (f32, f32), b: (f32, f32), thickness: f32, c: Color) {
+        // SAFETY: as in `circle`.
+        unsafe { ffi::cui_draw_line(self.ctx, ffi::cui_vec2 { x: a.0, y: a.1 }, ffi::cui_vec2 { x: b.0, y: b.1 }, thickness, c) };
+    }
+
+    /// A line through the points.
+    pub fn polyline(&self, pts: &[(f32, f32)], thickness: f32, c: Color) {
+        let v: Vec<ffi::cui_vec2> = pts.iter().map(|&(x, y)| ffi::cui_vec2 { x, y }).collect();
+        // SAFETY: as in `circle`; the points live for the call.
+        unsafe { ffi::cui_draw_polyline(self.ctx, v.as_ptr(), v.len() as c_int, thickness, c, false) };
+    }
+
+    /// Draws only inside `r` until `unclip`.
+    pub fn clip(&self, r: Rect) {
+        // SAFETY: as in `circle`.
+        unsafe { ffi::cui_push_clip(self.ctx, r) };
+    }
+
+    pub fn unclip(&self) {
+        // SAFETY: pops what `clip` pushed.
+        unsafe { ffi::cui_pop_clip(self.ctx) };
     }
 
     /// A blurred rounded rectangle (CUI's Gaussian shadow), used for soft glows.

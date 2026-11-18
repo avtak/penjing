@@ -6,6 +6,9 @@
   the update reminder, and the optional root helper with the command that installs it and a Copy button); and
   the no-warranty sentence with where help is. It is shown once. Preferences > About has **Show the welcome
   again** and **How to use Penjing**.
+- **Choose a colour**: eight accents (neutral, violet, blue, green, amber, orange, coral, rose) as round swatches in
+  the welcome's second step and in Preferences > General. It applies at once, is kept in `window.ini` next to the
+  style, and tints the whole window, the background too. Green stays the default.
 - **A guide**, [docs/GUIDE.md](docs/GUIDE.md): every section in order, Preferences, what each button does, what asks
   for the password, the questions before changes, uninstall, reminders, the Log and the keyboard shortcuts, with
   screenshots.

@@ -24,7 +24,8 @@ counts as seen.
 1. **Welcome to Penjing.** What it does, and its four promises: it shows you what it will do first, it never
    removes your work, it uses root only through the system's password dialog, and every change is written to
    History.
-2. **Your choices.** The style (light, dark, or as the system says; it applies at once), the update reminder
+2. **Your choices.** The style (light, dark, or as the system says) and the colour (eight to choose from; both
+   apply at once), the update reminder
    (off until you turn it on), and the optional root helper: what it adds, whether it is installed here, and if
    not, the command that installs it, with a Copy button. Penjing never runs that command itself.
 3. **Before you start.** Penjing changes your system. It shows you each change first. It comes with no warranty:
@@ -233,6 +234,8 @@ The gear in the sidebar, or Ctrl+,. Four tabs.
 ![Preferences](../ui-cui-rs/screenshots/preferences-reminders-light.png)
 
 - **Style.** Light, dark, or as the system says. It applies at once and is kept for the next start.
+- **Colour.** The accent of buttons, switches and the background: neutral, violet, blue, green (the default),
+  amber, orange, coral or rose. Point at a swatch for its name. It applies at once and is kept for the next start.
 - **Reminders.** **Tell me when updates are waiting** is off until you turn it on. See below.
 - **Security.** **Ask for the password** is a switch for the battery limit and the root cleanups. On, every one
   asks. Off, they run without the dialog. It needs the root helper (see below); without it the page says so and

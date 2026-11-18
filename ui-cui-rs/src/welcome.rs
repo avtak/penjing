@@ -3,7 +3,7 @@
 //! to know before changing a system. It has to fit the smallest window (760x560) without scrolling.
 
 use crate::cui::{Align, B, Dir, FILL, Font, L, T, Ui, Variant, color, icon, px};
-use crate::{Cmd, Data, ReadKind, View, look, style_row, pages, reminder_switch};
+use crate::{Cmd, Data, ReadKind, View, accent_row, look, pages, reminder_switch, style_row};
 
 /// The guide, opened in the browser (the same way More info opens a link).
 pub const GUIDE_URL: &str = "https://github.com/avtak/penjing/blob/main/docs/GUIDE.md";
@@ -52,7 +52,8 @@ fn step_welcome(ui: &Ui) {
 
 fn step_choices(ui: &Ui, d: &Data, v: &mut View) {
     ui.column(L::new().w(FILL).gap(10.0), |ui| {
-        style_row(ui, v);
+        style_row(ui, v, None);
+        accent_row(ui, v, None);
         ui.separator();
         reminder_switch(ui, d, v);
         ui.separator();
@@ -67,9 +68,9 @@ fn step_choices(ui: &Ui, d: &Data, v: &mut View) {
         });
         if let Some(h) = d.helper.data.as_ref().filter(|h| !h.current) {
             let lead = if h.installed {
-                "Update it once in a terminal. Penjing never runs this itself, and it asks before it installs:"
+                "Update it once in a terminal. Penjing never runs it, and it asks first:"
             } else {
-                "To add it, run this once in a terminal. Penjing never runs it itself, and it asks before it installs:"
+                "Run this once in a terminal. Penjing never runs it, and it asks first:"
             };
             ui.text(lead, T::new().size(12.5).color(color::TEXT_SECONDARY));
             pages::command_line(ui, "copy-helper", &h.command);

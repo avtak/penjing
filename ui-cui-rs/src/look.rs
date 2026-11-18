@@ -6,72 +6,212 @@
 //! it with a 1px light edge and a soft shadow. Since the backdrop is already blurred, a translucent panel over it
 //! reads as frosted. The same as the C prototype's `apply_glass` and `paint_backdrop`.
 
-use crate::cui::{Color, Painter, Rect, ThemeMode, Token, Ui, mix, rgb, rgba};
+use crate::cui::{Accent, Color, Painter, Rect, ThemeMode, Token, Ui, mix, rgb, rgba};
 use crate::util::config_dir;
 use std::path::{Path, PathBuf};
 
+/// Penjing's own green: the default accent, and the colour every tint below is measured from.
 pub const GREEN: u32 = 0x26a269;
 
-/// Overrides the theme's surface and accent tokens for the glass look. Returns the light edge colour of a
-/// glass panel.
-pub fn apply(ui: &Ui) -> Color {
+/// The accent as swatches draw it (light and dark): CUI's own accent colours, with Penjing's green for green.
+pub fn swatch(a: Accent, dark: bool) -> u32 {
+    match (a, dark) {
+        (Accent::Neutral, false) => 0x555555,
+        (Accent::Neutral, true) => 0xcccccc,
+        (Accent::Violet, false) => 0x7747ff,
+        (Accent::Violet, true) => 0xa78bff,
+        (Accent::Blue, false) => 0x0562ef,
+        (Accent::Blue, true) => 0x6ba3ff,
+        (Accent::Green, _) => GREEN,
+        (Accent::Amber, false) => 0xf3ad20,
+        (Accent::Amber, true) => 0xffcb62,
+        (Accent::Orange, false) => 0xc25300,
+        (Accent::Orange, true) => 0xffad5e,
+        (Accent::Coral, false) => 0xd1403a,
+        (Accent::Coral, true) => 0xff9386,
+        (Accent::Rose, false) => 0xd23286,
+        (Accent::Rose, true) => 0xff8bc5,
+    }
+}
+
+/// The name a person sees: "Green".
+pub fn accent_title(a: Accent) -> String {
+    let n = a.name();
+    let mut c = n.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+/// A colour of the green-tinted glass look, moved to the accent's hue (and greyed for the neutral accent). With
+/// the green accent it is the colour itself, so the default look does not change by a bit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tint {
+    /// Degrees from green.
+    dh: f32,
+    /// Saturation kept, 0 to 1.
+    sat: f32,
+}
+
+fn to_hsl(hex: u32) -> (f32, f32, f32) {
+    let (r, g, b) = (((hex >> 16) & 255) as f32 / 255.0, ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0);
+    let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (mx + mn) / 2.0;
+    let d = mx - mn;
+    if d < 1e-6 {
+        return (0.0, 0.0, l);
+    }
+    let s = d / (1.0 - (2.0 * l - 1.0).abs());
+    let h = if mx == r {
+        ((g - b) / d).rem_euclid(6.0)
+    } else if mx == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    (h * 60.0, s, l)
+}
+
+fn from_hsl(h: f32, s: f32, l: f32) -> u32 {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let hp = h.rem_euclid(360.0) / 60.0;
+    let x = c * (1.0 - (hp.rem_euclid(2.0) - 1.0).abs());
+    let (r, g, b) = match hp as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = l - c / 2.0;
+    let q = |v: f32| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u32;
+    (q(r) << 16) | (q(g) << 8) | q(b)
+}
+
+impl Tint {
+    pub const GREEN: Tint = Tint { dh: 0.0, sat: 1.0 };
+
+    /// The tint for an accent colour as the theme has it now (so it follows the theme while it changes).
+    pub fn of(accent: Color) -> Tint {
+        let hex = ((accent.r as u32) << 16) | ((accent.g as u32) << 8) | accent.b as u32;
+        let (h, s, _) = to_hsl(hex);
+        let (gh, _, _) = to_hsl(GREEN);
+        let mut dh = (h - gh).rem_euclid(360.0);
+        if dh > 180.0 {
+            dh -= 360.0;
+        }
+        let sat = 0.15 + 0.85 * (s / 0.5).clamp(0.0, 1.0);
+        if dh.abs() < 0.5 && sat > 0.999 { Tint::GREEN } else { Tint { dh, sat } }
+    }
+
+    pub fn c(self, hex: u32) -> u32 {
+        if self == Tint::GREEN {
+            return hex;
+        }
+        let (h, s, l) = to_hsl(hex);
+        from_hsl(h + self.dh, (s * self.sat).min(1.0), l)
+    }
+}
+
+/// Overrides the theme's surface tokens for the glass look, tinted to the accent, and (for green) the accent
+/// tokens with Penjing's green; the other accents are CUI's own. Returns the light edge colour of a glass panel
+/// and the tint, for the backdrop.
+pub fn apply(ui: &Ui, accent: Accent) -> (Color, Tint) {
+    if ui.accent() != accent {
+        ui.set_accent(accent);
+    }
     let dark = ui.theme_mode() == ThemeMode::Dark;
+    if accent == Accent::Green {
+        // Penjing's green as the accent.
+        let g = rgb(GREEN);
+        ui.set_token(Token::Accent, g);
+        ui.set_token(Token::AccentStrong, if dark { rgb(0x2ec27e) } else { rgb(0x1a7f4e) });
+        ui.set_token(Token::AccentSubtle, crate::cui::alpha_of(g, if dark { 0.22 } else { 0.12 }));
+        ui.set_token(Token::AccentForeground, rgb(0xffffff));
+        ui.set_token(Token::ControlOn, g);
+        ui.set_token(Token::ControlGlyph, rgb(0xffffff));
+        let bg = if dark { rgb(0x0e1513) } else { rgb(0xeef4f1) };
+        ui.set_token(Token::FocusRing, mix(g, bg, if dark { 0.35 } else { 0.45 }));
+    }
+    let tint = Tint::of(ui.token_color(Token::Accent));
+    let t = |hex: u32| tint.c(hex);
     let edge;
     if !dark {
-        ui.set_token(Token::Background, rgb(0xeef4f1));
+        ui.set_token(Token::Background, rgb(t(0xeef4f1)));
         ui.set_token(Token::Surface, rgba(0xffffff, 0.60));
         ui.set_token(Token::SurfaceMuted, rgba(0xffffff, 0.42));
-        ui.set_token(Token::SurfaceRaised, rgba(0xfbfdfc, 0.97));
-        ui.set_token(Token::Border, rgba(0x1d3a2c, 0.10));
-        ui.set_token(Token::BorderSubtle, rgba(0x1d3a2c, 0.07));
-        ui.set_token(Token::TextSecondary, rgb(0x4a5650));
-        ui.set_token(Token::TextMuted, rgb(0x6c7872));
+        ui.set_token(Token::SurfaceRaised, rgba(t(0xfbfdfc), 0.97));
+        ui.set_token(Token::Border, rgba(t(0x1d3a2c), 0.10));
+        ui.set_token(Token::BorderSubtle, rgba(t(0x1d3a2c), 0.07));
+        ui.set_token(Token::TextSecondary, rgb(t(0x4a5650)));
+        ui.set_token(Token::TextMuted, rgb(t(0x6c7872)));
         edge = rgba(0xffffff, 0.85);
         ui.set_raised_shadow([(10.0, 30.0, 0.0, 0.07), (1.0, 3.0, 0.0, 0.04)]);
     } else {
-        ui.set_token(Token::Background, rgb(0x0e1513));
+        ui.set_token(Token::Background, rgb(t(0x0e1513)));
         ui.set_token(Token::Surface, rgba(0xffffff, 0.065));
         ui.set_token(Token::SurfaceMuted, rgba(0xffffff, 0.045));
-        ui.set_token(Token::SurfaceRaised, rgba(0x1c2422, 0.97));
+        ui.set_token(Token::SurfaceRaised, rgba(t(0x1c2422), 0.97));
         ui.set_token(Token::Border, rgba(0xffffff, 0.10));
         ui.set_token(Token::BorderSubtle, rgba(0xffffff, 0.07));
-        ui.set_token(Token::TextSecondary, rgb(0xb4c0ba));
-        ui.set_token(Token::TextMuted, rgb(0x8d9993));
+        ui.set_token(Token::TextSecondary, rgb(t(0xb4c0ba)));
+        ui.set_token(Token::TextMuted, rgb(t(0x8d9993)));
         edge = rgba(0xffffff, 0.14);
         ui.set_raised_shadow([(12.0, 34.0, 0.0, 0.30), (1.0, 3.0, 0.0, 0.20)]);
     }
-    // Penjing's green as the accent.
-    let g = rgb(GREEN);
-    ui.set_token(Token::Accent, g);
-    ui.set_token(Token::AccentStrong, if dark { rgb(0x2ec27e) } else { rgb(0x1a7f4e) });
-    ui.set_token(Token::AccentSubtle, crate::cui::alpha_of(g, if dark { 0.22 } else { 0.12 }));
-    ui.set_token(Token::AccentForeground, rgb(0xffffff));
-    ui.set_token(Token::ControlOn, g);
-    ui.set_token(Token::ControlGlyph, rgb(0xffffff));
-    let bg = if dark { rgb(0x0e1513) } else { rgb(0xeef4f1) };
-    ui.set_token(Token::FocusRing, mix(g, bg, if dark { 0.35 } else { 0.45 }));
-    edge
+    (edge, tint)
 }
 
-/// The backdrop: a calm gradient and four blurred glows, the bonsai green among them.
-pub fn paint_backdrop(p: &Painter, r: Rect, dark: &bool) {
-    let dark = *dark;
-    p.rect_gradient(r, 0.0, if dark { rgb(0x0c1411) } else { rgb(0xe9f5ee) }, if dark { rgb(0x0f1220) } else { rgb(0xf4effa) });
+/// What the backdrop needs: light or dark, the tint, and the accent colour for the big glow.
+#[derive(Clone, Copy)]
+pub struct Backdrop {
+    pub dark: bool,
+    pub tint: Tint,
+    pub accent: Color,
+}
+
+/// The backdrop: a calm gradient and four blurred glows, the accent among them (the bonsai green, by default).
+pub fn paint_backdrop(p: &Painter, r: Rect, b: &Backdrop) {
+    let dark = b.dark;
+    let t = |hex: u32| rgb(b.tint.c(hex));
+    p.rect_gradient(r, 0.0, if dark { t(0x0c1411) } else { t(0xe9f5ee) }, if dark { rgb(0x0f1220) } else { rgb(0xf4effa) });
+    let accent = ((b.accent.r as u32) << 16) | ((b.accent.g as u32) << 8) | b.accent.b as u32;
     // x, y, w, h (fractions of the window), colour, alpha in light, alpha in dark
-    const GLOWS: [(f32, f32, f32, f32, u32, f32, f32); 5] = [
-        (-0.10, -0.15, 0.55, 0.65, GREEN, 0.42, 0.50),   // green, behind the sidebar
-        (0.62, -0.20, 0.50, 0.55, 0x2ec2b4, 0.30, 0.26), // teal, top right
-        (0.55, 0.60, 0.55, 0.60, 0xffa37a, 0.26, 0.00),  // peach, bottom right (light)
-        (0.55, 0.60, 0.55, 0.60, 0x5b46d6, 0.00, 0.34),  // indigo, bottom right (dark)
-        (0.10, 0.70, 0.45, 0.50, 0x9d8cff, 0.20, 0.18),  // lavender, bottom left
+    let glows: [(f32, f32, f32, f32, u32, f32, f32); 5] = [
+        (-0.10, -0.15, 0.55, 0.65, accent, 0.42, 0.50),                    // the accent, behind the sidebar
+        (0.62, -0.20, 0.50, 0.55, b.tint.c(0x2ec2b4), 0.30, 0.26),         // its neighbour, top right
+        (0.55, 0.60, 0.55, 0.60, 0xffa37a, 0.26, 0.00),                    // peach, bottom right (light)
+        (0.55, 0.60, 0.55, 0.60, 0x5b46d6, 0.00, 0.34),                    // indigo, bottom right (dark)
+        (0.10, 0.70, 0.45, 0.50, 0x9d8cff, 0.20, 0.18),                    // lavender, bottom left
     ];
-    for (x, y, w, h, c, a, da) in GLOWS {
+    for (x, y, w, h, c, a, da) in glows {
         let a = if dark { da } else { a };
         if a <= 0.0 {
             continue;
         }
         let g = Rect { x: r.x + x * r.w, y: r.y + y * r.h, w: w * r.w, h: h * r.h };
         p.shadow(g, g.h / 2.0, 140.0, rgba(c, a));
+    }
+}
+
+/// One accent swatch: its colour, whether the window is dark, and whether it is the chosen one.
+#[derive(Clone, Copy)]
+pub struct Swatch {
+    pub fill: u32,
+    pub dark: bool,
+    pub selected: bool,
+}
+
+/// A round swatch; the chosen one has a ring around it.
+pub fn paint_swatch(p: &Painter, r: Rect, s: &Swatch) {
+    let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let ink = if s.dark { rgb(0xf2f2f2) } else { rgb(0x1d1d1f) };
+    if s.selected {
+        p.ring(cx, cy, 12.0, 2.0, ink);
+        p.circle(cx, cy, 8.5, rgb(s.fill));
+    } else {
+        p.circle(cx, cy, 10.0, rgb(s.fill));
+        // A thin edge, so a pale swatch is seen on a pale window.
+        p.ring(cx, cy, 10.0, 1.0, rgba(if s.dark { 0xffffff } else { 0x000000 }, 0.18));
     }
 }
 
@@ -177,6 +317,40 @@ pub fn set_welcomed() -> std::io::Result<()> {
 
 pub fn save_style(style: usize) -> std::io::Result<()> {
     save_key("style", STYLES[style.min(SYSTEM)])
+}
+
+/// The accent kept next to the style (`accent=violet`), green when there is none. PENJING_CUI_ACCENT=name
+/// overrides it for a run (screenshots); it is never written.
+pub fn load_accent() -> Accent {
+    if let Some(a) = std::env::var("PENJING_CUI_ACCENT").ok().and_then(|s| Accent::from_name(s.trim())) {
+        return a;
+    }
+    std::fs::read_to_string(window_ini()).ok().and_then(|t| accent_from_ini(&t)).unwrap_or(Accent::Green)
+}
+
+pub fn accent_from_ini(text: &str) -> Option<Accent> {
+    ini_value(text, "accent").and_then(|v| Accent::from_name(&v))
+}
+
+pub fn save_accent(a: Accent) -> std::io::Result<()> {
+    save_key("accent", a.name())
+}
+
+/// Whether the desktop asks for fewer animations: GNOME's `enable-animations` is off (the portal has no such
+/// setting in the versions in use). Runs one small command, so call it off the UI thread. PENJING_CUI_MOTION=
+/// reduced|full overrides it (screenshots, tests).
+pub fn reduced_motion() -> bool {
+    match std::env::var("PENJING_CUI_MOTION").as_deref() {
+        Ok("reduced") => return true,
+        Ok("full") => return false,
+        _ => {}
+    }
+    let out = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    out.is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "false")
 }
 
 /// Whether the desktop prefers dark: the freedesktop portal's `color-scheme` (1 dark, 2 light), else GNOME's
@@ -290,6 +464,34 @@ mod tests {
         assert_eq!(style_from_ini(&t), 1);
         assert_eq!(ini_value(&ini_with(&t, "welcomed", "0"), "welcomed").as_deref(), Some("0"));
         assert_eq!(ini_value("[other]\nwelcomed=1\n", "welcomed"), None);
+    }
+
+    #[test]
+    fn the_accent_is_remembered_next_to_the_style() {
+        assert_eq!(accent_from_ini(""), None);
+        let t = ini_with("[window]\nstyle=dark\n", "accent", "rose");
+        assert_eq!(accent_from_ini(&t), Some(Accent::Rose));
+        assert_eq!(style_from_ini(&t), 1);
+        assert_eq!(accent_from_ini("[window]\naccent=purple-ish\n"), None);
+        for a in Accent::ALL {
+            assert_eq!(Accent::from_name(a.name()), Some(a));
+        }
+        assert_eq!(accent_title(Accent::Green), "Green");
+    }
+
+    #[test]
+    fn green_is_not_tinted_and_the_others_move_the_hue() {
+        assert_eq!(Tint::of(rgb(GREEN)), Tint::GREEN);
+        assert_eq!(Tint::GREEN.c(0xeef4f1), 0xeef4f1);
+        let rose = Tint::of(rgb(swatch(Accent::Rose, false)));
+        let bg = rose.c(0xeef4f1);
+        // Still a pale background, now pinkish: red leads green.
+        assert!(((bg >> 16) & 255) > ((bg >> 8) & 255), "{bg:06x}");
+        // Neutral is nearly grey.
+        let n = Tint::of(rgb(swatch(Accent::Neutral, false))).c(0xeef4f1);
+        let spread = |c: u32| ((c >> 16) & 255).abs_diff(c & 255);
+        assert!(spread(n) < spread(0xeef4f1), "{n:06x}");
+        assert_eq!(from_hsl(to_hsl(0x336699).0, to_hsl(0x336699).1, to_hsl(0x336699).2), 0x336699);
     }
 
     #[test]

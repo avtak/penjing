@@ -266,6 +266,10 @@ pub struct View {
     pub prefs_open: bool,
     pub prefs_tab: usize,
     pub style: usize,
+    /// The accent colour (CUI's eight), kept in window.ini next to the style.
+    pub accent: cui::Accent,
+    /// The desktop asks for fewer animations: the welcome shows a still picture.
+    pub reduced_motion: bool,
     pub log_open: bool,
     pub log: LogBuffer,
     pub add: add::AddView,
@@ -322,6 +326,8 @@ pub struct App {
     theme_from_env: bool,
     dark_hint: Option<JoinHandle<bool>>,
     font_hint: Option<JoinHandle<Option<std::path::PathBuf>>>,
+    /// Whether the desktop asks for fewer animations (asked while the window opens).
+    motion_hint: Option<JoinHandle<bool>>,
     /// Later starts of penjing-cui, when this is the first window.
     inbox: Option<desktop::Inbox>,
     stats: Stats,
@@ -815,9 +821,9 @@ pub fn reminder_switch(ui: &Ui, d: &Data, v: &mut View) {
 
 /// The style: light, dark, or as the system says. It applies at once and is kept in window.ini. In Preferences
 /// and in the welcome.
-pub fn style_row(ui: &Ui, v: &mut View) {
+pub fn style_row(ui: &Ui, v: &mut View, sub: Option<&str>) {
     ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
-        pages::row_text(ui, "Style", Some("Light, dark, or as the system says."));
+        pages::row_text(ui, "Style", sub);
         let mut mode = v.style;
         if ui.theme_switcher(&mut mode, true) {
             v.style = mode;
@@ -833,10 +839,35 @@ pub fn style_row(ui: &Ui, v: &mut View) {
     });
 }
 
+/// The accent colour: eight round swatches, the chosen one ringed, each named by its tooltip. Applied at once
+/// and kept in window.ini. In Preferences and in the welcome.
+pub fn accent_row(ui: &Ui, v: &mut View, sub: Option<&str>) {
+    let dark = ui.theme_mode() == ThemeMode::Dark;
+    ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+        pages::row_text(ui, "Colour", sub);
+        ui.row(L::new().gap(2.0).align(Align::Center), |ui| {
+            for (k, a) in cui::Accent::ALL.into_iter().enumerate() {
+                ui.id_scope(k, |ui| {
+                    let sw = look::Swatch { fill: look::swatch(a, dark), dark, selected: v.accent == a };
+                    let (_, _, clicked) = ui.canvas_click("swatch", px(28.0), px(28.0), sw, look::paint_swatch);
+                    ui.tooltip(&look::accent_title(a));
+                    if clicked && v.accent != a {
+                        v.accent = a;
+                        if let Err(e) = look::save_accent(a) {
+                            v.toast(format!("Could not keep the colour: {e}"));
+                        }
+                    }
+                });
+            }
+        });
+    });
+}
+
 fn prefs_general(ui: &Ui, d: &Data, v: &mut View) {
     ui.column(L::new().w(FILL).gap(10.0), |ui| {
         ui.text("Appearance", T::new().font(Font::MEDIUM).size(15.0));
-        style_row(ui, v);
+        style_row(ui, v, Some("Light, dark, or as the system says."));
+        accent_row(ui, v, Some("Buttons, switches and the background."));
     });
     ui.gap(8.0);
     ui.separator();
@@ -1337,6 +1368,9 @@ fn first_frame(ui: &Ui, app: &mut App) {
         };
         ui.set_theme_mode(if dark { ThemeMode::Dark } else { ThemeMode::Light });
     }
+    let reduced = app.motion_hint.take().and_then(|h| h.join().ok()).unwrap_or(false);
+    app.v.reduced_motion = reduced;
+    ui.set_reduced_motion(reduced);
     // Persian: a system font with Arabic-script letters behind CUI's Latin fonts (shaped with CUI_TEXT_SHAPING).
     if let Some(path) = app.font_hint.take().and_then(|h| h.join().ok()).flatten()
         && let Some(fa) = ui.load_font(&path.to_string_lossy())
@@ -1385,7 +1419,8 @@ fn frame_inner(ui: &Ui, app: &mut App) {
         app.first = false;
         first_frame(ui, app);
     }
-    app.v.edge = look::apply(ui);
+    let (edge, tint) = look::apply(ui, app.v.accent);
+    app.v.edge = edge;
     poll(ui, app);
     poll_system(ui, &mut app.d);
     // A later start: Files' Open With, or a link. Showing the window is already done by the inbox.
@@ -1421,7 +1456,8 @@ fn frame_inner(ui: &Ui, app: &mut App) {
     let maximized = own_frame && cui::frame::maximized();
     ui.boxed(Dir::Stack, L::new().w(FILL).h(FILL).bg(color::BACKGROUND), |ui| {
         // The backdrop is under everything else: the mouse is on it exactly when it is on empty space.
-        backdrop = ui.canvas("backdrop", FILL, FILL, dark, look::paint_backdrop);
+        let b = look::Backdrop { dark, tint, accent: ui.token_color(cui::Token::Accent) };
+        backdrop = ui.canvas("backdrop", FILL, FILL, b, look::paint_backdrop);
         ui.row(L::new().w(FILL).h(FILL).align(Align::Stretch).pad(10.0), |ui| {
             sidebar(ui, d, v);
             ui.column(L::new().w(FILL).h(FILL).gap(if own_frame { 0.0 } else { 10.0 }), |ui| {
@@ -1475,6 +1511,7 @@ fn main() {
     let theme_from_env = matches!(std::env::var("CUI_THEME").as_deref(), Ok("light" | "dark"));
     let dark_hint = (style == look::SYSTEM && !theme_from_env).then(|| std::thread::spawn(look::system_prefers_dark));
     let font_hint = Some(std::thread::spawn(look::find_persian_font));
+    let motion_hint = Some(std::thread::spawn(look::reduced_motion));
 
     let eng = Engine::from_env();
     // `penjing-cui LINK-or-FILE` (Files' Open With gives a file:// URI): a window already open takes it.
@@ -1549,6 +1586,8 @@ fn main() {
         prefs_open: false,
         prefs_tab: 0,
         style,
+        accent: look::load_accent(),
+        reduced_motion: false,
         log_open: std::env::var_os("PENJING_CUI_LOG").is_some(),
         log: LogBuffer::new(4096, 512 * 1024),
         add: add::AddView::new(),
@@ -1598,14 +1637,15 @@ fn main() {
     if std::env::var_os("PENJING_CUI_SYSTEM_FRAME").is_none() {
         cui::request_client_frame(FRAME_RADIUS, 6.0);
     }
-    let app = App { d, v, first: true, theme_from_env, dark_hint, font_hint, inbox, stats: Stats { on: std::env::var_os("PENJING_CUI_FRAMES").is_some(), ..Stats::default() } };
+    let app = App { d, v, first: true, theme_from_env, dark_hint, font_hint, motion_hint, inbox, stats: Stats { on: std::env::var_os("PENJING_CUI_FRAMES").is_some(), ..Stats::default() } };
+    let accent_at_start = app.v.accent;
     let desc = cui::AppDesc {
         title: "Penjing",
         width: 1120,
         height: 760,
         min_width: 760,
         min_height: 560,
-        accent: cui::Accent::Green,
+        accent: accent_at_start,
         app_id: Some("app.penjing.Penjing"),
     };
     match cui::run(&desc, app, frame) {

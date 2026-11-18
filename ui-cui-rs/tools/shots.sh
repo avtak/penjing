@@ -102,6 +102,15 @@ welcome_shots() {
 # PENJING_SHOTS_ONLY=welcome: just those.
 if [ "${PENJING_SHOTS_ONLY:-}" = welcome ]; then
     welcome_shots
+    # Preferences > General has the colour row.
+    shot "preferences-light" 2.5 CUI_THEME=light PENJING_CUI_PREFS=general
+    shot "preferences-dark" 2.5 CUI_THEME=dark PENJING_CUI_PREFS=general
+    clicked preferences-reminders-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_PREFS=general
+    shot "preferences-violet-dark" 2.5 CUI_THEME=dark PENJING_CUI_PREFS=general PENJING_CUI_ACCENT=violet
+    # The window in the other accents (also a choice in the welcome's second step).
+    for accent in neutral violet blue amber orange coral rose; do
+        shot "updates-$accent-light" 2.5 CUI_THEME=light PENJING_CUI_ACCENT=$accent
+    done
     # About has the welcome's two buttons.
     shot "about-dark" 2.5 CUI_THEME=dark PENJING_CUI_PREFS=about
     clicked about-newer-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_PREFS=about PENJING_FAKE_NEWER=1
