@@ -17,6 +17,21 @@ HELPER=/usr/local/libexec/penjing-root
 # "name old -> new", from a temporary copy of the sync databases. Exit 2 = no updates.
 pending() { checkupdates 2>"${ERR:-/dev/null}"; local rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; }
 
+# "OLD NEW" for each installed package the upgrade would replace (a package that `replaces` another is how Arch
+# retires one, and `pacman --noconfirm` does it without asking), from the sync databases in folder $1, which
+# checkupdates has just fetched. The same check runs again, as root, in the helper before it upgrades.
+replaced_by_upgrade() {
+  local n r x
+  while read -r n; do
+    [ -n "$n" ] || continue
+    r="$(LC_ALL=C pacman -Si --dbpath "$1" -- "$n" 2>/dev/null | sed -n 's/^Replaces *: *//p')"
+    for x in $r; do
+      x="${x%%[<>=]*}"
+      [ "$x" != None ] && [ "$x" != "$n" ] && pacman -Qq -- "$x" >/dev/null 2>&1 && echo "$x $n"
+    done
+  done < <(LC_ALL=C pacman -Sup --dbpath "$1" --logfile /dev/null --print-format '%n' 2>/dev/null)
+}
+
 case "${1:-}" in
   list)
     rows=()
@@ -39,7 +54,16 @@ case "${1:-}" in
       || { echo "pacman: install penjing's root helper first: sudo $(cd "$(dirname "$0")/../.." && pwd)/helper/install.sh" >&2; exit 1; }
     notes=()
     [ $# -gt 0 ] && notes+=("$(s "Arch updates the whole system at once (partial upgrades are not supported), so all waiting packages were included.")")
+    db="$(mktemp -d)" || { echo "pacman: no temporary folder" >&2; exit 1; }
+    trap 'rm -rf -- "$db"' EXIT
+    export CHECKUPDATES_DB="$db"   # checkupdates keeps its copy of the package lists here: the plan is read from it
     mapfile -t before < <(pending | awk '{print $1}')
+    # Show before doing: read pacman's plan without root and stop if it would remove a package.
+    replaced="$(replaced_by_upgrade "$db" | while read -r old new; do printf '%s is replaced by %s. ' "$old" "$new"; done)"
+    if [ -n "$replaced" ]; then
+      echo "{\"updated\":[],\"failed\":[{\"id\":\"pacman\",\"error\":$(s "This upgrade would remove packages: ${replaced}Penjing does not remove packages as a side effect of an update. Nothing was changed. Read the plan and decide in a terminal: sudo pacman -Syu")}],\"notes\":[]}"
+      exit 0
+    fi
     out="$(pkexec "$HELPER" system-upgrade 2>&1)"; rc=$?
     printf '%s\n' "$out" >&2
     # pacman's exit code is reliable, but check what is still waiting anyway, as the other plugins do.
