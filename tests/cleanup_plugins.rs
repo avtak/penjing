@@ -156,3 +156,55 @@ fn old_versions_keeps_the_newest_backup_and_needed_browsers() {
     assert!(found[1]["detail"].as_str().unwrap().contains("more: chromium-1000."), "{}", found[1]);
     let _ = std::fs::remove_dir_all(&home);
 }
+
+#[test]
+fn worktrees_keep_an_ignored_folder_no_tool_vouches_for() {
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let home = temp_home("worktrees");
+    let exe = plugin("worktrees", "worktrees.py");
+    sh(&home, r#"
+        mkdir -p "$HOME/dev/proj" && cd "$HOME/dev/proj"
+        git init -q -b main
+        printf 'out/\n*.log\ntarget/\n.env\n' > .gitignore
+        printf '[package]\nname = "proj"\n' > Cargo.toml
+        echo secret > .env
+        git add . && git commit -q -m first
+        for n in out log target copy clean; do git worktree add -q -b "wt-$n" "$HOME/dev/wt-$n"; done
+        # The only copy of a thesis, in a folder with a build-output name.
+        mkdir "$HOME/dev/wt-out/out" && echo "chapter one" > "$HOME/dev/wt-out/out/thesis.txt"
+        echo "what the run said" > "$HOME/dev/wt-log/run.log"
+        # Cargo's own output, with its mark, beside the tracked Cargo.toml.
+        mkdir -p "$HOME/dev/wt-target/target/debug/deps"
+        printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > "$HOME/dev/wt-target/target/CACHEDIR.TAG"
+        echo "x: y" > "$HOME/dev/wt-target/target/debug/deps/a.d"
+        # A copy of the main checkout's own ignored file.
+        echo secret > "$HOME/dev/wt-copy/.env"
+    "#);
+    let its = items(&home, &exe);
+    let names: Vec<String> = its.iter().map(|i| i["name"].as_str().unwrap().to_string()).collect();
+    let offered = |n: &str| names.iter().any(|x| x.ends_with(&format!("/dev/wt-{n}")));
+    assert!(offered("target") && offered("copy") && offered("clean"), "{names:?}");
+    assert!(!offered("out") && !offered("log"), "a worktree holding files no tool made must be kept: {names:?}");
+    assert!(its.iter().all(|i| i["permanent"] == true && i["default"] == false), "{its:?}");
+    let why = its[0]["detail"].as_str().unwrap();
+    assert!(why.contains("wt-out (ignored files no build tool vouches for (out/"), "{why}");
+
+    // Nothing named, nothing removed.
+    let out = sh(&home, &format!("python3 {} clean 2>/dev/null", exe.display()));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((v["cleaned"].as_array().unwrap().len(), v["failed"].as_array().unwrap().len()), (0, 0), "{v}");
+    for n in ["out", "log", "target", "copy", "clean"] {
+        assert!(home.join(format!("dev/wt-{n}")).is_dir(), "{n} must still be there");
+    }
+    // Named, only that one goes; the thesis is still there, and a name that is kept is refused.
+    let id = |n: &str| its.iter().find(|i| i["name"].as_str().unwrap().ends_with(&format!("/dev/wt-{n}"))).unwrap()["id"].as_str().unwrap().to_string();
+    let out = sh(&home, &format!("python3 {} clean {} 2>/dev/null", exe.display(), id("clean")));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["cleaned"].as_array().unwrap().len(), 1, "{v}");
+    assert!(!home.join("dev/wt-clean").exists());
+    assert_eq!(std::fs::read_to_string(home.join("dev/wt-out/out/thesis.txt")).unwrap(), "chapter one\n");
+    assert!(home.join("dev/wt-log/run.log").is_file());
+    let _ = std::fs::remove_dir_all(&home);
+}

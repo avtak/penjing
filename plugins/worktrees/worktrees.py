@@ -3,8 +3,12 @@
 ticked by default, only when nothing in it can be lost:
 - its HEAD is in the main branch, and so is every commit its own history (reflog) ever pointed at;
 - nothing uncommitted or untracked, no files hidden from git (assume-unchanged, skip-worktree);
-- no ignored files beyond build output and caches (node_modules, target, .venv ...): a .env or a local database
-  is ignored too, and git's remove would delete it;
+- no ignored files beyond what a build tool made again from the project's own files, shown by a mark the tool left
+  (cargo's CACHEDIR.TAG beside a Cargo.toml, node_modules beside a package.json and its lockfile, a venv's pyvenv.cfg
+  ... the same rules as plugins/build-output, a cache folder's CACHEDIR.TAG), or a byte-for-byte copy of the same
+  file in the main checkout. A folder called `out` or `build`, a `.log`: no tool vouches for it, it may hold the
+  only copy of a thesis, so such a worktree is kept, with the reason. A .env or a local database is ignored too, and
+  git's remove would delete it;
 - its folder is where git expects it (a folder that was moved, or sits on a disk not mounted, is kept);
 - not locked, and no process works inside it.
 Removing runs git's own `git worktree remove` (no --force) and `git branch -d` (never main, master or origin's
@@ -17,12 +21,7 @@ HOME = os.path.expanduser("~")
 # Folders never searched for repositories: caches and build output hold copies, not the user's repositories.
 SKIP = {"node_modules", "target", ".cache", ".local", ".var", ".cargo", ".rustup", ".npm", ".mozilla", ".steam"}
 DEPTH = 4
-# Ignored folders and files that are rebuilt or fetched again: removing them loses nothing.
-DISPOSABLE = {"node_modules", "target", "dist", "build", "out", ".venv", "venv", "__pycache__", ".pytest_cache",
-              ".mypy_cache", ".ruff_cache", ".next", ".nuxt", ".turbo", ".gradle", ".parcel-cache", ".svelte-kit",
-              ".cache", "coverage", ".tox", ".eggs", "zig-cache", ".zig-cache", "bin", "obj", ".dart_tool",
-              ".flutter-plugins", ".flutter-plugins-dependencies", ".packages"}
-DISPOSABLE_SUFFIX = (".pyc", ".pyo", ".o", ".egg-info", ".log")
+# What an ignored folder must prove before removing it loses nothing: see tool_made(). Names alone prove nothing.
 # Branches never deleted, whatever git says about them.
 PROTECTED = {"main", "master"}
 
@@ -112,10 +111,63 @@ def size(path):
         return None
 
 
-def disposable(path):
-    """An ignored path that is build output or a cache, by any of its folder names or its ending."""
-    parts = path.rstrip("/").split("/")
-    return any(p in DISPOSABLE for p in parts) or parts[-1].endswith(DISPOSABLE_SUFFIX)
+def build_output():
+    """plugins/build-output's own tests for what a tool made (rebuild, foreign_in_target, foreign_in_venv), or None
+    when that plugin is not installed beside this one: then nothing but copies of the main checkout goes."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    f = os.path.join(os.path.dirname(here), "build-output", "build_output.py")
+    if not os.path.isfile(f):
+        return None
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("penjing_build_output", f)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
+
+
+CACHEDIR_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55"
+
+
+def cache_dir_tag(folder):
+    """A cache folder by the CACHEDIR.TAG standard (cargo, pytest, mypy, ruff and others write one)."""
+    try:
+        with open(os.path.join(folder, "CACHEDIR.TAG"), "rb") as f:
+            return f.read(len(CACHEDIR_SIGNATURE)).decode("latin-1") == CACHEDIR_SIGNATURE
+    except OSError:
+        return False
+
+
+def tool_made(folder, bo):
+    """True when the folder carries the mark of the tool that makes it again (and nothing a tool did not write)."""
+    if os.path.islink(folder) or not os.path.isdir(folder):
+        return False
+    name = os.path.basename(folder)
+    if bo is not None and bo.rebuild(folder, name) is not None:
+        if name == "target" and bo.foreign_in_target(folder):
+            return False
+        if name in (".venv", "venv") and bo.foreign_in_venv(folder):
+            return False
+        return True
+    if cache_dir_tag(folder):
+        return True
+    if name.endswith(".egg-info"):
+        return all(os.path.isfile(os.path.join(folder, f)) for f in ("PKG-INFO", "SOURCES.txt"))
+    return False
+
+
+def disposable(path, rel, bo):
+    """An ignored path (as git status shows it, relative to the worktree) that a build tool made again: itself or one
+    of the folders above it carries the tool's mark. Compiled Python files count only inside __pycache__."""
+    parts = rel.rstrip("/").split("/")
+    if parts[-1].endswith((".pyc", ".pyo")) and len(parts) > 1 and parts[-2] == "__pycache__":
+        return True
+    for i in range(len(parts), 0, -1):
+        if tool_made(os.path.join(path, *parts[:i]), bo):
+            return True
+    return False
 
 
 # Keys Flutter and the Android tools write into android/local.properties on every build. A file with only these is
@@ -189,12 +241,13 @@ def judge(repo, main, w):
     changed = [l for l in st.stdout.splitlines() if not l.startswith("!! ")]
     if changed:
         return False, "uncommitted changes"
+    bo = build_output()
     kept_ignored = [l[3:] for l in st.stdout.splitlines()
-                    if l.startswith("!! ") and not disposable(l[3:]) and not generated(w["path"], l[3:])
+                    if l.startswith("!! ") and not disposable(w["path"], l[3:], bo) and not generated(w["path"], l[3:])
                     and not copy_of_main(repo, w["path"], l[3:])]
     if kept_ignored:
         shown = ", ".join(kept_ignored[:3]) + (" ..." if len(kept_ignored) > 3 else "")
-        return False, f"ignored files that are not build output ({shown})"
+        return False, f"ignored files no build tool vouches for ({shown})"
     hidden = [l for l in git(w["path"], "ls-files", "-v").stdout.splitlines() if l[:1].islower() or l[:1] == "S"]
     if hidden:
         return False, "files git is told not to look at (assume-unchanged or skip-worktree)"
@@ -232,7 +285,7 @@ def dry_run():
         branch = w["branch"].removeprefix("refs/heads/")
         what = f"branch {branch}" if branch else "a detached HEAD"
         detail = (f"A worktree of {repo.replace(HOME, '~', 1)} on {what}. All its work is in {ref}, nothing is uncommitted, "
-                  f"and its ignored files are build output or copies of the main checkout's. git removes the folder for good (not to the Trash), and the branch "
+                  f"and its ignored files are made again by build tools or are copies of the main checkout's. git removes the folder for good (not to the Trash), and the branch "
                   f"only when merged.")
         others = [k for k in keep if k[0] == repo]
         if others:
@@ -244,9 +297,11 @@ def dry_run():
 
 
 def clean(ids):
+    if not ids:
+        return {"cleaned": [], "failed": []}  # nothing named, nothing removed: never "every worktree that was judged safe"
     go, _keep = survey()  # judged again: something may have changed since the dry run
     cleaned, failed = [], []
-    for iid in ids or list(go):
+    for iid in ids:
         if iid not in go:
             failed.append({"id": iid, "error": "nothing to remove there now (it changed since the list, or it is kept)"})
             continue
