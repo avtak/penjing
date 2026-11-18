@@ -1450,7 +1450,7 @@ fn main() {
             _ => 0,
         };
     }
-    for k in [ReadKind::Check, ReadKind::Care, ReadKind::Plugins, ReadKind::Checks] {
+    for k in [ReadKind::Check, ReadKind::Care, ReadKind::Plugins, ReadKind::Checks, ReadKind::Apps] {
         start_read(&mut d, &mut v, k);
     }
     if std::env::var_os("PENJING_CUI_LOOK").is_some() {
