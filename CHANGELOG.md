@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A welcome on the first start**, in three short steps: what Penjing does and promises; your choices (the style,
+  the update reminder, and the optional root helper with the command that installs it and a Copy button); and
+  the no-warranty sentence with where help is. It is shown once. Preferences > About has **Show the welcome
+  again** and **How to use Penjing**.
+- **A guide**, [docs/GUIDE.md](docs/GUIDE.md): every section in order, Preferences, what each button does, what asks
+  for the password, the questions before changes, uninstall, reminders, the Log and the keyboard shortcuts, with
+  screenshots.
+- `penjing helper [--json]` says whether the root helper is installed here and prints the command that installs it.
 - **One question before every change.** Update all, updating one app, Clean selected, adding a vendor's
   repository, setting up a source and the battery charge limit now ask first, in the same shape as Stop, Clear
   and the Trash: a title with the count, then what happens, what it may ask (the password dialog) and whether it

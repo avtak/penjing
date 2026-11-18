@@ -190,8 +190,9 @@ make purge                                       # also removes ~/.config/penjin
 
 ## Using it
 
-Open **Penjing** from your apps. The sidebar has the sections above; the gear opens Preferences (style, the
-password setting, sources, history). Preferences also has a daily reminder for when updates are waiting (off until you turn it on). Or from a terminal:
+Open **Penjing** from your apps. A short welcome shows the first time. The sidebar has the sections above; the gear opens Preferences (style, the
+password setting, sources, history). Preferences also has a daily reminder for when updates are waiting (off until you turn it on).
+**[How to use Penjing](docs/GUIDE.md)** goes through every section, what its buttons do, and what asks for a password. Or from a terminal:
 
 ```bash
 penjing check                 # what is waiting, per source
