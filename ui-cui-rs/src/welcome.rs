@@ -2,7 +2,7 @@
 //! link to the guide. Plain words: what Penjing does and promises, the choices worth making at the start, and what
 //! to know before changing a system. It has to fit the smallest window (760x560) without scrolling.
 
-use crate::cui::{Align, B, Dir, FILL, Font, L, T, Ui, Variant, color, icon, px};
+use crate::cui::{Align, B, Dir, FILL, Font, L, T, ThemeMode, Token, Ui, Variant, color, icon, px};
 use crate::{Cmd, Data, ReadKind, View, accent_row, look, pages, reminder_switch, style_row};
 
 /// The guide, opened in the browser (the same way More info opens a link).
@@ -28,6 +28,7 @@ pub fn open_guide(v: &mut View) {
 /// Opens the welcome at its first step (and looks at the root helper, for the second).
 pub fn open(v: &mut View, step: usize) {
     v.welcome_open = true;
+    v.welcome_since = 0.0; // the picture grows in again
     v.welcome_step = step.min(STEPS - 1);
     v.read(ReadKind::Helper);
 }
@@ -102,6 +103,39 @@ fn step_before(ui: &Ui, v: &mut View) {
     });
 }
 
+/// This frame's picture: grown from when the welcome opened, in the accent as it is now. Frames are asked for only
+/// while it moves; with reduced motion it is the finished tree, still.
+fn picture(ui: &Ui, v: &mut View, step: usize) -> crate::bonsai::Scene {
+    let now = ui.time();
+    if v.welcome_since == 0.0 {
+        v.welcome_since = now;
+    }
+    if v.welcome_step_at == 0.0 {
+        v.welcome_step_at = now;
+    }
+    let still = v.reduced_motion;
+    let t = (now - v.welcome_since) as f32;
+    // Alive for 12 seconds after opening and 6 after each step change, then at rest: the whole window is drawn in
+    // software each frame, so a picture that keeps moving while the person reads would cost them CPU for nothing.
+    let live = !still && (t < 12.0 || now - v.welcome_step_at < 6.0);
+    if live {
+        // About 20 frames a second while the tree grows, then 8 for the slow sway.
+        ui.request_wakeup(if t < 3.5 { 0.05 } else { 0.125 });
+        v.welcome_rest = t;
+    }
+    let clock = if live { t } else { v.welcome_rest };
+    crate::bonsai::Scene {
+        t: if still { 0.0 } else { clock.max(0.001) },
+        grow: if still { 1.0 } else { t / 1.6 },
+        leaves: if still { 1.0 } else { ((t - 0.9) / 1.4).clamp(0.0, 1.0) },
+        sun: ui.animate("welcome-sun", if step + 1 == STEPS { 1.0 } else { 0.0 }),
+        accent: ui.token_color(Token::Accent),
+        strong: ui.token_color(Token::AccentStrong),
+        subtle: ui.token_color(Token::AccentSubtle),
+        dark: ui.theme_mode() == ThemeMode::Dark,
+    }
+}
+
 /// Three small dots, the current one filled.
 fn dots(ui: &Ui, step: usize) {
     ui.row(L::new().w(FILL).gap(8.0).justify(crate::cui::Justify::Center).pad_top(6.0), |ui| {
@@ -118,12 +152,20 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
     let (mut back, mut next, mut done) = (false, false, false);
     let step = v.welcome_step.min(STEPS - 1);
     let title = ["Welcome to Penjing", "Your choices", "Before you start"][step];
-    ui.dialog(title, &mut open, None, 560.0, |ui| {
-        // The same height on every step, so the dialog does not jump when Next is pressed.
-        ui.column(L::new().w(FILL).h(px(316.0)), |ui| match step {
-            0 => step_welcome(ui),
-            1 => step_choices(ui, d, v),
-            _ => step_before(ui, v),
+    // The picture beside the steps when the window has room for both; at the smallest sizes the words alone.
+    let wide = ui.viewport().0 >= 980.0;
+    let scene = wide.then(|| picture(ui, v, step));
+    ui.dialog(title, &mut open, None, if wide { 880.0 } else { 560.0 }, |ui| {
+        ui.row(L::new().w(FILL).gap(24.0).align(Align::Start), |ui| {
+            // The same height on every step, so the dialog does not jump when Next is pressed.
+            ui.column(L::new().w(FILL).h(px(316.0)), |ui| match step {
+                0 => step_welcome(ui),
+                1 => step_choices(ui, d, v),
+                _ => step_before(ui, v),
+            });
+            if let Some(sc) = scene {
+                ui.canvas("welcome-bonsai", px(300.0), px(316.0), sc, crate::bonsai::paint);
+            }
         });
         dots(ui, step);
         ui.dialog_footer(|ui| {
@@ -145,7 +187,14 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
     if next {
         v.welcome_step = step + 1;
     }
+    if back || next {
+        v.welcome_step_at = ui.time(); // the picture moves again for a little while
+    }
     v.welcome_open = open && !done;
+    if !v.welcome_open {
+        v.welcome_since = 0.0;
+        v.welcome_step_at = 0.0;
+    }
     // Closed by Start, Esc or the corner x: it was seen, and it is not shown again by itself.
     if was_open
         && !v.welcome_open

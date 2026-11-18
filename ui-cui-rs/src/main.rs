@@ -11,6 +11,7 @@
 mod add;
 mod ask;
 mod apps;
+mod bonsai;
 mod cui;
 mod desktop;
 mod engine;
@@ -263,6 +264,12 @@ pub struct View {
     pub welcome_open: bool,
     pub welcome_step: usize,
     pub welcome_remember: bool,
+    /// When the welcome opened (CUI's clock), for its picture's growth; 0 while it is closed.
+    pub welcome_since: f64,
+    /// When the welcome last changed step, and the picture's clock where it came to rest (it moves for a few
+    /// seconds after each change, then holds still, so it costs nothing while the person reads).
+    pub welcome_step_at: f64,
+    pub welcome_rest: f32,
     pub prefs_open: bool,
     pub prefs_tab: usize,
     pub style: usize,
@@ -1583,6 +1590,9 @@ fn main() {
         welcome_open: false,
         welcome_step: 0,
         welcome_remember: true,
+        welcome_since: 0.0,
+        welcome_step_at: 0.0,
+        welcome_rest: 0.0,
         prefs_open: false,
         prefs_tab: 0,
         style,

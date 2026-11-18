@@ -35,6 +35,10 @@ counts as seen.
 
 To see it again: Preferences > About > **Show the welcome again**. **How to use Penjing** there opens this guide.
 
+When the window is wide enough, a small picture sits beside the steps: Penjing's bonsai grows in, takes the colour
+you choose, and a sun (a moon in the dark style) rises on the last step. It moves for a few seconds after each
+step and then rests; with your desktop's "reduce animations" setting it is a still picture.
+
 ## The window
 
 The sidebar on the left lists the sections in the order of this guide. Each shows a short status under its name
