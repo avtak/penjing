@@ -356,7 +356,7 @@ fn heading(p: &Plugin) {
 
 fn cmd_plugins(as_json: bool) -> Result<bool, String> {
     let cfg = config::load()?;
-    let ps = plugin::discover()?;
+    let (ps, shadows) = plugin::discover_all()?;
     if as_json {
         let rows: Vec<Value> = ps
             .iter()
@@ -379,7 +379,8 @@ fn cmd_plugins(as_json: bool) -> Result<bool, String> {
                 row
             })
             .collect();
-        say!("{}", json!({ "plugins": rows }));
+        let shadowed: Vec<Value> = shadows.iter().map(|s| json!({"id": s.id, "used": s.used, "hidden": s.hidden, "text": s.text()})).collect();
+        say!("{}", json!({ "plugins": rows, "shadowed": shadowed }));
         return Ok(true);
     }
     if ps.is_empty() {
@@ -395,6 +396,9 @@ fn cmd_plugins(as_json: bool) -> Result<bool, String> {
             }
         };
         say!("{:<16} {:<9} {:<28} {}", p.id, p.kind, p.name, state);
+    }
+    for s in &shadows {
+        say!("Note: {}.", s.text());
     }
     Ok(true)
 }

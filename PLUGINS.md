@@ -65,7 +65,7 @@ penjing sets these for every call:
 |---|---|
 | `PENJING_CONTRACT` | `1` |
 | `PENJING_YES` | `1` if the user passed `-y`; the plugin then asks no questions |
-| `PENJING_STATE` | a folder the plugin may write, `~/.local/state/penjing/<id>` |
+| `PENJING_STATE` | a folder the plugin may write, `$XDG_STATE_HOME/penjing/<id>` (`~/.local/state/penjing/<id>` by default) |
 | `PENJING_NO_PROMPT` | `1` when `penjing remind` runs the plugin's `check` in the background: it must not ask for a password or a refresh as root, and use what is known; it has no stdin, and its messages are dropped. `0` otherwise |
 
 ## Python plugins with little code
@@ -204,6 +204,10 @@ In this order; the first folder with a given `id` wins:
 3. `<prefix>/share/penjing/plugins` of the installed penjing (found next to the binary: `~/.local` by default), then
    `/usr/local/share/penjing/plugins` and `/usr/share/penjing/plugins`
 4. `plugins/` of the source checkout, only when penjing runs from that checkout's own `target/` (development)
+
+A plugin that hides another of the same `id` (yours replacing a shipped one, say) is said so: `penjing plugins` ends
+with a "Note:" line for each (`--json`: a `shadowed` list), and `penjing doctor` has a "note:" line under the sources.
+Nothing is hidden silently, because a plugin of yours runs with the same rights as penjing's own.
 
 ## On and off
 

@@ -100,9 +100,9 @@ fn report() -> String {
     }
     let cfg = config::load().unwrap_or_default();
     r.push_str("\nsources and sections:\n");
-    match plugin::discover() {
-        Ok(ps) if ps.is_empty() => r.push_str("  none found\n"),
-        Ok(ps) => {
+    match plugin::discover_all() {
+        Ok((ps, _)) if ps.is_empty() => r.push_str("  none found\n"),
+        Ok((ps, shadows)) => {
             for p in ps {
                 let state = if cfg.disabled.contains(&p.id) {
                     "off".to_string()
@@ -113,6 +113,9 @@ fn report() -> String {
                     }
                 };
                 r.push_str(&format!("  {:<18} {:<9} {state}\n", p.id, p.kind));
+            }
+            for s in shadows {
+                r.push_str(&format!("  note: {}\n", s.text()));
             }
         }
         Err(e) => r.push_str(&format!("  could not list them: {e}\n")),

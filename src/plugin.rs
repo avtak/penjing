@@ -100,23 +100,57 @@ fn load(dir: &Path) -> Result<Plugin, String> {
     })
 }
 
+/// A plugin another one of the same id hides: the first folder on the search path wins, so a plugin in
+/// `~/.config/penjing/plugins` replaces the one penjing ships. `penjing plugins` and `penjing doctor` say so.
+pub struct Shadow {
+    pub id: String,
+    /// The folder whose plugin runs.
+    pub used: PathBuf,
+    /// The folder whose plugin is never run.
+    pub hidden: PathBuf,
+}
+
+impl Shadow {
+    pub fn text(&self) -> String {
+        format!("{}: the plugin in {} replaces the one in {}", self.id, tilde(&self.used), tilde(&self.hidden))
+    }
+}
+
+/// A path with the home folder as `~`.
+fn tilde(p: &Path) -> String {
+    match std::env::var_os("HOME").map(PathBuf::from).and_then(|h| p.strip_prefix(&h).ok().map(|r| r.display().to_string())) {
+        Some(r) if !r.is_empty() => format!("~/{r}"),
+        _ => p.display().to_string(),
+    }
+}
+
 /// Every plugin on the search path, first folder wins per id, sorted by `order`.
 pub fn discover() -> Result<Vec<Plugin>, String> {
+    discover_all().map(|(p, _)| p)
+}
+
+/// `discover`, and the plugins that were hidden by one of the same id.
+pub fn discover_all() -> Result<(Vec<Plugin>, Vec<Shadow>), String> {
     let mut out: Vec<Plugin> = vec![];
+    let mut shadows: Vec<Shadow> = vec![];
     for root in search_path() {
         let Ok(rd) = std::fs::read_dir(&root) else { continue };
         let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.join("plugin.toml").is_file()).collect();
         dirs.sort();
         for d in dirs {
             match load(&d) {
-                Ok(p) if !out.iter().any(|q| q.id == p.id) => out.push(p),
-                Ok(_) => {}
+                Ok(p) => match out.iter().find(|q| q.id == p.id) {
+                    None => out.push(p),
+                    // The same folder twice on the path is not a shadow.
+                    Some(q) if q.dir().and_then(|x| x.canonicalize().ok()) == d.canonicalize().ok() => {}
+                    Some(q) => shadows.push(Shadow { id: p.id, used: q.dir().map(Path::to_path_buf).unwrap_or_default(), hidden: d.clone() }),
+                },
                 Err(e) => eprintln!("penjing: skipped a plugin: {e}"),
             }
         }
     }
     out.sort_by(|a, b| a.order.cmp(&b.order).then(a.id.cmp(&b.id)));
-    Ok(out)
+    Ok((out, shadows))
 }
 
 pub fn find(id: &str) -> Result<Plugin, String> {
@@ -155,9 +189,7 @@ impl Plugin {
     /// Run one subcommand. stderr goes to the user's terminal; stdout must be one JSON object.
     pub fn call(&self, sub: &str, args: &[&str], yes: bool) -> Result<Value, String> {
         let quiet = QUIET.load(std::sync::atomic::Ordering::Relaxed);
-        let state = std::env::var_os("HOME")
-            .map(|h| PathBuf::from(h).join(".local/state/penjing").join(&self.id))
-            .ok_or("HOME is not set")?;
+        let state = crate::paths::state_home().map(|s| s.join("penjing").join(&self.id)).ok_or("HOME is not set")?;
         let _ = std::fs::create_dir_all(&state);
         let out = Command::new(&self.exec)
             .arg(sub)
