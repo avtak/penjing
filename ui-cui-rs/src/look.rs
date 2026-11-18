@@ -1,4 +1,4 @@
-//! The glass look, the window's style (light, dark, system) and the Persian font fallback.
+//! The glass look, the window's own settings (style, colour, text size, bold text) and the system's fonts.
 //!
 //! Glass: CUI has no backdrop blur (nothing samples what is behind a box). What it has: alpha on every colour, a
 //! vertical gradient, and a real Gaussian blur for shadows. So the window paints its own soft backdrop (a
@@ -336,6 +336,51 @@ pub fn save_accent(a: Accent) -> std::io::Result<()> {
     save_key("accent", a.name())
 }
 
+// ---- text size and bold text -------------------------------------------------------------------------------
+
+/// The window's text sizes: what the ini file calls them, what a person reads, and the factor on top of the
+/// system's own scale (a HiDPI scale of 2 stays 2 at Normal and becomes 2.3 at Larger).
+pub const TEXT_SIZES: [(&str, &str, f32); 3] = [("normal", "Normal", 1.0), ("larger", "Larger", 1.15), ("largest", "Largest", 1.30)];
+
+fn text_size_from_name(name: &str) -> Option<usize> {
+    TEXT_SIZES.iter().position(|(n, _, _)| *n == name.trim())
+}
+
+/// The text size kept next to the style (`text_size=larger`), Normal when there is none. PENJING_CUI_TEXT=name
+/// overrides it for a run (screenshots); it is never written. A size takes effect when the window opens.
+pub fn load_text_size() -> usize {
+    if let Some(i) = std::env::var("PENJING_CUI_TEXT").ok().and_then(|s| text_size_from_name(&s)) {
+        return i;
+    }
+    std::fs::read_to_string(window_ini()).ok().and_then(|t| text_size_from_ini(&t)).unwrap_or(0)
+}
+
+pub fn text_size_from_ini(text: &str) -> Option<usize> {
+    ini_value(text, "text_size").and_then(|v| text_size_from_name(&v))
+}
+
+pub fn save_text_size(i: usize) -> std::io::Result<()> {
+    save_key("text_size", TEXT_SIZES[i.min(TEXT_SIZES.len() - 1)].0)
+}
+
+/// Bold text (`bold=1`), off when there is none. PENJING_CUI_BOLD=1|0 overrides it for a run; it is never written.
+pub fn load_bold() -> bool {
+    match std::env::var("PENJING_CUI_BOLD").as_deref() {
+        Ok("1") => return true,
+        Ok("0") => return false,
+        _ => {}
+    }
+    std::fs::read_to_string(window_ini()).ok().is_some_and(|t| bold_from_ini(&t))
+}
+
+pub fn bold_from_ini(text: &str) -> bool {
+    ini_value(text, "bold").is_some_and(|v| v == "1")
+}
+
+pub fn save_bold(on: bool) -> std::io::Result<()> {
+    save_key("bold", if on { "1" } else { "0" })
+}
+
 /// Whether the desktop asks for fewer animations: GNOME's `enable-animations` is off (the portal has no such
 /// setting in the versions in use). Runs one small command, so call it off the UI thread. PENJING_CUI_MOTION=
 /// reduced|full overrides it (screenshots, tests).
@@ -385,11 +430,19 @@ pub fn portal_scheme(out: &str) -> Option<u32> {
     out[i + 6..].trim_start().chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok()
 }
 
-// ---- the Persian font ---------------------------------------------------------------------------------------
+// ---- the system's fonts -------------------------------------------------------------------------------------
 
-/// A font with Persian letters from the system's fonts: Vazirmatn if installed, otherwise Noto Sans Arabic.
-/// None when neither is there. Nothing is bundled.
-pub fn find_persian_font() -> Option<PathBuf> {
+/// What the window takes from the system's fonts. Nothing is bundled.
+#[derive(Default)]
+pub struct SystemFonts {
+    /// A font with Persian letters: Vazirmatn if installed, otherwise Noto Sans Arabic.
+    pub persian: Option<PathBuf>,
+    /// A heavier Inter (SemiBold, else Bold), for the labels when Bold text is on.
+    pub heavy_inter: Option<PathBuf>,
+}
+
+/// Looks through the font folders once (a few hundred files, so call it off the UI thread).
+pub fn find_system_fonts() -> SystemFonts {
     let mut dirs: Vec<PathBuf> = vec!["/usr/share/fonts".into(), "/usr/local/share/fonts".into()];
     if let Ok(d) = std::env::var("XDG_DATA_HOME")
         && !d.is_empty()
@@ -403,7 +456,29 @@ pub fn find_persian_font() -> Option<PathBuf> {
     for d in &dirs {
         walk(d, 4, &mut files);
     }
-    pick_font(&files, "vazirmatn").or_else(|| pick_font(&files, "notosansarabic"))
+    SystemFonts {
+        persian: pick_font(&files, "vazirmatn").or_else(|| pick_font(&files, "notosansarabic")),
+        heavy_inter: pick_heavy_inter(&files),
+    }
+}
+
+/// Inter's static SemiBold file, else Bold. Not an italic, not the Display cut, not a variable font (the text
+/// engine cannot pick a weight from one).
+pub fn pick_heavy_inter(files: &[PathBuf]) -> Option<PathBuf> {
+    let flat = |p: &PathBuf| -> Option<String> {
+        let name = p.file_name()?.to_str()?.to_ascii_lowercase();
+        Some(name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').collect())
+    };
+    for weight in ["intersemibold", "interbold"] {
+        let best = files
+            .iter()
+            .filter(|p| flat(p).is_some_and(|n| n == format!("{weight}.ttf") || n == format!("{weight}.otf")))
+            .min_by_key(|p| p.as_os_str().len());
+        if let Some(p) = best {
+            return Some(p.clone());
+        }
+    }
+    None
 }
 
 fn walk(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
@@ -492,6 +567,30 @@ mod tests {
         let spread = |c: u32| ((c >> 16) & 255).abs_diff(c & 255);
         assert!(spread(n) < spread(0xeef4f1), "{n:06x}");
         assert_eq!(from_hsl(to_hsl(0x336699).0, to_hsl(0x336699).1, to_hsl(0x336699).2), 0x336699);
+    }
+
+    #[test]
+    fn text_size_and_bold_are_remembered_next_to_the_style() {
+        assert_eq!(text_size_from_ini(""), None);
+        assert!(!bold_from_ini(""));
+        let t = ini_with("[window]\nstyle=dark\n", "text_size", "largest");
+        let t = ini_with(&t, "bold", "1");
+        assert_eq!(text_size_from_ini(&t), Some(2));
+        assert!(bold_from_ini(&t));
+        assert_eq!(style_from_ini(&t), 1);
+        assert_eq!(text_size_from_ini("[window]\ntext_size=huge\n"), None);
+        assert!(!bold_from_ini(&ini_with(&t, "bold", "0")));
+        assert_eq!(TEXT_SIZES[0].2, 1.0);
+        assert!(TEXT_SIZES.windows(2).all(|w| w[0].2 < w[1].2));
+    }
+
+    #[test]
+    fn heavy_inter_is_the_static_semibold_or_bold() {
+        let f = |v: &[&str]| v.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let all = f(&["/f/rsms-inter-fonts/Inter-Bold.otf", "/f/rsms-inter-fonts/Inter-SemiBold.otf", "/f/Inter-SemiBoldItalic.otf", "/f/InterDisplay-SemiBold.otf", "/f/Inter[opsz,wght].ttf"]);
+        assert_eq!(pick_heavy_inter(&all).unwrap(), PathBuf::from("/f/rsms-inter-fonts/Inter-SemiBold.otf"));
+        assert_eq!(pick_heavy_inter(&f(&["/f/Inter-Bold.ttf", "/f/Inter-BoldItalic.ttf"])).unwrap(), PathBuf::from("/f/Inter-Bold.ttf"));
+        assert!(pick_heavy_inter(&f(&["/f/Inter[opsz,wght].ttf", "/f/InterDisplay-Bold.ttf", "/f/Inter-Regular.ttf"])).is_none());
     }
 
     #[test]

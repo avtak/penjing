@@ -20,7 +20,7 @@ pub fn glass<R>(ui: &Ui, edge: Color, l: L, f: impl FnOnce(&Ui) -> R) -> R {
     ui.column(l.bg(color::SURFACE).border(1.0).border_color(edge).radius(18.0).elevation(Elevation::Raised), f)
 }
 
-fn secondary(ui: &Ui, s: &str) {
+pub fn secondary(ui: &Ui, s: &str) {
     ui.text(s, T::new().size(12.5).color(color::TEXT_SECONDARY));
 }
 

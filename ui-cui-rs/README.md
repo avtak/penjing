@@ -20,7 +20,7 @@ and a small safe wrapper. It is only a face: every action is `penjing <command>`
 
 The first time the window opens (`welcomed=1` in `window.ini` says it did), a welcome shows in three steps (`src/welcome.rs`): what Penjing promises; the choices (the style, the same switcher as Preferences, and the reminder switch, the same as Preferences, from `remind status`; the root helper from `helper --json`, with its install command and a Copy button that only copies); and the no-warranty sentence. Start, Esc and the corner x all count as seen. It fits 760x560 without scrolling. About has **Show the welcome again** and **How to use Penjing** (opens `docs/GUIDE.md` on GitHub like More info opens a link).
 
-The gear (Ctrl+,) opens Preferences: style (light, dark, system; kept in `~/.config/penjing/window.ini`), colour (CUI's eight accents as swatches, `accent=` in the same file; green is Penjing's own green, the others are CUI's; the surfaces and the backdrop are tinted to the accent's hue; `PENJING_CUI_ACCENT=violet` tries one without saving), the reminder switch (`remind on`/`off`), the password switch (`set password ...`), sources on and off (`enable`/`disable`) and About (with the newest Penjing the daily reminder saw). The Log
+The gear (Ctrl+,) opens Preferences: style (light, dark, system; kept in `~/.config/penjing/window.ini`), colour (CUI's eight accents as swatches, `accent=` in the same file; green is Penjing's own green, the others are CUI's; the surfaces and the backdrop are tinted to the accent's hue; `PENJING_CUI_ACCENT=violet` tries one without saving), bold text (a switch, `bold=1`; the body uses Inter Medium, the labels a SemiBold or Bold Inter from the system's fonts if there is one; applies at once), text size (Normal 100%, Larger 115%, Largest 130%, `text_size=larger`; it is the window's scale factor on top of the system's, set before the window opens through vendored patch 0003, so a change shows after a restart, and **Restart now** starts a new window the same way: same program, arguments and environment, with `PENJING_CUI_AFTER` set so that it waits for this one to end; `PENJING_CUI_BOLD=1|0` and `PENJING_CUI_TEXT=normal|larger|largest` try one without saving), the reminder switch (`remind on`/`off`), the password switch (`set password ...`), sources on and off (`enable`/`disable`) and About (with the newest Penjing the daily reminder saw). The Log
 button (Ctrl+L) shows what the engine prints, live; a running job opens it and shows in the sidebar. Ctrl+R checks
 again. Show in folder runs `xdg-open` on the folder (no shell; the path is one argument). On start the window
 follows the desktop's light or dark: the freedesktop portal's `color-scheme`, else GNOME's gsettings.
@@ -131,6 +131,9 @@ and a stub `xdg-open`, and saves every section in light and dark, Preferences, t
 the uninstall dialogs, clicked flows (the Update all question, then its live log; the Stop question; the
 empty-the-Trash question; Uninstall with the live log), and at the smallest size (760x560, `SIZE=760x560`) the
 questions before a change, the uninstall dialog and the reminder switch into `screenshots/`.
+`PENJING_SHOTS_ONLY=text` takes Updates and Preferences at the largest text size and with bold text on a 1366x768
+screen, `PENJING_SHOTS_ONLY=prefs` Preferences after choosing bold text and a larger size (the note and Restart now),
+and `PENJING_SHOTS_ONLY=welcome` the welcome and the colours.
 
 ## Measurements
 

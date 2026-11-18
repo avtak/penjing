@@ -45,6 +45,52 @@ impl Inbox {
     }
 }
 
+/// Set for the window a restart starts: the process id of the window it replaces.
+const AFTER: &str = "PENJING_CUI_AFTER";
+
+/// Starts a new window the way this one was started (the same program, arguments and environment) that waits
+/// for this one to be gone, so that it does not hand its start to this window. The caller closes this window.
+pub fn restart() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // The file was replaced while this window ran (Penjing updated itself): Linux says "... (deleted)".
+    let exe = match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(p) => PathBuf::from(p),
+        None => exe,
+    };
+    let mut child = Command::new(&exe)
+        .args(std::env::args_os().skip(1))
+        .env(AFTER, std::process::id().to_string())
+        .stdin(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("{}: {e}", exe.display()))?;
+    // The new window outlives this one; it is not waited for.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// A window a restart started waits here, before it looks for a window that is open, until the one it replaces has
+/// ended (at most 15 seconds: a stuck window must not keep the new one away for ever).
+pub fn wait_for_previous() {
+    let Some(pid) = std::env::var(AFTER).ok().and_then(|s| s.parse::<u32>().ok()) else { return };
+    let Some((ours, _)) = process_state("self") else { return };
+    for _ in 0..300 {
+        match process_state(&pid.to_string()) {
+            Some((name, state)) if name == ours && state != 'Z' => std::thread::sleep(Duration::from_millis(50)),
+            _ => return, // gone, a zombie that only waits to be reaped, or another program under a reused id
+        }
+    }
+}
+
+/// The program name and state letter of a process from /proc, or None when there is no such process.
+fn process_state(pid: &str) -> Option<(String, char)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (open, close) = (stat.find('(')?, stat.rfind(')')?);
+    let state = stat.get(close + 1..)?.trim_start().chars().next()?;
+    Some((stat.get(open + 1..close)?.to_string(), state))
+}
+
 /// The longest message a later start may send.
 const MAX_MSG: u64 = 8192;
 
@@ -456,6 +502,21 @@ pub fn show_in_folder(path: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_restart_can_tell_a_running_window_from_a_gone_one() {
+        let (name, state) = process_state("self").expect("this process is in /proc");
+        assert!(!name.is_empty());
+        assert!(matches!(state, 'R' | 'S' | 'D'), "{state}");
+        assert_eq!(process_state(&std::process::id().to_string()).map(|p| p.0), Some(name));
+        // A child that has ended and is not waited for yet is a zombie: not a window that is still there.
+        let child = Command::new("true").spawn().unwrap();
+        let pid = child.id().to_string();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(process_state(&pid).map(|p| p.1), Some('Z'));
+        drop(child);
+        assert!(process_state("4294967295").is_none());
+    }
 
     #[test]
     fn args_from_files_and_links() {

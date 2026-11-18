@@ -123,6 +123,11 @@ CUI_API void cui_app_minimize(cui_app *app);
 CUI_API void cui_app_toggle_maximize(cui_app *app);
 CUI_API bool cui_app_is_maximized(cui_app *app);
 
+/* The user's own size setting (X11 backend). Call before the app is created. The window's scale is the system's
+ * (CUI_SCALE, else Xft.dpi) times `factor`, so 1.15 makes everything 15% larger on top of a HiDPI scale of 2.
+ * Values outside 0.5 to 4 count as 1. With a factor above 1 the first window size is cut to the screen. */
+CUI_API void cui_app_set_scale_factor(float factor);
+
 /* Opens a URL or file with the system's default handler. */
 CUI_API bool cui_app_open_url(const char *url);
 

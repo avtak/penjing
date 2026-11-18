@@ -12,6 +12,8 @@ out=${1:-$here/screenshots}
 bin=$here/target/release/penjing-cui
 disp=${PENJING_SHOTS_DISPLAY:-:99}
 W=1120 H=760
+# PENJING_SHOTS_ONLY=text: a laptop screen of 1366x768, for the largest text size.
+[ "${PENJING_SHOTS_ONLY:-}" = text ] && W=1366 H=768
 mkdir -p "$out"
 sandbox=$(mktemp -d)
 xvfb=
@@ -99,6 +101,32 @@ welcome_shots() {
     done
     clicked welcome-1-large-light "" 'sleep 0.5' CUI_THEME=light PENJING_CUI_WELCOME=1
 }
+# Preferences > General after choosing Bold text and Larger: the note and Restart now (the choices are written to
+# window.ini, so the throwaway home is reset after).
+text_prefs_shots() {
+    local theme
+    for theme in light dark; do
+        clicked "preferences-text-$theme" "" 'xdotool mousemove 798 382 click 1; sleep 0.5; xdotool mousemove 704 431 click 1; sleep 0.5; xdotool mousemove 600 700; sleep 0.5' CUI_THEME=$theme PENJING_CUI_PREFS=general
+        printf '[window]\nwelcomed=1\n' > "$XDG_CONFIG_HOME/penjing/window.ini"
+    done
+}
+if [ "${PENJING_SHOTS_ONLY:-}" = prefs ]; then
+    text_prefs_shots
+    exit 0
+fi
+
+# Text size and bold text: Updates and Preferences at 130% on a 1366x768 screen (the window is cut to the screen
+# and fits), and Updates with bold text, light and dark. PENJING_CUI_TEXT and PENJING_CUI_BOLD are never saved.
+if [ "${PENJING_SHOTS_ONLY:-}" = text ]; then
+    for theme in light dark; do
+        shot "updates-largest-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_TEXT=largest
+        shot "updates-largest-bold-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_TEXT=largest PENJING_CUI_BOLD=1
+        shot "preferences-largest-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_TEXT=largest PENJING_CUI_PREFS=general
+        SIZE=1120x760 shot "updates-bold-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_BOLD=1
+    done
+    exit 0
+fi
+
 # PENJING_SHOTS_ONLY=welcome: just those.
 if [ "${PENJING_SHOTS_ONLY:-}" = welcome ]; then
     welcome_shots
@@ -130,6 +158,7 @@ for theme in light dark; do
     shot "storage-$theme" 5 CUI_THEME=$theme PENJING_CUI_PAGE=storage PENJING_CUI_LOOK=1
     shot "preferences-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_PREFS=general
 done
+text_prefs_shots
 # Apps: the list, the dialogs built from the dry run (the smallest window too), a Persian name, a refusal.
 shot "apps-search-light" 3.5 CUI_THEME=light PENJING_CUI_PAGE=apps
 SIZE=760x560 shot "apps-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=apps

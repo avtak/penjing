@@ -126,7 +126,14 @@ int cui__plat_system_dark(void) {
     return -1;
 }
 
-static float cui__x11_dpi_scale(Display *dpy) {
+/* cui_app_set_scale_factor: the user's own size setting, on top of the system's scale. */
+static float cui__x11_scale_factor = 1.0f;
+
+void cui_app_set_scale_factor(float factor) {
+    cui__x11_scale_factor = (factor >= 0.5f && factor <= 4.0f) ? factor : 1.0f;
+}
+
+static float cui__x11_system_scale(Display *dpy) {
     const char *env = getenv("CUI_SCALE");
     if (env) { float s = (float)atof(env); if (s > 0.25f && s < 8) return s; }
     char *rms = XResourceManagerString(dpy);
@@ -146,6 +153,11 @@ static float cui__x11_dpi_scale(Display *dpy) {
     }
     if (scale < 1.0f) scale = 1.0f;
     return roundf(scale * 4) / 4;
+}
+
+/* The system's scale (CUI_SCALE, else Xft.dpi, to quarters) times the app's factor. */
+static float cui__x11_dpi_scale(Display *dpy) {
+    return cui__x11_system_scale(dpy) * cui__x11_scale_factor;
 }
 
 static const char *cui__x11_get_clip(void *user);
@@ -449,6 +461,14 @@ bool cui__plat_init(cui_app *app) {
                      PointerMotionMask | EnterWindowMask | LeaveWindowMask | StructureNotifyMask | FocusChangeMask;
     x->width = (int)(app->desc.width * x->scale);
     x->height = (int)(app->desc.height * x->scale);
+    /* With a scale factor above 1 the first size can be larger than the screen: keep it on the screen, and never
+     * below the smallest size. */
+    if (cui__x11_scale_factor > 1.0f) {
+        int sw = DisplayWidth(x->dpy, x->screen), sh = DisplayHeight(x->dpy, x->screen);
+        int mw = (int)(app->desc.min_width * x->scale), mh = (int)(app->desc.min_height * x->scale);
+        if (x->width > sw) x->width = sw > mw ? sw : mw;
+        if (x->height > sh) x->height = sh > mh ? sh : mh;
+    }
     x->win = XCreateWindow(x->dpy, root, 0, 0, (unsigned)x->width, (unsigned)x->height, 0, x->depth, InputOutput, x->visual,
                            CWColormap | CWBorderPixel | CWBackPixel | CWEventMask, &swa);
     if (!x->win) { XCloseDisplay(x->dpy); free(x); app->plat = NULL; return false; }
