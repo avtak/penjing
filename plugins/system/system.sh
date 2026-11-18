@@ -256,7 +256,11 @@ case "${1:-}" in
   check)
     # "force": without it PackageKit keeps lists younger than the repo expiry (hours), and missed
     # 71 updates on 15.11.2026 that dnf upgrade --refresh then found.
-    r="$(pk refresh force 2>&1)" || { echo "$r" >&2; exit 1; }
+    # PENJING_NO_PROMPT=1 (penjing remind): never a password and never a refresh as root; PackageKit's and the
+    # package manager's own lists are used as they are.
+    if [ "${PENJING_NO_PROMPT:-0}" != 1 ]; then
+      r="$(pk refresh force 2>&1)" || { echo "$r" >&2; exit 1; }
+    fi
     if [ "$PM" = apt ]; then apt_updates; exit 0; fi
     j="$(rpm_updates)" || exit 1
     # dnf: updates PackageKit leaves out because they cannot be installed yet, with dnf's reason (dnf_held.py).

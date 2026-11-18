@@ -27,9 +27,10 @@ asks, and what it never does.
 
 | Where | What |
 |---|---|
-| `~/.config/penjing/` | `config.toml` (sources on or off, names you update by hand), `window.ini` (style), `apps/` (apps you added), `plugins/` (your own plugins), `setup.toml` (a setup snapshot, when you save one) |
-| `~/.local/state/penjing/` | per-plugin state, downloads in progress, the history |
-| the install prefix (`~/.local` by default) | `bin/penjing`, `bin/penjing-cui`, `share/penjing/`, the launcher and icon |
+| `~/.config/penjing/` | `config.toml` (sources on or off, names you update by hand, whether reminders are on), `window.ini` (style), `apps/` (apps you added), `plugins/` (your own plugins), `setup.toml` (a setup snapshot, when you save one) |
+| `~/.local/state/penjing/` | per-plugin state, downloads in progress, the history, and `reminder.json` (what the last reminder saw) |
+| the install prefix (`~/.local` by default) | `bin/penjing`, `bin/penjing-cui`, `share/penjing/`, the launcher and icon, and the reminder's two systemd files (below) |
+| `~/.config/systemd/user/timers.target.wants/` | a link to the reminder's timer, only while you have reminders on |
 | apps you added | where their manifest says (`~/Applications`, `~/.local/share/<app>`); the previous version is kept beside the new one |
 
 ## The root helper (optional)
@@ -55,6 +56,28 @@ computer and in an active session, run the battery limit and cleanup without the
 your unlocked session as you could then clean caches and old kernels or change the charge limit. Installs and
 repositories always ask.
 
+## Update reminders (optional, off until you turn them on)
+
+Preferences > General has a switch, "Tell me when updates are waiting". On, it runs `systemctl --user enable
+--now penjing-remind.timer`; off, `disable --now`. The timer (`data/systemd/`, installed beside the program: under
+`~/.local/share/systemd/user` for a home install, `/usr/lib/systemd/user` for a package) starts
+`penjing remind` once a day, mid-morning, or when the laptop is next on. `penjing remind`:
+
+- checks every source that is on, with the same plugins as Check again, **never asks for a password** (a plugin gets
+  `PENJING_NO_PROMPT=1` and no stdin; the system plugin then does not refresh PackageKit as root and uses what it
+  already knows, and a source that cannot answer keeps its last known count), and **changes nothing**: it installs
+  and removes nothing, and the history stays empty (turning the switch on or off is recorded, as the change it is);
+- sends one desktop notification ("5 updates are waiting") through `notify-send`, or the
+  `org.freedesktop.Notifications` D-Bus interface, and opens Penjing if you click it; it does not repeat the same
+  count within 12 hours;
+- remembers only the counts per source, when it looked, and the newest Penjing it saw, in `reminder.json`.
+
+**One network call, only with reminders on, at most once a day:** `GET https://api.github.com/repos/avtak/penjing/releases/latest`
+(https only, no token, the user agent `penjing`), to learn whether a newer Penjing exists. Like any web request it
+shows GitHub your address; it sends nothing else. The answer is used only if it is a release page of this project.
+The window shows what the timer last saw (About, and a quiet line on Updates) and never asks the network itself.
+An AI agent cannot switch reminders on or off.
+
 ## AI agents
 
 `penjing mcp` gives agents reading tools and a few change tools; their client asks you before each change. The
@@ -68,8 +91,9 @@ setup restores and moving files to the Trash are not offered to agents at all. S
 - remove a package as a side effect of an update or install through PackageKit (a plan that would remove,
   replace or downgrade packages is refused; on Arch, `pacman -Syu` shows its own plan in a terminal first);
 - add a repository that is not signed with a pinned key, or install a download whose published checksum does not match;
-- send anything anywhere: no telemetry, no account. It talks only to the sources it updates from (and GitHub's
-  public API when you look for an app's source).
+- send anything anywhere: no telemetry, no account. It talks only to the sources it updates from, GitHub's public
+  API when you look for an app's source, and, only with update reminders on, once a day to ask GitHub for its own
+  latest release.
 
 Found a way around any of this? Please report it privately (see the repository's security policy) rather than in
 a public issue.

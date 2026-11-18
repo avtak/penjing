@@ -22,11 +22,7 @@ pub fn note(s: impl Into<String>) {
 }
 
 fn path() -> Option<PathBuf> {
-    let state = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
-    Some(state.join("penjing/history.jsonl"))
+    Some(crate::paths::state_home()?.join("penjing/history.jsonl"))
 }
 
 /// Who asked: `PENJING_CALLER` (the window sets `window`, `penjing mcp` sets `agent`), else the command line.
@@ -171,6 +167,8 @@ pub fn changes(cmd: &str, rest: &[String], dry_run: bool, known: bool, write: bo
         "appdata" => first == Some("clear"),
         "setup" => first == Some("save") || (first == Some("restore") && !dry_run),
         "coverage" => known,
+        // The reminders' own check changes nothing and is never recorded; the switch is the user's change.
+        "remind" => matches!(first, Some("on" | "off")),
         "add" => write,
         _ => false,
     }
@@ -191,6 +189,10 @@ mod tests {
         assert!(changes("repo", &s(&["add", "anydesk"]), false, false, false));
         assert!(!changes("setup", &s(&["restore", "f"]), true, false, false));
         assert!(changes("coverage", &[], false, true, false));
+        assert!(!changes("remind", &[], false, false, false));
+        assert!(!changes("remind", &s(&["status"]), false, false, false));
+        assert!(changes("remind", &s(&["on"]), false, false, false));
+        assert!(changes("remind", &s(&["off"]), false, false, false));
         assert!(!changes("add", &s(&["https://x"]), false, false, false));
     }
 

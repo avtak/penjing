@@ -17,7 +17,7 @@ and a small safe wrapper. It is only a face: every action is `penjing <command>`
 | Backup | Save snapshot, when and where it was last saved; What else is backed up (backup tools, repositories with no remote or unpushed commits, big ignored data), where "ok" is a plain tick, never a green one; the restore commands to copy | `setup save`, `checks --json` (backup-check) |
 | Add an app | a link or a downloaded .rpm/.AppImage, the drafted manifest to read and edit, Save; for a vendor with an official signed repository (repos/vendors.toml), the vendor, repository, signing key and fingerprint, and Add repository and install | `add LINK --json`, then `save-app` (manifest on stdin) and `update -p github-release -y --no-summary ID`, or `save-app --install-file FILE` as a job; a `repo` draft: `repo add ID -y` as a job, whose success toast says it now updates with System packages |
 
-The gear (Ctrl+,) opens Preferences: style (light, dark, system; kept in `~/.config/penjing/window.ini`), the password switch (`set password ...`), sources on and off (`enable`/`disable`) and About. The Log
+The gear (Ctrl+,) opens Preferences: style (light, dark, system; kept in `~/.config/penjing/window.ini`), the reminder switch (`remind on`/`off`), the password switch (`set password ...`), sources on and off (`enable`/`disable`) and About (with the newest Penjing the daily reminder saw). The Log
 button (Ctrl+L) shows what the engine prints, live; a running job opens it and shows in the sidebar. Ctrl+R checks
 again. Show in folder runs `xdg-open` on the folder (no shell; the path is one argument). On start the window
 follows the desktop's light or dark: the freedesktop portal's `color-scheme`, else GNOME's gsettings.
@@ -25,6 +25,10 @@ follows the desktop's light or dark: the freedesktop portal's `color-scheme`, el
 (an update, a cleanup) does not cut the engine off: the window goes, the process waits for the job to finish and
 prints its output on stderr. A job counts as finished when the engine exits, even if a helper it started keeps
 the pipes open (2 s grace for the last lines).
+
+Every change asks first, in one shape (`src/ask.rs`): a title with the count, then what happens, what it may ask (the
+system's password dialog) and whether it can be undone. Reminders and the newest Penjing come from `penjing remind status --json`, which reads
+local state only: the window never asks the network.
 
 Every id, path and value a button passes comes from the row it is drawn on, and confirmations keep the ids they
 were opened with, so a list that reloads underneath cannot change what a button does. An argument from the engine's
@@ -114,14 +118,15 @@ canned JSON in the real shapes and only prints what an action would do. With `PE
 it remembers actions. Use a throwaway `XDG_CONFIG_HOME` if you try Save snapshot or the style.
 
 For screenshots and tests: `PENJING_CUI_PAGE=updates|cleanup|storage|memory|startup|battery|health|backup`,
-`PENJING_CUI_PREFS=general|sources|about`, `PENJING_CUI_LOOK=1`, `PENJING_CUI_LOG=1`, `PENJING_CUI_ADD=LINK`,
+`PENJING_CUI_PREFS=general|sources|about`, the fake engine's `PENJING_FAKE_NEWER=1` (a newer Penjing was seen), `PENJING_CUI_LOOK=1`, `PENJING_CUI_LOG=1`, `PENJING_CUI_ADD=LINK`,
 `PENJING_CUI_DISK=/`, `PENJING_CUI_FRAMES=1` (frame times on stderr), and CUI's own `CUI_THEME=light|dark`, `CUI_SCALE`, `CUI_RENDERER=software`.
 
 ## Screenshots
 
 `tools/shots.sh` starts its own `Xvfb :99`, runs the window with the fake engine, a throwaway home, no session bus
-and a stub `xdg-open`, and saves every section in light and dark, Preferences, the log, Add an app, and three clicked
-flows (Update all with the live log, the Stop question, the empty-the-Trash question) into `screenshots/`.
+and a stub `xdg-open`, and saves every section in light and dark, Preferences, the log, Add an app, three clicked
+flows (the Update all question, then its live log; the Stop question; the empty-the-Trash question), and at the
+smallest size (760x560) the questions before a change, and the reminder switch into `screenshots/`.
 
 ## Measurements
 
@@ -167,6 +172,7 @@ Windows and macOS: CUI has the backends; `build.rs` and the few Linux calls (`xd
 
 - `src/desktop.rs`: one window, the file chooser, show in folder. The launcher: the root `install.sh`.
 - `src/main.rs`: state, polling the engine, the sidebar, Preferences, confirmations, the log, the frame.
+- `src/ask.rs`: the words of every question before a change.
 - `src/pages.rs`: the sections. `src/add.rs`: Add an app. `src/look.rs`: the glass, style, system dark,
   Persian font. `src/model.rs`: the engine's JSON. `src/engine.rs`: running the engine. `src/util.rs`: helpers.
 - `src/cui/`: the wrapper, `bindings.rs` (generated) and `wrapper.h`.

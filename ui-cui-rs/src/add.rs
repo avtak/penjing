@@ -6,7 +6,7 @@ use crate::cui::{Align, B, Color, ControlSize, FILL, Font, InputOpts, L, Spinner
 use crate::engine::Task;
 use crate::model::{self, Added, RepoDraft};
 use crate::util::safe_arg;
-use crate::{Act, Cmd, Data, ReadKind, View, argv};
+use crate::{Act, Cmd, Confirm, Data, ReadKind, View, argv, ask};
 
 pub struct AddView {
     pub open: bool,
@@ -309,7 +309,7 @@ fn add_repo_job(v: &mut View) {
         a.notes = "The engine named a repository id penjing does not accept.".into();
         return;
     }
-    a.open = false;
-    let note = format!("{}'s official repository is added. It now updates with System packages.", r.name);
-    v.job_with_note(format!("Add {}", r.name), argv(&["repo", "add", &r.id, "-y"]), note);
+    // The question comes on top of this dialog; Add repository and install closes it, Cancel leaves it open.
+    let existing = r.added || r.existing.is_some();
+    v.ask(Confirm::AddRepo { id: r.id.clone(), name: r.name.clone() }, ask::add_repo(&r.id, &r.name, &r.package, existing));
 }

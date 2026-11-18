@@ -84,9 +84,15 @@ if locale -a 2>/dev/null | grep -qi '^de_DE.utf'; then
   [ -n "$en" ] && [ "$en" = "$de" ] && pass "German: same updates as English ($de)" || fail German "English $en, German $de"
 else note German "no de_DE locale in this image"; fi
 
+# Update reminders: the timer files are installed (never turned on by an install), the quiet check runs without a
+# desktop and without a password, and the switch reports off.
+[ -f ~/.local/share/systemd/user/penjing-remind.timer ] && [ -f ~/.local/share/systemd/user/penjing-remind.service ] && pass "reminder timer files installed" || fail "reminder timer files" "not in ~/.local/share/systemd/user"
+run remind timeout 300 penjing remind && pass "penjing remind runs quietly" || fail "penjing remind" "$(tail -2 ~/checks/remind.log | tr '\n' ';')"
+penjing remind status --json 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["on"] is False else 1)' && pass "reminders are off until turned on" || fail "reminders status" "$(penjing remind status --json 2>&1 | head -c 200)"
+
 # Uninstall, then purge: nothing of penjing left in the home folder.
 cd ~/penjing-src && run uninstall make uninstall && pass uninstall || fail uninstall "$(tail -2 ~/checks/uninstall.log | tr '\n' ';')"
-left="$(ls ~/.local/bin/penjing ~/.local/bin/penjing-cui ~/.local/share/penjing ~/.local/share/applications/app.penjing.Penjing.desktop 2>/dev/null | tr '\n' ' ')"
+left="$(ls ~/.local/bin/penjing ~/.local/bin/penjing-cui ~/.local/share/penjing ~/.local/share/applications/app.penjing.Penjing.desktop ~/.local/share/systemd/user/penjing-remind.timer ~/.local/share/systemd/user/penjing-remind.service 2>/dev/null | tr '\n' ' ')"
 [ -z "$left" ] && pass "uninstall left no program files" || fail "uninstall left" "$left"
 sudo "$HOME/penjing-src/helper/install.sh" --remove >/dev/null 2>&1 && pass "root helper removed" || fail "root helper remove" "see helper"
 run purge make purge

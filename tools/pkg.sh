@@ -15,7 +15,7 @@ root="$work/root"
 ./install.sh --no-build --prefix "$root/usr" >/dev/null
 # Paths written into files name the staging folder: make them /usr. Drop what only a home install uses, and the
 # caches the desktop tools wrote there (the package's triggers make the real ones).
-sed -i "s#$root##g" "$root/usr/share/applications/app.penjing.Penjing.desktop"
+sed -i "s#$root##g" "$root/usr/share/applications/app.penjing.Penjing.desktop" "$root"/usr/lib/systemd/user/penjing-remind.*
 rm -f "$root/usr/share/penjing/installed-files" "$root/usr/share/applications/mimeinfo.cache" \
   "$root/usr/share/icons/hicolor/icon-theme.cache"
 ! grep -rl --binary-files=without-match "$work" "$root" || { echo "a file still names the staging folder" >&2; exit 1; }
@@ -43,7 +43,7 @@ deb="$work/deb"; cp -a "$root" "$deb"; mkdir -p "$deb/DEBIAN"
   echo "Architecture: $(dpkg --print-architecture)"
   echo "Maintainer: avtak <45354976+avtak@users.noreply.github.com>"
   echo "Depends: python3, packagekit, packagekit-tools, pkexec, libx11-6, libc6 (>= 2.35)"
-  echo "Recommends: python3-gi"
+  echo "Recommends: python3-gi, libnotify-bin"
   echo "Section: admin"
   echo "Priority: optional"
   echo "Homepage: https://github.com/avtak/penjing"
@@ -72,6 +72,7 @@ Requires: python3
 Requires: /usr/bin/pkcon
 Requires: /usr/bin/pkexec
 Recommends: python3-gobject
+Recommends: /usr/bin/notify-send
 %description
 $about
 %install
@@ -83,6 +84,8 @@ cp -a $root/. %{buildroot}/
 /usr/share/applications/app.penjing.Penjing.desktop
 /usr/share/icons/hicolor/scalable/apps/app.penjing.Penjing.svg
 /usr/share/metainfo/app.penjing.Penjing.metainfo.xml
+/usr/lib/systemd/user/penjing-remind.service
+/usr/lib/systemd/user/penjing-remind.timer
 %doc /usr/share/doc/penjing
 SPEC
 rpmbuild -bb --quiet --define "_topdir $work/rpm" --target "$arch" "$work/penjing.spec" >/dev/null

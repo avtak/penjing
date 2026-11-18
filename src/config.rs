@@ -1,4 +1,5 @@
-//! ~/.config/penjing/config.toml: which plugins are off, and what `penjing coverage` leaves out.
+//! ~/.config/penjing/config.toml: which plugins are off, what `penjing coverage` leaves out, and whether update
+//! reminders are on.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -9,6 +10,15 @@ pub struct Config {
     pub disabled: Vec<String>,
     #[serde(default)]
     pub coverage: Coverage,
+    #[serde(default)]
+    pub reminders: Reminders,
+}
+
+/// `penjing remind on` writes this: the timer is enabled, and a newer Penjing is looked up once a day.
+#[derive(Default, Deserialize, Serialize)]
+pub struct Reminders {
+    #[serde(default)]
+    pub on: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -55,6 +65,12 @@ pub fn set_enabled(id: &str, on: bool) -> Result<(), String> {
         c.disabled.push(id.to_string());
         c.disabled.sort();
     }
+    save(&c)
+}
+
+pub fn set_reminders(on: bool) -> Result<(), String> {
+    let mut c = load()?;
+    c.reminders.on = on;
     save(&c)
 }
 

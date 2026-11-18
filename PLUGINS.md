@@ -66,6 +66,7 @@ penjing sets these for every call:
 | `PENJING_CONTRACT` | `1` |
 | `PENJING_YES` | `1` if the user passed `-y`; the plugin then asks no questions |
 | `PENJING_STATE` | a folder the plugin may write, `~/.local/state/penjing/<id>` |
+| `PENJING_NO_PROMPT` | `1` when `penjing remind` runs the plugin's `check` in the background: it must not ask for a password or a refresh as root, and use what is known; it has no stdin, and its messages are dropped. `0` otherwise |
 
 ## Python plugins with little code
 

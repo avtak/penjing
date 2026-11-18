@@ -1,0 +1,265 @@
+//! The question asked before every change, in one shape: a title that names the thing and the count, then three
+//! short lines. What happens. What it may ask (the system's password dialog). Whether it can be undone.
+//! Only text is made here (so it can be tested); main.rs draws it and runs the change when the user agrees.
+
+use crate::model::{Check, CleanItem, PluginRow};
+use crate::util::human;
+
+/// What the dialog says. `final_` is true when the change cannot be undone: the third line then has a warning
+/// mark instead of a tick. `danger` is more: it removes something.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Words {
+    pub title: String,
+    pub happens: String,
+    pub asks: String,
+    pub undo: String,
+    pub final_: bool,
+    /// The button is red: the change removes something for good.
+    pub danger: bool,
+    pub action: String,
+}
+
+/// The password sentence. `once`: a batch asks one time, whatever it installs.
+fn password(once: bool) -> &'static str {
+    if once { "It may ask for your password once, in the system's dialog." } else { "It may ask for your password, in the system's dialog." }
+}
+
+pub fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// Update all: how many updates, from how many sources, and whether firmware waits for its own button.
+pub fn update_all(check: &Check) -> Words {
+    let mut sources = 0;
+    let mut n = 0;
+    let mut firmware = false;
+    for p in &check.plugins {
+        let ups = p.result.updates.iter().filter(|u| !u.unsure).count();
+        if p.manual {
+            firmware |= ups > 0;
+        } else if ups > 0 {
+            sources += 1;
+            n += ups;
+        }
+    }
+    let mut happens = String::from("Penjing installs the new versions now. Open apps are skipped.");
+    if firmware {
+        happens.push_str(" Firmware has its own button.");
+    }
+    Words {
+        title: format!("Update {} from {}?", plural(n, "app", "apps"), plural(sources, "source", "sources")),
+        happens,
+        asks: password(true).into(),
+        undo: "Updates cannot be rolled back here.".into(),
+        final_: true,
+        danger: false,
+        action: "Update all".into(),
+    }
+}
+
+/// One item. Short on purpose: it is asked often. Only apps from GitHub are skipped when open (the engine asks the
+/// source whether the app runs); a system package or a Flatpak is not.
+pub fn update_one(plugin: &str, name: &str) -> Words {
+    let mut happens = format!("Penjing installs the new version of {name} now.");
+    if plugin == "github-release" {
+        happens.push_str(" If it is open, it is skipped.");
+    }
+    Words {
+        title: format!("Update {name}?"),
+        happens,
+        asks: password(false).into(),
+        undo: "Updates cannot be rolled back here.".into(),
+        final_: true,
+        danger: false,
+        action: "Update".into(),
+    }
+}
+
+/// Clean selected. `picked` are the ticked items (information rows are never among them).
+pub fn clean(picked: &[&CleanItem]) -> Words {
+    let n = picked.len();
+    let bytes: f64 = picked.iter().filter_map(|i| i.bytes).sum();
+    let name = |i: &CleanItem| if i.name.is_empty() { i.id.clone() } else { i.name.clone() };
+    let gone: Vec<String> = picked.iter().filter(|i| i.permanent).map(|i| name(i)).collect();
+    let only_trash = !gone.is_empty() && picked.iter().filter(|i| i.permanent).all(|i| i.id == "trash");
+    let size = if bytes > 0.0 { format!(", {}", human(bytes)) } else { String::new() };
+    let shown: Vec<String> = picked.iter().take(3).map(|i| name(i)).collect();
+    let more = if n > 3 { format!(" and {} more", n - 3) } else { String::new() };
+    let (undo, action) = if gone.is_empty() {
+        ("Files go to the Trash. Caches are made again when needed.".to_string(), "Clean")
+    } else {
+        let list = gone.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
+        let rest = if gone.len() > 4 { format!(" and {} more", gone.len() - 4) } else { String::new() };
+        (format!("Cannot be undone: {list}{rest}."), if only_trash { "Empty and clean" } else { "Remove and clean" })
+    };
+    Words {
+        title: format!("Clean {}{size}?", plural(n, "item", "items")),
+        happens: format!("Penjing removes {}{more} now.", shown.join(", ")),
+        asks: if picked.iter().any(|i| i.root) { password(true).into() } else { "It does not ask for a password.".into() },
+        undo,
+        final_: !gone.is_empty(),
+        danger: !gone.is_empty(),
+        action: action.into(),
+    }
+}
+
+/// Add a vendor's repository and install its app. `existing`: the repository is already there, so only the app
+/// is installed.
+pub fn add_repo(id: &str, vendor: &str, package: &str, existing: bool) -> Words {
+    if existing {
+        return Words {
+            title: format!("Install {vendor} from its repository?"),
+            happens: format!("Penjing installs {package} from {vendor}'s own signed repository."),
+            asks: password(false).into(),
+            undo: "You can remove the app with your package manager.".into(),
+            final_: false,
+            danger: false,
+            action: "Install".into(),
+        };
+    }
+    Words {
+        title: format!("Add the {vendor} repository?"),
+        happens: format!("Penjing checks its signing key, adds it, then installs {package}. It then updates with System packages."),
+        asks: password(false).into(),
+        undo: format!("You can remove the repository later with: penjing repo remove {id}"),
+        final_: false,
+        danger: false,
+        action: "Add and install".into(),
+    }
+}
+
+/// Set up a source: install what it needs.
+pub fn setup_source(p: &PluginRow) -> Words {
+    let name = if p.name.is_empty() { p.id.as_str() } else { p.name.as_str() };
+    let needs = if p.setup.is_empty() { "what it needs".to_string() } else { p.setup.join(", ") };
+    Words {
+        title: format!("Set up {name}?"),
+        happens: format!("Penjing installs {needs}, so it can update from {name}."),
+        asks: password(false).into(),
+        undo: "Penjing cannot take it out again. Your package manager can.".into(),
+        final_: true,
+        danger: false,
+        action: "Set up".into(),
+    }
+}
+
+/// The battery charge limit.
+pub fn charge_limit(value: &str, unit: &str, max: f32) -> Words {
+    Words {
+        title: format!("Stop charging at {value}{unit}?"),
+        happens: "Penjing sets the limit on this laptop. It stays after a restart.".into(),
+        asks: password(false).into(),
+        undo: format!("Set it back to {max:.0}{unit} to turn the limit off."),
+        final_: false,
+        danger: false,
+        action: "Set the limit".into(),
+    }
+}
+
+/// Stop an app from the Memory list.
+pub fn stop(name: &str) -> Words {
+    Words {
+        title: format!("Stop {name}?"),
+        happens: "It closes at once.".into(),
+        asks: "It does not ask for a password.".into(),
+        undo: "Cannot be undone: unsaved work in it may be lost.".into(),
+        final_: true,
+        danger: true,
+        action: "Stop".into(),
+    }
+}
+
+/// Clear one app's cache folder.
+pub fn clear(app: &str, folder: &str, bytes: f64) -> Words {
+    Words {
+        title: format!("Clear the cache of {app}?"),
+        happens: format!("~/{folder} ({}) moves to the Trash. {app} makes it again, so it may start slower once.", human(bytes)),
+        asks: "It does not ask for a password.".into(),
+        undo: "Files go to the Trash. Until it is emptied, you can restore them.".into(),
+        final_: false,
+        danger: false,
+        action: "Move to the Trash".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::parse;
+
+    fn check() -> Check {
+        parse(
+            br#"{"plugins":[
+            {"plugin":"system","name":"System packages","result":{"updates":[{"id":"a"},{"id":"b"},{"id":"c","unsure":true}]}},
+            {"plugin":"flatpak","name":"Flatpak","result":{"updates":[{"id":"d"}]}},
+            {"plugin":"fwupd","name":"Firmware","manual":true,"result":{"updates":[{"id":"f"}]}},
+            {"plugin":"snap","name":"Snap","result":{"updates":[]}}]}"#,
+        )
+        .unwrap()
+    }
+
+    fn item(id: &str, bytes: f64, root: bool, permanent: bool) -> CleanItem {
+        CleanItem { id: id.into(), name: id.into(), bytes: Some(bytes), root, permanent, ..Default::default() }
+    }
+
+    #[test]
+    fn update_all_names_the_count_and_the_sources() {
+        let w = update_all(&check());
+        assert_eq!(w.title, "Update 3 apps from 2 sources?");
+        assert!(w.happens.contains("Open apps are skipped") && w.happens.contains("Firmware has its own button"), "{w:?}");
+        assert!(w.asks.contains("once"), "{w:?}");
+        assert!(w.undo.contains("cannot be rolled back"), "{w:?}");
+    }
+
+    #[test]
+    fn one_app_one_source() {
+        let c: Check = parse(br#"{"plugins":[{"plugin":"flatpak","result":{"updates":[{"id":"d"}]}}]}"#).unwrap();
+        assert_eq!(update_all(&c).title, "Update 1 app from 1 source?");
+        assert!(!update_all(&c).happens.contains("Firmware"));
+    }
+
+    #[test]
+    fn a_single_update_is_short() {
+        let w = update_one("system", "Firefox");
+        assert_eq!(w.title, "Update Firefox?");
+        assert!(!w.happens.contains("skipped"));
+        assert!(update_one("github-release", "Zellij").happens.contains("skipped"));
+    }
+
+    #[test]
+    fn clean_says_what_cannot_be_undone() {
+        let (a, b) = (item("journal", 1e9, true, false), item("trash", 5e8, false, true));
+        let w = clean(&[&a, &b]);
+        assert_eq!(w.title, "Clean 2 items, 1.4 GB?");
+        assert!(w.final_ && w.undo == "Cannot be undone: trash." && w.action == "Empty and clean", "{w:?}");
+        let w = clean(&[&a]);
+        assert!(!w.final_ && w.undo.starts_with("Files go to the Trash"), "{w:?}");
+        assert!(w.asks.contains("password once"));
+        let w = clean(&[&b]);
+        assert!(w.asks.contains("does not ask"), "{w:?}");
+    }
+
+    #[test]
+    fn every_text_is_plain() {
+        let p = PluginRow { id: "snap".into(), name: "Snap".into(), setup: vec!["snapd".into()], ..Default::default() };
+        let all = [
+            update_all(&check()),
+            update_one("system", "Firefox"),
+            clean(&[&item("journal", 1e9, true, false)]),
+            add_repo("anydesk", "AnyDesk", "anydesk", false),
+            add_repo("anydesk", "AnyDesk", "anydesk", true),
+            setup_source(&p),
+            charge_limit("80", "%", 100.0),
+            stop("Calculator"),
+            clear("pip", ".cache/pip", 1e8),
+        ];
+        for w in all {
+            for s in [&w.title, &w.happens, &w.asks, &w.undo] {
+                assert!(!s.contains('\u{2014}') && !s.contains(" -- "), "{s}");
+                assert!(s.chars().count() <= 120, "too long ({}): {s}", s.chars().count());
+                assert!(s.ends_with('.') || s.ends_with('?') || s.contains("penjing repo remove"), "{s}");
+            }
+            assert!(w.title.ends_with('?'), "{}", w.title);
+        }
+    }
+}

@@ -432,6 +432,22 @@ def main():
     rest = a[1:]
     if cmd in ("--version", "-V", "version"):
         print("penjing 0.1.0 (fake)")
+    elif cmd == "remind":
+        # `remind status --json`, `remind on`, `remind off`; PENJING_FAKE_NEWER=1 says a newer Penjing was seen.
+        if rest[:1] == ["status"]:
+            latest = None
+            if os.environ.get("PENJING_FAKE_NEWER"):
+                latest = {"version": "0.2.0", "url": "https://github.com/avtak/penjing/releases/tag/v0.2.0", "newer": True}
+            out({"available": True, "on": bool(ST.get("remind")), "why": "", "current": "0.1.0", "waiting": 3,
+                 "checked": NOW, "latest": latest})
+        elif rest[:1] in (["on"], ["off"]):
+            ST["remind"] = rest[0] == "on"
+            save_state(ST)
+            err(delay=0.2)
+            print("Update reminders are on: Penjing looks once a day and tells you when updates are waiting (fake: no timer)"
+                  if ST["remind"] else "Update reminders are off (fake: no timer)")
+        else:
+            print("3 updates are waiting. (fake: nothing sent)")
     elif cmd == "check":
         cmd_check()
     elif cmd == "coverage":
