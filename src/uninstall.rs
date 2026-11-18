@@ -449,6 +449,21 @@ pub fn removable_install(path: &Path, home: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether a manifest's `version_file` is the app's own note and may go to the Trash with it: removable like the
+/// install itself (inside the home folder, not a link, not a folder that holds other things), a regular file, and
+/// next to the install (or inside it) with a name that begins like it (`T3.AppImage` and `T3.version`). A manifest
+/// that names `~/Documents/taxes.pdf` there loses nothing.
+pub fn own_version_file(file: &Path, install: &Path, home: &Path) -> bool {
+    if removable_install(file, home).is_err() || !std::fs::symlink_metadata(file).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    if file.starts_with(install) {
+        return true;
+    }
+    let stem = |p: &Path| p.file_name().and_then(|n| n.to_str()).map(|n| n.split('.').next().unwrap_or(n).to_string()).filter(|s| !s.is_empty());
+    file.parent() == install.parent() && stem(file).is_some() && stem(file) == stem(install)
+}
+
 /// What an app's own files are, for AppImages and penjing's apps (everything goes to the Trash).
 fn own_files(app: &App) -> Vec<Item> {
     let mut items = vec![];
@@ -460,7 +475,7 @@ fn own_files(app: &App) -> Vec<Item> {
         for b in &o.backups {
             items.push(item_file(b.clone(), "An older copy"));
         }
-        if let Some(v) = o.version_file.filter(|v| v.is_file()) {
+        if let Some(v) = o.version_file.filter(|v| own_version_file(v, path, &home())) {
             items.push(item_file(v, "Its version note"));
         }
         if let Some(l) = o.link.filter(|l| std::fs::symlink_metadata(l).is_ok_and(|m| m.file_type().is_symlink()) && std::fs::read_link(l).is_ok_and(|t| t.starts_with(path))) {
@@ -899,6 +914,32 @@ mod tests {
         }
         std::os::unix::fs::symlink(home.join("Documents"), home.join("link")).unwrap();
         assert!(removable_install(&home.join("link"), &home).is_err());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_version_note_must_belong_to_the_app() {
+        let home = std::env::temp_dir().join(format!("penjing-version-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for d in ["Applications", "Documents", ".local/share/tool"] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        for f in ["Applications/T3.AppImage", "Applications/T3.version", "Applications/Other.version", "Documents/taxes.pdf", ".local/share/tool.version", ".local/share/tool/VERSION"] {
+            std::fs::write(home.join(f), "x").unwrap();
+        }
+        let app = home.join("Applications/T3.AppImage");
+        assert!(own_version_file(&home.join("Applications/T3.version"), &app, &home));
+        // Not named for the app, not next to it, or somebody's document: kept.
+        assert!(!own_version_file(&home.join("Applications/Other.version"), &app, &home));
+        assert!(!own_version_file(&home.join("Documents/taxes.pdf"), &app, &home));
+        assert!(!own_version_file(&home.join("Applications"), &app, &home), "a folder is not a note");
+        assert!(!own_version_file(&PathBuf::from("/etc/hostname"), &app, &home));
+        // A folder install: the note beside it (same name) or inside it.
+        let dir = home.join(".local/share/tool");
+        assert!(own_version_file(&home.join(".local/share/tool.version"), &dir, &home));
+        assert!(own_version_file(&home.join(".local/share/tool/VERSION"), &dir, &home));
+        std::os::unix::fs::symlink(home.join("Documents/taxes.pdf"), home.join("Applications/T3.link.version")).unwrap();
+        assert!(!own_version_file(&home.join("Applications/T3.link.version"), &app, &home), "a link is never followed");
         let _ = std::fs::remove_dir_all(&home);
     }
 
