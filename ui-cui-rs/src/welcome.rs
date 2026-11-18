@@ -38,7 +38,7 @@ fn heading(ui: &Ui, s: &str) {
 
 fn step_welcome(ui: &Ui) {
     ui.column(L::new().w(FILL).gap(10.0), |ui| {
-        ui.text("Penjing updates this laptop from every source and looks after it: cleanup, storage, memory, startup, battery and backup.", T::new().size(14.0).color(color::TEXT_SECONDARY));
+        ui.text("Penjing updates this laptop from every source and looks after it: your apps, cleanup, storage, memory, startup, battery, health and backup.", T::new().size(14.0).color(color::TEXT_SECONDARY));
         ui.gap(2.0);
         heading(ui, "What Penjing promises");
         for p in PROMISES {
