@@ -6,6 +6,7 @@ mod config;
 mod coverage;
 mod doctor;
 mod history;
+mod icons;
 mod info;
 mod mcp;
 mod paths;
