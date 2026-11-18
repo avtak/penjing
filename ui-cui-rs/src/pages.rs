@@ -261,7 +261,8 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
     if !quiet.is_empty() {
         glass(ui, edge, L::new().pad(20.0).gap(12.0).w(FILL), |ui| {
             ui.row(L::new().gap(8.0).align(Align::Center), |ui| {
-                ui.icon(icon::CIRCLE_CHECK, 16.0, color::ACCENT);
+                // Green whatever the accent: with coral or rose an accent tick would read as a problem.
+                ui.icon(icon::CIRCLE_CHECK, 16.0, color::SUCCESS);
                 ui.text("Up to date", T::new().font(Font::MEDIUM).size(15.0));
             });
             ui.row(L::new().w(FILL).gap(8.0).wrap(true), |ui| {
@@ -892,7 +893,7 @@ pub fn health(ui: &Ui, d: &Data, v: &mut View) {
     checks_card(ui, d, edge, "health", true);
 }
 
-fn command_line(ui: &Ui, id: &str, cmd: &str) {
+pub fn command_line(ui: &Ui, id: &str, cmd: &str) {
     let l = L::new().w(FILL).gap(8.0).pad_left(14.0).pad_right(6.0).pad_y(6.0).radius(10.0).bg(color::SURFACE_MUTED).align(Align::Center);
     ui.row(l, |ui| {
         ui.text("$", T::new().font(Font::MONO).size(12.5).color(color::TEXT_MUTED));

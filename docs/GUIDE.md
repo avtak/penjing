@@ -1,0 +1,323 @@
+# How to use Penjing
+
+Penjing updates your laptop from every source and looks after it. This guide goes through the window, section by
+section: what you see, what each button does, and what asks for your password.
+
+Four things hold everywhere:
+
+- **It asks first.** Before any change, a small question tells you what will happen, what it may ask, and whether
+  it can be undone. Nothing runs until you press its button. Esc, or a click outside it, closes the question and
+  nothing happens.
+- **Passwords come from the system.** Penjing never asks for your password itself. When a change needs root, the
+  system's own password dialog appears. A lock icon marks the jobs that need it.
+- **Your work is kept.** What Penjing removes from your home folder goes to the Trash. The few things that cannot
+  be undone are marked "For good", start unticked, and are named in the question.
+- **Everything is recorded.** Preferences > History lists every change: when, who asked, and how it ended.
+
+Everything in the window is also a command: see [From the command line](#from-the-command-line).
+
+## The first start
+
+The first time the window opens, a welcome shows in three short steps. It is shown once. Esc or the close button
+counts as seen.
+
+1. **Welcome to Penjing.** What it does, and its four promises: it shows you what it will do first, it never
+   removes your work, it uses root only through the system's password dialog, and every change is written to
+   History.
+2. **Your choices.** The style (light, dark, or as the system says) and the colour (eight to choose from; both
+   apply at once), the update reminder
+   (off until you turn it on), and the optional root helper: what it adds, whether it is installed here, and if
+   not, the command that installs it, with a Copy button. Penjing never runs that command itself.
+3. **Before you start.** Penjing changes your system. It shows you each change first. It comes with no warranty:
+   see the licence (GPL-3.0). And where help is: this guide, and Preferences > History.
+
+![The welcome, step 2](../ui-cui-rs/screenshots/welcome-2-light.png)
+
+To see it again: Preferences > About > **Show the welcome again**. **How to use Penjing** there opens this guide.
+
+When the window is wide enough, a small picture sits beside the steps: Penjing's bonsai grows in, takes the colour
+you choose, and a sun (a moon in the dark style) rises on the last step. It moves for a few seconds after each
+step and then rests; with your desktop's "reduce animations" setting it is a still picture.
+
+## The window
+
+The sidebar on the left lists the sections in the order of this guide. Each shows a short status under its name
+(the window drops them when it is shorter than 700 pixels, so everything still fits). Battery is there only on a
+laptop with a battery. The gear opens Preferences. **Log** at the bottom shows what Penjing prints.
+
+The window opens at 1120 by 760 and can be as small as 760 by 560. It draws its own title bar: drag an empty
+place at the top to move it, and double-click to maximise.
+
+**Keyboard shortcuts**
+
+| Keys | What it does |
+|---|---|
+| Ctrl+R | Look at every source again (the same as **Check again**). Not while a job runs. |
+| Ctrl+, | Open Preferences |
+| Ctrl+L | Show or hide the Log |
+| Esc | Close the open dialog or question, doing nothing |
+| Enter | In Add an app, the same as **Look it up** |
+
+### The Log
+
+**Log** (Ctrl+L) shows, live, what the engine prints while it works: the commands it runs and what they answer.
+It opens by itself when a job starts (an update, a cleanup, adding or removing an app), and the sidebar shows the
+running job with **Show the log**. Hide it with the x or Ctrl+L. It is the place to look when something fails.
+
+![The log while updating](../ui-cui-rs/screenshots/updates-log-dark.png)
+
+## Updates
+
+![Updates](../ui-cui-rs/screenshots/updates-light.png)
+
+One card for each source that has something to install: system packages, Flatpak, Snap, developer tools (uv,
+pipx, npm, Bun, cargo), apps you added from GitHub or a vendor, and firmware. Each row shows the app's own icon
+(from the Apps list, where Penjing knows the app), the version you have and the new one. When a newer
+Penjing is out and reminders are on, a quiet line under the title says so.
+
+| Button | What it does | Password |
+|---|---|---|
+| **Update all (n)** | Asks first, then installs every update except firmware. Apps that are open are skipped. | The system's dialog may ask, once. |
+| **Update** (on a row) | Asks first, then installs that one update. | The system's dialog may ask. |
+| **i** (on a row) | Opens the app's page in your software centre, or its website. | No |
+| **Check again** (Ctrl+R) | Looks at every source again. | No |
+| **+** | Adds an app (see below). | Only to install a package or add a repository |
+
+Both update buttons ask first:
+
+![The question before Update all](../ui-cui-rs/screenshots/confirm-update-light.png)
+
+- Updates cannot be rolled back here. The question says so.
+- A row marked **Order unknown** has a different version that may not be newer. It is shown so you can look, but
+  Update all leaves it alone.
+- **Can't be installed yet** lists updates the system knows of but cannot install, with the reason ("Waiting: ...").
+  They have no button, and they install on their own once that arrives.
+- Firmware has its own **Update** button on its card ("Its own button installs it"), because a firmware update can
+  need a restart. Update all never installs firmware.
+- A source that failed shows the reason, and the other sources still work.
+
+Below the cards:
+
+- **Up to date** lists the sources with nothing to do.
+- **Not updated by anything** lists tools and apps that no source covers. **Find sources** looks on GitHub for
+  where each one comes from; if it finds one, **Add** opens Add an app with that link, and you check that it is the
+  right project. **Updated by hand** tells Penjing you look after that one yourself, so it is not named again. A
+  Python environment that no longer loads its packages is listed here too, with the advice to rebuild it with uv.
+
+### Add an app
+
+The **+** button takes a link (the app's GitHub page, its download page, the link behind its Download button, or an
+update feed), or a downloaded `.rpm`, `.deb` or AppImage (the folder button chooses one).
+
+![Add an app](../ui-cui-rs/screenshots/add-light.png)
+
+**Look it up** finds where new versions come from and drafts a small file. You read it, change any line you like,
+and press **Save** (or **Save and install**, when the app is not installed yet). From then on the app is updated
+with the rest. For a downloaded file the button is **Save and install this file**. Installing a package may
+ask for your password.
+
+For a vendor with an official signed repository (Chrome, VS Code, AnyDesk and others), Penjing shows the vendor,
+the repository and its signing key, and offers to add that repository instead: **Add repository and install**. It
+checks the key against a fingerprint it already has, and asks first. The system's password dialog asks.
+
+![A vendor's repository](../ui-cui-rs/screenshots/add-repo-light.png)
+
+## Apps
+
+![Apps](../ui-cui-rs/screenshots/apps-light.png)
+
+The apps you have, each with its own icon and where it came from: System package, Flatpak, Snap, AppImage, or
+Added with Penjing. Only apps with a launcher are listed, as in your app menu. The search box finds an app by name,
+package or source. **Look again** (the arrows) reads the list again.
+
+**Uninstall** opens a question that shows what removing would do, before anything is removed:
+
+![Uninstall](../ui-cui-rs/screenshots/uninstall-light.png)
+
+- **The app and anything removed with it.** What the package manager's own simulation says: the app, and the
+  packages nothing else uses. If another app needs it, or the plan would take something the system needs (the
+  kernel, the login manager, the package manager and the like), Penjing refuses and says why. There is no button
+  then.
+- **Files it leaves behind.** Settings, caches and state found by their exact names (`~/.config/NAME`,
+  `~/.cache/NAME`, a Flatpak's `~/.var/app/ID`, and a short list of known apps). Never a fuzzy match. Settings and
+  caches are ticked. **Your own data in the app** (a browser profile, messages, a library) is not ticked: tick it
+  if you want it gone too.
+- **How it goes.** A system package is removed through the system's password dialog. A Flatpak or Snap goes with
+  its own tool. An AppImage, or an app Penjing installed, goes to the Trash. What you tick under leftovers goes to
+  the Trash, so you can restore it.
+
+**Remove** does it, with the live log, and then Penjing checks that the app is really gone and records it in
+History. **Cancel** or Esc changes nothing.
+
+## Cleanup
+
+![Cleanup](../ui-cui-rs/screenshots/cleanup-light.png)
+
+A list of what can go, each with its size: package caches, unused packages, old kernels, logs, crash dumps, the
+Trash, unused Flatpak runtimes, tool caches, old container images, build output, and more. Safe items are ticked
+at first. **Nothing is removed until you press Clean selected** and agree to the question.
+
+- A **lock** marks an item that needs root. The system's password dialog asks once for all of them, or not at all
+  if you turned the password off in Preferences > General and installed the root helper.
+- **For good** marks an item that cannot be undone (the Trash, a leftover git worktree). It starts unticked, and
+  the question names it ("Cannot be undone").
+- **Information only** rows are big but not safe to offer. They have no box, and Clean selected never sends them.
+- Everything else of yours goes to the Trash. Caches are made again when needed.
+- The line under the list says how many items are selected and how much they hold.
+
+![The question before a cleanup with the Trash ticked](../ui-cui-rs/screenshots/confirm-clean-light.png)
+
+## Storage
+
+![Storage](../ui-cui-rs/screenshots/storage-light.png)
+
+Free space in your home folder, then **Look**, which finds big files (over 100 MB), copies of the same file, and
+what each app keeps in its hidden folders (apps over 100 MB, biggest first).
+
+- The folder icon shows a file or folder in Files.
+- The trash icon moves a file to the Trash at once, with no question. Files can restore it from there.
+- **Clear** (on an app's cache folder) asks first, then moves the cache to the Trash. The app makes it again when
+  needed, so it may start slower once. Only caches have Clear. Settings and data go when you uninstall the app.
+
+Nothing here asks for a password. To free the space, empty the Trash under Cleanup.
+
+## Memory
+
+![Memory](../ui-cui-rs/screenshots/memory-light.png)
+
+What your apps hold in memory right now, biggest first (apps over 20 MB). **Stop** closes an app at once, after
+asking. Unsaved work in it may be lost. No password.
+
+## Startup
+
+![Startup](../ui-cui-rs/screenshots/startup-light.png)
+
+Apps and background jobs that start when you log in. A switch turns each on or off, at once. No password.
+
+## Battery
+
+![Battery](../ui-cui-rs/screenshots/battery-light.png)
+
+Shown only on a laptop with a battery.
+
+- **Power mode** chooses power saver, balanced or performance. It applies at once.
+- **Charge limit** stops charging at a level that keeps the battery healthier for longer. Move the slider, press
+  **Apply**, and agree to the question. It stays after a restart. Set it back to its highest value to turn it off.
+  This needs root: the system's password dialog asks, unless you installed the root helper and turned the password
+  off for these jobs.
+
+![The question before the charge limit](../ui-cui-rs/screenshots/confirm-battery-light.png)
+
+If this laptop offers neither, the page says "Nothing to set here".
+
+## Health
+
+![Health](../ui-cui-rs/screenshots/health-light.png)
+
+Read-only checks: failed services, disk wear, battery health, start-up time and filesystem errors in this start's
+log. A tick means nothing was found where it looked, not that all is well. Nothing here changes the system.
+
+## Backup
+
+![Backup](../ui-cui-rs/screenshots/backup-light.png)
+
+**Save snapshot** records what is installed (system packages, Flatpaks, Snaps, developer tools, your apps, GNOME
+extensions and the addresses of extra repositories) in one file, to set up a new laptop the same way. It shows when
+and where it was last saved. Restoring stays on the command line: the page shows the two commands to copy, a dry
+run first. Restore only your own snapshots.
+
+Below that, **What else is backed up** checks what exists only on this laptop: backup tools, git repositories
+with no remote or with commits that were never pushed, and big data that git ignores. No password.
+
+## Preferences
+
+The gear in the sidebar, or Ctrl+,. Four tabs.
+
+### General
+
+![Preferences](../ui-cui-rs/screenshots/preferences-reminders-light.png)
+
+- **Style.** Light, dark, or as the system says. It applies at once and is kept for the next start.
+- **Colour.** The accent of buttons, switches and the background: neutral, violet, blue, green (the default),
+  amber, orange, coral or rose. Point at a swatch for its name. It applies at once and is kept for the next start.
+- **Reminders.** **Tell me when updates are waiting** is off until you turn it on. See below.
+- **Security.** **Ask for the password** is a switch for the battery limit and the root cleanups. On, every one
+  asks. Off, they run without the dialog. It needs the root helper (see below); without it the page says so and
+  every root job asks. Installing or removing software always asks. Changing this switch asks for the password
+  once.
+
+Another care tool you installed may add its own settings here.
+
+### Sources
+
+![Sources](../ui-cui-rs/screenshots/sources-light.png)
+
+Where updates come from. Each source shows its tool, its version and where its updates come from. A switch turns
+a source on or off; a source that is off is never checked or updated. A source whose tool is missing says so. If
+Penjing can install what it needs (snapd for Snap, say), **Set up** asks first and then installs it through the
+system's password dialog. Under **Official repositories** are the vendors' repositories set up on this laptop; they
+update with System packages. More vendors are added from **+** on the Updates page.
+
+![The question before setting up a source](../ui-cui-rs/screenshots/confirm-setup-light.png)
+
+### History
+
+Every change Penjing made, newest first: from this window, the command line, or an AI agent. Each line shows who
+asked, the command, when, how it ended, and what it reported. The arrows read it again.
+
+### About
+
+![About](../ui-cui-rs/screenshots/about-dark.png)
+
+The version, what Penjing is, **How to use Penjing** (this page) and **Show the welcome again**. When a newer
+Penjing is out and reminders are on, a line says so, with **See what is new**.
+
+## Update reminders
+
+Off until you turn them on in Preferences > General. When on, a systemd timer in your own account runs `penjing
+remind` once a day, mid-morning or when the laptop is next on. It looks at every source, and if updates are
+waiting, sends one desktop notification (clicking it opens Penjing). It installs nothing, never asks for a
+password, and the check itself is not written to History (turning the switch on or off is). It does not repeat the
+same count within 12 hours.
+
+With reminders on, it also asks GitHub's public API once a day whether a newer Penjing is out. That is the only
+network call Penjing adds, and with reminders off there is none. A newer one shows in About, in a quiet line on
+Updates, and once in a notification. If reminders cannot be turned on here, the switch says why. Turn them off from the same switch. [SAFETY.md](SAFETY.md) has the details.
+
+## The optional root helper
+
+Four jobs need it: the battery charge limit, the cleanups that need root, adding a vendor's repository, and
+upgrades on Arch. Everything else works without it. Install it once, in a terminal. It shows what it installs and
+asks first. Penjing never runs it for you.
+
+```bash
+penjing helper
+```
+
+says whether it is installed here and prints the exact command for your install (the welcome shows the same
+command with a Copy button). What the helper can and cannot do: [SAFETY.md](SAFETY.md).
+
+## From the command line
+
+Everything in the window is a command, and the window only runs them and shows what comes back. `penjing --help`
+lists them all, and the README's [Using it](../README.md#using-it) shows the common ones:
+
+```bash
+penjing check                 # what is waiting
+penjing update                # update everything, asking first
+penjing clean --dry-run       # what can be cleaned
+penjing history               # what Penjing changed
+```
+
+## For AI agents
+
+An AI agent such as Claude Code can use Penjing through its MCP server (`penjing mcp`). It reads everything, and
+its client asks you before each change. What cannot be undone, repositories, installs, restores, the Trash,
+uninstalling an app and the password and reminder switches are not open to an agent at all. Every change an agent
+makes is in History as "agent". See [For AI agents](../README.md#for-ai-agents-mcp) in the README and
+[MCP.md](MCP.md).
+
+## When something is wrong
+
+Run `penjing doctor` and paste the result into an issue: [github.com/avtak/penjing/issues](https://github.com/avtak/penjing/issues).
+It names no user, host or home folder; read it first, because its last lines quote error messages.

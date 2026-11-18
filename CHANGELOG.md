@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A welcome on the first start**, in three short steps: what Penjing does and promises; your choices (the style,
+  the update reminder, and the optional root helper with the command that installs it and a Copy button); and
+  the no-warranty sentence with where help is. It is shown once. Preferences > About has **Show the welcome
+  again** and **How to use Penjing**.
+- **Choose a colour**: eight accents (neutral, violet, blue, green, amber, orange, coral, rose) as round swatches in
+  the welcome's second step and in Preferences > General. It applies at once, is kept in `window.ini` next to the
+  style, and tints the whole window, the background too. Green stays the default.
+- **A guide**, [docs/GUIDE.md](docs/GUIDE.md): every section in order, Preferences, what each button does, what asks
+  for the password, the questions before changes, uninstall, reminders, the Log and the keyboard shortcuts, with
+  screenshots.
+- `penjing helper [--json]` says whether the root helper is installed here and prints the command that installs it.
 - **One question before every change.** Update all, updating one app, Clean selected, adding a vendor's
   repository, setting up a source and the battery charge limit now ask first, in the same shape as Stop, Clear
   and the Trash: a title with the count, then what happens, what it may ask (the password dialog) and whether it
@@ -15,6 +26,8 @@
 - **A newer Penjing is announced**, only with reminders on: once a day it asks GitHub's public API for the latest
   release (no token), and says so once in a notification, in About and in a quiet line on Updates. This is the only
   new network call; with reminders off there is none. README and docs/SAFETY.md say so.
+- **The welcome has a picture:** Penjing's bonsai grows in, takes the chosen colour and gets a sun (or moon) on the
+  last step. It rests after a few seconds (no CPU), and is still with "reduce animations".
 - **Updates show each app's own icon** and its proper name (`code` becomes Visual Studio Code), from the Apps list;
   developer tools and libraries get a plain icon.
 - **Apps** section (`penjing apps`): the apps you have, each with its own icon, from system packages, Flatpak, Snap,

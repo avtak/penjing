@@ -27,7 +27,7 @@ asks, and what it never does.
 
 | Where | What |
 |---|---|
-| `~/.config/penjing/` | `config.toml` (sources on or off, names you update by hand, whether reminders are on), `window.ini` (style), `apps/` (apps you added), `plugins/` (your own plugins), `setup.toml` (a setup snapshot, when you save one) |
+| `~/.config/penjing/` | `config.toml` (sources on or off, names you update by hand, whether reminders are on), `window.ini` (style, and whether the welcome was shown), `apps/` (apps you added), `plugins/` (your own plugins), `setup.toml` (a setup snapshot, when you save one) |
 | `~/.local/state/penjing/` | per-plugin state, downloads in progress, the history, and `reminder.json` (what the last reminder saw) |
 | the install prefix (`~/.local` by default) | `bin/penjing`, `bin/penjing-cui`, `share/penjing/`, the launcher and icon, and the reminder's two systemd files (below) |
 | `~/.config/systemd/user/timers.target.wants/` | a link to the reminder's timer, only while you have reminders on |

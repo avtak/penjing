@@ -11,6 +11,7 @@
 mod add;
 mod ask;
 mod apps;
+mod bonsai;
 mod cui;
 mod desktop;
 mod engine;
@@ -18,11 +19,12 @@ mod look;
 mod model;
 mod pages;
 mod util;
+mod welcome;
 
 use cui::{Align, B, Color, Dir, FILL, Font, Icon, Key, L, LogBuffer, LogLevel, MOD_PRIMARY, T, Texture, ThemeMode, Tone, Ui, Variant,
     color, icon, px};
 use engine::{Engine, Task};
-use model::{AppData, Care, Check, Checks, Clean, Coverage, Files, History, Plugins, Remind, Repos, Scan};
+use model::{AppData, Care, Check, Checks, Clean, Coverage, Files, Helper, History, Plugins, Remind, Repos, Scan};
 use std::collections::{HashMap, HashSet};
 use std::thread::JoinHandle;
 use util::{config_dir, home_dir, human, safe_arg};
@@ -155,6 +157,8 @@ pub struct Data {
     pub scan: Slot<Scan>,
     /// The reminder switch and the newest Penjing last seen (`penjing remind status --json`: local, no network).
     pub remind: Slot<Remind>,
+    /// The optional root helper, for the welcome (`penjing helper --json`).
+    pub helper: Slot<Helper>,
     /// The installed apps, and the plan for the one in the uninstall dialog.
     pub apps: Slot<model::Apps>,
     pub plan: Slot<model::Plan>,
@@ -194,7 +198,7 @@ impl Data {
             || !self.acts.is_empty()
             || self.version_task.is_some()
             || [self.check.busy(), self.coverage.busy(), self.care.busy(), self.checks.busy(), self.clean.busy(), self.plugins.busy(), self.repos.busy(), self.history.busy(), self.files.busy(),
-                self.appdata.busy(), self.scan.busy(), self.remind.busy(), self.apps.busy(), self.plan.busy()]
+                self.appdata.busy(), self.scan.busy(), self.remind.busy(), self.helper.busy(), self.apps.busy(), self.plan.busy()]
             .into_iter()
             .any(|b| b)
     }
@@ -213,6 +217,7 @@ pub enum ReadKind {
     Coverage,
     Scan,
     Remind,
+    Helper,
     Look,
     Apps,
     /// The dry run for the app in the uninstall dialog.
@@ -255,9 +260,23 @@ pub struct View {
     pub cleared: HashSet<String>,
     pub question: Option<Question>,
     pub confirm_open: bool,
+    /// The welcome: open or not, its step (0 to 2), and whether closing it is written down (not for screenshots).
+    pub welcome_open: bool,
+    pub welcome_step: usize,
+    pub welcome_remember: bool,
+    /// When the welcome opened (CUI's clock), for its picture's growth; 0 while it is closed.
+    pub welcome_since: f64,
+    /// When the welcome last changed step, and the picture's clock where it came to rest (it moves for a few
+    /// seconds after each change, then holds still, so it costs nothing while the person reads).
+    pub welcome_step_at: f64,
+    pub welcome_rest: f32,
     pub prefs_open: bool,
     pub prefs_tab: usize,
     pub style: usize,
+    /// The accent colour (CUI's eight), kept in window.ini next to the style.
+    pub accent: cui::Accent,
+    /// The desktop asks for fewer animations: the welcome shows a still picture.
+    pub reduced_motion: bool,
     pub log_open: bool,
     pub log: LogBuffer,
     pub add: add::AddView,
@@ -314,6 +333,8 @@ pub struct App {
     theme_from_env: bool,
     dark_hint: Option<JoinHandle<bool>>,
     font_hint: Option<JoinHandle<Option<std::path::PathBuf>>>,
+    /// Whether the desktop asks for fewer animations (asked while the window opens).
+    motion_hint: Option<JoinHandle<bool>>,
     /// Later starts of penjing-cui, when this is the first window.
     inbox: Option<desktop::Inbox>,
     stats: Stats,
@@ -339,6 +360,7 @@ fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
         ReadKind::Coverage => d.coverage.start(&eng, &["coverage", "--json"], 300),
         ReadKind::Scan => d.scan.start(&eng, &["scan", "--json"], 600),
         ReadKind::Remind => d.remind.start(&eng, &["remind", "status", "--json"], 30),
+        ReadKind::Helper => d.helper.start(&eng, &["helper", "--json"], 30),
         ReadKind::Apps => d.apps.start(&eng, &["apps", "--json"], 120),
         ReadKind::Plan => {
             // The plan of the app in the dialog; one for another app is dropped.
@@ -423,6 +445,7 @@ fn poll(ui: &Ui, app: &mut App) {
         v.app_open.clear();
     }
     d.scan.take("scan");
+    d.helper.take("helper");
     if d.remind.take("remind status") {
         v.remind_on = d.remind.data.as_ref().is_some_and(|r| r.on);
     }
@@ -783,7 +806,7 @@ fn separator_pad(ui: &Ui) {
 
 /// The switch for update reminders. It runs `penjing remind on|off`, which turns a systemd user timer on or off; it
 /// is off until the user turns it on.
-fn reminder_switch(ui: &Ui, d: &Data, v: &mut View) {
+pub fn reminder_switch(ui: &Ui, d: &Data, v: &mut View) {
     let r = d.remind.data.as_ref();
     let available = r.is_none_or(|r| r.available);
     let busy = d.act_running(Act::Remind, Some("remind"));
@@ -803,24 +826,55 @@ fn reminder_switch(ui: &Ui, d: &Data, v: &mut View) {
     });
 }
 
+/// The style: light, dark, or as the system says. It applies at once and is kept in window.ini. In Preferences
+/// and in the welcome.
+pub fn style_row(ui: &Ui, v: &mut View, sub: Option<&str>) {
+    ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+        pages::row_text(ui, "Style", sub);
+        let mut mode = v.style;
+        if ui.theme_switcher(&mut mode, true) {
+            v.style = mode;
+            if let Err(e) = look::save_style(mode) {
+                v.toast(format!("Could not keep the style: {e}"));
+            }
+            if mode == look::SYSTEM {
+                v.dark_hint = Some(std::thread::spawn(look::system_prefers_dark));
+            } else {
+                ui.set_theme_mode(if mode == 1 { ThemeMode::Dark } else { ThemeMode::Light });
+            }
+        }
+    });
+}
+
+/// The accent colour: eight round swatches, the chosen one ringed, each named by its tooltip. Applied at once
+/// and kept in window.ini. In Preferences and in the welcome.
+pub fn accent_row(ui: &Ui, v: &mut View, sub: Option<&str>) {
+    let dark = ui.theme_mode() == ThemeMode::Dark;
+    ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+        pages::row_text(ui, "Colour", sub);
+        ui.row(L::new().gap(2.0).align(Align::Center), |ui| {
+            for (k, a) in cui::Accent::ALL.into_iter().enumerate() {
+                ui.id_scope(k, |ui| {
+                    let sw = look::Swatch { fill: look::swatch(a, dark), dark, selected: v.accent == a };
+                    let (_, _, clicked) = ui.canvas_click("swatch", px(28.0), px(28.0), sw, look::paint_swatch);
+                    ui.tooltip(&look::accent_title(a));
+                    if clicked && v.accent != a {
+                        v.accent = a;
+                        if let Err(e) = look::save_accent(a) {
+                            v.toast(format!("Could not keep the colour: {e}"));
+                        }
+                    }
+                });
+            }
+        });
+    });
+}
+
 fn prefs_general(ui: &Ui, d: &Data, v: &mut View) {
     ui.column(L::new().w(FILL).gap(10.0), |ui| {
         ui.text("Appearance", T::new().font(Font::MEDIUM).size(15.0));
-        ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
-            pages::row_text(ui, "Style", Some("Light, dark, or as the system says."));
-            let mut mode = v.style;
-            if ui.theme_switcher(&mut mode, true) {
-                v.style = mode;
-                if let Err(e) = look::save_style(mode) {
-                    v.toast(format!("Could not keep the style: {e}"));
-                }
-                if mode == look::SYSTEM {
-                    v.dark_hint = Some(std::thread::spawn(look::system_prefers_dark));
-                } else {
-                    ui.set_theme_mode(if mode == 1 { ThemeMode::Dark } else { ThemeMode::Light });
-                }
-            }
-        });
+        style_row(ui, v, Some("Light, dark, or as the system says."));
+        accent_row(ui, v, Some("Buttons, switches and the background."));
     });
     ui.gap(8.0);
     ui.separator();
@@ -1130,6 +1184,16 @@ fn prefs_about(ui: &Ui, d: &Data, v: &mut View) {
                 }
             });
         }
+        ui.row(L::new().gap(8.0).pad_top(6.0), |ui| {
+            if ui.button("How to use Penjing", B::new().icon(icon::CIRCLE_HELP)) {
+                welcome::open_guide(v);
+            }
+            if ui.button("Show the welcome again", B::new().variant(Variant::Ghost)) {
+                v.prefs_open = false;
+                v.welcome_remember = true;
+                welcome::open(v, 0);
+            }
+        });
         let center = |s: &str, size: f32, c: Color| ui.text(s, T::new().align(cui::TextAlign::Center).size(size).color(c));
         center("Updates everything on your Linux laptop, from any source, and looks after it: power, battery, memory, startup apps, cleanup and big files.", 0.0, color::TEXT_SECONDARY);
         center("Penjing is the Chinese art of shaping miniature trees, the art bonsai came from: small, patient care that keeps something healthy for years.", 12.0, color::TEXT_MUTED);
@@ -1278,7 +1342,7 @@ fn window_buttons(ui: &Ui, maximized: bool) {
 fn title_area_input(ui: &Ui, v: &mut View, backdrop: (bool, bool)) {
     let (x, y) = ui.mouse_pos();
     let (hovered, pressed) = backdrop;
-    if y > TITLE_HEIGHT || !hovered || v.prefs_open || v.confirm_open || v.add.open {
+    if y > TITLE_HEIGHT || !hovered || v.prefs_open || v.confirm_open || v.welcome_open || v.add.open {
         return;
     }
     if ui.mouse_pressed(true) {
@@ -1311,6 +1375,9 @@ fn first_frame(ui: &Ui, app: &mut App) {
         };
         ui.set_theme_mode(if dark { ThemeMode::Dark } else { ThemeMode::Light });
     }
+    let reduced = app.motion_hint.take().and_then(|h| h.join().ok()).unwrap_or(false);
+    app.v.reduced_motion = reduced;
+    ui.set_reduced_motion(reduced);
     // Persian: a system font with Arabic-script letters behind CUI's Latin fonts (shaped with CUI_TEXT_SHAPING).
     if let Some(path) = app.font_hint.take().and_then(|h| h.join().ok()).flatten()
         && let Some(fa) = ui.load_font(&path.to_string_lossy())
@@ -1359,7 +1426,8 @@ fn frame_inner(ui: &Ui, app: &mut App) {
         app.first = false;
         first_frame(ui, app);
     }
-    app.v.edge = look::apply(ui);
+    let (edge, tint) = look::apply(ui, app.v.accent);
+    app.v.edge = edge;
     poll(ui, app);
     poll_system(ui, &mut app.d);
     // A later start: Files' Open With, or a link. Showing the window is already done by the inbox.
@@ -1395,7 +1463,8 @@ fn frame_inner(ui: &Ui, app: &mut App) {
     let maximized = own_frame && cui::frame::maximized();
     ui.boxed(Dir::Stack, L::new().w(FILL).h(FILL).bg(color::BACKGROUND), |ui| {
         // The backdrop is under everything else: the mouse is on it exactly when it is on empty space.
-        backdrop = ui.canvas("backdrop", FILL, FILL, dark, look::paint_backdrop);
+        let b = look::Backdrop { dark, tint, accent: ui.token_color(cui::Token::Accent) };
+        backdrop = ui.canvas("backdrop", FILL, FILL, b, look::paint_backdrop);
         ui.row(L::new().w(FILL).h(FILL).align(Align::Stretch).pad(10.0), |ui| {
             sidebar(ui, d, v);
             ui.column(L::new().w(FILL).h(FILL).gap(if own_frame { 0.0 } else { 10.0 }), |ui| {
@@ -1432,6 +1501,7 @@ fn frame_inner(ui: &Ui, app: &mut App) {
     preferences(ui, d, v);
     add::dialog(ui, d, v);
     apps::dialog(ui, d, v);
+    welcome::dialog(ui, d, v);
     confirmation(ui, v); // last, so it is on top of Preferences and Add an app
     if own_frame {
         title_area_input(ui, &mut app.v, backdrop);
@@ -1448,6 +1518,7 @@ fn main() {
     let theme_from_env = matches!(std::env::var("CUI_THEME").as_deref(), Ok("light" | "dark"));
     let dark_hint = (style == look::SYSTEM && !theme_from_env).then(|| std::thread::spawn(look::system_prefers_dark));
     let font_hint = Some(std::thread::spawn(look::find_persian_font));
+    let motion_hint = Some(std::thread::spawn(look::reduced_motion));
 
     let eng = Engine::from_env();
     // `penjing-cui LINK-or-FILE` (Files' Open With gives a file:// URI): a window already open takes it.
@@ -1473,6 +1544,7 @@ fn main() {
         appdata: Slot::new(),
         scan: Slot::new(),
         remind: Slot::new(),
+        helper: Slot::new(),
         apps: Slot::new(),
         plan: Slot::new(),
         version_task: Some(eng.run(&["--version"], false, None)),
@@ -1515,9 +1587,17 @@ fn main() {
         cleared: HashSet::new(),
         question: None,
         confirm_open: false,
+        welcome_open: false,
+        welcome_step: 0,
+        welcome_remember: true,
+        welcome_since: 0.0,
+        welcome_step_at: 0.0,
+        welcome_rest: 0.0,
         prefs_open: false,
         prefs_tab: 0,
         style,
+        accent: look::load_accent(),
+        reduced_motion: false,
         log_open: std::env::var_os("PENJING_CUI_LOG").is_some(),
         log: LogBuffer::new(4096, 512 * 1024),
         add: add::AddView::new(),
@@ -1544,6 +1624,19 @@ fn main() {
     if std::env::var_os("PENJING_CUI_LOOK").is_some() {
         start_read(&mut d, &mut v, ReadKind::Look);
     }
+    // The welcome, once: the first time the window opens (not when a link, a file or a screenshot hook sends it
+    // somewhere else). PENJING_CUI_WELCOME=1|2|3 shows that step without remembering, for screenshots.
+    let hooked = arg.is_some()
+        || ["PENJING_CUI_PAGE", "PENJING_CUI_PREFS", "PENJING_CUI_LOOK", "PENJING_CUI_LOG", "PENJING_CUI_ADD", "PENJING_CUI_UNINSTALL"]
+            .iter()
+            .any(|k| std::env::var_os(k).is_some());
+    let forced = std::env::var("PENJING_CUI_WELCOME").ok().filter(|s| !s.is_empty());
+    if let Some(f) = &forced {
+        v.welcome_remember = false;
+        welcome::open(&mut v, f.parse::<usize>().unwrap_or(1).saturating_sub(1));
+    } else if !hooked && !look::welcomed() {
+        welcome::open(&mut v, 0);
+    }
     // `penjing-cui LINK-or-FILE`: straight to Add an app.
     if let Some(link) = &arg {
         add::open(&mut v, Some(link));
@@ -1554,14 +1647,15 @@ fn main() {
     if std::env::var_os("PENJING_CUI_SYSTEM_FRAME").is_none() {
         cui::request_client_frame(FRAME_RADIUS, 6.0);
     }
-    let app = App { d, v, first: true, theme_from_env, dark_hint, font_hint, inbox, stats: Stats { on: std::env::var_os("PENJING_CUI_FRAMES").is_some(), ..Stats::default() } };
+    let app = App { d, v, first: true, theme_from_env, dark_hint, font_hint, motion_hint, inbox, stats: Stats { on: std::env::var_os("PENJING_CUI_FRAMES").is_some(), ..Stats::default() } };
+    let accent_at_start = app.v.accent;
     let desc = cui::AppDesc {
         title: "Penjing",
         width: 1120,
         height: 760,
         min_width: 760,
         min_height: 560,
-        accent: cui::Accent::Green,
+        accent: accent_at_start,
         app_id: Some("app.penjing.Penjing"),
     };
     match cui::run(&desc, app, frame) {

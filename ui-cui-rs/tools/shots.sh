@@ -39,6 +39,8 @@ export PENJING_BIN=$here/fake/penjing PENJING_FAKE_DELAY=0.3 CUI_RENDERER=softwa
 export HOME=$sandbox/home XDG_CONFIG_HOME=$sandbox/home/.config PENJING_CUI_DISK=/
 mkdir -p "$XDG_CONFIG_HOME/penjing" "$sandbox/bin"
 printf '# fake snapshot\n' > "$XDG_CONFIG_HOME/penjing/setup.toml"
+# The welcome shows only on a first start: this home has seen it (PENJING_CUI_WELCOME=1|2|3 shows a step).
+printf '[window]\nwelcomed=1\n' > "$XDG_CONFIG_HOME/penjing/window.ini"
 touch -d '2026-11-14 18:42' "$XDG_CONFIG_HOME/penjing/setup.toml"
 printf '#!/bin/sh\necho "$*" >> %s/opened.log\n' "$sandbox" > "$sandbox/bin/xdg-open"
 chmod +x "$sandbox/bin/xdg-open"
@@ -86,6 +88,40 @@ clicked() {
     wait "$pid" 2>/dev/null || true
     echo "$out/$name.png"
 }
+
+# The welcome, its three steps at the smallest size (760x560), light and dark; step 1 large.
+welcome_shots() {
+    local theme step
+    for theme in light dark; do
+        for step in 1 2 3; do
+            clicked "welcome-$step-$theme" 760x560 'sleep 0.5' CUI_THEME=$theme PENJING_CUI_WELCOME=$step
+        done
+    done
+    clicked welcome-1-large-light "" 'sleep 0.5' CUI_THEME=light PENJING_CUI_WELCOME=1
+}
+# PENJING_SHOTS_ONLY=welcome: just those.
+if [ "${PENJING_SHOTS_ONLY:-}" = welcome ]; then
+    welcome_shots
+    # Preferences > General has the colour row.
+    shot "preferences-light" 2.5 CUI_THEME=light PENJING_CUI_PREFS=general
+    shot "preferences-dark" 2.5 CUI_THEME=dark PENJING_CUI_PREFS=general
+    clicked preferences-reminders-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_PREFS=general
+    shot "preferences-violet-dark" 2.5 CUI_THEME=dark PENJING_CUI_PREFS=general PENJING_CUI_ACCENT=violet
+    # The window in the other accents (also a choice in the welcome's second step).
+    for accent in neutral violet blue amber orange coral rose; do
+        shot "updates-$accent-light" 2.5 CUI_THEME=light PENJING_CUI_ACCENT=$accent
+    done
+    for accent in violet amber rose; do
+        shot "updates-$accent-dark" 2.5 CUI_THEME=dark PENJING_CUI_ACCENT=$accent
+    done
+    # The welcome's second step has the colour row.
+    clicked welcome-2-rose-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_WELCOME=2 PENJING_CUI_ACCENT=rose
+    clicked welcome-2-violet-dark 760x560 'sleep 0.5' CUI_THEME=dark PENJING_CUI_WELCOME=2 PENJING_CUI_ACCENT=violet
+    # About has the welcome's two buttons.
+    shot "about-dark" 2.5 CUI_THEME=dark PENJING_CUI_PREFS=about
+    clicked about-newer-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_PREFS=about PENJING_FAKE_NEWER=1
+    exit 0
+fi
 
 for theme in light dark; do
     for page in updates apps cleanup memory startup battery health backup; do
@@ -170,3 +206,5 @@ sleep 2.2
 import -display "$disp" -window root -crop 760x560+0+0 +repage "$out/uninstall-running-light.png"; echo "$out/uninstall-running-light.png"
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
+
+welcome_shots

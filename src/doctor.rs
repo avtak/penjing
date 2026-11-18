@@ -44,6 +44,28 @@ fn helper_state() -> String {
     }
 }
 
+/// `penjing helper [--json]`: whether the optional root helper is installed and current, and the command that
+/// installs it (the window's welcome shows that command). Read-only.
+pub fn helper(as_json: bool) -> Result<bool, String> {
+    let v = helper_json();
+    if as_json {
+        println!("{v}");
+    } else {
+        println!("Root helper: {}", v["state"].as_str().unwrap_or("?"));
+        if v["current"] != serde_json::json!(true) {
+            println!("Install it with: {}", v["command"].as_str().unwrap_or("?"));
+        }
+    }
+    Ok(true)
+}
+
+fn helper_json() -> serde_json::Value {
+    let state = helper_state();
+    let installed = state.starts_with("installed");
+    let current = state.starts_with("installed, the same");
+    serde_json::json!({ "installed": installed, "current": current, "state": state, "command": paths::helper_install_cmd() })
+}
+
 fn report() -> String {
     let mut r = String::new();
     let mut line = |k: &str, v: String| r.push_str(&format!("{k:<18} {v}\n"));
@@ -120,6 +142,13 @@ pub fn run() -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_helper_answer_has_what_the_window_reads() {
+        let v = super::helper_json();
+        assert!(v["installed"].is_boolean() && v["current"].is_boolean());
+        assert!(v["command"].as_str().is_some_and(|c| c.starts_with("sudo ")), "{v}");
+    }
+
     #[test]
     fn report_hides_the_home_folder() {
         let r = super::report();

@@ -18,7 +18,9 @@ and a small safe wrapper. It is only a face: every action is `penjing <command>`
 | Backup | Save snapshot, when and where it was last saved; What else is backed up (backup tools, repositories with no remote or unpushed commits, big ignored data), where "ok" is a plain tick, never a green one; the restore commands to copy | `setup save`, `checks --json` (backup-check) |
 | Add an app | a link or a downloaded .rpm/.AppImage, the drafted manifest to read and edit, Save; for a vendor with an official signed repository (repos/vendors.toml), the vendor, repository, signing key and fingerprint, and Add repository and install | `add LINK --json`, then `save-app` (manifest on stdin) and `update -p github-release -y --no-summary ID`, or `save-app --install-file FILE` as a job; a `repo` draft: `repo add ID -y` as a job, whose success toast says it now updates with System packages |
 
-The gear (Ctrl+,) opens Preferences: style (light, dark, system; kept in `~/.config/penjing/window.ini`), the reminder switch (`remind on`/`off`), the password switch (`set password ...`), sources on and off (`enable`/`disable`) and About (with the newest Penjing the daily reminder saw). The Log
+The first time the window opens (`welcomed=1` in `window.ini` says it did), a welcome shows in three steps (`src/welcome.rs`): what Penjing promises; the choices (the style, the same switcher as Preferences, and the reminder switch, the same as Preferences, from `remind status`; the root helper from `helper --json`, with its install command and a Copy button that only copies); and the no-warranty sentence. Start, Esc and the corner x all count as seen. It fits 760x560 without scrolling. About has **Show the welcome again** and **How to use Penjing** (opens `docs/GUIDE.md` on GitHub like More info opens a link).
+
+The gear (Ctrl+,) opens Preferences: style (light, dark, system; kept in `~/.config/penjing/window.ini`), colour (CUI's eight accents as swatches, `accent=` in the same file; green is Penjing's own green, the others are CUI's; the surfaces and the backdrop are tinted to the accent's hue; `PENJING_CUI_ACCENT=violet` tries one without saving), the reminder switch (`remind on`/`off`), the password switch (`set password ...`), sources on and off (`enable`/`disable`) and About (with the newest Penjing the daily reminder saw). The Log
 button (Ctrl+L) shows what the engine prints, live; a running job opens it and shows in the sidebar. Ctrl+R checks
 again. Show in folder runs `xdg-open` on the folder (no shell; the path is one argument). On start the window
 follows the desktop's light or dark: the freedesktop portal's `color-scheme`, else GNOME's gsettings.
@@ -118,7 +120,7 @@ PENJING_BIN=ui-cui-rs/fake/penjing ui-cui-rs/target/release/penjing-cui     # th
 canned JSON in the real shapes and only prints what an action would do. With `PENJING_FAKE_STATE=/some/file.json`
 it remembers actions. Use a throwaway `XDG_CONFIG_HOME` if you try Save snapshot or the style.
 
-For screenshots and tests: `PENJING_CUI_PAGE=updates|apps|cleanup|storage|memory|startup|battery|health|backup`,
+For screenshots and tests: `PENJING_CUI_WELCOME=1|2|3` (the welcome at that step, not remembered; a screenshot hook such as `PENJING_CUI_PAGE` skips the welcome, so does a link or file argument), `PENJING_CUI_PAGE=updates|apps|cleanup|storage|memory|startup|battery|health|backup`,
 `PENJING_CUI_PREFS=general|sources|about`, the fake engine's `PENJING_FAKE_NEWER=1` (a newer Penjing was seen), `PENJING_CUI_LOOK=1`, `PENJING_CUI_LOG=1`, `PENJING_CUI_ADD=LINK`, `PENJING_CUI_UNINSTALL=ID` (opens that app's uninstall dialog),
 `PENJING_CUI_DISK=/`, `PENJING_CUI_FRAMES=1` (frame times on stderr), and CUI's own `CUI_THEME=light|dark`, `CUI_SCALE`, `CUI_RENDERER=software`.
 

@@ -564,6 +564,18 @@ impl Remind {
     }
 }
 
+/// `penjing helper --json`: the optional root helper, and the command that installs it.
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Helper {
+    #[serde(deserialize_with = "b")]
+    pub installed: bool,
+    #[serde(deserialize_with = "b")]
+    pub current: bool,
+    #[serde(deserialize_with = "s")]
+    pub command: String,
+}
+
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(default)]
 pub struct Plugins {

@@ -602,6 +602,9 @@ def main():
                   if ST["remind"] else "Update reminders are off (fake: no timer)")
         else:
             print("3 updates are waiting. (fake: nothing sent)")
+    elif cmd == "helper":
+        out({"installed": False, "current": False, "state": "not installed (optional)",
+             "command": "sudo /usr/share/penjing/helper/install.sh"})
     elif cmd == "check":
         cmd_check()
     elif cmd == "coverage":
