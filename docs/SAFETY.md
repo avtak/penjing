@@ -86,15 +86,23 @@ An AI agent cannot switch reminders on or off.
   the removal. It goes ahead only when that is the app's own package and the dependencies nothing else uses. It is
   refused, with the reason, when other installed software needs the app, or when the plan contains something the
   system needs: the kernel, systemd, PackageKit, the package manager (dnf, apt, zypper, pacman), the desktop shell
-  and login manager, glibc, sudo and polkit, NetworkManager, the boot loader and the like. PackageKit then shows its
-  own plan, and Penjing's helper answers its question only when that plan holds nothing beyond Penjing's.
+  and login manager, glibc, sudo and polkit, NetworkManager, the boot loader and the like, under each distribution's
+  own names (`network-manager`, `xorg-server`, `libsystemd0`). The dependencies it counts are only those that
+  removing the app newly orphans: packages that were unused before (apt's auto-remove list, old kernels) are not
+  the app's and stay. Penjing gives PackageKit exactly the planned names, never "auto-remove". PackageKit then
+  shows its own plan, and Penjing's helper answers its question only when that whole plan, read to the end, holds
+  nothing beyond Penjing's; a plan it cannot read is answered no.
+  The plan needs no root: `apt-get -s`, `dnf --assumeno`, `pacman -Rs --print`, and on openSUSE `rpm -e --test`
+  (zypper's own dry run needs root). openSUSE therefore removes only the app's package, and its unused
+  dependencies stay. Without PackageKit (Arch has none by default) a system package is not removed: Penjing says
+  so and names the package to install, because the root helper has no job that removes packages.
 - **Through the system's own tools:** system packages through PackageKit (the password dialog), Flatpak with
   `flatpak uninstall`, snaps with `snap remove`. An AppImage or an app Penjing installed goes to the Trash with its
   older copies, its link and menu entry. A manifest that kept a removed package updated goes to the Trash too.
 - **Files it leaves behind, by exact names only:** `~/.config/NAME`, `~/.cache/NAME`, `~/.local/share/NAME`,
   `~/.local/state/NAME`, `~/.var/app/FLATPAK-ID`, `~/snap/NAME`, and a short list of known paths (Firefox's
   `~/.mozilla/firefox`). Never a guess, never a symbolic link, never a folder the desktop shares, never a folder
-  another installed app is also named for. Only settings, caches and state named exactly like the app are ticked; its data (profiles, mail, messages) is offered unticked. They go to the Trash,
+  another installed app is also named for. Only settings, caches and state named exactly like the app are ticked; its data (profiles, mail, messages) is offered unticked, and so is a `~/.config/NAME` over 5 MB (an app's whole profile can sit there). They go to the Trash,
   where they can be restored.
 - **Checked afterwards:** the package is looked for again, the files are looked for again. A failure is said, not hidden.
 - **Never an agent:** the engine refuses `uninstall` to an agent, also as a dry run. MCP can only list apps.
