@@ -414,6 +414,26 @@ fn find(id: &str) -> Result<(App, Vec<App>), String> {
     Ok((app, all))
 }
 
+/// Whether an app's own install may go to the Trash: a file or folder inside the home folder, never the home folder
+/// itself or a folder that holds other things (a manifest with `path = "~/Documents"` must not take them along).
+pub fn removable_install(path: &Path, home: &Path) -> Result<(), String> {
+    let rel = path.strip_prefix(home).map_err(|_| format!("{} is not inside your home folder", path.display()))?;
+    let parts: Vec<&str> = rel.components().filter_map(|c| c.as_os_str().to_str()).collect();
+    if parts.is_empty() || parts.iter().any(|p| *p == ".." || *p == ".") {
+        return Err(format!("{} is not a folder or file of its own", path.display()));
+    }
+    let md = std::fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if md.file_type().is_symlink() {
+        return Err(format!("{} is a link; penjing does not follow it", path.display()));
+    }
+    const SHARED: &[&str] =
+        &[".config", ".cache", ".local", ".local/share", ".local/bin", ".local/state", ".ssh", ".gnupg", ".mozilla", "Applications", "Documents", "Downloads", "Desktop", "Pictures", "Music", "Videos", "Public", "Templates", "bin", "opt", "snap", ".var", ".var/app"];
+    if md.is_dir() && SHARED.contains(&parts.join("/").as_str()) {
+        return Err(format!("{} is a folder that holds other things", path.display()));
+    }
+    Ok(())
+}
+
 /// What an app's own files are, for AppImages and penjing's apps (everything goes to the Trash).
 fn own_files(app: &App) -> Vec<Item> {
     let mut items = vec![];
@@ -485,7 +505,10 @@ pub fn plan(id: &str) -> Result<Plan, String> {
                 plan.refused = Some("snap is not installed".into());
             }
         }
-        _ => plan.items.extend(own_files(&app)),
+        _ => match app.path.as_deref().map_or(Ok(()), |p| removable_install(p, &home())) {
+            Ok(()) => plan.items.extend(own_files(&app)),
+            Err(why) => plan.refused = Some(why),
+        },
     }
     if let Some(m) = manifest_item(&app) {
         plan.items.push(m);
@@ -813,6 +836,24 @@ mod tests {
         for shared in ["fonts", "icons", "autostart", "systemd"] {
             assert!(named(&app("system", shared, &[])).is_empty(), "{shared}");
         }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn an_install_path_that_holds_other_things_is_refused() {
+        let home = std::env::temp_dir().join(format!("penjing-install-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for d in ["Documents", "Applications", ".local/share/app", "elsewhere"] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        std::fs::write(home.join("Applications/T3.AppImage"), "x").unwrap();
+        assert!(removable_install(&home.join("Applications/T3.AppImage"), &home).is_ok());
+        assert!(removable_install(&home.join(".local/share/app"), &home).is_ok());
+        for bad in [home.clone(), home.join("Documents"), home.join("Applications"), home.join(".local/share"), home.join("Documents/../Documents"), PathBuf::from("/usr/bin/ls")] {
+            assert!(removable_install(&bad, &home).is_err(), "{}", bad.display());
+        }
+        std::os::unix::fs::symlink(home.join("Documents"), home.join("link")).unwrap();
+        assert!(removable_install(&home.join("link"), &home).is_err());
         let _ = std::fs::remove_dir_all(&home);
     }
 
