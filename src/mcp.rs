@@ -92,7 +92,7 @@ fn string(v: &Value, key: &str) -> Result<String, String> {
 
 /// Runs this penjing with `args` as the agent; (exit ok, stdout, stderr).
 fn penjing(args: &[String]) -> Result<(bool, String, String), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = crate::paths::self_exe().ok_or("cannot find the penjing program: reinstall it, then restart this MCP server")?;
     let o = Command::new(exe)
         .args(args)
         .env("PENJING_CALLER", "agent")

@@ -8,13 +8,24 @@
 
 use std::path::{Path, PathBuf};
 
+/// This program's path. After an update replaced the file while this one runs (an MCP server started before
+/// `make install`), Linux names it "<path> (deleted)": the new file at <path> is the one to run then.
+pub fn self_exe() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    if exe.exists() {
+        return Some(exe);
+    }
+    let s = exe.to_str()?;
+    s.strip_suffix(" (deleted)").map(PathBuf::from).filter(|p| p.is_file())
+}
+
 /// Every folder that may hold penjing's data, best first; only those that exist.
 pub fn data_dirs() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = vec![];
     // Next to the binary only in an install layout (<prefix>/bin/penjing) and only a folder of the user or root
     // that nobody else can write: a penjing copied to /tmp/x/ must not run plugins another user put in
     // /tmp/share/penjing (review, 18.11.2026).
-    if let Some(exe) = std::env::current_exe().ok().and_then(|e| e.canonicalize().ok())
+    if let Some(exe) = self_exe().and_then(|e| e.canonicalize().ok())
         && let Some(bin) = exe.parent()
         && bin.file_name().is_some_and(|n| n == "bin")
         && let Some(prefix) = bin.parent()
@@ -81,7 +92,7 @@ pub fn state_home() -> Option<PathBuf> {
 /// The source checkout, when this binary runs from its build folder (`<checkout>/target/...`).
 fn source_checkout() -> Option<PathBuf> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let exe = self_exe()?.canonicalize().ok()?;
     let target = src.join("target").canonicalize().ok()?;
     exe.starts_with(&target).then(|| src.to_path_buf())
 }

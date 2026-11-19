@@ -202,7 +202,7 @@ impl Plugin {
             .env("PENJING_YES", if yes { "1" } else { "0" })
             .env("PENJING_NO_PROMPT", if quiet { "1" } else { "0" })
             .env("PENJING_STATE", &state)
-            .env("PENJING_BIN", std::env::current_exe().map_err(|e| e.to_string())?)
+            .env("PENJING_BIN", crate::paths::self_exe().ok_or("cannot find the penjing program")?)
             .stdin(if quiet { Stdio::null() } else { Stdio::inherit() })
             .stderr(if quiet { Stdio::null() } else { Stdio::inherit() })
             .output()
