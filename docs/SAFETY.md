@@ -49,7 +49,7 @@ The helper runs only these jobs, each its own polkit action, so the dialog says 
 
 | Job | What it does, as root |
 |---|---|
-| `battery-limit N` | sets the charge limit (20 to 100) in the kernel and a small service that sets it again at boot |
+| `battery-limit N` | sets the charge limit (20 to 100) in the kernel and a small service that sets it again at boot. Never offered while the system's own setting (UPower's charge threshold, GNOME's "Preserve Battery Health") is on: that one sets the limit itself |
 | `clean ITEM...` | only these items: unused packages, the package cache, old kernels (newest two and the running one stay), logs beyond 200 MB, crash dumps older than 7 days in systemd's own folder |
 | `set-policy` | writes the rule that lets the battery limit and cleanup run without a password, or removes it; changing it always asks |
 | `add-repo` / `remove-repo` | adds or removes a vendor repository from the root-owned vendor list, after checking its key; always asks |

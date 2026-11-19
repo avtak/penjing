@@ -222,6 +222,10 @@ disabled = ["fwupd"]
 ## Care plugins
 
 `kind = "care"`: settings, cleanup and checks, not updates (`plugins/power`, `plugins/battery`, `plugins/passwords`, `plugins/system-clean`, `plugins/startup`, `plugins/memory`, `plugins/files`, `plugins/worktrees`, `plugins/downloads`, `plugins/flatpak-leftovers`, `plugins/containers`, `plugins/vm-disks`, `plugins/build-output`, `plugins/tool-caches`, `plugins/old-versions`, `plugins/agent-leftovers`, `plugins/health`, `plugins/backup-check`).
+
+A care plugin's `status` may add `"warnings": [{"title", "detail"}]` (things the person should know about these
+settings: the battery plugin names other tools that set the charge limit), and a setting may carry `"locked": "why"`
+when the system sets it itself: the window then shows the reason instead of a control, and `set` should refuse.
 The engine never cleans without a dry run first: `penjing clean` shows the list, and items marked `permanent`
 are cleaned only when named (`penjing clean trash`); the window leaves them unticked and asks once more.
 `plugins/memory` reads each app's systemd scope (`app.slice`, sub-cgroups included, as Chrome puts tabs there): anon + shmem,
@@ -341,7 +345,7 @@ three newest (Claude Code keeps three itself), never one a link in `~/.local/bin
 Gemini/Antigravity had no clear, sizeable cache here (their folders hold conversations).
 `plugins/health` (checks): failed units, system and user (one-off `systemd-run` units named, not counted); NVMe and
 SATA wear from UDisks (`SmartGetAttributes`, readable without a password; without UDisks it says reading needs root
-and leaves it); battery `energy_full`/`energy_full_design` or `charge_*` (warn under 80%); `systemd-analyze` time and
+and leaves it); battery `energy_full`/`energy_full_design` or `charge_*` (warn under 80%); the battery on the charger (UPower's `GetHistory` over D-Bus: warn when it fell 10 points or more while plugged in during the last 24 hours, or is falling now); `systemd-analyze` time and
 the three longest units of `blame` (warn when userspace takes over a minute; the initrd holds the passphrase wait);
 filesystem and disk errors in this start's kernel log (`bad`: worth a backup first; `warn` when only a removable drive,
 disc or loop device has them, and mount-option typos are not errors). NVMe: `bad` for spare, degraded or read-only

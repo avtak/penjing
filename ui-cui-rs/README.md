@@ -13,8 +13,8 @@ and a small safe wrapper. It is only a face: every action is `penjing <command>`
 | Storage | free space; one Look for big and duplicate files and big app data; Trash, Show in folder; Clear for caches, asks first | `files --json`, `appdata --json`, `trash PATH -y`, `appdata clear ID -y` |
 | Memory | memory in use; apps with a bar and Stop, asks first | `care --json` (memory), `stop ID -y` |
 | Startup | a switch per app or job | `care --json` (startup), `set ID on/off` |
-| Battery | power mode, charge limit with Apply; hidden without a battery | `care --json` (power, battery), `set ...` |
-| Health | read-only checks with a mark each: failed services, disk wear, battery health, start-up, filesystem errors | `checks --json` (health) |
+| Battery | power mode, charge limit with Apply; another tool that sets the limit too as a warning, and the system's own setting (when on) instead of the slider; hidden without a battery | `care --json` (power, battery), `set ...` |
+| Health | read-only checks with a mark each: failed services, disk wear, battery health, the battery on the charger, start-up, filesystem errors | `checks --json` (health) |
 | Backup | Save snapshot, when and where it was last saved; What else is backed up (backup tools, repositories with no remote or unpushed commits, big ignored data), where "ok" is a plain tick, never a green one; the restore commands to copy | `setup save`, `checks --json` (backup-check) |
 | Add an app | a link or a downloaded .rpm/.AppImage, the drafted manifest to read and edit, Save; for a vendor with an official signed repository (repos/vendors.toml), the vendor, repository, signing key and fingerprint, and Add repository and install | `add LINK --json`, then `save-app` (manifest on stdin) and `update -p github-release -y --no-summary ID`, or `save-app --install-file FILE` as a job; a `repo` draft: `repo add ID -y` as a job, whose success toast says it now updates with System packages |
 
@@ -121,7 +121,7 @@ canned JSON in the real shapes and only prints what an action would do. With `PE
 it remembers actions. Use a throwaway `XDG_CONFIG_HOME` if you try Save snapshot or the style.
 
 For screenshots and tests: `PENJING_CUI_WELCOME=1|2|3` (the welcome at that step, not remembered; a screenshot hook such as `PENJING_CUI_PAGE` skips the welcome, so does a link or file argument), `PENJING_CUI_PAGE=updates|apps|cleanup|storage|memory|startup|battery|health|backup`,
-`PENJING_CUI_PREFS=general|sources|about`, the fake engine's `PENJING_FAKE_NEWER=1` (a newer Penjing was seen), `PENJING_CUI_LOOK=1`, `PENJING_CUI_LOG=1`, `PENJING_CUI_ADD=LINK`, `PENJING_CUI_UNINSTALL=ID` (opens that app's uninstall dialog),
+`PENJING_CUI_PREFS=general|sources|about`, the fake engine's `PENJING_FAKE_NEWER=1` (a newer Penjing was seen), `PENJING_FAKE_BATTERY=conflict|system` (TLP sets the limit too; GNOME's setting is on), `PENJING_FAKE_ICONS=drawn` (the drawn stand-ins even where this computer has the apps' own icons, which the fake engine otherwise uses for its sample apps), `PENJING_CUI_LOOK=1`, `PENJING_CUI_LOG=1`, `PENJING_CUI_ADD=LINK`, `PENJING_CUI_UNINSTALL=ID` (opens that app's uninstall dialog),
 `PENJING_CUI_DISK=/`, `PENJING_CUI_FRAMES=1` (frame times on stderr), and CUI's own `CUI_THEME=light|dark`, `CUI_SCALE`, `CUI_RENDERER=software`.
 
 ## Screenshots

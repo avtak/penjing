@@ -1,13 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- **Battery**: the system's own charge setting (GNOME's "Preserve Battery Health") comes first: while it is on,
-  Penjing shows its limit and does not set another. Other tools that set the limit too (TLP, asusctl, auto-cpufreq,
-  udev rules, other start-up services) are named, with how to keep only one.
-- **Health**: "Battery on the charger" says when the battery fell while plugged in during the last 24 hours, from
-  UPower's own history, with what the charger gives.
-
 ## 0.1.1 (test version)
 
 A test version for the people trying Penjing before the first public one. What changed since 0.1.0:
@@ -26,6 +18,11 @@ A test version for the people trying Penjing before the first public one. What c
   judged by what build tools vouch for, not by folder names; stopped containers and replaced images that cannot
   come back are unticked and marked as permanent.
 - A click on an update reminder opens the window reliably; the licences of everything inside ship with every copy.
+- **Battery**: the system's own charge setting (GNOME's "Preserve Battery Health") comes first: while it is on,
+  Penjing shows its limit and does not set another. Other tools that set the limit too (TLP, asusctl, auto-cpufreq,
+  udev rules, other start-up services) are named, with how to keep only one.
+- **Health**: "Battery on the charger" says when the battery fell while plugged in during the last 24 hours, from
+  UPower's own history, with what the charger gives.
 
 ## 0.1.0 (preview)
 

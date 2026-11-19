@@ -22,7 +22,7 @@ Reading (marked read-only; a client may run them without asking):
 |---|---|
 | `check_updates` | what is waiting, per source, with versions; also updates that cannot be installed yet, and why |
 | `list_cleanup` | what Cleanup would remove, per item, with its id and size |
-| `care_status` | power mode, charge limit, memory per app (ids for `stop_app`), startup apps and jobs |
+| `care_status` | power mode, charge limit (and any other tool that sets it too), memory per app (ids for `stop_app`), startup apps and jobs |
 | `list_sources` | every source: on, off or not usable and why, its tool and version |
 | `coverage` | installs no source updates, and Python environments left on an old Python |
 | `repositories` | vendors with an official signed repository, and which are set up |
@@ -37,7 +37,7 @@ Changing (marked as changes, so the client asks you before each call):
 |---|---|
 | `update` | installs waiting updates: all, one source, or named items |
 | `clean` | cleans the named Cleanup items |
-| `set` | changes a care setting (power mode, charge limit, an app or job at startup) |
+| `set` | changes a care setting (power mode, charge limit, an app or job at startup). The charge limit is refused while the system's own battery setting is on |
 | `stop_app` | stops an app from the memory list |
 | `set_source` | switches an update source on or off |
 

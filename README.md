@@ -105,8 +105,8 @@ whether the work on the laptop exists anywhere else.
 | **Storage** | Free space, big and duplicate files in your home folder, and what each app keeps in hidden folders. Files go to the Trash, never straight away. |
 | **Memory** | Memory per app, biggest first, with Stop. |
 | **Startup** | Apps and background jobs that start when you log in, on or off. |
-| **Battery** | Power mode and a charge limit that keeps the battery healthy (where the laptop supports one). |
-| **Health** | Read-only checks: failed services, disk wear, battery health, start-up time, filesystem errors. |
+| **Battery** | Power mode and a charge limit that keeps the battery healthy (where the laptop supports one). Your system's own setting (GNOME's "Preserve Battery Health") comes first, and another tool that also sets the limit (TLP, asusctl and others) is named, so two never fight. |
+| **Health** | Read-only checks: failed services, disk wear, battery health, the battery falling while on the charger, start-up time, filesystem errors. |
 | **Backup** | A snapshot of what is installed (to set up a new laptop the same way), and a check of what exists only on this laptop: data no backup covers, git repositories with no remote or unpushed commits. |
 | **History** | Every change Penjing made: when, who asked (you in the window, the command line, or an AI agent), and how it ended. |
 

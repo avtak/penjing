@@ -43,7 +43,8 @@ PENJING_BIN=target/release/penjing ui-cui-rs/target/release/penjing-cui
 `test/vm/vmtest.sh ubuntu|debian|fedora|opensuse|arch` boots a fresh cloud image of that distribution, follows
 the README's install steps as a new user, then runs `test/vm/checks.sh`: updates, cleanup, the root helper, adding
 an app, MCP, German and English, uninstall. It needs qemu and KVM, and never touches your own system. Never run
-`checks.sh` on your own computer: it updates, cleans and uninstalls.
+`checks.sh` on your own computer: it updates, cleans and uninstalls. On a laptop with a small charger,
+`PENJING_VM_CPUS=2` gives the VM two cores instead of four, which uses less power.
 
 ## What every change keeps true
 
@@ -66,6 +67,13 @@ Penjing runs with root and changes people's computers, so these hold for every c
   wrote it or may contribute it, and you agree that avtak may also license it under other terms (for example for a
   version of Penjing for another platform). It stays available under the GPL-3.0-or-later here either way.
 - The name and the logo are covered by [TRADEMARKS.md](TRADEMARKS.md), not by the licence.
+
+## Releases
+
+The maintainer makes them: the version in both `Cargo.toml` files, `docs/releases/v<version>.md`, the CHANGELOG
+and the AppStream release line, then the **Release** workflow in GitHub Actions, which builds, tests and publishes
+the tarball, `.deb` and `.rpm` on a page of their own. A version that has a tag already is refused, so older
+releases stay as they were.
 
 ## Security
 
