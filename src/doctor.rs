@@ -79,8 +79,9 @@ fn report() -> String {
     let admin = groups.split_whitespace().any(|g| matches!(g, "wheel" | "sudo" | "admin"));
     line("admin account", if admin { "yes".into() } else { "no (password dialogs ask for an admin's password)".into() });
     line("root helper", helper_state());
-    let tools: [(&str, &[&str]); 9] = [
+    let tools: [(&str, &[&str]); 10] = [
         ("pkcon", &["--version"]),
+        ("pkgcli", &["--version"]),
         ("pkexec", &["--version"]),
         ("python3", &["--version"]),
         ("dnf", &["--version"]),
@@ -94,7 +95,7 @@ fn report() -> String {
         if plugin::on_path(t) {
             let v = first_line(t, args).unwrap_or_else(|| "present".into());
             line(t, v.chars().take(80).collect());
-        } else if matches!(t, "pkcon" | "pkexec" | "python3") {
+        } else if matches!(t, "pkexec" | "python3") || (t == "pkcon" && !plugin::on_path("pkgcli")) {
             line(t, "MISSING (penjing needs it)".into());
         }
     }

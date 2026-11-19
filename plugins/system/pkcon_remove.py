@@ -7,12 +7,18 @@ that is global on apt and would take every orphan of today with it. This runs `p
 `pkcon -y` would forbid the password dialog), reads PackageKit's own list of what "has to be removed" and answers
 "y" to "Proceed with changes? [N/y]" only when every package on it is in --allow. Anything else, or any other
 question, is answered "n". Exit code: pkcon's; 3 when the plan was refused.
+PackageKit 1.4 may ship pkgcli instead of pkcon (Arch, 19.11.2026): it prints the same plan and asks the same
+question, so it is driven the same way, with --no-autoremove (pkgcli removes unused dependencies by itself otherwise).
 Usage: pkcon_remove.py --allow NAME,NAME -- PACKAGE...   (PACKAGE: exactly the names to remove)"""
-import os, pty, re, subprocess, sys, time
+import os, pty, re, shutil, subprocess, sys, time
+
+# pkcon where it exists, else PackageKit 1.4's pkgcli.
+TOOL = "pkcon" if shutil.which("pkcon") else "pkgcli"
 
 PROCEED = b"Proceed with changes? [N/y]"
 MAX_PLAN = 8 * 1024 * 1024  # bytes of pkcon output between two questions that are still read whole
 NOISE = (b"Status:", b"Percentage:", b"Transaction:", b"Package:")
+ESC = re.compile(rb"\x1b\[[0-9;]*[A-Za-z]")  # pkgcli's progress bars and colours
 
 
 ARCHES = {"x86_64", "i686", "i586", "i386", "amd64", "aarch64", "arm64", "armhf", "armv7hl", "armv6hl", "ppc64le", "ppc64", "s390x",
@@ -69,8 +75,14 @@ def wait_until_known(pkgs):
     installed, for up to 20 seconds; if it never is, go on and let pkcon say what it says."""
     env = dict(os.environ, LC_ALL="C.UTF-8")
     env.pop("LANGUAGE", None)
+    def known(p):
+        if TOOL == "pkcon":
+            out = subprocess.run(["pkcon", "-p", "resolve", "--filter", "installed", "--", p], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL).stdout
+            return "Installed" in out
+        out = subprocess.run(["pkgcli", "--json", "--filter", "installed", "resolve", "--", p], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL).stdout
+        return '"state":"installed"' in out.replace(" ", "")
     for _ in range(10):
-        if all("Installed" in subprocess.run(["pkcon", "-p", "resolve", "--filter", "installed", "--", p], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL).stdout for p in pkgs):
+        if all(known(p) for p in pkgs):
             return
         time.sleep(2)
 
@@ -89,7 +101,9 @@ def main(argv):
         # English, whatever the session's language: the plan is read by its words (pkcon_ask.py says why).
         os.environ["LC_ALL"] = "C.UTF-8"
         os.environ.pop("LANGUAGE", None)
-        os.execvp("pkcon", ["pkcon", "-p", "remove", "--", *pkgs])
+        if TOOL == "pkcon":
+            os.execvp("pkcon", ["pkcon", "-p", "remove", "--", *pkgs])
+        os.execvp("pkgcli", ["pkgcli", "--no-color", "remove", "--no-autoremove", "--", *pkgs])
     seen = b""
     too_long = False
     refused = False
@@ -102,10 +116,13 @@ def main(argv):
         if not data:
             break
         # What pkcon prints, without its progress lines (Status, Percentage, Transaction, one Package line per step).
+        data = ESC.sub(b"", data)
         pending += data
         *lines, pending = pending.split(b"\n")
         for ln in lines:
-            if not ln.strip().startswith(NOISE):
+            # pkgcli redraws its progress bars with carriage returns: keep what the last one left.
+            ln = ln.rstrip(b"\r").split(b"\r")[-1]   # a terminal ends lines with \r\n
+            if ln.strip() and not ln.strip().startswith(NOISE) and not re.search(rb"\[[= ]{10}\]", ln):
                 sys.stdout.buffer.write(ln + b"\n")
         if b"[N/y]" in pending:
             sys.stdout.buffer.write(pending)
