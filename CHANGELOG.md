@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.1 (test version)
+
+A test version for the people trying Penjing before the first public one. What changed since 0.1.0:
+
+- **Uninstall** removes only what removing the app newly leaves unused (apt's auto-remove is global and took other
+  orphans along), reads package names exactly, protects what the system needs on every distribution, and works on
+  openSUSE and Arch. Without a terminal and without `-y` it refuses instead of going ahead.
+- **Apps from an archive** (`.tar.gz`) and AppImages with a window are in the app menu now, and a downloaded
+  `.tar.gz` can be added when GitHub has that very file (same SHA-256).
+- **Arch**: an update that would replace (remove) a package is refused, by Penjing and by its root helper; uninstall
+  works with PackageKit 1.4's `pkgcli`.
+- **openSUSE**: uninstall finds an app installed a moment ago with zypper.
+- An app whose name is longer than 15 characters is seen as open, so it is never updated while it runs.
+- The MCP server keeps working after Penjing itself was updated.
+- AI agents: commands that change something refuse without a terminal unless they are told `-y`; worktrees are
+  judged by what build tools vouch for, not by folder names; stopped containers and replaced images that cannot
+  come back are unticked and marked as permanent.
+- A click on an update reminder opens the window reliably; the licences of everything inside ship with every copy.
+
 ## 0.1.0 (preview)
 
 The first public version. Linux only. Free software under the GPL-3.0-or-later; the name and logo: TRADEMARKS.md.

@@ -57,6 +57,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.1" date="2026-11-19" type="development">
+      <description>
+        <p>A test version before the first public one: safer uninstall, apps from archives in the app menu, and fixes for Arch and openSUSE.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-11-18" type="development">
       <description>
         <p>The first public version, a preview. Linux only.</p>
