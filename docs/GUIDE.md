@@ -135,12 +135,14 @@ package or source. **Look again** (the arrows) reads the list again.
 ![Uninstall](../ui-cui-rs/screenshots/uninstall-light.png)
 
 - **The app and anything removed with it.** What the package manager's own simulation says: the app, and the
-  packages nothing else uses. If another app needs it, or the plan would take something the system needs (the
-  kernel, the login manager, the package manager and the like), Penjing refuses and says why. There is no button
-  then.
+  packages that only it used (not the ones already unused before). If another app needs it, or the plan would take
+  something the system needs (the kernel, the login manager, the package manager and the like), Penjing refuses
+  and says why. There is no button then. On openSUSE only the app's own package goes. On Arch, apps are removed
+  through PackageKit: without it Penjing says which package to install.
 - **Files it leaves behind.** Settings, caches and state found by their exact names (`~/.config/NAME`,
   `~/.cache/NAME`, a Flatpak's `~/.var/app/ID`, and a short list of known apps). Never a fuzzy match. Settings and
-  caches are ticked. **Your own data in the app** (a browser profile, messages, a library) is not ticked: tick it
+  caches are ticked; a settings folder over 5 MB is shown as data instead, because an app's whole profile can sit
+  there. **Your own data in the app** (a browser profile, messages, a library) is not ticked: tick it
   if you want it gone too.
 - **How it goes.** A system package is removed through the system's password dialog. A Flatpak or Snap goes with
   its own tool. An AppImage, or an app Penjing installed, goes to the Trash. What you tick under leftovers goes to

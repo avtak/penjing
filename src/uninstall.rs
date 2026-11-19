@@ -80,21 +80,38 @@ pub fn parse_apt(text: &str) -> (Vec<String>, Option<String>) {
     (names, err)
 }
 
-/// `zypper -n remove --dry-run`: "The following 2 packages are going to be REMOVED:" and indented names.
-pub fn parse_zypper(text: &str) -> (Vec<String>, Option<String>) {
-    let mut names = vec![];
-    let mut on = false;
+/// `rpm -e --test PKG`, which needs no root: it prints "error: Failed dependencies:" and one line per installed
+/// package that needs it ("libjq.so.1()(64bit) is needed by (installed) jq-1.8.2-3.1.x86_64"). `names`: PKG itself
+/// when rpm has nothing against it; `dependents`: the names of those other packages.
+pub fn parse_rpm_test(pkg: &str, text: &str) -> Sim {
+    let mut s = Sim::default();
     for l in text.lines() {
-        if l.contains("going to be REMOVED") {
-            on = true;
-        } else if on && l.starts_with(' ') {
-            names.extend(l.split_whitespace().map(|n| n.trim_end_matches('-').to_string()));
-        } else {
-            on = false;
+        let l = l.trim();
+        if let Some((_, who)) = l.split_once(" is needed by (installed) ") {
+            let n = rpm_name(who.trim());
+            if n != pkg && !s.dependents.contains(&n) {
+                s.dependents.push(n);
+            }
+        } else if l.starts_with("error:") && !l.contains("Failed dependencies") && s.error.is_none() {
+            s.error = Some(l.trim_start_matches("error:").trim().to_string());
         }
     }
-    let err = text.lines().find(|l| l.contains("not found") || l.starts_with("Problem:") || l.contains("Root privileges")).map(|l| l.trim().to_string());
-    (names, err)
+    if s.error.is_none() && s.dependents.is_empty() && text.contains("is not installed") {
+        s.error = Some(format!("{pkg} is not installed"));
+    }
+    if s.error.is_none() {
+        s.removes.push(pkg.to_string());
+    }
+    s
+}
+
+/// `jq-1.8.2-3.1.x86_64` (name-version-release.arch) -> `jq`.
+fn rpm_name(nevra: &str) -> String {
+    let no_arch = nevra.rsplit_once('.').map_or(nevra, |x| x.0);
+    let mut parts = no_arch.rsplitn(3, '-');
+    parts.next();
+    parts.next();
+    parts.next().unwrap_or(no_arch).to_string()
 }
 
 /// `pacman -Rs --print --print-format %n`: one name per line; anything else is a complaint.
@@ -126,11 +143,12 @@ fn simulate(m: Manager, pkg: &str) -> Sim {
     let fail = |why: &str| Sim { error: Some(why.to_string()), ..Sim::default() };
     match m {
         Manager::Rpm if on_path("zypper") => {
-            let Some((_, plain)) = run_c("zypper", &["-n", "remove", "--dry-run", "--", pkg]) else { return fail("zypper did not run") };
-            let Some((_, clean)) = run_c("zypper", &["-n", "remove", "--dry-run", "--clean-deps", "--", pkg]) else { return fail("zypper did not run") };
-            let (a, err) = parse_zypper(&plain);
-            let (b, _) = parse_zypper(&clean);
-            from_two(pkg, a, b, err)
+            // `zypper remove --dry-run` needs root (rc 5, "Root privileges are required"), and Penjing never runs as
+            // root for a plan. rpm tells without it which installed packages need the app. What zypper would call
+            // unneeded afterwards cannot be told without root, so on openSUSE only the app's own package goes; its
+            // dependencies stay (the Cleanup page lists unused packages).
+            let Some((_, t)) = run_c("rpm", &["-e", "--test", "--", pkg]) else { return fail("rpm did not run") };
+            parse_rpm_test(pkg, &t)
         }
         Manager::Rpm => {
             let Some((_, t)) = run_c("dnf", &["remove", "--assumeno", "--", pkg]) else { return fail("dnf did not run") };
@@ -141,11 +159,15 @@ fn simulate(m: Manager, pkg: &str) -> Sim {
             s
         }
         Manager::Apt => {
+            // apt's auto-remove is global: it also lists every package that was an orphan before this app. Only what
+            // removing the app newly orphans is its unused dependencies, so the orphans of today are taken out of it.
             let Some((_, plain)) = run_c("apt-get", &["-s", "remove", "--", pkg]) else { return fail("apt-get did not run") };
             let Some((_, auto)) = run_c("apt-get", &["-s", "remove", "--auto-remove", "--", pkg]) else { return fail("apt-get did not run") };
+            let Some((_, before)) = run_c("apt-get", &["-s", "autoremove"]) else { return fail("apt-get did not run") };
             let (a, err) = parse_apt(&plain);
             let (b, _) = parse_apt(&auto);
-            from_two(pkg, a, b, err)
+            let (already, _) = parse_apt(&before);
+            from_two(pkg, a, b, &already, err)
         }
         Manager::Pacman => {
             // Without -s: only the package; it fails when something installed needs it. With -s: its unused dependencies too.
@@ -153,18 +175,19 @@ fn simulate(m: Manager, pkg: &str) -> Sim {
             let Some((_, deep)) = run_c("pacman", &["-Rs", "--print", "--print-format", "%n", "--", pkg]) else { return fail("pacman did not run") };
             let (a, err) = parse_pacman(&plain);
             let (b, _) = parse_pacman(&deep);
-            from_two(pkg, a, b, err)
+            from_two(pkg, a, b, &[], err)
         }
     }
 }
 
-/// `plain`: the package and what needs it. `deep`: and the dependencies nothing else uses.
-fn from_two(pkg: &str, plain: Vec<String>, deep: Vec<String>, err: Option<String>) -> Sim {
+/// `plain`: the package and what needs it. `deep`: and the dependencies nothing else uses. `already`: what the
+/// manager would remove anyway, with or without this package (apt's orphans of today): never this app's.
+fn from_two(pkg: &str, plain: Vec<String>, deep: Vec<String>, already: &[String], err: Option<String>) -> Sim {
     if plain.is_empty() {
         return Sim { error: Some(err.unwrap_or_else(|| "the package manager lists nothing to remove".into())), ..Sim::default() };
     }
     let dependents = plain.iter().filter(|n| *n != pkg).cloned().collect();
-    let unused = deep.iter().filter(|n| !plain.contains(n)).cloned().collect();
+    let unused = deep.iter().filter(|n| !plain.contains(n) && !already.contains(n)).cloned().collect();
     Sim { removes: vec![pkg.to_string()], dependents, unused, error: None }
 }
 
@@ -177,13 +200,27 @@ const PROTECTED: &[&str] = &[
 ];
 
 /// More protected names, in the same way: the desktop and the system's own meta packages, and the display server.
-const PROTECTED_MORE: &[&str] =
-    &["ubuntu-desktop", "ubuntu-minimal", "fedora-release", "fedora-workstation-product", "gnome-control-center", "xorg-x11-server", "xserver-xorg", "budgie-desktop", "xfwm4", "sudo-rs", "initramfs-tools", "dracut"];
+const PROTECTED_MORE: &[&str] = &[
+    "ubuntu-desktop", "ubuntu-minimal", "ubuntu-standard", "ubuntu-server", "fedora-release", "fedora-workstation-product", "fedora-repos", "fedora-gpg-keys", "opensuse-release", "archlinux-keyring",
+    "gnome-control-center", "gnome-settings-daemon", "gnome-core", "gdm3", "kde-plasma-desktop", "kde-standard", "kubuntu-desktop", "xubuntu-desktop", "lubuntu-desktop", "task-gnome-desktop", "task-kde-desktop",
+    "task-xfce-desktop", "budgie-desktop", "xfwm4", "xorg-x11-server", "xserver-xorg", "xorg-server", "xwayland", "sudo-rs", "initramfs-tools", "dracut", "mkinitcpio", "init",
+];
+
+/// The same things under the other distributions' spellings (Debian's `network-manager`, `polkitd`, `libc-bin`,
+/// Arch's `base` and `shadow`, the boot, the file systems, the microcode, and snapd, which every snap needs).
+const PROTECTED_SPELLINGS: &[&str] = &[
+    "network-manager", "wpa_supplicant", "wpasupplicant", "polkitd", "libc-bin", "udev", "pam", "login", "passwd", "shadow", "shadow-utils", "base", "base-files", "filesystem", "e2fsprogs", "btrfs-progs",
+    "xfsprogs", "cryptsetup", "lvm2", "snapd", "intel-ucode", "amd-ucode", "amd64-microcode", "intel-microcode", "microcode_ctl", "penjing",
+];
+
+/// Libraries of the system's own tools, by what their names start with: Debian names them with the version
+/// (`libapt-pkg6.0t64`, `libsystemd0`, `libpam0g`), so an exact name would never match.
+const PROTECTED_LIBS: &[&str] = &["libapt-pkg", "libsystemd", "libudev", "libpam0", "libpam-", "libdnf", "librpm", "libzypp", "libalpm", "libpolkit", "libc6"];
 
 /// A package the system needs: one of the names above, or one of their parts (`systemd-libs`, `kernel-core`).
 pub fn protected(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
-    PROTECTED.iter().chain(PROTECTED_MORE.iter()).any(|p| n == *p || n.starts_with(&format!("{p}-")) || n.starts_with(&format!("{p}_")))
+    PROTECTED.iter().chain(PROTECTED_MORE).chain(PROTECTED_SPELLINGS).any(|p| n == *p || n.starts_with(&format!("{p}-")) || n.starts_with(&format!("{p}_"))) || PROTECTED_LIBS.iter().any(|p| n.starts_with(p))
 }
 
 /// Whether the plan may go ahead. Err: the reason, in plain words.
@@ -327,6 +364,19 @@ pub fn named(app: &App) -> Vec<Leftover> {
     out
 }
 
+/// Settings are small. A `~/.config/NAME` over this size is more likely the app's whole data (an Electron app keeps
+/// its profile, sessions and databases there: 247 MB for `ai.opencode.desktop` in the review of 18.11.2026), so it
+/// is offered as Data, unticked.
+const SETTINGS_CAP: u64 = 5 * 1024 * 1024;
+
+fn settings_or_data(mut l: Leftover, bytes: u64) -> Leftover {
+    if l.label == "Settings" && bytes > SETTINGS_CAP {
+        l.label = "Data";
+        l.why = "named exactly like the app, but too big to be only settings: it may hold your data (profile, messages)";
+    }
+    l
+}
+
 /// The leftovers to offer: those that exist, are not links, and are not also named for another installed app.
 pub fn leftovers(app: &App, others: &[App], home: &Path) -> Vec<(Leftover, u64)> {
     let theirs: BTreeSet<String> = others.iter().filter(|o| o.id != app.id).flat_map(|o| named(o).into_iter().map(|l| l.rel)).collect();
@@ -338,7 +388,7 @@ pub fn leftovers(app: &App, others: &[App], home: &Path) -> Vec<(Leftover, u64)>
             let md = std::fs::symlink_metadata(&p).ok()?;
             (!md.file_type().is_symlink() && (md.is_dir() || md.is_file())).then(|| {
                 let b = installed::tree_bytes(&p);
-                (l, b)
+                (settings_or_data(l, b), b)
             })
         })
         .collect()
@@ -444,6 +494,21 @@ pub fn removable_install(path: &Path, home: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether a manifest's `version_file` is the app's own note and may go to the Trash with it: removable like the
+/// install itself (inside the home folder, not a link, not a folder that holds other things), a regular file, and
+/// next to the install (or inside it) with a name that begins like it (`T3.AppImage` and `T3.version`). A manifest
+/// that names `~/Documents/taxes.pdf` there loses nothing.
+pub fn own_version_file(file: &Path, install: &Path, home: &Path) -> bool {
+    if removable_install(file, home).is_err() || !std::fs::symlink_metadata(file).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    if file.starts_with(install) {
+        return true;
+    }
+    let stem = |p: &Path| p.file_name().and_then(|n| n.to_str()).map(|n| n.split('.').next().unwrap_or(n).to_string()).filter(|s| !s.is_empty());
+    file.parent() == install.parent() && stem(file).is_some() && stem(file) == stem(install)
+}
+
 /// What an app's own files are, for AppImages and penjing's apps (everything goes to the Trash).
 fn own_files(app: &App) -> Vec<Item> {
     let mut items = vec![];
@@ -455,7 +520,7 @@ fn own_files(app: &App) -> Vec<Item> {
         for b in &o.backups {
             items.push(item_file(b.clone(), "An older copy"));
         }
-        if let Some(v) = o.version_file.filter(|v| v.is_file()) {
+        if let Some(v) = o.version_file.filter(|v| own_version_file(v, path, &home())) {
             items.push(item_file(v, "Its version note"));
         }
         if let Some(l) = o.link.filter(|l| std::fs::symlink_metadata(l).is_ok_and(|m| m.file_type().is_symlink()) && std::fs::read_link(l).is_ok_and(|t| t.starts_with(path))) {
@@ -484,6 +549,16 @@ fn manifest_item(app: &App) -> Option<Item> {
     o.manifest.map(|m| item_file(m, "Penjing's note to keep it updated"))
 }
 
+/// Why a system package is not removed when PackageKit is missing: there is no other path that asks for the
+/// password in the system's own dialog, and the root helper has no job that removes packages.
+fn no_packagekit(m: Manager) -> String {
+    let pkg = match m {
+        Manager::Apt | Manager::Pacman => "packagekit",
+        Manager::Rpm => "PackageKit",
+    };
+    format!("PackageKit is not installed, and Penjing removes system packages only through it (your system asks for your password in its own dialog). Install the package {pkg} to remove apps here.")
+}
+
 pub fn plan(id: &str) -> Result<Plan, String> {
     let (app, all) = find(id)?;
     let mut plan = Plan { how: "trash", items: vec![], refused: None, leftovers: leftovers(&app, &all, &home()), packages: vec![], app: app.clone() };
@@ -492,7 +567,7 @@ pub fn plan(id: &str) -> Result<Plan, String> {
             plan.how = "packagekit";
             let m = installed::manager().ok_or("this computer has no package manager penjing knows")?;
             if !crate::plugin::on_path("pkcon") {
-                plan.refused = Some("PackageKit is not installed, and penjing removes system packages only through it (it asks for your password in the system's own dialog).".into());
+                plan.refused = Some(no_packagekit(m));
             }
             let sim = simulate(m, &app.package);
             match judge(&app.package, &sim) {
@@ -582,7 +657,7 @@ fn remove_app(plan: &Plan) -> Result<(), String> {
             let script = helper("plugins/system/pkcon_remove.py")?;
             let allow = plan.packages.join(",");
             eprintln!("-> Removing {} through PackageKit. Your system asks for your password.", app.package);
-            let st = Command::new("python3").arg("-I").arg(&script).args(["--allow", &allow, "--", &app.package]).stdin(Stdio::null()).status().map_err(|e| e.to_string())?;
+            let st = Command::new("python3").arg("-I").arg(&script).args(["--allow", &allow, "--"]).args(&plan.packages).stdin(Stdio::null()).status().map_err(|e| e.to_string())?;
             if package_installed(m, &app.package) {
                 return Err(format!("{} is still installed{}.", app.package, if st.success() { " although PackageKit said it was done" } else { "; see the log above" }));
             }
@@ -752,13 +827,11 @@ mod tests {
     }
 
     #[test]
-    fn apt_zypper_pacman_plans() {
+    fn apt_rpm_pacman_plans() {
         let (n, e) = parse_apt("Reading package lists...\nRemv hello [2.10-3]\nRemv libhello:amd64 [1.0]\n");
         assert_eq!(n, ["hello", "libhello"]);
         assert!(e.is_none());
         assert_eq!(parse_apt("E: Unable to locate package nope\n").1.as_deref(), Some("Unable to locate package nope"));
-        let (n, _) = parse_zypper("The following 2 packages are going to be REMOVED:\n  cowsay perl-Foo\n\nOverall download size: 0 B.\n");
-        assert_eq!(n, ["cowsay", "perl-Foo"]);
         let (n, e) = parse_pacman("hello\nlibhello\n");
         assert_eq!(n, ["hello", "libhello"]);
         assert!(e.is_none());
@@ -766,11 +839,51 @@ mod tests {
     }
 
     #[test]
+    fn rpm_test_plans_without_root() {
+        // `rpm -e --test` run as an ordinary user on openSUSE: nothing against it.
+        let ok = parse_rpm_test("btop", "");
+        assert_eq!((ok.removes.as_slice(), ok.dependents.len(), ok.error.is_none()), (&["btop".to_string()][..], 0, true));
+        assert!(judge("btop", &ok).is_ok());
+        // Something installed needs it: named once, by name, without version and architecture.
+        let t = "error: Failed dependencies:\n\tlibjq.so.1()(64bit) is needed by (installed) jq-1.8.2-3.1.x86_64\n\tlibjq1 = 1.8.2 is needed by (installed) jq-1.8.2-3.1.x86_64\n\tlibjq1 is needed by (installed) python313-jq-1.0.0-1.2.noarch\n";
+        let s = parse_rpm_test("libjq1", t);
+        assert_eq!(s.dependents, ["jq", "python313-jq"]);
+        assert!(judge("libjq1", &s).unwrap_err().contains("needs it"));
+        // Not installed, or rpm's own complaint.
+        assert!(parse_rpm_test("nope", "error: package nope is not installed\n").error.is_some());
+        assert!(parse_rpm_test("x", "error: cannot open Packages database in /var/lib/rpm\n").error.unwrap().contains("cannot open"));
+        assert_eq!(rpm_name("kernel-default-6.12.0-1.1.x86_64"), "kernel-default");
+        assert_eq!(rpm_name("jq-1.8.2-3.1.x86_64"), "jq");
+    }
+
+    #[test]
     fn two_runs_make_dependents_and_unused() {
-        let s = from_two("hello", vec!["hello".into(), "hello-plugin".into()], vec!["hello".into(), "hello-plugin".into(), "libhello".into()], None);
+        let s = from_two("hello", vec!["hello".into(), "hello-plugin".into()], vec!["hello".into(), "hello-plugin".into(), "libhello".into()], &[], None);
         assert_eq!(s.dependents, ["hello-plugin"]);
         assert_eq!(s.unused, ["libhello"]);
-        assert!(from_two("x", vec![], vec![], Some("Unable to locate".into())).error.is_some());
+        assert!(from_two("x", vec![], vec![], &[], Some("Unable to locate".into())).error.is_some());
+    }
+
+    #[test]
+    fn apts_orphans_of_today_are_not_the_apps_unused_dependencies() {
+        // The reviewer's case (Ubuntu 24.04): jq is marked auto, so `apt-get -s autoremove` lists jq, libjq1 and
+        // libonig5 already; `apt-get -s remove --auto-remove curl` lists them again, with libcurl4t64, which only
+        // removing curl orphans.
+        let apt = |t: &str| parse_apt(t).0;
+        let plain = apt("Remv curl [8.5.0]\n");
+        let auto = apt("Remv curl [8.5.0]\nRemv jq [1.7.1]\nRemv libcurl4t64:amd64 [8.5.0]\nRemv libjq1 [1.7.1]\nRemv libonig5 [6.9.9]\n");
+        let before = apt("Remv jq [1.7.1]\nRemv libjq1 [1.7.1]\nRemv libonig5 [6.9.9]\n");
+        let s = from_two("curl", plain.clone(), auto.clone(), &before, None);
+        assert_eq!(s.unused, ["libcurl4t64"]);
+        assert!(s.dependents.is_empty());
+        assert!(judge("curl", &s).is_ok());
+        // Old kernels among the orphans of today no longer make every removal refused.
+        let before_k = apt("Remv linux-image-6.8.0-50-generic [6.8.0]\nRemv linux-modules-6.8.0-50-generic [6.8.0]\n");
+        let auto_k = apt("Remv curl [8.5.0]\nRemv linux-image-6.8.0-50-generic [6.8.0]\nRemv linux-modules-6.8.0-50-generic [6.8.0]\n");
+        let s = from_two("curl", plain, auto_k, &before_k, None);
+        assert!(s.unused.is_empty() && judge("curl", &s).is_ok(), "{s:?}");
+        // Without the orphans of today (the old behaviour) the plan took them all.
+        assert_eq!(from_two("curl", vec!["curl".into()], auto, &[], None).unused.len(), 4);
     }
 
     #[test]
@@ -783,7 +896,12 @@ mod tests {
         let why = judge("libfoo", &dep).unwrap_err();
         assert!(why.contains("gimp, inkscape and 1 more") && why.contains("needs it"), "{why}");
         // The system's own: refused, even as an unused dependency.
-        for p in ["systemd-libs", "kernel-core", "PackageKit-glib", "gnome-shell", "dnf5", "linux-image-6.8.0", "glibc", "NetworkManager-wifi"] {
+        for p in [
+            "systemd-libs", "kernel-core", "PackageKit-glib", "gnome-shell", "dnf5", "linux-image-6.8.0", "glibc", "NetworkManager-wifi",
+            // The other distributions' spellings: Debian and Ubuntu, Arch, openSUSE.
+            "network-manager", "network-manager-gnome", "xorg-server", "xorg-server-xwayland", "gdm3", "polkitd", "libsystemd0", "libapt-pkg6.0t64", "libpam0g", "libpam-modules", "libc-bin", "wpasupplicant",
+            "snapd", "mkinitcpio", "base-files", "ubuntu-standard", "grub-efi-amd64", "intel-ucode", "kde-plasma-desktop", "penjing",
+        ] {
             let s = Sim { removes: vec!["app".into()], unused: vec![p.into()], ..Sim::default() };
             let why = judge("app", &s).unwrap_err();
             assert!(why.contains(p), "{why}");
@@ -791,7 +909,7 @@ mod tests {
         // The manager's own refusal is passed on.
         assert!(judge("x", &Sim { error: Some("protected packages: dnf5".into()), ..Sim::default() }).unwrap_err().contains("would not remove"));
         // Names that only start alike are not protected.
-        for p in ["kernelshark", "systemdgui", "polkit-gnome-agent-x", "dnfdragora", "bashtop", "rpm-plugin-dbus-announce"] {
+        for p in ["kernelshark", "systemdgui", "polkit-gnome-agent-x", "dnfdragora", "bashtop", "rpm-plugin-dbus-announce", "libpamac", "baseball", "initial-setup", "network-managerx", "penjingx", "xorg-xclock-extra-app"] {
             assert_eq!(protected(p), p == "polkit-gnome-agent-x", "{p}");
         }
     }
@@ -842,6 +960,27 @@ mod tests {
     }
 
     #[test]
+    fn a_big_settings_folder_is_data_and_not_ticked() {
+        let home = std::env::temp_dir().join(format!("penjing-settings-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for d in [".config/small-app", ".config/big-app", ".cache/big-app", ".local/state/big-app"] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        std::fs::write(home.join(".config/small-app/rc"), vec![0u8; 4096]).unwrap();
+        let big = vec![0u8; (SETTINGS_CAP + 1) as usize];
+        for f in [".config/big-app/profile.db", ".cache/big-app/c", ".local/state/big-app/s"] {
+            std::fs::write(home.join(f), &big).unwrap();
+        }
+        let got = |name: &str| leftovers(&app("system", name, &[]), &[], &home).into_iter().map(|(l, _)| (l.rel.clone(), l.label, l.ticked())).collect::<Vec<_>>();
+        assert_eq!(got("small-app"), [(".config/small-app".to_string(), "Settings", true)]);
+        // The big settings folder is offered, as Data, unticked; a big cache and state stay ticked.
+        let g = got("big-app");
+        assert!(g.contains(&(".config/big-app".to_string(), "Data", false)), "{g:?}");
+        assert!(g.contains(&(".cache/big-app".to_string(), "Cache", true)) && g.contains(&(".local/state/big-app".to_string(), "State", true)), "{g:?}");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn a_link_is_never_followed_and_shared_folders_are_never_named() {
         let home = std::env::temp_dir().join(format!("penjing-leftover-links-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
@@ -872,6 +1011,32 @@ mod tests {
         }
         std::os::unix::fs::symlink(home.join("Documents"), home.join("link")).unwrap();
         assert!(removable_install(&home.join("link"), &home).is_err());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_version_note_must_belong_to_the_app() {
+        let home = std::env::temp_dir().join(format!("penjing-version-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for d in ["Applications", "Documents", ".local/share/tool"] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        for f in ["Applications/T3.AppImage", "Applications/T3.version", "Applications/Other.version", "Documents/taxes.pdf", ".local/share/tool.version", ".local/share/tool/VERSION"] {
+            std::fs::write(home.join(f), "x").unwrap();
+        }
+        let app = home.join("Applications/T3.AppImage");
+        assert!(own_version_file(&home.join("Applications/T3.version"), &app, &home));
+        // Not named for the app, not next to it, or somebody's document: kept.
+        assert!(!own_version_file(&home.join("Applications/Other.version"), &app, &home));
+        assert!(!own_version_file(&home.join("Documents/taxes.pdf"), &app, &home));
+        assert!(!own_version_file(&home.join("Applications"), &app, &home), "a folder is not a note");
+        assert!(!own_version_file(&PathBuf::from("/etc/hostname"), &app, &home));
+        // A folder install: the note beside it (same name) or inside it.
+        let dir = home.join(".local/share/tool");
+        assert!(own_version_file(&home.join(".local/share/tool.version"), &dir, &home));
+        assert!(own_version_file(&home.join(".local/share/tool/VERSION"), &dir, &home));
+        std::os::unix::fs::symlink(home.join("Documents/taxes.pdf"), home.join("Applications/T3.link.version")).unwrap();
+        assert!(!own_version_file(&home.join("Applications/T3.link.version"), &app, &home), "a link is never followed");
         let _ = std::fs::remove_dir_all(&home);
     }
 

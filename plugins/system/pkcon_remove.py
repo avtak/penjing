@@ -2,44 +2,55 @@
 """Remove packages through PackageKit, so polkit may show the password dialog, and only the planned ones.
 
 `penjing uninstall` plans a removal from the package manager's own simulation and passes the packages that plan
-names in --allow. This runs `pkcon remove --autoremove` in a pseudo-terminal (as pkcon_ask.py does for updates:
+names in --allow, and the same names to remove (the app and the dependencies nothing else uses). No --autoremove:
+that is global on apt and would take every orphan of today with it. This runs `pkcon remove` in a pseudo-terminal (as pkcon_ask.py does for updates:
 `pkcon -y` would forbid the password dialog), reads PackageKit's own list of what "has to be removed" and answers
 "y" to "Proceed with changes? [N/y]" only when every package on it is in --allow. Anything else, or any other
 question, is answered "n". Exit code: pkcon's; 3 when the plan was refused.
-Usage: pkcon_remove.py --allow NAME,NAME -- PACKAGE..."""
+Usage: pkcon_remove.py --allow NAME,NAME -- PACKAGE...   (PACKAGE: exactly the names to remove)"""
 import os, pty, re, subprocess, sys, time
 
 PROCEED = b"Proceed with changes? [N/y]"
+MAX_PLAN = 8 * 1024 * 1024  # bytes of pkcon output between two questions that are still read whole
 NOISE = (b"Status:", b"Percentage:", b"Transaction:", b"Package:")
 
 
+ARCHES = {"x86_64", "i686", "i586", "i386", "amd64", "aarch64", "arm64", "armhf", "armv7hl", "armv6hl", "ppc64le", "ppc64", "s390x",
+          "riscv64", "loong64", "noarch", "all", "any", "src"}
+VERSION = re.compile(r"^(\d+:)?\d")  # a version starts with a digit (an epoch first, maybe): the rule of dpkg and rpm
+
+
 def names_of(printable):
-    """'hello-2.12-1.fc43.x86_64', 'hello-2.10-5.amd64' and PackageKit's 'hello_2.12-1.fc43_x86_64' -> {'hello'}.
-    Every way of reading the version is tried; the caller accepts a package when one of them is on its list."""
+    """The names a printed package can have: 'hello-2.12-1.fc43.x86_64', 'hello-2.10-5.amd64', PackageKit's
+    'hello_2.12-1.fc43_x86_64' and openSUSE's 'hello_2.12-1.2.x86_64' -> {'hello'}. A name is only what comes
+    before a '-' or '_' that a version follows, and a version starts with a digit: 'python3-requests-2.31.all'
+    is python3-requests, never python3. The caller accepts a package when one of the names is on its list."""
     p = printable.strip().split(";")[0].split("\t")[0].strip()
     if not p:
         return set()
     out = {p}
-    if "_" in p:
-        parts = p.split("_")
-        out.add(parts[0])
-        if len(parts) >= 3:
-            out.add("_".join(parts[:-2]))
-    q = p.rsplit(".", 1)[0] if re.search(r"\.[A-Za-z0-9_]+$", p) else p
-    parts = q.split("-")
-    for cut in (1, 2):
-        if len(parts) > cut:
-            out.add("-".join(parts[:-cut]))
+    for arch in ARCHES:  # the architecture: '.x86_64' or '_x86_64', whatever else it is called
+        for sep in (".", "_"):
+            if p.endswith(sep + arch):
+                p = p[: -len(arch) - 1]
+    for i, c in enumerate(p):
+        if c in "-_" and i > 0 and VERSION.match(p[i + 1:]):
+            out.add(p[:i])
     return out
 
 
 def planned(buf, allow):
-    """The packages listed under 'have to be removed:' that are not allowed. The list is indented."""
-    bad, on = [], False
+    """What is wrong with the plan, as a list; empty when it is fine. The packages listed under 'have to be
+    removed:' that are not allowed (the list is indented), any other kind of change, and a plan with no such
+    list at all: what cannot be read is not allowed."""
+    bad, on, header = [], False, False
     for line in buf.decode("utf-8", "replace").splitlines():
-        if re.search(r"have to be (removed|obsoleted|downgraded)", line):
+        m = re.search(r"have to be (\w+)", line)
+        if m:
             on = True
-            if "removed" not in line:
+            if m.group(1) == "removed":
+                header = True
+            else:
                 bad.append(line.strip())
             continue
         if on and line[:1] in (" ", "\t") and line.strip():
@@ -47,6 +58,8 @@ def planned(buf, allow):
                 bad.append(line.strip())
         else:
             on = False
+    if not header and not bad:
+        bad.append("(a plan with no list of what is removed)")
     return bad
 
 
@@ -76,8 +89,9 @@ def main(argv):
         # English, whatever the session's language: the plan is read by its words (pkcon_ask.py says why).
         os.environ["LC_ALL"] = "C.UTF-8"
         os.environ.pop("LANGUAGE", None)
-        os.execvp("pkcon", ["pkcon", "-p", "remove", "--autoremove", "--", *pkgs])
+        os.execvp("pkcon", ["pkcon", "-p", "remove", "--", *pkgs])
     seen = b""
+    too_long = False
     refused = False
     pending = b""
     while True:
@@ -97,14 +111,25 @@ def main(argv):
             sys.stdout.buffer.write(pending)
             pending = b""
         sys.stdout.flush()
-        seen = (seen + data)[-8000:]
+        # Everything since the last question: the whole plan is read, never only its end (a long plan whose header
+        # had scrolled out of a window passed unchecked). Past MAX_PLAN it cannot be checked, so it is refused.
+        seen += data
+        if len(seen) > MAX_PLAN:
+            too_long = True
+            seen = seen[-300:]
         if b"[N/y]" in seen[-300:]:
-            bad = planned(seen, allow) if PROCEED in seen[-300:] else ["a question penjing did not plan for"]
+            if too_long:
+                bad = ["(a plan too long to check)"]
+            elif PROCEED in seen[-300:]:
+                bad = planned(seen, allow)
+            else:
+                bad = ["a question penjing did not plan for"]
             if bad:
                 refused = True
-                sys.stdout.write("\npenjing: not done: PackageKit's plan also removes " + ", ".join(bad) + ". Nothing was removed.\n")
+                sys.stdout.write("\npenjing: not done: PackageKit's plan holds more than penjing planned: " + ", ".join(bad) + ". Nothing was removed.\n")
             os.write(fd, b"n\n" if bad else b"y\n")
             seen = b""
+            too_long = False
     _, status = os.waitpid(pid, 0)
     code = os.waitstatus_to_exitcode(status)
     return 3 if refused and code == 0 else code
