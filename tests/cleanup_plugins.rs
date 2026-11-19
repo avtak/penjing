@@ -119,6 +119,7 @@ fn tool_caches_drops_only_gradle_versions_no_wrapper_names() {
     assert_eq!(found.len(), 1, "{found:#?}");
     assert!(found[0]["detail"].as_str().unwrap().starts_with("Gradle 7.6:"), "{}", found[0]);
     assert_eq!(found[0]["default"].as_bool(), Some(false));
+    assert_eq!(found[0]["permanent"].as_bool(), Some(true), "Gradle's folders are deleted, not trashed: for good");
     let out = sh(&home, &format!("python3 {} clean {}", exe.display(), found[0]["id"].as_str().unwrap()));
     assert!(out.contains("\"failed\": []"), "{out}");
     assert!(!home.join(".gradle/caches/7.6").exists() && !home.join(".gradle/wrapper/dists/gradle-7.6-bin").exists());
@@ -154,5 +155,182 @@ fn old_versions_keeps_the_newest_backup_and_needed_browsers() {
     assert_eq!(found.len(), 2, "{names:?}");
     assert!(names[0].starts_with("Old app 1.0 "), "{names:?}");
     assert!(found[1]["detail"].as_str().unwrap().contains("more: chromium-1000."), "{}", found[1]);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn worktrees_keep_an_ignored_folder_no_tool_vouches_for() {
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let home = temp_home("worktrees");
+    let exe = plugin("worktrees", "worktrees.py");
+    sh(&home, r#"
+        mkdir -p "$HOME/dev/proj" && cd "$HOME/dev/proj"
+        git init -q -b main
+        printf 'out/\n*.log\ntarget/\n.env\n' > .gitignore
+        printf '[package]\nname = "proj"\n' > Cargo.toml
+        echo secret > .env
+        git add . && git commit -q -m first
+        for n in out log target copy clean; do git worktree add -q -b "wt-$n" "$HOME/dev/wt-$n"; done
+        # The only copy of a thesis, in a folder with a build-output name.
+        mkdir "$HOME/dev/wt-out/out" && echo "chapter one" > "$HOME/dev/wt-out/out/thesis.txt"
+        echo "what the run said" > "$HOME/dev/wt-log/run.log"
+        # Cargo's own output, with its mark, beside the tracked Cargo.toml.
+        mkdir -p "$HOME/dev/wt-target/target/debug/deps"
+        printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > "$HOME/dev/wt-target/target/CACHEDIR.TAG"
+        echo "x: y" > "$HOME/dev/wt-target/target/debug/deps/a.d"
+        # A copy of the main checkout's own ignored file.
+        echo secret > "$HOME/dev/wt-copy/.env"
+    "#);
+    let its = items(&home, &exe);
+    let names: Vec<String> = its.iter().map(|i| i["name"].as_str().unwrap().to_string()).collect();
+    let offered = |n: &str| names.iter().any(|x| x.ends_with(&format!("/dev/wt-{n}")));
+    assert!(offered("target") && offered("copy") && offered("clean"), "{names:?}");
+    assert!(!offered("out") && !offered("log"), "a worktree holding files no tool made must be kept: {names:?}");
+    assert!(its.iter().all(|i| i["permanent"] == true && i["default"] == false), "{its:?}");
+    let why = its[0]["detail"].as_str().unwrap();
+    assert!(why.contains("wt-out (ignored files no build tool vouches for (out/"), "{why}");
+
+    // Nothing named, nothing removed.
+    let out = sh(&home, &format!("python3 {} clean 2>/dev/null", exe.display()));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((v["cleaned"].as_array().unwrap().len(), v["failed"].as_array().unwrap().len()), (0, 0), "{v}");
+    for n in ["out", "log", "target", "copy", "clean"] {
+        assert!(home.join(format!("dev/wt-{n}")).is_dir(), "{n} must still be there");
+    }
+    // Named, only that one goes; the thesis is still there, and a name that is kept is refused.
+    let id = |n: &str| its.iter().find(|i| i["name"].as_str().unwrap().ends_with(&format!("/dev/wt-{n}"))).unwrap()["id"].as_str().unwrap().to_string();
+    let out = sh(&home, &format!("python3 {} clean {} 2>/dev/null", exe.display(), id("clean")));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["cleaned"].as_array().unwrap().len(), 1, "{v}");
+    assert!(!home.join("dev/wt-clean").exists());
+    assert_eq!(std::fs::read_to_string(home.join("dev/wt-out/out/thesis.txt")).unwrap(), "chapter one\n");
+    assert!(home.join("dev/wt-log/run.log").is_file());
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// A fake `podman` (canned JSON, no real container tool is touched): two pulled images, one built here, two replaced
+/// versions of them, and stopped containers with and without something written inside.
+const FAKE_PODMAN: &str = r#"#!/usr/bin/env python3
+import json, sys
+H = lambda c: c * 64
+def img(i, tags=(), digests=(), names=(), parent=""):
+    return {"Id": i, "Parent": parent, "RepoTags": list(tags), "RepoDigests": list(digests), "NamesHistory": list(names),
+            "Size": 5000000, "Created": "2026-01-01T00:00:00Z", "GraphDriver": {"Data": {}}}
+IMAGES = {
+  H("a"): img(H("a"), ["docker.io/library/alpine:latest"], ["docker.io/library/alpine@sha256:" + H("1")]),
+  H("b"): img(H("b"), ["localhost/mine:latest"]),
+  H("c"): img(H("c"), [], ["docker.io/library/alpine@sha256:" + H("2")], ["docker.io/library/alpine:3.1"]),
+  H("d"): img(H("d"), [], [], ["localhost/mine:old"]),
+}
+def ctr(n, image, rw):
+    return {"Id": H(n), "Name": "c-" + n, "Image": image, "ImageName": "x", "SizeRw": rw, "Pod": "", "IsInfra": False,
+            "State": {"Status": "exited", "FinishedAt": "2026-01-01T00:00:00Z"}, "Config": {"Labels": {}, "Image": "x"}, "Mounts": []}
+CONTAINERS = {H("1"): ctr("1", H("a"), 0), H("2"): ctr("2", H("a"), 4096), H("3"): ctr("3", H("b"), 0),
+              H("4"): ctr("4", H("a"), None)}
+a = sys.argv[1:]
+if a[:1] == ["info"]:
+    print("false" if "ServiceIsRemote" in a[-1] else "|")
+elif a[:1] == ["--version"]:
+    print("podman version 5.0.0")
+elif a[:2] == ["ps", "-a"] and "--external" in a:
+    print("[]")
+elif a[:2] == ["ps", "-a"]:
+    print("\n".join(CONTAINERS))
+elif a[:3] == ["container", "inspect", "--size"]:
+    print(json.dumps([CONTAINERS[i] for i in a[3:] if i in CONTAINERS]))
+elif a[:2] == ["images", "-a"] and "dangling=true" in a:
+    print(H("c")); print(H("d"))
+elif a[:2] == ["images", "-a"]:
+    print("\n".join(IMAGES))
+elif a[:2] == ["image", "inspect"]:
+    print(json.dumps([IMAGES[i] for i in a[2:] if i in IMAGES]))
+else:
+    sys.exit(1)  # system df -v, rm, rmi: not answered
+"#;
+
+#[test]
+fn containers_untick_and_mark_for_good_what_podman_rm_and_rmi_cannot_give_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = temp_home("containers");
+    let bin = home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("podman"), FAKE_PODMAN).unwrap();
+    std::fs::set_permissions(bin.join("podman"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let exe = plugin("containers", "containers.py");
+    let o = Command::new("python3")
+        .args([exe.to_str().unwrap(), "clean", "--dry-run"])
+        .env("HOME", &home)
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env_remove("DOCKER_HOST")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let all = v["items"].as_array().unwrap();
+    let item = |starts: &str| all.iter().find(|i| i["id"].as_str().unwrap().starts_with(starts)).unwrap_or_else(|| panic!("{starts} in {all:?}"));
+    let flags = |i: &serde_json::Value| (i["permanent"].as_bool().unwrap(), i["default"].as_bool().unwrap());
+    let h = |c: &str| c.repeat(12);
+    // Nothing written, an image a registry gives again: the one container left ticked.
+    assert_eq!(flags(item(&format!("podman-container-{}", h("1")))), (false, true));
+    // Something written, an unknown size, an image built here: unticked, for good.
+    assert_eq!(flags(item(&format!("podman-container-{}-chosen", h("2")))), (true, false));
+    assert_eq!(flags(item(&format!("podman-container-{}-chosen", h("4")))), (true, false));
+    assert_eq!(flags(item(&format!("podman-container-{}-chosen", h("3")))), (true, false));
+    // A replaced image a registry gives again is ticked; one built here is unticked and for good.
+    assert_eq!(flags(item("podman-untagged")), (false, true));
+    assert_eq!(flags(item("podman-replaced-local")), (true, false));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// Runs a plugin's dry run with fake tools first on PATH (`name` -> script text), on a throwaway home.
+fn dry_run_with_fakes(home: &Path, exe: &Path, fakes: &[(&str, &str)]) -> Vec<serde_json::Value> {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = home.join("fakebin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for (name, text) in fakes {
+        std::fs::write(bin.join(name), text).unwrap();
+        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let o = Command::new(exe)
+        .args(["clean", "--dry-run"])
+        .env("HOME", home)
+        .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()))
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("XDG_CACHE_HOME")
+        .env_remove("XDG_CONFIG_HOME")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    v["items"].as_array().unwrap().clone()
+}
+
+#[test]
+fn uv_pythons_are_unticked_and_for_good() {
+    let home = temp_home("uvpy");
+    sh(&home, "mkdir -p ~/.local/share/uv/python/cpython-3.12.1-linux-x86_64-gnu; echo x > ~/.local/share/uv/python/cpython-3.12.1-linux-x86_64-gnu/f");
+    let uv = format!(
+        "#!/bin/sh\ncase \"$1 $2\" in\n  \"python list\") echo '[{{\"key\":\"cpython-3.12.1-linux-x86_64-gnu\",\"version\":\"3.12.1\"}}]' ;;\n  \"python dir\") echo {h}/.local/share/uv/python ;;\n  \"cache dir\") echo {h}/.cache/uv ;;\nesac\n",
+        h = home.display()
+    );
+    let found = dry_run_with_fakes(&home, &plugin("old-versions", "old_versions.py"), &[("uv", &uv)]);
+    let it = found.iter().find(|i| i["id"].as_str().unwrap().starts_with("uv-python-")).unwrap_or_else(|| panic!("{found:?}"));
+    assert_eq!((it["permanent"].as_bool(), it["default"].as_bool()), (Some(true), Some(false)), "{it}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn system_logs_are_unticked_and_for_good() {
+    let home = temp_home("journal");
+    let journalctl = "#!/bin/sh\necho 'Archived and active journals take up 1.2G in the file system.'\n";
+    let found = dry_run_with_fakes(&home, &plugin("system-clean", "system-clean.sh"), &[("journalctl", journalctl)]);
+    let it = found.iter().find(|i| i["id"] == "journal").unwrap_or_else(|| panic!("{found:?}"));
+    assert_eq!((it["permanent"].as_bool(), it["default"].as_bool()), (Some(true), Some(false)), "{it}");
+    // What else is offered and not ticked must say so too: nothing for good is ticked.
+    for i in &found {
+        assert!(!(i["permanent"] == true && i["default"] != false), "{i}");
+    }
     let _ = std::fs::remove_dir_all(&home);
 }

@@ -11,7 +11,8 @@
 //! moving files to the Trash, and the password setting itself. Those stay in the window and the command line.
 //!
 //! Each tool runs this same penjing binary with `PENJING_CALLER=agent`, so every change lands in the history
-//! (history.rs) as "agent".
+//! (history.rs) as "agent". This server is the gate: the mark is an environment value the caller sets, so an agent
+//! with a shell runs penjing unmarked, as the user (docs/MCP.md says so).
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};

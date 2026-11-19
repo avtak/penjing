@@ -43,8 +43,9 @@ Changing (marked as changes, so the client asks you before each call):
 
 ## What an agent may not do
 
-An agent can be talked into things by what it reads (a web page, a file, an issue). So Penjing's engine refuses
-these whenever it is called as an agent, not only through MCP:
+An agent can be talked into things by what it reads (a web page, a file, an issue). So the MCP server offers only
+the tools above, and it runs every one of them as an agent (`PENJING_CALLER=agent`). The engine refuses these to
+anything marked that way, so a tool cannot be steered into them:
 
 - cleanup items that cannot be undone or are not ticked by default (the Trash, worktrees, unused packages, old
   kernels, containers with data);
@@ -53,7 +54,16 @@ these whenever it is called as an agent, not only through MCP:
 - the password setting.
 
 Not offered at all: adding or removing repositories, installing apps or tools, restoring a setup, moving files to
-the Trash, uninstalling an app (the engine refuses `uninstall` to an agent, also as a dry run). Those stay in the window and the command line, where you see exactly what happens.
+the Trash, clearing an app's cache, uninstalling an app (the engine refuses `uninstall` to an agent, also as a dry
+run). Those stay in the window and the command line, where you see exactly what happens.
+
+**The MCP server is the gate, not the engine alone.** The mark is an environment value that the caller sets, so an
+agent that can run shell commands can run `penjing` without it, and then it acts as you, like anything you could
+type. The engine cannot tell the two apart. What binds such an agent is your own confirmation: with no terminal and
+no `-y`, an update, a cleanup, stopping an app, moving files to the Trash or clearing a cache is refused ("there is
+no terminal to ask on. Run it in a terminal, or add -y"), and an agent that adds `-y` is bound only by what its
+client asks you before it runs a shell command. So: connect agents through `penjing mcp`, and keep your client's
+prompts for shell commands switched on. Do not give an agent a shell that never asks and expect Penjing to stop it.
 
 Arguments are checked against each tool's schema; anything unexpected is refused, not ignored. Every change an
 agent makes is recorded in the history as "agent" (`penjing history`, or Preferences > History in the window).

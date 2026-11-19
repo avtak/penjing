@@ -41,8 +41,9 @@ fn now() -> (i64, String) {
     (t, human)
 }
 
-/// Asked by an agent through `penjing mcp`: the engine refuses it what the window and the command line keep for
-/// the user (mcp.rs has the list).
+/// Marked as an agent's by `penjing mcp`: the engine refuses it what the window and the command line keep for
+/// the user (mcp.rs has the list). The mark comes from the caller's environment, so it is the MCP server that is the
+/// gate; an agent with a shell is unmarked and acts as the user (docs/SAFETY.md, "AI agents").
 pub fn agent() -> bool {
     caller() == "agent"
 }

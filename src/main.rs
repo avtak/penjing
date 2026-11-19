@@ -20,7 +20,7 @@ mod uninstall;
 
 use plugin::Plugin;
 use serde_json::{Value, json};
-use std::io::{IsTerminal, Write};
+use std::io::Write;
 use std::process::ExitCode;
 
 /// println! that ends quietly when the reader goes away (`penjing list | head`).
@@ -91,6 +91,7 @@ Usage:
   penjing mcp                         serve penjing to AI agents over MCP (stdio): reading tools, and
                                       changes the agent's client asks you about first; never permanent
                                       cleanups, repositories, installs or the password setting.
+                                      (An agent with a shell acts as you: keep its shell prompts on.)
                                       Claude Code: claude mcp add penjing -- penjing mcp
   penjing remind                      check quietly and, if updates are waiting, send one desktop
                                       notification. Never asks for a password, never changes anything.
@@ -100,6 +101,9 @@ Usage:
   penjing history [N] [--json]       the last N changes penjing made (default 50): when, who asked
                                       (window, command line, agent), what, and how it ended
   penjing --version
+
+-y: answer yes to the question a change asks. With no terminal to ask on (a script, a pipe), a change is refused
+unless it has -y.
 
 Plugins: PLUGINS.md. Config: ~/.config/penjing/config.toml";
 
@@ -188,6 +192,13 @@ fn main() -> ExitCode {
     }
 }
 
+/// What the window and the command line keep for the user. `penjing mcp` marks every tool call as an agent's
+/// (`PENJING_CALLER=agent`) and none of its tools reaches these commands; this refuses them to anything it marked
+/// all the same. An agent that has a shell does not go through `penjing mcp` and is not stopped here (docs/SAFETY.md).
+fn users_own(what: &str) -> Result<(), String> {
+    if history::agent() { Err(format!("{what} is the user's to do, in Penjing's window or on the command line")) } else { Ok(()) }
+}
+
 /// Ok(false) = it ran, but a plugin failed.
 fn run(a: Args) -> Result<bool, String> {
     match a.cmd.as_str() {
@@ -216,17 +227,25 @@ fn run(a: Args) -> Result<bool, String> {
         "list" | "check" => cmd_query(&a),
         "add" => cmd_add(&a),
         "setup-source" => {
+            users_own("installing what a source needs")?;
             let id = a.rest.first().ok_or("setup-source needs a plugin ID (see: penjing plugins)")?;
             sources::setup(id, a.yes)
         }
         "repo" => match (a.rest.first().map(String::as_str), a.rest.get(1)) {
             (Some("list"), None) => repos::list(a.json),
-            (Some("add"), Some(id)) if a.rest.len() == 2 => repos::add(id, a.yes),
-            (Some("remove"), Some(id)) if a.rest.len() == 2 => repos::remove(id),
+            (Some("add"), Some(id)) if a.rest.len() == 2 => {
+                users_own("adding a repository")?;
+                repos::add(id, a.yes)
+            }
+            (Some("remove"), Some(id)) if a.rest.len() == 2 => {
+                users_own("taking a repository out")?;
+                repos::remove(id)
+            }
             _ => Err("repo list [--json] | repo add ID [-y] | repo remove ID".into()),
         },
         // The window's Save: the manifest (maybe edited by the user) on stdin.
         "save-app" => {
+            users_own("saving an app's manifest and installing its file")?;
             let mut toml = String::new();
             std::io::Read::read_to_string(&mut std::io::stdin(), &mut toml).map_err(|e| e.to_string())?;
             match apps::save(&toml, a.install_file.as_deref()) {
@@ -277,16 +296,27 @@ fn run(a: Args) -> Result<bool, String> {
             _ => Err("uninstall needs one app from the list: penjing uninstall system:cowsay --dry-run".into()),
         },
         "files" => care::files(a.json),
-        "trash" => care::trash(&a.rest, a.yes),
+        "trash" => {
+            users_own("moving files to the Trash")?;
+            care::trash(&a.rest, a.yes)
+        }
         "appdata" => match a.rest.as_slice() {
             [] => care::appdata(a.json),
-            [c, id] if c == "clear" => care::appdata_clear(id, a.yes),
+            [c, id] if c == "clear" => {
+                users_own("clearing a cache")?;
+                care::appdata_clear(id, a.yes)
+            }
             _ => Err("appdata takes nothing, or clear and one cache: penjing appdata clear .cache/pip".into()),
         },
         "clean" => care::clean(a.plugin.as_deref(), &a.rest, a.dry_run, a.yes, a.json),
         "setup" => match a.rest.first().map(String::as_str) {
             Some("save") if a.rest.len() <= 2 => setup::save(a.rest.get(1).map(String::as_str)),
-            Some("restore") if a.rest.len() <= 2 => setup::restore(a.rest.get(1).map(String::as_str), a.dry_run, a.yes),
+            Some("restore") if a.rest.len() <= 2 => {
+                if !a.dry_run {
+                    users_own("restoring a setup")?;
+                }
+                setup::restore(a.rest.get(1).map(String::as_str), a.dry_run, a.yes)
+            }
             _ => Err("setup save [FILE] | setup restore FILE [--dry-run] [-y]".into()),
         },
         "coverage" => match &a.known {
@@ -326,7 +356,7 @@ fn heading(p: &Plugin) {
 
 fn cmd_plugins(as_json: bool) -> Result<bool, String> {
     let cfg = config::load()?;
-    let ps = plugin::discover()?;
+    let (ps, shadows) = plugin::discover_all()?;
     if as_json {
         let rows: Vec<Value> = ps
             .iter()
@@ -349,7 +379,8 @@ fn cmd_plugins(as_json: bool) -> Result<bool, String> {
                 row
             })
             .collect();
-        say!("{}", json!({ "plugins": rows }));
+        let shadowed: Vec<Value> = shadows.iter().map(|s| json!({"id": s.id, "used": s.used, "hidden": s.hidden, "text": s.text()})).collect();
+        say!("{}", json!({ "plugins": rows, "shadowed": shadowed }));
         return Ok(true);
     }
     if ps.is_empty() {
@@ -365,6 +396,9 @@ fn cmd_plugins(as_json: bool) -> Result<bool, String> {
             }
         };
         say!("{:<16} {:<9} {:<28} {}", p.id, p.kind, p.name, state);
+    }
+    for s in &shadows {
+        say!("Note: {}.", s.text());
     }
     Ok(true)
 }
@@ -493,19 +527,15 @@ fn cmd_update(a: &Args) -> Result<bool, String> {
                 continue;
             }
         }
-        // Ask, as dnf did in update-all. -y, or no terminal, means yes.
-        if !a.yes && std::io::stdin().is_terminal() {
-            if p.answers("check") {
-                eprint!("Install {} update(s) from {}? [Y/n] ", go.len(), p.name);
-            } else {
-                eprint!("Run the updaters of {}? [Y/n] ", p.name); // no check: the count is unknown
-            }
-            let mut line = String::new();
-            let _ = std::io::stdin().read_line(&mut line);
-            if line.trim().eq_ignore_ascii_case("n") {
-                say!("-> Skipped.");
-                continue;
-            }
+        // Ask, as dnf did in update-all. -y is yes; with no terminal and no -y it is an error, not a yes.
+        let question = if p.answers("check") {
+            format!("Install {} update(s) from {}?", go.len(), p.name)
+        } else {
+            format!("Run the updaters of {}?", p.name) // no check: the count is unknown
+        };
+        if !care::confirm(&question, a.yes, true)? {
+            say!("-> Skipped.");
+            continue;
         }
         // Everything new: no names, so the plugin can do one transaction.
         let names: Vec<&str> =
@@ -566,6 +596,9 @@ fn cmd_update(a: &Args) -> Result<bool, String> {
 fn cmd_add(a: &Args) -> Result<bool, String> {
     let link = a.rest.iter().find(|x| !x.starts_with("--")).ok_or("add needs a link or a file: a GitHub repo, a download page, a \"latest\" link, an update feed, or a downloaded .rpm or .AppImage")?;
     let write = a.rest.iter().any(|x| x == "--write") || a.yes;
+    if write {
+        users_own("adding an app or a repository")?;
+    }
     let file_only = a.rest.iter().any(|x| x == "--file-only");
     // A vendor with an official signed repository: that first, not a manifest. A link is matched by its address, a
     // downloaded .rpm or .deb by the package name (or homepage) in its header; nothing is fetched until the

@@ -65,7 +65,7 @@ penjing sets these for every call:
 |---|---|
 | `PENJING_CONTRACT` | `1` |
 | `PENJING_YES` | `1` if the user passed `-y`; the plugin then asks no questions |
-| `PENJING_STATE` | a folder the plugin may write, `~/.local/state/penjing/<id>` |
+| `PENJING_STATE` | a folder the plugin may write, `$XDG_STATE_HOME/penjing/<id>` (`~/.local/state/penjing/<id>` by default) |
 | `PENJING_NO_PROMPT` | `1` when `penjing remind` runs the plugin's `check` in the background: it must not ask for a password or a refresh as root, and use what is known; it has no stdin, and its messages are dropped. `0` otherwise |
 
 ## Python plugins with little code
@@ -205,6 +205,10 @@ In this order; the first folder with a given `id` wins:
    `/usr/local/share/penjing/plugins` and `/usr/share/penjing/plugins`
 4. `plugins/` of the source checkout, only when penjing runs from that checkout's own `target/` (development)
 
+A plugin that hides another of the same `id` (yours replacing a shipped one, say) is said so: `penjing plugins` ends
+with a "Note:" line for each (`--json`: a `shadowed` list), and `penjing doctor` has a "note:" line under the sources.
+Nothing is hidden silently, because a plugin of yours runs with the same rights as penjing's own.
+
 ## On and off
 
 `~/.config/penjing/config.toml`:
@@ -228,9 +232,9 @@ crashing (`coredumpctl list --json=short`, crashes per program over 30 days) in 
 only regular files directly in that folder named by systemd's own pattern (`core.COMM.UID.BOOTID.PID.USEC`, then
 `.zst`, `.xz` or `.lz4`), with `find -P -xdev`, and only while the folder is root's own and writable by root alone;
 its in-progress files (`.#core...`), links, folders and other names stay; it checks none is left after. Deleted for
-good, like the logs. While the installed helper is older than this job, the item is unticked, its detail gives the
-install command, and it is never sent to the old helper (which would refuse the whole call over an item it does not
-know).
+good, like the logs (`journal`): both items are `permanent` and unticked, cleaned only when named, never by an agent.
+While the installed helper is older than the coredumps job, the item's detail gives the install command, and it is
+never sent to the old helper (which would refuse the whole call over an item it does not know).
 `plugins/downloads` looks at the files directly in the XDG download folder (`xdg-user-dir DOWNLOAD`; not when that is
 home itself; not subfolders, links, hidden files or another user's files). An installer counts only when its package
 is installed at the same or a newer version, read from the package's own metadata, never the file name (only headers
@@ -262,13 +266,15 @@ the app's scope or Flatpak instance runs. Settings and data are shown read-only:
 `plugins/containers` (rootless podman, and docker when the user can reach a local daemon; a remote podman service, docker
 context or `DOCKER_HOST` is not looked at; podman-docker is not counted twice; docker's items are never ticked, as its
 daemon is shared by all users). Untagged images no container uses, with their unnamed parents whose every child goes
-too, as two items per tool: those that once had a name (podman's name history, `<hash>-tmp` build names left out:
-older versions a newer build replaced), ticked; those that never had one (a nameless `commit`, `load`, `import`, which
-may be the only copy of a container's state), unticked and `permanent`. Both remove exactly that list by ID, leaves
+too, as up to three items per tool: those that once had a name (podman's name history, `<hash>-tmp` build names left
+out: older versions a newer build replaced) that a registry can give again (a registry name and a digest from a pull),
+ticked; the same built here (`localhost/`, no digest), unticked and `permanent`; those that never had a name (a
+nameless `commit`, `load`, `import`, which may be the only copy of a container's state), unticked and `permanent`. Both remove exactly that list by ID, leaves
 first (`rmi`, never `image prune`, never `--force`). Stopped containers one each (`rm`, never `--force` or
-`--volumes`): ticked only with under 1 MB written inside, no volume (an anonymous one would be left with nothing
-pointing to it) and no systemd unit, compose, devcontainer or kind label; otherwise unticked, and `permanent` with more
-written; the id changes with that, so a container that wrote data after the list is refused. Toolbox, distrobox and
+`--volumes`) is for good, so: ticked only with nothing written inside (size known and 0), an image a registry can give
+again, no volume (an anonymous one would be left with nothing pointing to it) and no systemd unit, compose,
+devcontainer or kind label; any written byte, an unknown size or an image built here: unticked and `permanent`; the id
+changes with that, so a container that wrote data after the list is refused. Toolbox, distrobox and
 pod containers are not listed. Tagged images no container refers to (podman's build containers included) and no image
 is built on, one each, unticked (`rmi` by name, each name checked to still point at the image): "can be pulled again
 from REGISTRY", or built here (`localhost/`), `permanent`. Never volumes. Sizes: the layers only those images use

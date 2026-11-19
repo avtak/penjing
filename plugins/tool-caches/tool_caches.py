@@ -9,8 +9,8 @@ installed, and never while that tool runs. Sizes are measured before and after.
   wrappers starts at home and follows linked folders (not into the system's own); the shared dependency caches stay.
 - pip: `pip cache purge` (unticked: pip has no prune, so it empties the whole cache).
 - Go: `go clean -cache` (unticked: the build cache goes whole; the module cache stays).
-Gradle's folders are deleted; the rest is what the tools' commands remove. All of it is fetched or built again when
-needed, so nothing is marked permanent.
+Gradle's folders are deleted, not moved to the Trash, so that item is marked permanent (a project that needs one
+downloads it again, online); the rest is what the tools' commands remove, fetched or built again when needed.
 
 clean --dry-run   {"items": [...]}       clean ID...   {"cleaned": [...], "failed": [...]}"""
 import hashlib, os, re, shutil, sys, time
@@ -28,8 +28,8 @@ SYSTEM = ("/proc", "/sys", "/dev", "/run", "/usr", "/etc", "/boot", "/var/lib", 
 VERSION = re.compile(r"^\d+(\.\d+)+(-[0-9A-Za-z.\-]+)?$")
 
 
-def item(iid, name, bytes_, detail, default=True):
-    return {"id": iid, "name": name, "bytes": bytes_, "detail": detail, "root": False, "permanent": False, "default": default}
+def item(iid, name, bytes_, detail, default=True, permanent=False):
+    return {"id": iid, "name": name, "bytes": bytes_, "detail": detail, "root": False, "permanent": permanent, "default": default}
 
 
 # --- pnpm, npm, pip, go: one command each -------------------------------------------------------------------------
@@ -234,7 +234,7 @@ def gradle_item(procs):
               f"None was used in the last {RECENT_DAYS} days. The shared dependency caches (modules-2, jars, "
               "transforms) stay. Not ticked: a project outside your home, or one that has no wrapper, may still use "
               "one, and it is downloaded again (online) when it does.")
-    return item(iid, "Gradle: older versions", total, detail, default=False)
+    return item(iid, "Gradle: older versions", total, detail + " Deleted for good, not moved to the Trash.", default=False, permanent=True)
 
 
 def clean_gradle(iid, procs):

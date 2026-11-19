@@ -13,8 +13,9 @@
   `.links` nothing is offered. To the Trash, one item for all.
 - Pythons uv installed (`uv python list --only-installed`) that nothing uses: no uv tool, pipx or other venv under
   home (their pyvenv.cfg and bin/python; linked folders followed, 7 deep), no link in ~/.local/bin, no
-  `.python-version` that pins its version, no running process. Unticked (a venv outside home or deeper is not seen);
-  removed with `uv python uninstall`, and `uv python install` brings one back.
+  `.python-version` that pins its version, no running process. Unticked and marked for good (a venv outside home or
+  deeper is not seen); removed with `uv python uninstall`, which does not use the Trash, and `uv python install`
+  downloads one again.
 
 clean --dry-run   {"items": [...]}       clean ID...   {"cleaned": [...], "failed": [...]}"""
 import glob, hashlib, json, os, re, shutil, sys, time, tomllib
@@ -381,14 +382,14 @@ def dry_run():
     for key, version, folder in ugo:
         detail = (f"Python {version} that uv installed ({tilde(folder)}). No uv tool, pipx or other environment under "
                   "your home uses it, no link in ~/.local/bin points to it, and no .python-version asks for it. "
-                  f"Removed with `uv python uninstall {key}`; `uv python install {version}` brings it back. Not "
-                  "ticked: a script or environment elsewhere may still use it.")
+                  f"Removed for good with `uv python uninstall {key}` (not moved to the Trash); `uv python install "
+                  f"{version}` downloads it again. Not ticked: a script or environment elsewhere may still use it.")
         n = scan_home()["unreadable"]
         detail += " Searched: folders under your home 7 deep, linked ones followed" + (f"; {n} could not be read" if n else "") + "."
         if ukeep:
             detail += " Kept: " + "; ".join(f"{k} ({w})" for k, w in ukeep) + "."
         items.append({"id": uv_id(key), "name": f"uv Python {version}", "bytes": size(folder), "detail": detail,
-                      "root": False, "permanent": False, "default": False})
+                      "root": False, "permanent": True, "default": False})
     return {"items": items}
 
 

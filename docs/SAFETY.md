@@ -11,8 +11,9 @@ asks, and what it never does.
    every commit, including its own history, is in the main branch, nothing is uncommitted and its ignored files
    are build output or copies. Build output only where git ignores it, the tool can make it again, and nothing
    runs from it.
-3. **"For good" is marked.** Anything that cannot be undone (the Trash, worktrees, a container's data) is unticked
-   and labelled; `penjing clean` without names never cleans it.
+3. **"For good" is marked.** Anything that cannot be undone (the Trash, worktrees, a container's data, system logs
+   and crash dumps, Gradle's old versions, uv's Pythons) is unticked and labelled; `penjing clean` without names
+   never cleans it, and an agent may not clean it.
 4. **Root only through polkit.** Penjing never runs `sudo` and never asks for your password itself. Root steps go
    through PackageKit, snapd, flatpak or fwupd (each asks through polkit), or through Penjing's root helper.
 5. **Checked afterwards.** After an update or a cleanup, Penjing looks again; an exit code alone is not proof.
@@ -105,9 +106,16 @@ except through the package manager's own plan.
 ## AI agents
 
 `penjing mcp` gives agents reading tools and a few change tools; their client asks you before each change. The
-engine itself refuses an agent cleanups that cannot be undone or are not ticked by default, firmware, sources you
-switched off, switching care plugins or the system's packages, and the password setting. Repositories, installs,
-setup restores, moving files to the Trash and uninstalling an app are not offered to agents at all. See [MCP.md](MCP.md).
+MCP server is the gate: it runs each tool as an agent (`PENJING_CALLER=agent`), and the engine then refuses cleanups
+that cannot be undone or are not ticked by default, firmware, sources you switched off, switching care plugins or
+the system's packages, the password setting, repositories, installs, setup restores, moving files to the Trash,
+clearing caches and uninstalling an app (those are not offered as tools at all). See [MCP.md](MCP.md).
+
+**What this does not cover.** The mark is set by the caller. An agent with a shell can run `penjing` without it and
+is then the same as you to the engine. For that case Penjing keeps one rule: with no terminal to ask on and no `-y`,
+a command that updates, cleans, stops an app, moves files to the Trash or clears a cache refuses ("run it in a
+terminal, or add -y"). Beyond that, such an agent is bound by the confirmations your own agent client asks for
+shell commands. Connect agents through `penjing mcp` and leave those prompts on.
 
 ## What Penjing never does
 

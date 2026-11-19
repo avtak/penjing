@@ -3,8 +3,8 @@
 #   autoremove   packages nothing needs any more (dnf, apt, pacman orphans)   root, off by default
 #   pkg-cache    downloaded packages (dnf, apt, zypper; pacman keeps the 2 newest)   root
 #   old-kernels  Fedora: kernels beyond the newest two; dnf keeps the running one   root, off by default
-#   journal      system logs beyond 200 MB, oldest first         root
-#   coredumps    systemd's crash dumps older than 7 days, with what keeps crashing (30 days)   root
+#   journal      system logs beyond 200 MB, oldest first         root, permanent, off by default
+#   coredumps    systemd's crash dumps older than 7 days, with what keeps crashing (30 days)   root, permanent, off by default
 #   thumbnails   picture previews; made again when needed
 #   trash        the Trash, emptied for good                     permanent
 # Every root step runs in one pkexec call, so one password (or none: helper/install.sh, Care > Passwords).
@@ -118,15 +118,14 @@ dry_run() {
   mapfile -t ks < <(old_kernels)
   [ "${#ks[@]}" -gt 0 ] && rows+=("$(item old-kernels "Old kernels" "$(kernel_bytes "${ks[@]}")" "${ks[*]}. The newest $KEEP_KERNELS stay, and the running one always. Not ticked: an older kernel is the way back if a new one fails." true false false)")
   b="$(journal_bytes)"
-  [ "$b" -gt 0 ] && rows+=("$(item journal "System logs" "$b" "Logs are $(journalctl --disk-usage 2>/dev/null | grep -oE '[0-9.]+[KMGT]' | head -n1); the oldest go until $JOURNAL_MAX are left." true false)")
+  [ "$b" -gt 0 ] && rows+=("$(item journal "System logs" "$b" "Logs are $(journalctl --disk-usage 2>/dev/null | grep -oE '[0-9.]+[KMGT]' | head -n1); the oldest go until $JOURNAL_MAX are left. Deleted for good: they cannot be restored, and they are what you read to find out why something broke." true true false)")
   mapfile -t cds < <(old_coredumps)
   if [ "${#cds[@]}" -gt 0 ]; then
     b="$(printf '%s\n' "${cds[@]}" | awk '{t+=$1} END {print t+0}')"
     local cd="${#cds[@]} crash dump(s) older than $COREDUMP_DAYS days in $COREDUMP_DIR, for debugging crashes; deleted for good. Newer ones stay."
     local why; why="$(crash_summary)"; [ -n "$why" ] && cd+=" $why"
-    local tick=true   # unticked while the installed helper is too old for it: cleaning it would only fail
-    [ -e "$HELPER" ] && ! helper_has coredumps && { cd+=" Needs the updated root helper first: $INSTALL_CMD"; tick=false; }
-    rows+=("$(item coredumps "Crash dumps" "$b" "$cd" true false "$tick")")
+    [ -e "$HELPER" ] && ! helper_has coredumps && cd+=" Needs the updated root helper first: $INSTALL_CMD"
+    rows+=("$(item coredumps "Crash dumps" "$b" "$cd" true true false)")
   fi
   b="$(bytes_of "$THUMBS")"
   [ "$b" -gt 0 ] && rows+=("$(item thumbnails "Picture previews" "$b" "Thumbnails of files; made again when you open a folder." false false)")
@@ -141,8 +140,9 @@ dry_run() {
 
 clean() {
   local want=("$@") ids=() done_=() failed=() id
-  # No names: everything the dry run lists except what is lost for good (the Trash) or off by default
-  # (unused packages, old kernels): those go only when named (safety review, 16.11.2026).
+  # No names: everything the dry run lists except what is lost for good (the Trash, logs, crash dumps) or off by
+  # default (unused packages, old kernels): those go only when named (safety review, 16.11.2026; logs and crash
+  # dumps, 18.11.2026).
   [ ${#want[@]} -gt 0 ] || mapfile -t want < <(dry_run | python3 -c 'import json,sys; [print(i["id"]) for i in json.load(sys.stdin)["items"] if not i["permanent"] and i.get("default", True)]')
   for id in "${want[@]}"; do
     case "$id" in
