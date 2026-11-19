@@ -830,7 +830,10 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
                 None => String::new(),
             };
             let kept = if had { format!(" The previous one is kept as {}.", dest.with_extension("AppImage.old").display()) } else { String::new() };
-            Ok(format!("{}: now on {}.{kept}{linked}", m.name, r.tag))
+            // An AppImage is an app with a window: it goes in the app menu, with a picture of its name beside it if any.
+            let icon = dest.file_stem().and_then(|s| s.to_str()).and_then(|s| ["png", "svg"].iter().map(|e| dest.with_file_name(format!("{s}.{e}"))).find(|p| p.is_file()));
+            let menu = place_launcher(m, &dest, &dest, dest.parent().unwrap_or(&dest), icon.as_deref());
+            Ok(format!("{}: now on {}.{kept}{linked}{menu}", m.name, r.tag))
         }
         "binary" => {
             let r = newest(m)?;
@@ -914,9 +917,17 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
                 (Some(l), Some(x)) => place_link(&home().join(".local/bin"), l, &dest.join(x), &dest)?,
                 _ => String::new(),
             };
+            // A program with a window goes in the app menu too; a command-line tool only gets its command.
+            let menu = match &m.install.exec {
+                Some(x) if has_window(&dest.join(x)) => {
+                    let icon = own_icon(&dest, &[m.id.as_str(), x.as_str(), m.name.as_str()]);
+                    place_launcher(m, &dest.join(x), &dest, &dest, icon.as_deref())
+                }
+                _ => String::new(),
+            };
             let _ = std::fs::remove_dir_all(&stage);
             let _ = std::fs::remove_file(&file);
-            Ok(format!("{}: now on {}.{kept}{linked}", m.name, r.tag))
+            Ok(format!("{}: now on {}.{kept}{linked}{menu}", m.name, r.tag))
         }
         "deb" => {
             let r = newest(m)?;
@@ -1121,6 +1132,97 @@ fn place_link(bin: &Path, name: &str, target: &Path, own: &Path) -> Result<Strin
     }
     std::os::unix::fs::symlink(target, &link).map_err(|e| e.to_string())?;
     Ok(note)
+}
+
+/// Libraries only a program with a window links to: a tar's program that names one is an app for the menu, one that
+/// names none is a command-line tool (ripgrep, uv) and gets no menu entry.
+const WINDOW_LIBS: [&[u8]; 10] =
+    [b"libX11.so", b"libwayland-client.so", b"libSDL2", b"libSDL3", b"libgtk-", b"libQt5", b"libQt6", b"libglfw", b"libEGL.so", b"libGL.so"];
+
+fn has_window(program: &Path) -> bool {
+    // A program is at most a few hundred MB; reading it once is simpler than parsing its ELF headers.
+    let small = std::fs::metadata(program).is_ok_and(|m| m.is_file() && m.len() < 512 << 20);
+    let bytes = if small { std::fs::read(program).unwrap_or_default() } else { vec![] };
+    WINDOW_LIBS.iter().any(|lib| bytes.windows(lib.len()).any(|w| w == *lib))
+}
+
+/// A picture for the menu from the app's own folder: named like the program or the app, or icon/logo (png or svg,
+/// at most two folders deep). None: the desktop's generic program icon.
+fn own_icon(dir: &Path, names: &[&str]) -> Option<PathBuf> {
+    let wanted = |p: &Path| {
+        let ext = p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+        let stem = p.file_stem().and_then(|s| s.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        matches!(ext.as_deref(), Some("png" | "svg")) && (names.iter().any(|n| !n.is_empty() && stem == n.to_ascii_lowercase()) || matches!(stem.as_str(), "icon" | "logo"))
+    };
+    let mut level = vec![dir.to_path_buf()];
+    for _ in 0..3 {
+        let mut next = vec![];
+        for d in level {
+            let mut entries: Vec<PathBuf> = std::fs::read_dir(&d).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            entries.sort();
+            for p in entries {
+                if p.is_symlink() {
+                    continue;
+                }
+                if p.is_dir() {
+                    next.push(p);
+                } else if wanted(&p) {
+                    return Some(p);
+                }
+            }
+        }
+        level = next;
+    }
+    None
+}
+
+/// A desktop entry's text for a program penjing unpacked. Each value stays on one line, as the format needs.
+fn launcher_text(name: &str, program: &Path, workdir: &Path, icon: Option<&Path>) -> String {
+    let one = |s: &str| s.replace(['\n', '\r'], " ");
+    // Exec quoting (Desktop Entry spec): the path in double quotes, with \ " ` $ escaped, and % doubled.
+    let exec = program.display().to_string().replace('\\', "\\\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$").replace('%', "%%");
+    let icon = icon.map(|p| p.display().to_string()).unwrap_or_else(|| "application-x-executable".into());
+    format!(
+        "[Desktop Entry]\nType=Application\nName={}\nExec=\"{}\"\nPath={}\nIcon={}\nTerminal=false\nComment=Installed and kept updated by Penjing\n",
+        one(name),
+        one(&exec),
+        one(&workdir.display().to_string()),
+        one(&icon)
+    )
+}
+
+/// Puts an app penjing unpacked (a tar, an AppImage) in the desktop's app menu, as an installed app would be:
+/// `~/.local/share/applications/penjing-ID.desktop`. Not when another menu entry already starts it (the user's own,
+/// or one the app's own install made). Uninstall finds the entry by its Exec (it points into `own`) and removes it.
+fn place_launcher(m: &Manifest, program: &Path, own: &Path, workdir: &Path, icon: Option<&Path>) -> String {
+    let apps = home().join(".local/share/applications");
+    let own_s = own.to_string_lossy().to_string();
+    let starts_it = |text: &str| {
+        text.lines().filter_map(|l| l.strip_prefix("Exec=")).any(|e| {
+            let e = e.trim_start_matches('"');
+            // Into this app (its folder, or its AppImage itself), not into a neighbour whose name starts the same.
+            e.strip_prefix(&own_s).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '"', ' '])) || m.install.link.as_deref().is_some_and(|l| e.split_whitespace().next() == Some(l))
+        })
+    };
+    let ours = apps.join(format!("penjing-{}.desktop", m.id));
+    let other = std::fs::read_dir(&apps)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path() != ours && e.path().extension().is_some_and(|x| x == "desktop"))
+        .any(|e| std::fs::read_to_string(e.path()).is_ok_and(|t| starts_it(&t)));
+    if other {
+        return String::new();
+    }
+    let text = launcher_text(&m.name, program, workdir, icon);
+    if std::fs::read_to_string(&ours).is_ok_and(|t| t == text) {
+        return String::new();
+    }
+    if std::fs::create_dir_all(&apps).and_then(|_| std::fs::write(&ours, text)).is_err() {
+        return format!(" It could not be added to the app menu ({} is not writable).", apps.display());
+    }
+    let _ = sh_quiet("update-desktop-database", &["-q", &apps.to_string_lossy()]);
+    format!(" It is in the app menu as {}.", m.name)
 }
 
 fn running(m: &Manifest) -> bool {
@@ -2056,6 +2158,31 @@ mod tests {
         // Two programs, neither named like the app: stays FILL IN.
         let two = "-rwxr-xr-x a/a 9 2026-01-01 00:00 d/x\n-rwxr-xr-x a/a 9 2026-01-01 00:00 d/y\n";
         assert!(archive_layout(two, "zzz", "1").is_err());
+    }
+
+    #[test]
+    fn a_program_with_a_window_gets_a_menu_entry_and_a_tool_does_not() {
+        use std::path::Path;
+        let t = std::env::temp_dir().join(format!("penjing-menu-{}", std::process::id()));
+        std::fs::create_dir_all(t.join("assets/ui")).unwrap();
+        std::fs::write(t.join("game"), b"\x7fELF....libSDL3.so.0\0libc.so.6\0").unwrap();
+        std::fs::write(t.join("rg"), b"\x7fELF....libc.so.6\0").unwrap();
+        assert!(super::has_window(&t.join("game")));
+        assert!(!super::has_window(&t.join("rg")));
+        assert!(!super::has_window(&t.join("missing")));
+        // The icon: named like the app, found two folders down; a picture with another name is not taken.
+        std::fs::write(t.join("assets/ui/overview.png"), b"x").unwrap();
+        assert_eq!(super::own_icon(&t, &["game"]), None);
+        std::fs::write(t.join("assets/ui/Game.png"), b"x").unwrap();
+        assert_eq!(super::own_icon(&t, &["game", ""]), Some(t.join("assets/ui/Game.png")));
+        // The entry: Exec quoted the spec's way, so uninstall's reader gets the program back.
+        let text = super::launcher_text("Laeticia's\nCorner", Path::new("/home/a b/$x/game"), Path::new("/home/a b"), None);
+        assert!(text.contains("Name=Laeticia's Corner\n"), "{text}");
+        assert!(text.contains("Exec=\"/home/a b/\\$x/game\"\n"), "{text}");
+        assert!(text.contains("Icon=application-x-executable\n"));
+        let exec = text.lines().find_map(|l| l.strip_prefix("Exec=")).unwrap();
+        assert!(crate::installed::exec_program(exec).ends_with("/game"));
+        let _ = std::fs::remove_dir_all(&t);
     }
 
     #[test]
