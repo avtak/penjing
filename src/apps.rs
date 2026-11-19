@@ -1225,16 +1225,29 @@ fn place_launcher(m: &Manifest, program: &Path, own: &Path, workdir: &Path, icon
     format!(" It is in the app menu as {}.", m.name)
 }
 
+/// A process name as the kernel keeps it (its first 15 bytes), and whether it was cut.
+fn comm_name(p: &str) -> (&str, bool) {
+    let mut end = p.len().min(15);
+    while !p.is_char_boundary(end) {
+        end -= 1;
+    }
+    (&p[..end], end < p.len())
+}
+
 fn running(m: &Manifest) -> bool {
     if m.process_match.iter().any(|p| Command::new("pgrep").args(["-f", p]).stdout(Stdio::null()).status().is_ok_and(|s| s.success())) {
         return true;
     }
     m.process.iter().any(|p| {
-        let pids = run_text("pgrep", &["-x", p]).unwrap_or_default();
+        // The kernel keeps only the first 15 characters of a process name, and pgrep -x with a longer one matches
+        // nothing (laeticias-corner, 16): look for the short name, then check the program's full name.
+        let (short, long) = comm_name(p);
+        let pids = run_text("pgrep", &["-x", short]).unwrap_or_default();
         pids.split_whitespace().any(|pid| {
             let cmd = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
             let args: Vec<String> = cmd.split(|b| *b == 0).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
-            !m.process_ignore.iter().any(|i| args.contains(i))
+            let named = !long || args.first().and_then(|a| a.rsplit('/').next()).is_some_and(|a| a.starts_with(p.as_str()));
+            named && !m.process_ignore.iter().any(|i| args.contains(i))
         })
     })
 }
@@ -2158,6 +2171,13 @@ mod tests {
         // Two programs, neither named like the app: stays FILL IN.
         let two = "-rwxr-xr-x a/a 9 2026-01-01 00:00 d/x\n-rwxr-xr-x a/a 9 2026-01-01 00:00 d/y\n";
         assert!(archive_layout(two, "zzz", "1").is_err());
+    }
+
+    #[test]
+    fn a_long_process_name_is_looked_for_as_the_kernel_keeps_it() {
+        assert_eq!(super::comm_name("laeticias-corner"), ("laeticias-corne", true));
+        assert_eq!(super::comm_name("firefox"), ("firefox", false));
+        assert_eq!(super::comm_name("abcdefghijklmno"), ("abcdefghijklmno", false));
     }
 
     #[test]
