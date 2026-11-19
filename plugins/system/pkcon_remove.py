@@ -72,7 +72,7 @@ def planned(buf, allow):
 def wait_until_known(pkgs):
     """PackageKit takes a few seconds to notice a package installed outside it (a dnf install a moment ago):
     until then `pkcon remove` says "Package not found" (Fedora 45 VM, 18.11.2026). Ask until it is listed as
-    installed, for up to 20 seconds; if it never is, go on and let pkcon say what it says."""
+    installed, for up to 30 seconds; if it never is, go on and let pkcon say what it says."""
     env = dict(os.environ, LC_ALL="C.UTF-8")
     env.pop("LANGUAGE", None)
     def known(p):
@@ -81,9 +81,17 @@ def wait_until_known(pkgs):
             return "Installed" in out
         out = subprocess.run(["pkgcli", "--json", "--filter", "installed", "resolve", "--", p], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL).stdout
         return '"state":"installed"' in out.replace(" ", "")
-    for _ in range(10):
+    for i in range(15):
         if all(known(p) for p in pkgs):
             return
+        if i == 2:
+            # openSUSE: after a removal of its own, PackageKit missed a package zypper installed later, for good,
+            # until its lists were refreshed (VM, 19.11.2026; restarting the daemon did not help). A refresh needs
+            # no password and changes nothing on the system.
+            try:
+                subprocess.run([TOOL, "refresh"], capture_output=True, env=env, stdin=subprocess.DEVNULL, timeout=180)
+            except subprocess.TimeoutExpired:
+                pass
         time.sleep(2)
 
 

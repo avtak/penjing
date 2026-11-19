@@ -1,17 +1,59 @@
-# A tag v<version> builds the ready-built download, the .deb and the .rpm in Debian 12 (so it runs on Debian 12, Ubuntu 24.04 and
-# everything newer) and opens a DRAFT release with it: look at it, then publish it by hand.
+# A release: the ready-built download, the .deb and the .rpm, built in Debian 12 (so they run on Debian 12, Ubuntu 24.04
+# and everything newer), on a release page of their own. Every version keeps its page: a release never replaces an
+# older one, and a version that has a tag already is refused.
 #
-# Two jobs, so the one that runs other people's code (rustup's installer, build scripts, tests) cannot write to the
-# repository: "dist" only reads and hands over the files; "draft" has write access but only downloads those files
-# and creates the draft. Third-party actions are pinned by commit, with their version in a comment.
+# How to make one: set the new version in Cargo.toml (both crates), write docs/releases/v<version>.md and the CHANGELOG,
+# push, then run this workflow (Actions -> Release -> Run workflow, or `gh workflow run release.yml`). It tags the
+# commit it built. Pushing a tag v<version> by hand still works too, and gives a draft.
+#
+# Three jobs, so the one that runs other people's code (rustup's installer, build scripts, tests) cannot write to the
+# repository: "plan" reads the version and checks it is new; "dist" only reads and hands over the files; "publish" has
+# write access but only downloads those files and makes the release. Third-party actions are pinned by commit.
 name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: "Mark it as a pre-release (a test version, not the one to recommend)"
+        type: boolean
+        default: true
+      draft:
+        description: "Only a draft (nobody but the maintainers sees it until it is published by hand)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The version, and that it is a new one
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          ui="$(sed -n 's/^version = "\(.*\)"/\1/p' ui-cui-rs/Cargo.toml | head -n1)"
+          [ "$ver" = "$ui" ] || { echo "Cargo.toml says $ver, ui-cui-rs/Cargo.toml says $ui"; exit 1; }
+          tag="v$ver"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            [ "$tag" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml $ver"; exit 1; }
+          elif gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "$tag exists already. Older versions stay as they are: set a new version in Cargo.toml first."; exit 1
+          fi
+          [ -f "docs/releases/$tag.md" ] || { echo "docs/releases/$tag.md is missing: the release page's text"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
   dist:
+    needs: plan
     runs-on: ubuntu-24.04
     container: debian:12
     permissions:
@@ -26,17 +68,13 @@ jobs:
         run: |
           curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - name: The tag matches the version
-        run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          ver="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
-          [ "v$ver" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml $ver"; exit 1; }
       - run: make build
       - run: make test
       - run: tools/dist.sh
       - run: tools/pkg.sh
       - name: The release page text goes along with the files
-        run: cp "docs/releases/$GITHUB_REF_NAME.md" RELEASE-NOTES.md
+        run: cp "docs/releases/${{ needs.plan.outputs.tag }}.md" RELEASE-NOTES.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
@@ -44,8 +82,8 @@ jobs:
             dist/*
             RELEASE-NOTES.md
           if-no-files-found: error
-  draft:
-    needs: dist
+  publish:
+    needs: [plan, dist]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -53,8 +91,13 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: dist
+      # A pushed tag gives a draft, as before. Run by hand: what the inputs say; the tag is made on the commit built.
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
-          draft: true
+          tag_name: ${{ needs.plan.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          draft: ${{ github.event_name == 'push' || inputs.draft }}
+          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease }}
           files: dist/*
           body_path: RELEASE-NOTES.md
+          fail_on_unmatched_files: true
