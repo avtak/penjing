@@ -7,6 +7,7 @@ ConditionPathExists=@PATH@
 [Service]
 Type=oneshot
 # Checks quietly and sends one desktop notification. It never asks for a password and changes nothing.
+# (A click on it opens the window as a service of its own, outside this one: see remind.rs.)
 ExecStart="@EXEC@" remind
 Nice=19
 IOSchedulingClass=idle

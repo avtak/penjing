@@ -11,7 +11,7 @@
 use crate::{config, paths, plugin};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub const TIMER: &str = "penjing-remind.timer";
@@ -207,10 +207,32 @@ fn notify_send_has_actions() -> bool {
     Command::new("notify-send").arg("--help").stdin(Stdio::null()).stderr(Stdio::null()).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("--action"))
 }
 
-/// Opens the window: the desktop's launcher for Penjing, else `penjing-cui` next to this binary.
+/// The arguments for `systemd-run` that start the window as a service of its own, in the user's systemd. A window
+/// started as a child of the reminder service would be ended with it (the service is a oneshot) and would inherit its
+/// `NoNewPrivileges`, which keeps the window from asking for the password through polkit.
+pub fn window_run_args(cui: &Path, engine: &Path, env_set: &[&str]) -> Vec<String> {
+    let mut a: Vec<String> = ["--user", "--collect", "--quiet", "--description=Penjing, opened from a reminder"].map(String::from).to_vec();
+    a.push(format!("--setenv=PENJING_BIN={}", engine.display()));
+    // The window needs to know which screen to open on; the user's systemd may not have it.
+    a.extend(env_set.iter().map(|v| format!("--setenv={v}")));
+    a.push("--".into());
+    a.push(cui.display().to_string());
+    a
+}
+
+/// Opens the window: `penjing-cui` next to this binary, started by the user's systemd so that it lives on after
+/// this short-lived service ends; else the desktop's launcher for Penjing.
 fn open_window() {
-    let launched = on_path("gtk-launch") && Command::new("gtk-launch").arg(APP_ID).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
-    if launched {
+    let quiet = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(cui) = exe.parent().map(|d| d.join("penjing-cui")).filter(|p| p.is_file())
+    {
+        let env_set: Vec<&str> = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"].into_iter().filter(|v| std::env::var_os(v).is_some()).collect();
+        if on_path("systemd-run") && quiet(Command::new("systemd-run").args(window_run_args(&cui, &exe, &env_set))) {
+            return;
+        }
+    }
+    if on_path("gtk-launch") && quiet(Command::new("gtk-launch").arg(APP_ID)) {
         return;
     }
     if let Ok(exe) = std::env::current_exe()
@@ -468,6 +490,14 @@ mod tests {
         let n = a.len();
         assert_eq!(&a[n - 3..], ["--", "5 updates are waiting", "Open Penjing."], "a title that starts with - cannot be an option");
         assert!(!notify_args("t", "b", false).iter().any(|x| x == "--wait"));
+    }
+
+    #[test]
+    fn the_window_is_started_by_the_users_systemd_and_not_as_a_child() {
+        let a = window_run_args(Path::new("/usr/bin/penjing-cui"), Path::new("/usr/bin/penjing"), &["DISPLAY"]);
+        assert!(a.contains(&"--user".to_string()) && a.contains(&"--collect".to_string()));
+        assert!(a.contains(&"--setenv=PENJING_BIN=/usr/bin/penjing".to_string()) && a.contains(&"--setenv=DISPLAY".to_string()));
+        assert_eq!(&a[a.len() - 2..], ["--", "/usr/bin/penjing-cui"]);
     }
 
     #[test]

@@ -39,7 +39,11 @@ asks, and what it never does.
 `sudo <prefix>/share/penjing/helper/install.sh` installs `/usr/local/libexec/penjing-root`, its polkit actions
 (`/usr/share/polkit-1/actions/org.penjing.policy`) and the vendor list (`/usr/local/share/penjing/vendors.toml`),
 all owned by root. The installer copies the files to a folder only root can write, shows their SHA-256 sums and
-asks before installing. `--remove` takes everything out again.
+asks before installing. `--remove` takes out the helper, its policy, the no-password rule and the vendor list; what
+the helper did before stays, because it belongs to the system now: vendor repositories with their keys (take them out
+first with `penjing repo remove NAME`, which needs the helper; `--remove` lists any that are left) and the charge
+limit's boot service (`/etc/systemd/system/penjing-battery-limit.service`; set the limit to 100 first, or disable
+that service).
 
 The helper runs only these jobs, each its own polkit action, so the dialog says which job is asking:
 
@@ -49,7 +53,7 @@ The helper runs only these jobs, each its own polkit action, so the dialog says 
 | `clean ITEM...` | only these items: unused packages, the package cache, old kernels (newest two and the running one stay), logs beyond 200 MB, crash dumps older than 7 days in systemd's own folder |
 | `set-policy` | writes the rule that lets the battery limit and cleanup run without a password, or removes it; changing it always asks |
 | `add-repo` / `remove-repo` | adds or removes a vendor repository from the root-owned vendor list, after checking its key; always asks |
-| `system-upgrade` | Arch only: `pacman -Syu`; always asks |
+| `system-upgrade` | Arch only: `pacman -Syu`, after reading its plan and refusing one that would replace a package; always asks |
 | `install NAME...` | Arch only: installs packages for a setup restore; always asks |
 
 **The "no password" setting** (Preferences > Security) lets members of `wheel`, `sudo` or `admin`, at the
@@ -121,7 +125,10 @@ shell commands. Connect agents through `penjing mcp` and leave those prompts on.
 
 - delete your own files outright (they go to the Trash);
 - remove a package as a side effect of an update or install through PackageKit (a plan that would remove,
-  replace or downgrade packages is refused; on Arch, `pacman -Syu` shows its own plan in a terminal first);
+  replace or downgrade packages is refused). On Arch there is no such plan to ask for, so Penjing reads pacman's
+  own plan first, from a private copy of the package lists, and refuses an upgrade that would replace an installed
+  package (pacman would swap them without asking); the helper checks it again as root before it upgrades. A
+  conflict is not swapped either: pacman stops, because nothing answers its question under `--noconfirm`;
 - add a repository that is not signed with a pinned key, or install a download whose published checksum does not match;
 - send anything anywhere: no telemetry, no account. It talks only to the sources it updates from, GitHub's public
   API when you look for an app's source, and, only with update reminders on, once a day to ask GitHub for its own

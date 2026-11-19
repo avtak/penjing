@@ -86,8 +86,10 @@ Everything in the window is also a command (`penjing --help`), and AI agents can
 - **Signed repositories only**, with the vendor's key checked against a fingerprint pinned in Penjing.
 - **Everything is recorded.** The history says what changed, when, and who asked: you, the command line, or an agent.
 - **No telemetry, no account.** Penjing talks only to where your software comes from: your distribution's mirrors
-  (through PackageKit), Flathub, GitHub for apps you added from it, PyPI and crates.io for developer tools, and the
-  vendors whose repositories you add. One more call exists, and only if you turn on **update reminders**: once a day
+  (through PackageKit, or pacman on Arch), Flathub and the other Flatpak remotes you use, the Snap Store (through snapd),
+  PyPI (uv, pipx), the npm registry (npm and Bun packages), crates.io (cargo tools), the Linux Vendor Firmware Service
+  (LVFS, through fwupd), GitHub for apps you added from it, the vendors' own update feeds and tool updaters (Claude Code,
+  Bun, Antigravity), and the vendors whose repositories you add. One more call exists, and only if you turn on **update reminders**: once a day
   it asks GitHub's public API for the latest Penjing release (no token, nothing about you), so it can tell you a
   newer Penjing is out. With reminders off, it never makes that call.
 - **Free software** under the GPL-3.0: anyone can use, change and share it, and every copy, changed or not, stays
@@ -97,21 +99,33 @@ What Penjing touches, and exactly what the root helper can do: [docs/SAFETY.md](
 
 ## Light by design
 
-Penjing is small, and it stays out of the way when you are not using it. Measured on Fedora 45 (18.11.2026):
+Penjing is small, and it stays out of the way when you are not using it. Measured on a Fedora 45 laptop
+(19.11.2026), the window on a private X server (Xvfb, 1120x760) with a stand-in engine that only prints what an
+action would do, and the real engine's list of 49 apps:
 
 | | Penjing |
 |---|---|
 | Download | 1.4 MB (`.deb`) to 1.9 MB (`.rpm`) |
-| Installed | about 5.5 MB: the command (3.3 MB), the window (1.5 MB), plugins and data (0.7 MB) |
-| Libraries it needs | the window: the C library and X11, six in all; the command: only the C library |
-| Memory, window open | 18 MB, with 43 apps and their icons loaded |
-| CPU when idle | 0%: the window draws only when something changes |
-| First frame on screen | 150 ms |
+| Installed | about 5.4 MB: the command (3.3 MB), the window (1.6 MB), plugins, data and licence texts (0.6 MB) |
+| Libraries it needs | the window: the C library, X11 and what X11 needs, 8 in `ldd`'s list; the command: 4 |
+| Memory, window open, software drawing | 14 to 15 MB on Updates; 21 MB on Apps, with the 49 apps and their icons |
+| Memory, window open, default drawing | 63 to 101 MB (see below) |
+| CPU when idle | 0 to 1 tick in 30 seconds: the window draws only when something changes |
+| First frame on screen | 150 ms (17.11.2026) |
+
+*How:* the window was started with a throwaway home folder, left alone for 25 seconds, then its resident memory was
+read from `/proc/PID/status` (`VmRSS`); the CPU is the change in its user and system time over the next 30 seconds.
+Three runs each; the memory above is the lowest to the highest run. "Software
+drawing" is `CUI_RENDERER=software`; "default" is how you start it: the window first tries OpenGL. An Xvfb display has
+no graphics card, so there OpenGL means Mesa's software renderer (llvmpipe), which brings its own threads and
+buffers: that is the 63 to 101 MB. On a laptop with a graphics card the default was not measured here. The first
+frame was measured the same way on 17.11.2026 (`ui-cui-rs/README.md` has the method and the other numbers).
 
 No browser engine, no Electron, no bundled runtime: the window is drawn with [CUI](https://github.com/yappologistic/CUI),
 a small C library, and the plugins are short scripts run by the Python and shell every Linux desktop already has.
 Nothing runs in the background: Penjing works when you open it or run a command, and the optional update reminder
-looks once a day. For comparison, GNOME Software on the same laptop is a 13.5 MB package that links 137 libraries.
+looks once a day. For comparison, GNOME Software on the same laptop is a 13.5 MB package (`rpm -q --qf '%{SIZE}'
+gnome-software`) whose program has 137 entries in `ldd`'s list, counted the same way (checked 19.11.2026).
 
 ## Tested on
 
@@ -196,7 +210,11 @@ exactly what it can do.
 
 ## Uninstall
 
-Remove the root helper first, if you installed it (`--remove`, with the same path as above). If you turned on
+**Remove the root helper first**, if you installed it: `sudo /usr/share/penjing/helper/install.sh --remove` (from the
+tarball or source: `sudo ~/.local/share/penjing/helper/install.sh --remove`). Removing the `.deb` or `.rpm` or running
+`make uninstall` does not remove it: the helper, its polkit actions and, if you chose it, the no-password rule stay
+on the system until you do. It also leaves what it set up before: vendor repositories you added (take them out first
+with `penjing repo remove NAME`) and the charge limit's boot service; it lists them. If you turned on
 update reminders, turning them off in Preferences first is tidy (`make uninstall` does it for a home install; a
 package removed with the reminders on leaves a timer that does nothing without Penjing). Then:
 
@@ -220,7 +238,8 @@ penjing clean --dry-run       # what can be cleaned, and how much
 penjing clean journal uv-cache   # clean the items you name
 penjing care                  # power mode, charge limit, memory per app, startup
 penjing set charge-limit 80
-penjing add https://github.com/owner/app   # keep an app from GitHub updated
+penjing add https://github.com/owner/app           # draft how to keep an app from GitHub updated (saves nothing)
+penjing add https://github.com/owner/app --write   # check the draft, then save it (and install the app if it is not installed)
 penjing history               # what Penjing changed
 penjing --help                # everything
 ```
@@ -254,7 +273,7 @@ The aim: one careful caretaker for a Linux laptop, current, clean and healthy, t
 that lets AI agents help without being able to do harm.
 
 - **Now, 0.1:** a preview for Linux, built from source or downloaded ready-built from the Releases page.
-- **Next:** uninstalling an app together with the files it leaves behind; ARM64 builds; listed in GNOME Software and KDE
+- **Next:** ARM64 builds; listed in GNOME Software and KDE
   Discover through a Fedora COPR repository, then the AUR and openSUSE's Build Service; updates held back by a
   missing dependency explained on apt and zypper too (dnf has it).
 - **Later:** interface languages, screen readers and native Wayland for the window, macOS (the engine with a
@@ -299,4 +318,7 @@ contributors. You may use it, change it and share it; whatever you share, change
 licence, with its source. The name and the logo are not part of the licence: [TRADEMARKS.md](TRADEMARKS.md).
 
 The window is drawn with [CUI](https://github.com/yappologistic/CUI) (MIT), vendored with three small patches in
-`ui-cui-rs/third_party/`.
+`ui-cui-rs/third_party/`. The programs also contain CUI's embedded fonts (Inter and Geist, SIL Open Font License),
+the Lucide icons (ISC), Unicode data, stb (public domain or MIT) and Rust crates (mostly MIT or Apache-2.0); their
+licence texts are in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES), which every download and install includes
+(`/usr/share/doc/penjing/` for the packages). `tools/notices.py` writes it from Cargo.lock and the vendored CUI.

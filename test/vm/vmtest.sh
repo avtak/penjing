@@ -4,7 +4,7 @@
 #
 #   test/vm/vmtest.sh ubuntu|debian|fedora|opensuse|arch [--keep]
 #
-# Images: $PENJING_VM_DIR/images/<distro>.(img|qcow2), downloaded and checksum-checked beforehand (fetch.sh there).
+# Images: $PENJING_VM_DIR/images/<distro>.(img|qcow2), downloaded and checksum-checked beforehand with test/vm/fetch.sh.
 # The VM's disk is a throwaway overlay; --keep leaves the VM running (ssh command printed) instead of removing it.
 # Test-only shortcuts, inside the VM: the user "tester" may sudo without a password (the README's install steps
 # use sudo), and polkit lets tester act without a password dialog, since a headless VM has no dialog to answer.
@@ -27,7 +27,7 @@ case "$distro" in
           pkgs="polkit python python-gobject pacman-contrib fakeroot flatpak" ;;
   *) echo "unknown distro $distro" >&2; exit 1 ;;
 esac
-[ -f "$vmdir/images/$img" ] || { echo "no image $vmdir/images/$img (run fetch.sh there)" >&2; exit 1; }
+[ -f "$vmdir/images/$img" ] || { echo "no image $vmdir/images/$img (run test/vm/fetch.sh first)" >&2; exit 1; }
 run="$vmdir/run-$distro"; mkdir -p "$run"
 key="$vmdir/vm_key"; [ -f "$key" ] || ssh-keygen -q -t ed25519 -N '' -f "$key"
 qemu-img create -q -f qcow2 -F qcow2 -b "$vmdir/images/$img" "$run/disk.qcow2" 30G 2>/dev/null \

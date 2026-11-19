@@ -7,7 +7,8 @@
 #   clean ITEM...       org.penjing.clean           autoremove pkg-cache old-kernels journal (each system's own way),
 #                                                   coredumps (systemd's crash dumps older than 7 days)
 #   set-policy JOB=yes|ask ...  org.penjing.set-policy   which jobs need no password; always asks
-#   system-upgrade      org.penjing.system-upgrade  Arch: pacman -Syu, the whole system at once; always asks
+#   system-upgrade      org.penjing.system-upgrade  Arch: pacman -Syu, the whole system at once, refused when its
+#                                                   plan replaces (removes) a package; always asks
 #   install NAME...     org.penjing.install         Arch: pacman -S --needed, for `penjing setup restore`; always asks
 #   add-repo ID URL FPR[,FPR...] KEYFILE
 #                       org.penjing.add-repo        a vendor's official signed repository from repos/vendors.toml; always asks
@@ -111,10 +112,38 @@ clean() {
   done
 }
 
+# Arch's own plan for the upgrade, read first from a private copy of the package lists (the real ones stay as they
+# are, so a refusal leaves no half-synced system behind). Prints "OLD NEW" for each installed package the upgrade
+# would replace: a package that `replaces` another is how Arch retires a package, and pacman --noconfirm does it
+# without asking. Needs pacman 7.0 or newer (--disable-sandbox), which Arch always has.
+upgrade_replaces() {
+  local db="$1/db" n r x
+  mkdir -p "$db/sync" && ln -s /var/lib/pacman/local "$db/local" && cp -a /var/lib/pacman/sync/. "$db/sync/" || return 1
+  pacman -Sy --disable-sandbox --dbpath "$db" --logfile /dev/null >/dev/null 2>&1 || return 1
+  while read -r n; do
+    [ -n "$n" ] || continue
+    r="$(pacman -Si --dbpath "$db" -- "$n" 2>/dev/null | sed -n 's/^Replaces *: *//p')" || return 1
+    for x in $r; do
+      x="${x%%[<>=]*}"
+      [ "$x" != None ] && [ "$x" != "$n" ] && pacman -Qq -- "$x" >/dev/null 2>&1 && echo "$x $n"
+    done
+  done < <(pacman -Sup --dbpath "$db" --logfile /dev/null --print-format '%n' 2>/dev/null)
+  return 0
+}
+
 system_upgrade() {
   [ $# -eq 0 ] || die "system-upgrade takes no arguments: Arch updates everything at once"
   # Other systems update through PackageKit, which asks by itself; only Arch needs this job.
   command -v pacman >/dev/null || die "system-upgrade is for Arch (pacman); this system updates through PackageKit"
+  # Penjing never removes a package as a side effect of an update: read the plan first and stop if it would.
+  TMP="$(mktemp -d)" || die "no temporary folder"
+  local replaced
+  replaced="$(upgrade_replaces "$TMP")" || die "could not read pacman's plan for the upgrade; nothing was changed"
+  if [ -n "$replaced" ]; then
+    echo "penjing-root: this upgrade would remove packages (nothing was changed):" >&2
+    echo "$replaced" | while read -r old new; do echo "  $old is replaced by $new" >&2; done
+    die "Penjing does not remove packages as a side effect of an update. Read the plan and decide in a terminal: sudo pacman -Syu"
+  fi
   pacman -Syu --noconfirm
 }
 
