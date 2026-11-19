@@ -802,11 +802,22 @@ pub fn battery(ui: &Ui, d: &Data, v: &mut View) {
     if let Some(l) = lim {
         let (min, max, step) = (l.min.unwrap_or(0.0) as f32, l.max.unwrap_or(100.0) as f32, l.step.unwrap_or(1.0) as f32);
         let busy = d.act_running(Act::Set, Some("charge-limit"));
+        let warnings = care.and_then(|c| c.result("battery")).map(|r| r.warnings.as_slice()).unwrap_or(&[]);
         glass(ui, edge, L::new().w(FILL).pad(22.0).gap(16.0), |ui| {
             ui.row(L::new().w(FILL).gap(16.0).align(Align::Start), |ui| {
                 card_title(ui, "Charge limit", &l.note);
-                ui.text(&format!("{:.0}{}", v.charge, l.unit), T::new().font(Font::DISPLAY).size(34.0).tabular(true).color(color::ACCENT));
+                let shown = if l.locked.is_empty() { v.charge } else { l.value_num().unwrap_or(0.0) as f32 };
+                ui.text(&format!("{:.0}{}", shown, l.unit), T::new().font(Font::DISPLAY).size(34.0).tabular(true).color(color::ACCENT));
             });
+            // Two tools that both set the limit take turns: whichever wrote last wins. Say so, never fight them.
+            for (i, w) in warnings.iter().enumerate() {
+                ui.id_scope(i, |ui| ui.alert(&w.title, &w.detail, Tone::Warning));
+            }
+            // The system's own setting is on: it sets the limit, so Penjing shows it and offers no slider.
+            if !l.locked.is_empty() {
+                ui.alert("Set by your system", &l.locked, Tone::Info);
+                return;
+            }
             ui.row(L::new().w(FILL).gap(16.0).align(Align::Center), |ui| {
                 ui.column(L::new().w(FILL), |ui| {
                     ui.slider("Stop charging at", &mut v.charge, min, max, step, "%.0f%%");

@@ -294,3 +294,59 @@ print("ok")
     let o = Command::new("python3").args(["-I", "-c", code]).arg(plugins().join("health")).output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
 }
+
+#[test]
+fn health_counts_each_fall_on_the_charger_on_its_own() {
+    // (time, percent, UPower state): 1 charging, 2 discharging, 4 full, 5 at the charge limit.
+    let code = r#"
+import sys; sys.path.insert(0, sys.argv[1]); import health as h
+w = h.worst_drain
+assert w([]) is None
+assert w([(1, 60, 1), (2, 50, 1), (3, 40, 1)])[:3] == (20, 60, 40)
+# It charged back in between: two falls, the larger one counts, from where it charged to.
+assert w([(1, 60, 5), (2, 30, 1), (3, 57, 1), (4, 33, 1)])[:3] == (30, 60, 30)
+assert w([(1, 60, 1), (2, 55, 1), (3, 58, 1), (4, 50, 1)])[:3] == (8, 58, 50)
+# Off the charger is no fall on it.
+assert w([(1, 60, 1), (2, 50, 2), (3, 40, 1)]) is None
+print("ok")
+"#;
+    let o = Command::new("python3").args(["-I", "-c", code]).arg(plugins().join("health")).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+}
+
+#[test]
+fn battery_names_every_other_tool_that_sets_the_limit() {
+    // The plugin against a made-up system: its /etc and /sys under a temporary folder, systemctl and busctl stubs.
+    let t = Tmp::new("battery");
+    let root = t.0.clone();
+    let etc = root.join("etc");
+    write(&root.join("sys/BAT1/charge_control_end_threshold"), "60\n");
+    write(&etc.join("systemd/system/asus-battery-threshold.service"), "[Service]\nExecStart=/bin/sh -c \"echo 80 > /sys/class/power_supply/BAT1/charge_control_end_threshold\"\n");
+    write(&etc.join("systemd/system/zz-other.service"), "[Service]\nExecStart=/bin/sh -c \"echo 90 > /sys/class/power_supply/BAT1/charge_control_end_threshold\"\n");
+    write(&etc.join("tlp.d/01-mine.conf"), "STOP_CHARGE_THRESH_BAT1=85\n");
+    write(&root.join("bin/systemctl"), "#!/bin/sh\nexit 0\n");
+    write(&root.join("bin/busctl"), "#!/bin/sh\necho \"b ${UPOWER_ON:-false}\"\n");
+    for b in ["systemctl", "busctl"] {
+        assert!(Command::new("chmod").arg("+x").arg(root.join("bin").join(b)).status().unwrap().success());
+    }
+    let src = std::fs::read_to_string(plugins().join("battery/battery.sh")).unwrap();
+    let script = src.replace("/etc/", &format!("{}/", etc.display())).replace("/sys/class/power_supply/BAT*", &format!("{}/sys/BAT*", root.display()));
+    write(&root.join("battery.sh"), &script);
+    let path = format!("{}:{}", root.join("bin").display(), std::env::var("PATH").unwrap());
+    let status = |upower_on: &str| -> Value {
+        let o = Command::new("bash").arg(root.join("battery.sh")).arg("status").env("PATH", &path).env("UPOWER_ON", upower_on).output().unwrap();
+        serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&o.stdout)))
+    };
+    let v = status("false");
+    let titles: Vec<&str> = v["warnings"].as_array().unwrap().iter().map(|w| w["title"].as_str().unwrap()).collect();
+    assert!(titles.iter().any(|t| t.contains("start-up service")), "{titles:?}");
+    assert!(titles.iter().any(|t| t.contains("TLP")), "{titles:?}");
+    assert!(titles.iter().any(|t| t.contains("changed since the last start")), "{titles:?}");
+    assert_eq!(v["settings"][0]["locked"], "");
+    // The system's own setting on: Penjing shows it and does not set the limit.
+    let v = status("true");
+    assert!(v["settings"][0]["locked"].as_str().unwrap().contains("Preserve Battery Health"));
+    let o = Command::new("bash").arg(root.join("battery.sh")).args(["set", "charge-limit", "70"]).env("PATH", &path).env("UPOWER_ON", "true").output().unwrap();
+    assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("Maximize Charge"));
+    assert_eq!(std::fs::read_to_string(root.join("sys/BAT1/charge_control_end_threshold")).unwrap(), "60\n");
+}

@@ -141,10 +141,7 @@ def cmd_care():
         {"plugin": "memory", "name": "Memory per app", "result": {
             "group": "Memory", "description": "9.2 GB of 16.0 GB in use. Apps over 20 MB, biggest first; file cache not counted.",
             "items": mem}},
-        {"plugin": "battery", "name": "Battery charge limit", "result": {"settings": [
-            {"id": "charge-limit", "name": "Battery charge limit", "min": 20, "max": 100, "step": 5, "unit": "%",
-             "value": int(setting("charge-limit", 80)),
-             "note": "Charging stops here. 60 to 80 keeps the battery healthy longer; 100 for a long day away from a socket."}]}},
+        {"plugin": "battery", "name": "Battery charge limit", "result": battery_result()},
         {"plugin": "passwords", "name": "Passwords", "result": {"settings": [
             {"id": "password", "name": "Password for root jobs", "options": ["Ask every time", "No password"],
              "value": setting("password", "Ask every time"),
@@ -570,6 +567,25 @@ def icon_file(app_id, rgb):
         with open(p, "wb") as f:
             f.write(png(rgb))
     return p
+
+
+def battery_result():
+    """PENJING_FAKE_BATTERY=conflict: TLP sets the limit too; =system: GNOME's own setting is on."""
+    case = os.environ.get("PENJING_FAKE_BATTERY", "")
+    st = {"id": "charge-limit", "name": "Battery charge limit", "min": 20, "max": 100, "step": 5, "unit": "%",
+          "value": int(setting("charge-limit", 80)),
+          "note": "Charging stops here. 60 to 80 keeps the battery healthy longer; 100 for a long day away from a socket.", "locked": ""}
+    warnings = []
+    if case == "system":
+        st["value"] = 80
+        st["locked"] = ("Your system's battery setting keeps the battery healthy now: charging stops at 80% (GNOME: Settings > Power >"
+                        " Battery Charging, Preserve Battery Health). To choose your own limit, set it to Maximize Charge there first;"
+                        " Penjing then keeps the limit you choose.")
+    if case == "conflict":
+        warnings.append({"title": "TLP sets the limit too", "detail": "TLP's settings (STOP_CHARGE_THRESH in /etc/tlp.conf or /etc/tlp.d)"
+                         " set the charge limit at every start and on every charger change, so Penjing's does not last. Choose one: remove"
+                         " those lines from TLP's settings, or set the limit only in TLP."})
+    return {"settings": [st], "warnings": warnings}
 
 
 def cmd_apps(rest):

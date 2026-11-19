@@ -131,6 +131,16 @@ if [ "${PENJING_SHOTS_ONLY:-}" = text ]; then
     exit 0
 fi
 
+# The Battery page when another tool sets the charge limit too, and when the system's own setting is on.
+battery_shots() {
+    shot battery-conflict-light 2.5 CUI_THEME=light PENJING_CUI_PAGE=battery PENJING_FAKE_BATTERY=conflict
+    shot battery-system-dark 2.5 CUI_THEME=dark PENJING_CUI_PAGE=battery PENJING_FAKE_BATTERY=system
+}
+if [ "${PENJING_SHOTS_ONLY:-}" = battery ]; then
+    battery_shots
+    exit 0
+fi
+
 # PENJING_SHOTS_ONLY=welcome: just those.
 if [ "${PENJING_SHOTS_ONLY:-}" = welcome ]; then
     welcome_shots
@@ -155,6 +165,7 @@ if [ "${PENJING_SHOTS_ONLY:-}" = welcome ]; then
     exit 0
 fi
 
+battery_shots
 for theme in light dark; do
     for page in updates apps cleanup memory startup battery health backup; do
         shot "$page-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_PAGE=$page

@@ -9,6 +9,8 @@ status   {"group", "description", "checks": [{"id", "name", "state": ok|warn|bad
   Without UDisks it says that reading needs root (smartctl) and leaves it.
 - battery: how much the battery holds now against what it held new (energy_full / energy_full_design, or charge_*).
   Left out on a machine without a battery.
+- charger: whether the battery fell while the laptop was on its charger in the last 24 hours (UPower's own history):
+  the laptop then used more power than the charger gives. Left out without a battery or without UPower.
 - boot: when it started, how long start-up took (systemd-analyze), the slowest units (blame).
 - fs-errors: filesystem and disk errors in this boot's kernel log.
 Thresholds keep harmless things quiet: a battery at 80% or more, a drive under 80% of its rated writes, a start-up
@@ -19,6 +21,7 @@ from datetime import datetime
 WEAR_WARN = 80        # % of rated writes used (NVMe percent_used)
 BATTERY_WARN = 80     # % of design capacity
 BOOT_WARN = 60.0      # seconds from the kernel to the desktop (firmware and boot loader left out)
+DRAIN_WARN = 10       # percentage points the battery may fall while on the charger before it is worth saying
 
 
 def run(*cmd, timeout=20):
@@ -228,6 +231,82 @@ def battery():
     return out
 
 
+# UPower's states (org.freedesktop.UPower.Device.State): on the charger are charging, full and "pending charge" (at a
+# charge limit). UPower's history keeps "charging" while the level falls, which is what this looks for.
+ON_CHARGER = {1, 4, 5}
+DISCHARGING = 2
+
+
+def upower(*args):
+    """busctl's JSON answer from UPower, or None."""
+    rc, out, _ = run("busctl", "--system", "--json=short", *args, timeout=10)
+    if rc != 0:
+        return None
+    try:
+        return json.loads(out)
+    except ValueError:
+        return None
+
+
+def worst_drain(samples):
+    """From (time, percent, state) sorted by time: the largest fall while on the charger, as (points, from %, to %,
+    start time, end time), or None. A fall ends when the level climbs 2 points again (it charged) or the laptop runs
+    on its battery; each fall counts on its own."""
+    best, peak, low = None, None, None
+    for t, pct, state in samples:
+        if state not in ON_CHARGER:
+            peak = low = None
+            continue
+        if peak is None or pct >= low[1] + 2 or pct > peak[1]:
+            peak = low = (t, pct)
+            continue
+        if pct < low[1]:
+            low = (t, pct)
+            fall = peak[1] - pct
+            if best is None or fall > best[0]:
+                best = (fall, peak[1], pct, peak[0], t)
+    return best
+
+
+def charger_watts():
+    """What the charger gives, from a USB-C or mains supply that reports voltage and current, or None."""
+    for p in glob.glob("/sys/class/power_supply/*"):
+        if read_int(f"{p}/online") != 1:
+            continue
+        v, a = read_int(f"{p}/voltage_now"), read_int(f"{p}/current_now")
+        if v and a:
+            return round(v * a / 1e12)
+    return None
+
+
+def charger(now=None):
+    devs = upower("call", "org.freedesktop.UPower", "/org/freedesktop/UPower", "org.freedesktop.UPower", "EnumerateDevices")
+    paths = [d for d in (devs or {}).get("data", [[]])[0] if "/battery_" in d]
+    if not paths:
+        return []
+    hist = upower("call", "org.freedesktop.UPower", paths[0], "org.freedesktop.UPower.Device", "GetHistory", "suu", "charge", "86400", "2000")
+    state = upower("get-property", "org.freedesktop.UPower", paths[0], "org.freedesktop.UPower.Device", "State")
+    on_batt = upower("get-property", "org.freedesktop.UPower", "/org/freedesktop/UPower", "org.freedesktop.UPower", "OnBattery")
+    if hist is None:
+        return []
+    samples = sorted((int(t), float(p), int(st)) for t, p, st in hist.get("data", [[]])[0] if p > 0)
+    watts = charger_watts()
+    gives = f" The charger gives about {watts} W." if watts else ""
+    why = (" Heavy work at once (builds, virtual machines, many apps) and a phone or tablet charging from the laptop's"
+           " other USB-C port add up. Less at once, or a charger with more watts, stops it.")
+    name = "Battery on the charger"
+    if (on_batt or {}).get("data") is False and (state or {}).get("data") == DISCHARGING:
+        return [check("charger", name, "warn", "The laptop is on its charger, but the battery is running down now: it uses more"
+                      f" power than the charger gives.{gives}{why}")]
+    d = worst_drain(samples)
+    if d and d[0] >= DRAIN_WARN:
+        fall, a, b, t0, t1 = d
+        when = f"{datetime.fromtimestamp(t0):%H:%M} to {datetime.fromtimestamp(t1):%H:%M}"
+        return [check("charger", name, "warn", f"On the charger, the battery fell from {a:.0f}% to {b:.0f}% ({when}): the laptop"
+                      f" used more power than the charger gives.{gives}{why}")]
+    return [check("charger", name, "ok", "No fall on the charger in the last 24 hours.")]
+
+
 # ---- boot --------------------------------------------------------------------------------------------------
 
 def seconds(s):
@@ -334,7 +413,7 @@ def fs_errors():
 
 
 def status():
-    checks = [services(), *disks(), *battery(), boot(), fs_errors()]
+    checks = [services(), *disks(), *battery(), *charger(), boot(), fs_errors()]
     return {"group": "Health", "description": "A few read-only checks. Nothing here changes the system.", "checks": checks}
 
 

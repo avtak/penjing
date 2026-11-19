@@ -258,11 +258,26 @@ pub struct CareResult {
     pub description: Option<String>,
     #[serde(deserialize_with = "os")]
     pub note: Option<String>,
+    /// Something the person should know about these settings (another tool that sets the charge limit too).
+    #[serde(deserialize_with = "v")]
+    pub warnings: Vec<CareWarning>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct CareWarning {
+    #[serde(deserialize_with = "s")]
+    pub title: String,
+    #[serde(deserialize_with = "s")]
+    pub detail: String,
 }
 
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(default)]
 pub struct Setting {
+    /// Not empty: the system sets this itself (GNOME's battery setting), and this says where to change it.
+    #[serde(deserialize_with = "s")]
+    pub locked: String,
     #[serde(deserialize_with = "s")]
     pub id: String,
     #[serde(deserialize_with = "s")]

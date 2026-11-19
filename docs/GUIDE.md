@@ -210,6 +210,15 @@ Shown only on a laptop with a battery.
 
 ![The question before the charge limit](../ui-cui-rs/screenshots/confirm-battery-light.png)
 
+Only one tool should set the charge limit: two that both do take turns, and the limit is whichever wrote last.
+- **Your system's own setting** (GNOME: Settings > Power > Battery Charging, "Preserve Battery Health", which stops
+  at 80%) comes first. While it is on, the page shows its limit and offers no slider. To choose your own, set it to
+  "Maximize Charge" there; Penjing then keeps yours.
+- **Another tool** that sets the limit too (TLP, asusctl, auto-cpufreq, a udev rule or another start-up service) is
+  named in an amber box with how to keep only one. KDE's Power Management can set one too; the note says so on KDE.
+
+![Another tool sets the limit too](../ui-cui-rs/screenshots/battery-conflict-light.png)
+
 If this laptop offers neither, the page says "Nothing to set here".
 
 ## Health
@@ -217,7 +226,9 @@ If this laptop offers neither, the page says "Nothing to set here".
 ![Health](../ui-cui-rs/screenshots/health-light.png)
 
 Read-only checks: failed services, disk wear, battery health, start-up time and filesystem errors in this start's
-log. A tick means nothing was found where it looked, not that all is well. Nothing here changes the system.
+log. **Battery on the charger** says when the battery fell while the laptop was plugged in, in the last 24 hours: the
+laptop then used more than the charger gives (heavy work at once, or a phone or tablet charging from its other
+USB-C port). A tick means nothing was found where it looked, not that all is well. Nothing here changes the system.
 
 ## Backup
 
