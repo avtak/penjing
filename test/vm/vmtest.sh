@@ -5,7 +5,7 @@
 #   test/vm/vmtest.sh ubuntu|debian|fedora|opensuse|arch [--keep]
 #
 # Images: $PENJING_VM_DIR/images/<distro>.(img|qcow2), downloaded and checksum-checked beforehand with test/vm/fetch.sh.
-# The VM's disk is a throwaway overlay; --keep leaves the VM running (ssh command printed) instead of removing it.
+# PENJING_VM_CPUS=2 uses less power (a laptop on a small charger). The VM's disk is a throwaway overlay; --keep leaves the VM running (ssh command printed) instead of removing it.
 # Test-only shortcuts, inside the VM: the user "tester" may sudo without a password (the README's install steps
 # use sudo), and polkit lets tester act without a password dialog, since a headless VM has no dialog to answer.
 # The dialogs themselves are tested on a desktop VM by hand.
@@ -64,7 +64,7 @@ seedpid=$!
 cleanup() { kill "$seedpid" 2>/dev/null || true; if [ "$keep" != --keep ] && [ -f "$run/vm.pid" ]; then kill "$(cat "$run/vm.pid")" 2>/dev/null || true; fi; }
 trap cleanup EXIT
 rm -f "$run/vm.pid"
-qemu-system-x86_64 -enable-kvm -cpu host -m 3072 -smp 4 -drive "file=$run/disk.qcow2,if=virtio" \
+qemu-system-x86_64 -enable-kvm -cpu host -m 3072 -smp "${PENJING_VM_CPUS:-4}" -drive "file=$run/disk.qcow2,if=virtio" \
   -nic "user,model=virtio,hostfwd=tcp:127.0.0.1:$port-:22" -display none -daemonize -pidfile "$run/vm.pid" \
   -smbios "type=1,serial=ds=nocloud;s=http://10.0.2.2:$seedport/"
 ssh_vm() { ssh -q -i "$key" -p "$port" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 tester@127.0.0.1 "$@"; }
