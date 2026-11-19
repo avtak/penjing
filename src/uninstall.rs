@@ -754,12 +754,13 @@ pub fn run(id: &str, dry_run: bool, as_json: bool, yes: bool, keep: bool, chosen
         }
         (false, None) => plan.leftovers.iter().filter(|(l, _)| l.ticked()).collect(),
     };
-    if !yes && std::io::stdin().is_terminal() {
-        describe(&plan);
-        eprint!("\nRemove {} and move {} leftover folder(s) to the Trash? [y/N] ", plan.app.name, pick.len());
-        let mut line = String::new();
-        let _ = std::io::stdin().read_line(&mut line);
-        if !line.trim().eq_ignore_ascii_case("y") {
+    // No terminal and no -y is a refusal, never a yes (an agent or a script must say -y on purpose).
+    if !yes {
+        if std::io::stdin().is_terminal() {
+            describe(&plan);
+        }
+        let q = format!("\nRemove {} and move {} leftover folder(s) to the Trash?", plan.app.name, pick.len());
+        if !crate::care::confirm(&q, false, false).map_err(|e| format!("nothing removed: {e}"))? {
             println!("-> Nothing removed.");
             return Ok(true);
         }
