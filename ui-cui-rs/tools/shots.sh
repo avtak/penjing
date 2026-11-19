@@ -99,7 +99,11 @@ welcome_shots() {
             clicked "welcome-$step-$theme" 760x560 'sleep 0.5' CUI_THEME=$theme PENJING_CUI_WELCOME=$step
         done
     done
-    clicked welcome-1-large-light "" 'sleep 0.5' CUI_THEME=light PENJING_CUI_WELCOME=1
+    # Large, the bonsai beside the text, grown in (it takes about 3.5 seconds): the README's pictures.
+    clicked welcome-1-large-light "" 'sleep 4' CUI_THEME=light PENJING_CUI_WELCOME=1
+    clicked welcome-1-large-dark "" 'sleep 4' CUI_THEME=dark PENJING_CUI_WELCOME=1
+    clicked welcome-3-large-light "" 'sleep 4' CUI_THEME=light PENJING_CUI_WELCOME=3
+    clicked welcome-3-large-dark "" 'sleep 4' CUI_THEME=dark PENJING_CUI_WELCOME=3
 }
 # Preferences > General after choosing Bold text and Larger: the note and Restart now (the choices are written to
 # window.ini, so the throwaway home is reset after).

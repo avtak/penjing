@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/avtak/penjing/actions/workflows/ci.yml"><img src="https://github.com/avtak/penjing/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/version-0.1%20preview-2e7d32" alt="Version 0.1, a preview">
+  <a href="../../releases"><img src="https://img.shields.io/badge/version-0.1.1%20test-2e7d32" alt="Version 0.1.1, a test version"></a>
   <img src="https://img.shields.io/badge/platform-Linux-1f6feb" alt="Linux">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-555" alt="GPL-3.0 licence"></a>
 </p>
@@ -30,6 +30,43 @@
   <source media="(prefers-color-scheme: dark)" srcset="ui-cui-rs/screenshots/updates-dark.png">
   <img src="ui-cui-rs/screenshots/updates-light.png" alt="Penjing's window: updates waiting, grouped by source">
 </picture>
+
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="ui-cui-rs/screenshots/welcome-1-large-dark.png">
+        <img src="ui-cui-rs/screenshots/welcome-1-large-light.png" alt="The welcome on the first start: what Penjing promises, beside a growing bonsai">
+      </picture>
+      <p align="center"><b>A welcome</b> in three steps, with a bonsai that grows in</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="ui-cui-rs/screenshots/apps-dark.png">
+        <img src="ui-cui-rs/screenshots/apps-light.png" alt="Apps: every installed app with its icon, size and an Uninstall button">
+      </picture>
+      <p align="center"><b>Apps</b> from every source, each with its own icon</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="ui-cui-rs/screenshots/uninstall-dark.png">
+        <img src="ui-cui-rs/screenshots/uninstall-light.png" alt="Remove Firefox: the app, the two packages only it used, and its profile folder unticked">
+      </picture>
+      <p align="center"><b>Uninstall</b> shows what goes first; your data stays unticked</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="ui-cui-rs/screenshots/cleanup-dark.png">
+        <img src="ui-cui-rs/screenshots/cleanup-light.png" alt="Cleanup: items with sizes, the ones that cannot be undone marked For good and unticked">
+      </picture>
+      <p align="center"><b>Cleanup</b> with sizes first; "For good" is never ticked for you</p>
+    </td>
+  </tr>
+</table>
+
+<sub>The pictures show the window with sample data from its test engine, light or dark as your GitHub theme is.</sub>
 
 ## The idea
 
@@ -62,8 +99,8 @@ whether the work on the laptop exists anywhere else.
 
 | Section | What you get |
 |---|---|
-| **Updates** | Every source in one list: system packages (dnf, apt, zypper through PackageKit, or pacman), Flatpak, Snap, uv, pipx, npm, Bun, cargo, apps from GitHub releases and vendor feeds, firmware (fwupd). One button updates everything; open apps are left alone. Updates that cannot be installed yet are shown with the reason. **+** adds an app from a link or a downloaded `.rpm`, `.deb` or AppImage, and adds a vendor's official signed repository where one exists (Chrome, VS Code, AnyDesk, Brave, Docker and more, with pinned signing keys). |
-| **Apps** | The apps you have, with their own icons: from system packages, Flatpak, Snap, AppImages and apps Penjing installs. **Uninstall** shows first what would go: the app, and only what the package manager would remove with it (an app that would take something the system needs is refused, with the reason); then the files it leaves behind, found by exact names only: settings and caches ticked, your data in them (profiles, messages) unticked. The app goes through your system's password dialog, the leftovers to the Trash, and Penjing checks afterwards that it is really gone. |
+| **Updates** | Every source in one list: system packages (dnf, apt, zypper through PackageKit, or pacman), Flatpak, Snap, uv, pipx, npm, Bun, cargo, apps from GitHub releases and vendor feeds, firmware (fwupd). One button updates everything; open apps are left alone. Updates that cannot be installed yet are shown with the reason. **+** adds an app from a link or a downloaded `.rpm`, `.deb`, AppImage or `.tar.gz` (an archive when its GitHub release has that very file), puts an app with a window in your app menu, and adds a vendor's official signed repository where one exists (Chrome, VS Code, AnyDesk, Brave, Docker and more, with pinned signing keys). |
+| **Apps** | The apps you have, with their own icons: from system packages, Flatpak, Snap, AppImages and apps Penjing installs. **Uninstall** shows first what would go: the app, and only what removing it newly leaves unused, never other packages that were unused before (an app that would take something the system needs is refused, with the reason); then the files it leaves behind, found by exact names only: settings and caches ticked, your data in them (profiles, messages) unticked. The app goes through your system's password dialog, the leftovers to the Trash, and Penjing checks afterwards that it is really gone. |
 | **Cleanup** | What can go, with sizes, before anything goes: package caches, unused packages, old kernels, logs, crash dumps, the Trash, unused Flatpak runtimes, tool caches (uv, pnpm, npm, pip), old container images, build output of projects you have not touched in weeks, leftover git worktrees, installers you already installed, data of removed Flatpak apps, AI agents' old working folders. Anything that cannot be undone is unticked and marked "For good". |
 | **Storage** | Free space, big and duplicate files in your home folder, and what each app keeps in hidden folders. Files go to the Trash, never straight away. |
 | **Memory** | Memory per app, biggest first, with Stop. |
@@ -83,6 +120,8 @@ Everything in the window is also a command (`penjing --help`), and AI agents can
 - **Root only through polkit.** Penjing never uses `sudo`. The optional root helper runs a fixed list of named jobs
   with checked arguments, and each job is its own action in the password dialog.
 - **Checked afterwards.** After an update or a cleanup, Penjing looks again rather than trusting an exit code.
+- **Nothing removed as a side effect.** An update that would remove a package (Arch replaces packages that way) is
+  refused with the reason, and an uninstall that would take more than its plan is stopped before it starts.
 - **Signed repositories only**, with the vendor's key checked against a fingerprint pinned in Penjing.
 - **Everything is recorded.** The history says what changed, when, and who asked: you, the command line, or an agent.
 - **No telemetry, no account.** Penjing talks only to where your software comes from: your distribution's mirrors
@@ -132,10 +171,10 @@ gnome-software`) whose program has 137 entries in `ldd`'s list, counted the same
 | System | Desktop | What was checked |
 |---|---|---|
 | Fedora 45 | GNOME (Wayland) | Used every day: every section, the window, the root helper, MCP |
-| Ubuntu 24.04 | headless VM | Install, a real update, the root helper, adding an app, MCP, uninstall |
+| Ubuntu 24.04 | headless VM | Install, a real update, the root helper, adding an app, MCP, uninstall (other unused packages stay) |
 | Debian 13 | headless VM | Install, a cleanup through the root helper, adding an app, MCP, uninstall |
-| openSUSE Tumbleweed | headless VM | Install, a real update, the root helper, adding an app, MCP, uninstall |
-| Arch | headless VM | Install, a full upgrade through the root helper, adding an app from an archive, MCP, uninstall |
+| openSUSE Tumbleweed | headless VM | Install, a real update, the root helper, adding an app, MCP, uninstall (also right after a zypper install) |
+| Arch | headless VM | Install, a full upgrade through the root helper (one that would replace a package is refused), adding an app from an archive, MCP, uninstall with PackageKit 1.4's `pkgcli` |
 | Ubuntu 24.04 | KDE Plasma 5.27 (X11) | The window, and system updates through KDE's password dialog |
 
 The `.rpm` was installed, run and removed on Fedora 45 and openSUSE Tumbleweed, the `.deb` on Ubuntu 24.04, and
@@ -152,7 +191,8 @@ kernel driver offers one.
 ### Pick the file for your system
 
 From the [Releases page](../../releases), download the one file for your system (64-bit PCs, x86_64; ARM64 is
-planned), and `SHA256SUMS` if you want to check it first: `sha256sum -c --ignore-missing SHA256SUMS`.
+planned). The newest is **0.1.1, a test version** for the people trying Penjing before the first public release.
+Download it, and `SHA256SUMS` if you want to check it first: `sha256sum -c --ignore-missing SHA256SUMS`.
 
 | Your system | Download | Install it |
 |---|---|---|
@@ -188,7 +228,7 @@ This builds Penjing and installs it for you alone in `~/.local` (no root): the `
 `penjing-cui`, and **Penjing** in your apps menu. `~/.local/bin` must be on your `PATH` for the command (it is on
 most distributions). For every user instead: `make build`, then `sudo ./install.sh --no-build --prefix /usr/local`.
 
-Penjing uses what your system already has: PackageKit (`pkcon`) for system packages, `python3`, and polkit's
+Penjing uses what your system already has: PackageKit (`pkcon`, or `pkgcli` where PackageKit 1.4 ships only that) for system packages, `python3`, and polkit's
 `pkexec` for anything that needs root. A source whose tool is missing is shown as "not installed"; Preferences >
 Sources can set it up for you.
 
@@ -272,7 +312,8 @@ Details: [docs/MCP.md](docs/MCP.md).
 The aim: one careful caretaker for a Linux laptop, current, clean and healthy, that you can trust with root and
 that lets AI agents help without being able to do harm.
 
-- **Now, 0.1:** a preview for Linux, built from source or downloaded ready-built from the Releases page.
+- **Now, 0.1:** a preview for Linux, built from source or downloaded ready-built from the Releases page (0.1.1 is a
+  test version before the first public release; every version keeps its own page there).
 - **Next:** ARM64 builds; listed in GNOME Software and KDE
   Discover through a Fedora COPR repository, then the AUR and openSUSE's Build Service; updates held back by a
   missing dependency explained on apt and zypper too (dnf has it).
