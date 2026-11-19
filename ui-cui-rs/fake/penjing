@@ -11,7 +11,9 @@ XDG_CONFIG_HOME points somewhere other than ~/.config (a sandbox).
 import json
 import os
 import pwd
+import shutil
 import struct
+import subprocess
 import sys
 import time
 import zlib
@@ -507,9 +509,62 @@ def png(rgb, size=64):
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
+# The icon names the real apps have, so screenshots show their own icons where this computer has them (the
+# drawn stand-in otherwise). Only icon files are read; nothing about the computer's own apps is listed.
+ICON_NAMES = {
+    "system:firefox": ["org.mozilla.firefox", "firefox"],
+    "system:gnome-calculator": ["org.gnome.Calculator", "gnome-calculator", "accessories-calculator"],
+    "system:libreoffice-writer": ["libreoffice-writer", "org.libreoffice.LibreOffice.writer"],
+    "system:vlc": ["vlc", "org.videolan.VLC"],
+    "system:anydesk": ["anydesk"],
+    "system:gnome-software": ["org.gnome.Software", "gnome-software"],
+    "flatpak:com.spotify.Client": ["com.spotify.Client", "spotify-client", "spotify"],
+    "flatpak:org.telegram.desktop": ["org.telegram.desktop", "telegram"],
+    "flatpak:md.obsidian.Obsidian": ["md.obsidian.Obsidian", "obsidian"],
+    "appimage:Kdenlive.AppImage": ["org.kde.kdenlive", "kdenlive"],
+}
+ICON_ROOTS = ["/usr/share/icons/hicolor", "/var/lib/flatpak/exports/share/icons/hicolor",
+              os.path.expanduser("~/.local/share/flatpak/exports/share/icons/hicolor"), "/usr/share/icons/Adwaita"]
+# Themes laid out <theme>/apps/<size>/ (Breeze), for SVGs only.
+SVG_EXTRA = ["/usr/share/icons/breeze/apps/48"]
+
+
+def svg_to_png(svg, out_png):
+    """rsvg-convert, else GdkPixbuf (what GNOME has); True when out_png was made."""
+    if shutil.which("rsvg-convert"):
+        return subprocess.run(["rsvg-convert", "-w", "64", "-h", "64", "-o", out_png, svg], capture_output=True).returncode == 0
+    code = ("import gi,sys; gi.require_version('GdkPixbuf','2.0'); from gi.repository import GdkPixbuf;"
+            "GdkPixbuf.Pixbuf.new_from_file_at_size(sys.argv[1],64,64).savev(sys.argv[2],'png',[],[])")
+    return subprocess.run([sys.executable, "-I", "-c", code, svg, out_png], capture_output=True).returncode == 0 and os.path.isfile(out_png)
+
+
+def real_icon(app_id, cache):
+    """A PNG of the app's own icon from this computer's icon folders: a PNG of 48 to 128 px first, else an SVG made
+    into a PNG. None when there is none."""
+    if os.environ.get("PENJING_FAKE_ICONS") == "drawn":
+        return None
+    for name in ICON_NAMES.get(app_id, []):
+        for size in ("64x64", "48x48", "128x128", "96x96", "256x256", "512x512"):
+            for root in ICON_ROOTS:
+                p = os.path.join(root, size, "apps", name + ".png")
+                if os.path.isfile(p):
+                    return p
+        for svg in [os.path.join(r, "scalable", "apps", name + ".svg") for r in ICON_ROOTS] + [os.path.join(r, name + ".svg") for r in SVG_EXTRA]:
+            if os.path.isfile(svg):
+                out_png = os.path.join(cache, app_id.replace(":", "_").replace("/", "_") + ".real.png")
+                if os.path.exists(out_png) or svg_to_png(svg, out_png):
+                    return out_png
+    return None
+
+
 def icon_file(app_id, rgb):
     d = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"), "penjing-fake-icons")
     os.makedirs(d, exist_ok=True)
+    real = real_icon(app_id, d)
+    if real:
+        return real
+    if rgb is None:
+        return None
     p = os.path.join(d, app_id.replace(":", "_").replace("/", "_") + ".png")
     if not os.path.exists(p):
         with open(p, "wb") as f:
@@ -522,7 +577,7 @@ def cmd_apps(rest):
     for ident, name, source, package, size, rgb, extra in APPS:
         if ident in ST["uninstalled"]:
             continue
-        row = {"id": ident, "name": name, "source": source, "package": package, "bytes": size, "icon": icon_file(ident, rgb) if rgb else None}
+        row = {"id": ident, "name": name, "source": source, "package": package, "bytes": size, "icon": icon_file(ident, rgb) if rgb or ident in ICON_NAMES else None}
         row.update(extra)
         rows.append(row)
     rows.sort(key=lambda r: r["name"].lower())
@@ -536,7 +591,7 @@ def plan_for(ident):
         sys.exit(2)
     goes, left, how, password = PLANS[ident]
     return app, {
-        "id": ident, "name": app[1], "source": app[2], "package": app[3], "icon": icon_file(ident, app[5]) if app[5] else None,
+        "id": ident, "name": app[1], "source": app[2], "package": app[3], "icon": icon_file(ident, app[5]) if app[5] or ident in ICON_NAMES else None,
         "how": how, "refused": REFUSED.get(ident), "password": password,
         "removes": [{"name": n, "role": r, "path": None, "bytes": b} for n, r, b in (goes if ident not in REFUSED else [])],
         "leftovers": [{"id": i, "path": f"{HOME}/{i}", "label": l, "bytes": b, "default": t, "why": w} for i, l, b, t, w in left],
