@@ -4,7 +4,7 @@
 
 - a GitHub repo link, or a web page that links to one: releases with a SHA-256;
 - an update feed (`latest-linux.yml`);
-- a downloaded `.rpm`, `.deb` (Ubuntu, Debian) or `.AppImage`: its name and version are read, then GitHub is searched for a release with the very same file: GitHub's SHA-256 of the asset must equal your file's (a name and version alone are only shown as "same version", never used by themselves), then the RPM's website;
+- a downloaded `.rpm`, `.deb` (Ubuntu, Debian) or `.AppImage`: its name and version are read, then GitHub is searched for a release with the very same file: GitHub's SHA-256 of the asset must equal your file's (a name and version alone are only shown as "same version", never used by themselves), then the RPM's website. A downloaded `.tar.gz` (or `.tar.xz`, `.tgz`) is added only when a GitHub release has that very file, since an archive names no website;
 - a "latest" link that redirects to the newest file (Discord, Zoom): `format = "redirect"`;
 - a download page or folder that lists the files in its HTML: `format = "page"`.
 
@@ -31,6 +31,7 @@ link = "t3code"                 # optional: ~/.local/bin/t3code
 ```
 
 - **appimage:** downloads to `<path>.part`, checks GitHub's SHA-256, keeps the previous file as `.AppImage.old`.
+- **The app menu:** an AppImage, and a tar whose program links a display library (X11, Wayland, SDL, GTK, Qt), gets `~/.local/share/applications/penjing-ID.desktop`, unless another menu entry already starts it. A command-line tool gets only its command. Uninstall removes the entry.
 - **A vendor feed instead of GitHub:** `[source] feed = "<url>"`, `format = "electron"` (electron-updater's `latest-linux.yml`, used by most Electron apps: ZCode, OpenCode), `file = "<end of the file name>"`. The feed's SHA-512 is checked.
 - **An apt repository:** `format = "apt"`, `feed` = the repo base, `package`, `arch`, `dist` (default `stable`), `key_url`, `key_fingerprint`. penjing checks the whole chain: key fingerprint, signed InRelease, Packages hash, .deb hash.
 - **A "latest" link:** `format = "redirect"`, `feed` = the link. penjing follows it with HEAD requests; the version is read from where it lands (the file name, else the path: `.../1.0.169/Discord.tar.gz`). Only the size is checked.

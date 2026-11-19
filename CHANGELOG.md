@@ -6,7 +6,8 @@ The first public version. Linux only. Free software under the GPL-3.0-or-later; 
 
 - **Updates** from system packages (PackageKit for dnf, apt and zypper; pacman on Arch), Flatpak, Snap, uv, pipx,
   npm, Bun, cargo, tools that update themselves, apps from GitHub releases and vendor feeds (`penjing add` drafts one from a
-  link, and finds the program inside an archive), and firmware (fwupd).
+  link or a downloaded file, .tar.gz included when GitHub has that very file, finds the program inside an
+  archive, and puts an app with a window in the app menu), and firmware (fwupd).
   Updates that cannot be installed yet are shown with the reason. Vendor repositories (Chrome, VS Code, AnyDesk
   and more) added with pinned signing keys.
 - **Cleanup** with a dry run first: package caches, unused packages, old kernels, logs, crash dumps, the Trash,

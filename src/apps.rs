@@ -1617,7 +1617,15 @@ fn add_file(path: &Path) -> Result<Draft, String> {
             let (id, _) = pretty_name(&file).ok_or_else(|| format!("cannot read an app name from {file}"))?;
             (id, ver, String::new(), ".appimage")
         }
-        _ => return Err(format!("{file}: penjing adds .rpm, .deb and .AppImage files. For a .tar.gz, paste the download link instead.")),
+        // An archive says nothing about where it came from: only GitHub's checksum of the very same file can
+        // (below). Its name gives the app and the version to look for.
+        _ if archive_ext(&file).is_some() => {
+            let ext = archive_ext(&file).unwrap_or(".tar.gz");
+            let ver = version_in_url(&file).ok_or_else(|| format!("{file} has no version in its name, so penjing cannot tell old from new. Paste the download link instead."))?;
+            let (id, _) = pretty_name(&file).ok_or_else(|| format!("cannot read an app name from {file}. Paste the download link instead."))?;
+            (id, ver, String::new(), ext)
+        }
+        _ => return Err(format!("{file}: penjing adds .rpm, .deb, .AppImage and .tar.gz files. For anything else, paste the download link instead.")),
     };
     notes.push(format!("The file is {pkg} {ver}."));
     let sha = run_text("sha256sum", &[&p]).and_then(|o| o.split_whitespace().next().map(String::from));
@@ -1628,7 +1636,18 @@ fn add_file(path: &Path) -> Result<Draft, String> {
             f.repo, f.asset, f.repo
         ));
     }
-    let repo = github_repo(&url).or_else(|| found.filter(|f| f.confidence == "same file").map(|f| f.repo));
+    let same = found.filter(|f| f.confidence == "same file");
+    if archive_ext(&file).is_some() {
+        let Some(f) = &same else {
+            let tail = notes.iter().skip(1).cloned().collect::<Vec<_>>().join(" ");
+            return Err(format!("No GitHub release has this very file (same SHA-256), so penjing cannot tell where its updates come from. Paste the download page's link instead. {tail}").trim_end().to_string());
+        };
+        // The release's copy is the user's file: look inside the file at hand instead of downloading it again.
+        if let Ok(mut l) = LOCAL_ARCHIVE.lock() {
+            *l = Some((f.asset.clone(), path.to_path_buf()));
+        }
+    }
+    let repo = github_repo(&url).or_else(|| same.map(|f| f.repo));
     let toml = if let Some(repo) = repo {
         notes.push(format!("GitHub {repo} publishes this very file (same SHA-256): updates come from there."));
         add_github(&repo, Some((&pkg, ext)))?
@@ -1968,9 +1987,24 @@ const FILL_EXEC: &str = "exec = \"FILL IN: the program inside it\"";
 /// Bigger archives are not downloaded just to draft a manifest.
 const INSPECT_MAX: u64 = 400 << 20;
 
+/// The release asset (its name) that the user's downloaded archive is, by checksum, and where that file is.
+static LOCAL_ARCHIVE: std::sync::Mutex<Option<(String, PathBuf)>> = std::sync::Mutex::new(None);
+
+/// ".tar.gz" for an archive penjing can install from a file name, else None.
+fn archive_ext(file: &str) -> Option<&'static str> {
+    let l = file.to_lowercase();
+    [".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2", ".tgz"].into_iter().find(|e| l.ends_with(e))
+}
+
 /// Download a release archive and list it (never unpacked): the folder to install (`.` for none, the version
 /// as {version}) and the program in it. Err says why the two lines stay FILL IN.
 fn inspect_archive(url: &str, size: u64, id: &str, ver: &str) -> Result<(String, String), String> {
+    // `penjing add FILE` with the release's own file (same SHA-256): list that one.
+    let local = LOCAL_ARCHIVE.lock().ok().and_then(|l| l.clone()).filter(|(asset, p)| url.ends_with(&format!("/{asset}")) && p.is_file());
+    if let Some((_, p)) = local {
+        let list = run_text("tar", &["-tvf", &p.to_string_lossy()]).ok_or("Could not list the archive.")?;
+        return archive_layout(&list, id, ver);
+    }
     if !url.starts_with("https://") {
         return Err("No download link to look inside the archive.".into());
     }

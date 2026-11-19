@@ -145,7 +145,7 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
     ui.dialog("Add an app", &mut open, None, 640.0, |ui| {
         let a = &mut v.add;
         let mut look = false;
-        ui.text("Paste a link: the app's GitHub page, its download page, the link behind its Download button, or its update feed. Or choose a downloaded .rpm, .deb or .AppImage file.",
+        ui.text("Paste a link: the app's GitHub page, its download page, the link behind its Download button, or its update feed. Or choose a downloaded .rpm, .deb, .AppImage or .tar.gz file.",
             T::new().color(color::TEXT_SECONDARY));
         ui.row(L::new().w(FILL).gap(8.0).align(Align::End), |ui| {
             ui.column(L::new().w(FILL), |ui| {
@@ -157,8 +157,8 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
             });
             if ui.icon_button(icon::FOLDER_OPEN, B::new().tooltip("Choose a downloaded file").disabled(a.busy()).loading(a.choosing.is_some())) {
                 let parent = crate::desktop::WINDOW.load(std::sync::atomic::Ordering::Acquire);
-                let globs = ["*.rpm", "*.deb", "*.AppImage", "*.appimage"];
-                a.choosing = Some(crate::desktop::choose_file("Choose the downloaded file", "Apps (.rpm, .deb, .AppImage)", &globs, parent));
+                let globs = ["*.rpm", "*.deb", "*.AppImage", "*.appimage", "*.tar.gz", "*.tar.xz", "*.tar.zst", "*.tgz"];
+                a.choosing = Some(crate::desktop::choose_file("Choose the downloaded file", "Apps (.rpm, .deb, .AppImage, .tar.gz)", &globs, parent));
             }
         });
         ui.row(L::new().w(FILL).gap(12.0).align(Align::Center).justify(crate::cui::Justify::End), |ui| {
