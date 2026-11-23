@@ -338,18 +338,23 @@ def boot():
     # Only userspace is judged: firmware and loader are the machine's, and the initrd includes the time spent typing
     # a disk passphrase.
     ours = parts.get("userspace", 0.0)
-    split = ", ".join(f"{k} {short(v)}" for k, v in parts.items())
+    # One line per part and per slow unit, so the window can show them as a list (23.11.2026: a paragraph was hard
+    # to read).
+    words = {"firmware": "Firmware", "loader": "Boot loader", "kernel": "Kernel", "initrd": "Initrd (includes typing a disk password)",
+             "userspace": "System services (userspace)"}
+    lines = [f"Started {started[len('Started '):].rstrip('.')}, took {short(total)}:" if started else f"Took {short(total)}:"]
+    lines += [f"• {words.get(k, k)}: {short(v)}" for k, v in parts.items()]
     rc, blame, _ = run("systemd-analyze", "blame", "--no-pager")
     slow = []
     for l in blame.splitlines()[:3]:
         m = re.match(r"\s*(.+?)\s+(\S+\.\w+)$", l)
         if m:
-            slow.append(f"{m.group(2)} {short(seconds(m.group(1)))}")
-    slow_text = (f" Longest units: {', '.join(slow)}; they run side by side and some after the desktop is up (a "
-                 "timer's job), so they do not add up.") if slow else ""
-    text = f"{started} Took {short(total)} ({split}).{slow_text}".strip()
+            slow.append(f"• {m.group(2).removesuffix('.service')}: {short(seconds(m.group(1)))}")
+    if slow:
+        lines += ["Slowest units (they run side by side, some after the desktop is up, so they do not add up):", *slow]
+    text = "\n".join(lines)
     if ours > BOOT_WARN:
-        return check("boot", "Start-up", "warn", text + " Over a minute for the system's own start-up (userspace) is slow.")
+        return check("boot", "Start-up", "warn", text + "\nOver a minute for the system's own start-up (userspace) is slow.")
     return check("boot", "Start-up", "ok", text)
 
 

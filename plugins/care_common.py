@@ -67,6 +67,11 @@ def day(ts):
     return time.strftime("%d.%m.%Y", time.localtime(ts))
 
 
+def short(text, n=80):
+    """text cut to n characters at a word, with an ellipsis: the one-line `summary` of a cleanup item."""
+    return text if len(text) <= n else text[:n - 3].rsplit(" ", 1)[0].rstrip(",;:") + "..."
+
+
 def inside(path, folder):
     """path is folder or under it (both already real paths)."""
     return path == folder or path.startswith(folder.rstrip("/") + "/")

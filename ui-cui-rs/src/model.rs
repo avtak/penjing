@@ -367,6 +367,13 @@ pub struct CleanItem {
     pub bytes: Option<f64>,
     #[serde(deserialize_with = "s")]
     pub detail: String,
+    /// One short line for the list (`detail` is shown under More); when it last changed; a state in a few words.
+    #[serde(deserialize_with = "s")]
+    pub summary: String,
+    #[serde(deserialize_with = "on")]
+    pub modified: Option<f64>,
+    #[serde(deserialize_with = "s")]
+    pub status: String,
     #[serde(deserialize_with = "b")]
     pub root: bool,
     #[serde(deserialize_with = "b")]
@@ -787,6 +794,13 @@ pub struct AppRow {
     pub icon: Option<String>,
     #[serde(deserialize_with = "on")]
     pub bytes: Option<f64>,
+    /// Installed or last updated; last used and GNOME's usage score (None where the desktop does not keep it).
+    #[serde(deserialize_with = "on")]
+    pub installed: Option<f64>,
+    #[serde(deserialize_with = "on")]
+    pub used: Option<f64>,
+    #[serde(deserialize_with = "on")]
+    pub usage: Option<f64>,
 }
 
 /// `penjing uninstall ID --dry-run --json`

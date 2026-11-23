@@ -39,12 +39,28 @@ fn sh(home: &Path, script: &str) -> String {
     out
 }
 
+/// Every item carries a `summary` of 1 to 80 characters; `status` (24 at most) and `modified` (whole seconds) only when given.
+fn check_fields(its: &[serde_json::Value]) {
+    for i in its {
+        let sum = i["summary"].as_str().unwrap_or_else(|| panic!("no summary: {i}"));
+        assert!(!sum.is_empty() && sum.chars().count() <= 80, "summary too long ({}): {i}", sum.chars().count());
+        if let Some(st) = i.get("status") {
+            assert!(st.as_str().is_some_and(|x| x.chars().count() <= 24), "{i}");
+        }
+        if let Some(m) = i.get("modified") {
+            assert!(m.is_i64() || m.is_u64(), "modified must be integer seconds: {i}");
+        }
+    }
+}
+
 fn items(home: &Path, exe: &Path) -> Vec<serde_json::Value> {
     // The plugin's reasons for what it keeps go to stderr: shown when an assertion below fails.
     let out = sh(home, &format!("python3 {} clean --dry-run 2>{}/kept.log; cat {}/kept.log >&2", exe.display(), home.display(), home.display()));
     eprintln!("{}", std::fs::read_to_string(home.join("kept.log")).unwrap_or_default());
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-    v["items"].as_array().unwrap().clone()
+    let its = v["items"].as_array().unwrap().clone();
+    check_fields(&its);
+    its
 }
 
 #[test]
@@ -182,13 +198,25 @@ fn worktrees_keep_an_ignored_folder_no_tool_vouches_for() {
         echo "x: y" > "$HOME/dev/wt-target/target/debug/deps/a.d"
         # A copy of the main checkout's own ignored file.
         echo secret > "$HOME/dev/wt-copy/.env"
+        # Claude desktop's session files: one archived for wt-clean, one open for wt-copy, one broken.
+        S="$HOME/.config/Claude/claude-code-sessions/a/b"; mkdir -p "$S"
+        printf '{"cwd":"%s","isArchived":true,"title":"Old chat","lastActivityAt":1767225600000}' "$HOME/dev/wt-clean" > "$S/local_x.json"
+        printf '{"cwd":"%s","isArchived":false,"title":"Live chat","lastActivityAt":1767225600000}' "$HOME/dev/wt-copy" > "$S/local_y.json"
+        printf '{"cwd": ' > "$S/local_bad.json"
     "#);
     let its = items(&home, &exe);
     let names: Vec<String> = its.iter().map(|i| i["name"].as_str().unwrap().to_string()).collect();
-    let offered = |n: &str| names.iter().any(|x| x.ends_with(&format!("/dev/wt-{n}")));
+    let offered = |n: &str| names.iter().any(|x| x.starts_with(&format!("Worktree wt-{n} in ")));
     assert!(offered("target") && offered("copy") && offered("clean"), "{names:?}");
     assert!(!offered("out") && !offered("log"), "a worktree holding files no tool made must be kept: {names:?}");
     assert!(its.iter().all(|i| i["permanent"] == true && i["default"] == false), "{its:?}");
+    let by = |n: &str| its.iter().find(|i| i["name"].as_str().unwrap().starts_with(&format!("Worktree wt-{n} in "))).unwrap();
+    assert_eq!(by("clean")["status"], "Session archived", "{its:?}");
+    assert_eq!(by("copy")["status"], "Session open", "{its:?}");
+    assert!(by("target").get("status").is_none(), "no session, no status");
+    assert!(by("clean")["detail"].as_str().unwrap().contains("Old chat"), "{}", by("clean"));
+    // The newer of the folder's change and the session's last activity (1 Jan 2026): never older than the session.
+    assert!(by("clean")["modified"].as_i64().unwrap() >= 1767225600, "{}", by("clean"));
     let why = its[0]["detail"].as_str().unwrap();
     assert!(why.contains("wt-out (ignored files no build tool vouches for (out/"), "{why}");
 
@@ -200,7 +228,7 @@ fn worktrees_keep_an_ignored_folder_no_tool_vouches_for() {
         assert!(home.join(format!("dev/wt-{n}")).is_dir(), "{n} must still be there");
     }
     // Named, only that one goes; the thesis is still there, and a name that is kept is refused.
-    let id = |n: &str| its.iter().find(|i| i["name"].as_str().unwrap().ends_with(&format!("/dev/wt-{n}"))).unwrap()["id"].as_str().unwrap().to_string();
+    let id = |n: &str| its.iter().find(|i| i["name"].as_str().unwrap().starts_with(&format!("Worktree wt-{n} in "))).unwrap()["id"].as_str().unwrap().to_string();
     let out = sh(&home, &format!("python3 {} clean {} 2>/dev/null", exe.display(), id("clean")));
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["cleaned"].as_array().unwrap().len(), 1, "{v}");
@@ -269,6 +297,7 @@ fn containers_untick_and_mark_for_good_what_podman_rm_and_rmi_cannot_give_back()
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     let all = v["items"].as_array().unwrap();
+    check_fields(all);
     let item = |starts: &str| all.iter().find(|i| i["id"].as_str().unwrap().starts_with(starts)).unwrap_or_else(|| panic!("{starts} in {all:?}"));
     let flags = |i: &serde_json::Value| (i["permanent"].as_bool().unwrap(), i["default"].as_bool().unwrap());
     let h = |c: &str| c.repeat(12);
@@ -304,7 +333,9 @@ fn dry_run_with_fakes(home: &Path, exe: &Path, fakes: &[(&str, &str)]) -> Vec<se
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
-    v["items"].as_array().unwrap().clone()
+    let its = v["items"].as_array().unwrap().clone();
+    check_fields(&its);
+    its
 }
 
 #[test]

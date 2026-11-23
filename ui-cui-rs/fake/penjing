@@ -163,21 +163,25 @@ def cmd_care():
 
 
 CLEAN = [
-    {"id": "trash", "name": "Trash", "bytes": int(1.21 * GB), "detail": "312 files. They cannot be restored after this.", "root": False, "permanent": True, "plugin": "files"},
-    {"id": "pkg-cache", "name": "Package cache", "bytes": 412 * MB, "default": True, "detail": "Downloaded packages; fetched again when needed.", "root": True, "permanent": False, "plugin": "system-clean"},
-    {"id": "flatpak-unused", "name": "Unused Flatpak runtimes", "bytes": 318 * MB, "detail": "GNOME 46 runtime: no app uses it any more.", "root": False, "permanent": False, "plugin": "flatpak"},
-    {"id": "old-kernels", "name": "Old kernels", "bytes": 224 * MB, "default": False, "detail": "6.17.4-300.fc45.x86_64. The newest 2 stay, and the running one always. Not ticked: an older kernel is the way back if a new one fails.", "root": True, "permanent": False, "plugin": "system-clean"},
-    {"id": "journal", "name": "System logs", "bytes": 14 * MB, "default": False, "detail": "Logs are 214 MB; the oldest go until 200 MB are left. Deleted for good: they cannot be restored, and they are what you read to find out why something broke.", "root": True, "permanent": True, "plugin": "system-clean"},
-    {"id": "claude-job-1b0397b1", "name": "Claude Code job \"refactor the tests\": working files", "bytes": int(6.2 * GB), "default": False,
+    {"id": "trash", "summary": "312 files you deleted", "name": "Trash", "bytes": int(1.21 * GB), "detail": "312 files. They cannot be restored after this.", "root": False, "permanent": True, "plugin": "files"},
+    {"id": "pkg-cache", "summary": "Downloaded packages, fetched again when needed", "name": "Package cache", "bytes": 412 * MB, "default": True, "detail": "Downloaded packages; fetched again when needed.", "root": True, "permanent": False, "plugin": "system-clean"},
+    {"id": "flatpak-unused", "summary": "A runtime no app uses any more", "modified": NOW - 40 * 86400, "name": "Unused Flatpak runtimes", "bytes": 318 * MB, "detail": "GNOME 46 runtime: no app uses it any more.", "root": False, "permanent": False, "plugin": "flatpak"},
+    {"id": "old-kernels", "summary": "Kernels older than the newest two", "modified": NOW - 75 * 86400, "name": "Old kernels", "bytes": 224 * MB, "default": False, "detail": "6.17.4-300.fc45.x86_64. The newest 2 stay, and the running one always. Not ticked: an older kernel is the way back if a new one fails.", "root": True, "permanent": False, "plugin": "system-clean"},
+    {"id": "journal", "summary": "The oldest logs, down to 200 MB", "name": "System logs", "bytes": 14 * MB, "default": False, "detail": "Logs are 214 MB; the oldest go until 200 MB are left. Deleted for good: they cannot be restored, and they are what you read to find out why something broke.", "root": True, "permanent": True, "plugin": "system-clean"},
+    {"id": "claude-job-1b0397b1", "summary": "Working files of a finished background job", "modified": NOW - 55 * 86400, "status": "Job finished", "name": "Claude Code job \"refactor the tests\": working files", "bytes": int(6.2 * GB), "default": False,
      "detail": "The working folder of a finished Claude Code background job (~/.claude/jobs/1b0397b1/tmp), last changed on 29 September 2026: 1 Python environment, 11 notebooks, 501 documents, 11 scripts, 7 logs, 308 other files. Environments are made again; notes, results and documents may be the only copy, so look first. Its record (state.json, timeline) and its conversation stay. The folder goes to the Trash as \"tmp\"; restore it from there into the job's folder.",
      "root": False, "permanent": False, "plugin": "agent-leftovers"},
-    {"id": "claude-code-2.1.323", "name": "Claude Code 2.1.323, an older version", "bytes": 346 * MB,
+    {"id": "claude-code-2.1.323", "summary": "An older version Claude Code would remove itself", "modified": NOW - 12 * 86400, "name": "Claude Code 2.1.323, an older version", "bytes": 346 * MB,
      "detail": "The claude command runs 2.1.327. Claude Code keeps its three newest versions and would remove this one itself at its next update; it downloads any version again when asked. To the Trash.",
      "root": False, "permanent": False, "plugin": "agent-leftovers"},
-    {"id": "claude-desktop-vm", "name": "Claude desktop's virtual machine (~/.config/Claude/vm_bundles)", "bytes": int(11.5 * GB),
+    {"id": "claude-desktop-vm", "summary": "The machine Claude desktop runs Cowork sessions in", "modified": NOW - 2 * 86400, "name": "Claude desktop's virtual machine (~/.config/Claude/vm_bundles)", "bytes": int(11.5 * GB),
      "detail": "The Linux machine Claude desktop runs Cowork sessions in: rootfs.img, its system disk; sessiondata.img, the disk Cowork sessions work on. Penjing cannot confirm the app would make all of it again (the sessions' disk is your work), so it is not offered. Information only.",
      "root": False, "permanent": False, "default": False, "info": True, "plugin": "agent-leftovers"},
-    {"id": "uv-cache", "name": "uv cache", "bytes": None, "detail": "The cache is 145 MB; pruning drops what can be downloaded again and keeps what was built here.", "root": False, "permanent": False, "plugin": "uv"},
+    {"id": "worktree-web-a1b2c3", "name": "Worktree fix-login-a1b2c3 in ~/projects/web", "bytes": 212 * MB, "default": False,
+     "summary": "A worktree whose work is all in origin/main", "modified": NOW - 9 * 86400, "status": "Session archived",
+     "detail": "A worktree of ~/projects/web on a detached HEAD. All its work is in origin/main, nothing is uncommitted, and its ignored files are made again by build tools. git removes the folder for good (not to the Trash). Claude desktop session \"Fix the login form\", last active on 14.11.2026.",
+     "root": False, "permanent": True, "plugin": "worktrees"},
+    {"id": "uv-cache", "summary": "Downloaded Python packages; uv fetches them again", "name": "uv cache", "bytes": None, "detail": "The cache is 145 MB; pruning drops what can be downloaded again and keeps what was built here.", "root": False, "permanent": False, "plugin": "uv"},
 ]
 
 
@@ -193,7 +197,7 @@ def cmd_checks():
                  "detail": "2% of its rated writes used; spare blocks at 100%; no media errors; 299 hours switched on."},
                 {"id": "battery-bat1", "name": "Battery", "state": "ok", "detail": "Holds 98% of what it held new."},
                 {"id": "boot", "name": "Start-up", "state": "ok",
-                 "detail": "Started 17 November at 11:04. Took 20.0 s (firmware 5.7 s, loader 2.9 s, kernel 0.6 s, initrd 2.2 s, userspace 8.6 s). Slowest: plocate-updatedb.service 16.4 s, NetworkManager-wait-online.service 3.5 s, plymouth-quit-wait.service 3.2 s; they run side by side and some after the desktop is up, so they do not add up."},
+                 "detail": "Started 17 November at 11:04, took 20.0 s:\n• Firmware: 5.7 s\n• Boot loader: 2.9 s\n• Kernel: 0.6 s\n• Initrd (includes typing a disk password): 2.2 s\n• System services (userspace): 8.6 s\nSlowest units (they run side by side, some after the desktop is up, so they do not add up):\n• plocate-updatedb: 16.4 s\n• NetworkManager-wait-online: 3.5 s\n• plymouth-quit-wait: 3.2 s"},
                 {"id": "fs-errors", "name": "Filesystem errors", "state": "ok", "detail": "None in the kernel log since this start."},
             ]}},
         {"plugin": "backup-check", "name": "Backup check", "result": {
@@ -446,6 +450,13 @@ APPS = [
     ("appimage:Kdenlive.AppImage", "Kdenlive", "appimage", "Kdenlive.AppImage", 301 * MB, None, {}),
 ]
 
+# Days since installed or updated, days since last used, GNOME's usage score (None: no use recorded).
+USE = {
+    "system:firefox": (3, 0, 9400.0), "flatpak:org.telegram.desktop": (6, 0, 3100.0), "flatpak:md.obsidian.Obsidian": (20, 1, 2200.0),
+    "penjing:t3code": (1, 2, 640.0), "system:gnome-calculator": (40, 5, 35.0), "flatpak:com.spotify.Client": (12, 9, 410.0),
+    "system:vlc": (60, 31, 120.0), "system:libreoffice-writer": (25, 70, 15.0), "appimage:Kdenlive.AppImage": (150, None, None),
+}
+
 # What each removal would do: (what goes: (name, role, bytes)), leftovers (id, label, bytes, ticked, why), how, password
 LEFT_CERTAIN = "named exactly like the app"
 PLANS = {
@@ -594,6 +605,10 @@ def cmd_apps(rest):
         if ident in ST["uninstalled"]:
             continue
         row = {"id": ident, "name": name, "source": source, "package": package, "bytes": size, "icon": icon_file(ident, rgb) if rgb or ident in ICON_NAMES else None}
+        installed, used, usage = USE.get(ident, (90, None, None))
+        row["installed"] = NOW - installed * 86400
+        if used is not None:
+            row["used"], row["usage"] = NOW - used * 86400, usage
         row.update(extra)
         rows.append(row)
     rows.sort(key=lambda r: r["name"].lower())

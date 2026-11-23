@@ -4,9 +4,10 @@ name = "Tools that update themselves (Claude Code, agy, Bun)"
 kind = "packages"
 exec = "self-update.sh"
 order = 30
-needs = ["awk"]
-# No check: neither tool can say "an update exists" without installing it (15.11.2026).
-subcommands = ["list", "update"]
+needs = ["awk", "curl", "python3"]
+# check: only agy can say "an update exists" without installing it (its update server lists releases). Claude
+# Code and Bun are updated by Update all, never shown as waiting (23.11.2026).
+subcommands = ["list", "check", "update"]
 
 [source]
 tool = ""

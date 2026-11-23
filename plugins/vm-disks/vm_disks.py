@@ -392,7 +392,10 @@ def dry_run():
             "detail": (f"{(fmt or 'unknown').split(' ')[0]} disk, {size}; last changed {when(st.st_mtime)}. {who}{extra} "
                        f"Moved to the Trash, not deleted: restore it from there if a VM needs it. The space comes back when "
                        f"the Trash is emptied."),
-            "root": False, "permanent": False, "default": False})
+            "root": False, "permanent": False, "default": False,
+            "summary": ("A virtual machine's disk file; a VM still uses it" if users
+                        else "A virtual machine disk that no VM uses; goes to the Trash"),
+            "modified": int(st.st_mtime)})
     return {"items": items}
 
 

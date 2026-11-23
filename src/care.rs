@@ -131,7 +131,9 @@ pub fn checks(only: Option<&str>, as_json: bool) -> Result<bool, String> {
                             "bad" => "BAD ",
                             _ => "?   ",
                         };
-                        out(format!("  {mark}  {}: {}", c["name"].as_str().unwrap_or(""), c["detail"].as_str().unwrap_or("")));
+                        // A detail of several lines (Start-up's list) lines up under the first.
+                        let detail = c["detail"].as_str().unwrap_or("").replace('\n', "\n          ");
+                        out(format!("  {mark}  {}: {detail}", c["name"].as_str().unwrap_or("")));
                     }
                 }
                 all.push(json!({"plugin": p.id, "name": p.name, "result": v}));

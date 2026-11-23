@@ -90,14 +90,27 @@ def leftovers():
     return out
 
 
+def changed(path, st):
+    """Newest change of the folder or its entries one level down (the folders of an app: data, config, cache)."""
+    newest = st.st_mtime
+    try:
+        for e in os.scandir(path):
+            newest = max(newest, e.stat(follow_symlinks=False).st_mtime)
+    except OSError:
+        pass
+    return int(newest)
+
+
 def dry_run():
     items = []
-    for iid, (app, path, _st) in sorted((leftovers() or {}).items()):
+    for iid, (app, path, st) in sorted((leftovers() or {}).items()):
         b = size(path)
         detail = (f"~/.var/app/{app}: settings and data of {app}, which is no longer installed; reinstalling it "
                   "would have used them. Moved to the Trash, so you can restore them.")
         items.append({"id": iid, "name": f"Leftovers of {app}", "bytes": b, "detail": detail,
-                      "root": False, "permanent": False, "default": False})
+                      "root": False, "permanent": False, "default": False,
+                      "summary": "Settings and data of a Flatpak app that is no longer installed",
+                      "modified": changed(path, st)})
     return {"items": items}
 
 

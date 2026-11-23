@@ -74,6 +74,50 @@ pub fn is_today(unix: f64) -> bool {
     }
 }
 
+/// How long ago, in the words a person uses: "today", "yesterday", "5 days ago", "3 weeks ago", "4 months ago",
+/// "2 years ago". A time in the future (a clock set wrong) is "today".
+pub fn ago(unix: f64) -> String {
+    if !unix.is_finite() || unix <= 0.0 {
+        return "?".into();
+    }
+    if is_today(unix) {
+        return "today".into();
+    }
+    let days = ((now() as f64 - unix) / 86400.0).max(0.0).ceil() as i64;
+    match days {
+        ..=1 => "yesterday".into(),
+        2..=13 => format!("{days} days ago"),
+        14..=60 => format!("{} weeks ago", days / 7),
+        61..=729 => format!("{} months ago", days / 30),
+        _ => format!("{} years ago", days / 365),
+    }
+}
+
+/// At most `max` characters, the middle given up for "…" (a path keeps its start and its file name).
+pub fn clip_middle(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    if n <= max || max < 5 {
+        return s.to_string();
+    }
+    let tail = (max - 1) / 2;
+    let head = max - 1 - tail;
+    let start: String = s.chars().take(head).collect();
+    let end: String = s.chars().skip(n - tail).collect();
+    format!("{start}…{end}")
+}
+
+/// Every word longer than `max` characters shortened in its middle: a path or file name has no space to wrap at,
+/// and one word wider than the window pushes the whole page past its edge.
+pub fn clip_words(s: &str, max: usize) -> String {
+    s.split(' ').map(|w| clip_middle(w, max)).collect::<Vec<_>>().join(" ")
+}
+
+/// The search text matches: every word of it is somewhere in one of `fields`, ignoring case.
+pub fn found(q: &str, fields: &[&str]) -> bool {
+    let hay: Vec<String> = fields.iter().map(|f| f.to_lowercase()).collect();
+    q.to_lowercase().split_whitespace().all(|w| hay.iter().any(|h| h.contains(w)))
+}
+
 /// An argument for the engine that came from its own JSON (an id, a path, a name): it must not look like an
 /// option, or the engine would read it as one and do something other than what the row shows.
 pub fn safe_arg(s: &str) -> bool {
@@ -106,6 +150,38 @@ mod tests {
         assert_eq!(dir_name("/a/b.txt"), "/a");
         assert_eq!(dir_name("/b.txt"), "/");
         assert_eq!(dir_name("b.txt"), "");
+    }
+
+    #[test]
+    fn long_text_gives_up_its_middle() {
+        assert_eq!(clip_middle("short", 10), "short");
+        assert_eq!(clip_middle("~/dev/penjing/.claude/worktrees/apps-uninstall", 20), "~/dev/penj…uninstall");
+        assert_eq!(clip_middle("~/dev/penjing/.claude/worktrees/apps-uninstall", 20).chars().count(), 20);
+    }
+
+    #[test]
+    fn only_long_words_are_shortened() {
+        let s = "Worktree ~/dev/penjing/.claude/worktrees/apps-uninstall-ac7159 stays";
+        assert_eq!(clip_words(s, 20), "Worktree ~/dev/penj…ll-ac7159 stays");
+        assert_eq!(clip_words("short words stay", 20), "short words stay");
+    }
+
+    #[test]
+    fn ages_in_words() {
+        let day = 86400.0;
+        let t = now() as f64;
+        assert_eq!(ago(t), "today");
+        assert_eq!(ago(t - 5.0 * day), "5 days ago");
+        assert_eq!(ago(t - 21.0 * day), "3 weeks ago");
+        assert_eq!(ago(t - 100.0 * day), "3 months ago");
+        assert_eq!(ago(0.0), "?");
+    }
+
+    #[test]
+    fn search_words_may_be_anywhere() {
+        assert!(found("claude job", &["Claude Code job \"x\"", "working files"]));
+        assert!(found("", &["anything"]));
+        assert!(!found("firefox", &["Chrome"]));
     }
 
     #[test]

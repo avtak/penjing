@@ -118,6 +118,14 @@ fn agent_leftovers_offers_only_what_it_knows() {
         ["claude-code-1.0.2", "claude-desktop-vm", "claude-job-aaaaaaaa", "claude-job-abababab"],
         "{v}"
     );
+    // Plain line, date and state for the window; the date is the newest change, so never before the job's own record.
+    let status = |id: &str| v["items"].as_array().unwrap().iter().find(|i| i["id"] == id).unwrap().clone();
+    assert_eq!(status("claude-job-aaaaaaaa")["status"], "Job finished");
+    assert_eq!(status("claude-job-abababab")["status"], "Job stopped");
+    for i in v["items"].as_array().unwrap() {
+        assert!(i["summary"].as_str().is_some_and(|s| !s.is_empty() && s.chars().count() <= 80), "{i}");
+        assert!(i["modified"].is_i64() || i["modified"].is_u64(), "{i}");
+    }
     // A job's working files are never ticked: an agent may have written work there.
     for i in v["items"].as_array().unwrap().iter().filter(|i| i["id"].as_str().unwrap().starts_with("claude-job-")) {
         assert_eq!(i["default"].as_bool(), Some(false), "{i}");

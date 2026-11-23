@@ -4,7 +4,7 @@
 use crate::cui::{Align, B, Color, ControlSize, Dir, Elevation, FILL, Font, Icon, Justify, L, SpinnerStyle, T, TextAlign, Tone, Ui,
     Variant, color, icon, pct, px};
 use crate::model::{CheckRow, FileEntry, Folder};
-use crate::util::{base_name, date, dir_name, home_dir, human, safe_arg, tilde};
+use crate::util::{ago, base_name, clip_middle, clip_words, date, dir_name, found, home_dir, human, safe_arg, tilde};
 use crate::{Act, Cmd, Confirm, Data, ReadKind, View, add, argv, ask, memory_from_plugin, power_label};
 
 // ---- building blocks ----------------------------------------------------------------------------------------
@@ -336,6 +336,35 @@ fn coverage_card(ui: &Ui, d: &Data, v: &mut View) {
 
 // ---- Cleanup ------------------------------------------------------------------------------------------------
 
+pub const CLEAN_SORTS: [&str; 5] = ["Suggested", "Biggest first", "Oldest first", "Newest first", "Name"];
+
+/// The first sentence of a long text, for a list (the whole text is under More).
+pub fn first_sentence(t: &str) -> &str {
+    let b = t.as_bytes();
+    // "~/.claude", "e.g. x" are not ends: a sentence ends before a capital letter.
+    t.match_indices(". ").map(|(i, _)| i).find(|&i| i >= 20 && b.get(i + 2).is_some_and(u8::is_ascii_uppercase)).map_or(t, |i| &t[..=i])
+}
+
+/// The order Cleanup's rows are drawn in: indices into `items`, matching the search.
+pub fn clean_order(items: &[crate::model::CleanItem], q: &str, sort: usize) -> Vec<usize> {
+    let mut idx: Vec<usize> = (0..items.len())
+        .filter(|&k| {
+            let i = &items[k];
+            crate::util::found(q, &[&i.name, &i.id, &i.summary, &i.detail, &i.status])
+        })
+        .collect();
+    let name = |k: &usize| items[*k].name.to_lowercase();
+    match sort {
+        1 => idx.sort_by(|a, b| items[*b].bytes.unwrap_or(-1.0).total_cmp(&items[*a].bytes.unwrap_or(-1.0))),
+        // Rows with no date go last either way.
+        2 => idx.sort_by(|a, b| items[*a].modified.unwrap_or(f64::MAX).total_cmp(&items[*b].modified.unwrap_or(f64::MAX))),
+        3 => idx.sort_by(|a, b| items[*b].modified.unwrap_or(-1.0).total_cmp(&items[*a].modified.unwrap_or(-1.0))),
+        4 => idx.sort_by_key(name),
+        _ => {}
+    }
+    idx
+}
+
 pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     let edge = v.edge;
     let items = d.clean.data.as_ref().map(|c| c.items.as_slice()).unwrap_or(&[]);
@@ -378,47 +407,97 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
         });
         return;
     }
-    panel(ui, edge, |ui| {
-        for (k, it) in items.iter().enumerate() {
-            ui.id_scope(k, |ui| {
-                if k > 0 {
-                    row_sep(ui);
-                }
-                ui.row(L::new().w(FILL).pad_x(20.0).pad_y(14.0).gap(14.0).align(Align::Start), |ui| {
-                    let name = if it.name.is_empty() { &it.id } else { &it.name };
-                    if it.info {
-                        // Big, but not safe to offer: no checkbox, and Clean selected never sends it.
-                        v.clean_tick[k] = false;
-                        ui.row(L::new().w(FILL).gap(10.0).align(Align::Start), |ui| {
-                            ui.column(L::new().pad_top(2.0), |ui| ui.icon(icon::INFO, 15.0, color::TEXT_MUTED));
-                            row_text_wrapped(ui, name, &it.detail);
-                        });
-                    } else {
-                        ui.column(L::new().w(FILL), |ui| {
-                            ui.checkbox(name, &mut v.clean_tick[k], Some(&it.detail));
-                        });
+    search_bar(ui, "clean", &mut v.clean_search, "Search what can go", &CLEAN_SORTS, &mut v.clean_sort);
+    let order = clean_order(items, &v.clean_search.text(), v.clean_sort);
+    if order.is_empty() {
+        ui.column(L::new().w(FILL).pad_x(4.0), |ui| {
+            ui.text(&format!("Nothing matches \"{}\".", v.clean_search.text().trim()), T::new().color(color::TEXT_SECONDARY));
+        });
+    } else {
+        panel(ui, edge, |ui| {
+            for (n, &k) in order.iter().enumerate() {
+                ui.id_scope(k, |ui| {
+                    if n > 0 {
+                        row_sep(ui);
                     }
-                    ui.row(L::new().gap(10.0).align(Align::Center).pad_top(1.0), |ui| {
-                        if it.info {
-                            ui.badge("Information only", None, ControlSize::Sm, Tone::Neutral);
-                        }
-                        if it.permanent {
-                            ui.badge("For good", Some(icon::TRIANGLE_ALERT), ControlSize::Sm, Tone::Neutral);
-                        }
-                        if it.root {
-                            ui.icon(icon::LOCK, 13.0, color::TEXT_MUTED);
-                        }
-                        size_text(ui, &it.bytes.map_or_else(|| "size unknown".into(), human));
-                    });
+                    clean_row(ui, v, items, k);
                 });
-            });
-        }
-    });
+            }
+        });
+    }
     ui.row(L::new().w(FILL).pad_x(4.0).gap(8.0).align(Align::Center), |ui| {
         ui.icon(icon::LOCK, 12.0, color::TEXT_MUTED);
         muted(ui, "Needs the password: one for all, or none if Preferences says so.", 12.0);
         ui.spacer();
         ui.text(&format!("{n_picked} selected, {}", human(picked_bytes)), T::new().size(12.0).color(color::TEXT_SECONDARY).tabular(true));
+    });
+}
+
+/// A search field that fills the row, and the list's order beside it.
+fn search_bar(ui: &Ui, id: &str, buf: &mut crate::cui::TextBuf, hint: &str, sorts: &[&str], sort: &mut usize) {
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        ui.column(L::new().w(FILL), |ui| {
+            ui.input(&format!("{id}-search"), buf, crate::cui::InputOpts { placeholder: Some(hint), icon: Some(icon::SEARCH), ..Default::default() });
+        });
+        ui.select(&format!("{id}-sort"), sorts, sort, Some(150.0));
+    });
+}
+
+/// One thing that can go: its box and name, one short line, when it last changed and its state, and the whole
+/// explanation under More.
+fn clean_row(ui: &Ui, v: &mut View, items: &[crate::model::CleanItem], k: usize) {
+    let it = &items[k];
+    // Paths in names and explanations give up their middle, so no row is wider than the window.
+    let name = clip_words(if it.name.is_empty() { &it.id } else { &it.name }, 30);
+    let short_full = if it.summary.is_empty() { first_sentence(&it.detail) } else { it.summary.as_str() };
+    let more = short_full.trim() != it.detail.trim() && !it.detail.is_empty();
+    let short = clip_words(short_full, 34);
+    let (name, short) = (name.as_str(), short.as_str());
+    let open = v.clean_more.contains(&it.id);
+    ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(14.0).align(Align::Start), |ui| {
+        ui.column(L::new().w(FILL).gap(4.0), |ui| {
+            if it.info {
+                // Big, but not safe to offer: no checkbox, and Clean selected never sends it.
+                v.clean_tick[k] = false;
+                ui.row(L::new().w(FILL).gap(10.0).align(Align::Start), |ui| {
+                    ui.column(L::new().pad_top(2.0), |ui| ui.icon(icon::INFO, 15.0, color::TEXT_MUTED));
+                    row_text_wrapped(ui, name, short);
+                });
+            } else {
+                ui.checkbox(name, &mut v.clean_tick[k], Some(short));
+            }
+            // When it last changed, its state, and More: lined up under the text, past the box.
+            ui.row(L::new().w(FILL).pad_left(28.0).gap(10.0).align(Align::Center), |ui| {
+                if let Some(m) = it.modified {
+                    muted(ui, &format!("Changed {}", crate::util::ago(m)), 12.0);
+                }
+                if !it.status.is_empty() {
+                    ui.badge(&it.status, None, ControlSize::Sm, Tone::Neutral);
+                }
+                if more && ui.button(if open { "Less" } else { "More" }, B::new().variant(Variant::Link).sm()) {
+                    if open {
+                        v.clean_more.remove(&it.id);
+                    } else {
+                        v.clean_more.insert(it.id.clone());
+                    }
+                }
+            });
+            if open {
+                ui.column(L::new().w(FILL).pad_left(28.0), |ui| muted(ui, &clip_words(&it.detail, 48), 12.5));
+            }
+        });
+        ui.row(L::new().gap(10.0).align(Align::Center).pad_top(1.0), |ui| {
+            if it.info {
+                ui.badge("Information only", None, ControlSize::Sm, Tone::Neutral);
+            }
+            if it.permanent {
+                ui.badge("For good", Some(icon::TRIANGLE_ALERT), ControlSize::Sm, Tone::Neutral);
+            }
+            if it.root {
+                ui.icon(icon::LOCK, 13.0, color::TEXT_MUTED);
+            }
+            size_text(ui, &it.bytes.map_or_else(|| "size unknown".into(), human));
+        });
     });
 }
 
@@ -432,7 +511,8 @@ fn file_row(ui: &Ui, d: &Data, v: &mut View, f: &FileEntry, root: &str, size: f6
     if v.trashed.contains(&f.path) {
         return;
     }
-    let mut sub = format!("{}  ·  {}", tilde(dir_name(&f.path), root), date(f.modified));
+    // A path has no spaces to wrap at: its middle gives way, so the size and buttons stay on the page.
+    let mut sub = format!("{}  ·  {} ({})", clip_middle(&tilde(dir_name(&f.path), root), 48), date(f.modified), ago(f.modified));
     if let Some(p) = &f.project {
         sub = format!("{sub}  ·  in the project ~/{p}");
     }
@@ -440,7 +520,7 @@ fn file_row(ui: &Ui, d: &Data, v: &mut View, f: &FileEntry, root: &str, size: f6
     ui.row(L::new().w(FILL).pad_x(16.0).pad_y(8.0).gap(6.0).align(Align::Center), |ui| {
         ui.icon(icon::FILE, 15.0, color::TEXT_MUTED);
         ui.gap(4.0);
-        row_text(ui, base_name(&f.path), Some(&sub));
+        row_text(ui, &clip_words(base_name(&f.path), 44), Some(&sub));
         if size > 0.0 {
             size_text(ui, &human(size));
         }
@@ -482,11 +562,18 @@ fn files_card(ui: &Ui, d: &Data, v: &mut View) {
         };
         let home = home_dir();
         let root = files.root.as_deref().unwrap_or(&home);
-        let big: Vec<&FileEntry> = files.big.iter().filter(|b| !v.trashed.contains(&b.path)).collect();
+        let q = v.files_search.text();
+        let mut big: Vec<&FileEntry> = files.big.iter().filter(|b| !v.trashed.contains(&b.path) && found(&q, &[&b.path])).collect();
+        match v.files_sort {
+            1 => big.sort_by(|a, b| a.modified.total_cmp(&b.modified)),
+            2 => big.sort_by(|a, b| b.modified.total_cmp(&a.modified)),
+            3 => big.sort_by_key(|f| base_name(&f.path).to_lowercase()),
+            _ => big.sort_by(|a, b| b.bytes.total_cmp(&a.bytes)),
+        }
         let sum: f64 = big.iter().map(|b| b.bytes).sum();
         v.files_open.resize(files.dups.len() + 1, false);
         ui.column(L::new().w(FILL).pad_x(20.0).pad_bottom(4.0), |ui| {
-            if big.is_empty() && files.dups.is_empty() {
+            if big.is_empty() && files.dups.is_empty() && q.trim().is_empty() {
                 ui.text("No file over 100 MB and no duplicates.", T::new().color(color::TEXT_SECONDARY));
             }
             if !big.is_empty() {
@@ -500,10 +587,10 @@ fn files_card(ui: &Ui, d: &Data, v: &mut View) {
             }
             for (gi, g) in files.dups.iter().enumerate() {
                 let left: Vec<&FileEntry> = g.paths.iter().filter(|p| !v.trashed.contains(&p.path)).collect();
-                if left.len() < 2 {
+                if left.len() < 2 || !g.paths.iter().any(|p| found(&q, &[&p.path])) {
                     continue;
                 }
-                let first = base_name(&g.paths[0].path).to_string();
+                let first = clip_middle(base_name(&g.paths[0].path), 48);
                 ui.id_scope(gi + 1, |ui| {
                     let mut open = v.files_open[gi + 1];
                     let title = format!("{first}: {} copies, {} could go###dup", left.len(), human(g.bytes * (left.len() - 1) as f64));
@@ -532,9 +619,9 @@ fn folder_row(ui: &Ui, d: &Data, v: &mut View, app: &str, f: &Folder, alone: boo
         ui.icon(icon::FOLDER, 15.0, color::TEXT_MUTED);
         ui.gap(4.0);
         if alone {
-            row_text(ui, app, Some(&format!("~/{}  ·  {hint}", f.id)));
+            row_text(ui, app, Some(&format!("{}  ·  {hint}", clip_middle(&format!("~/{}", f.id), 48))));
         } else {
-            row_text(ui, &format!("~/{}", f.id), Some(hint));
+            row_text(ui, &clip_middle(&format!("~/{}", f.id), 60), Some(hint));
         }
         size_text(ui, &human(f.bytes));
         ui.gap(6.0);
@@ -576,7 +663,15 @@ fn appdata_card(ui: &Ui, d: &Data, v: &mut View) {
         };
         v.app_open.resize(ad.apps.len(), false);
         ui.column(L::new().w(FILL).pad_x(20.0).pad_bottom(4.0), |ui| {
-            for (i, a) in ad.apps.iter().enumerate() {
+            let q = v.files_search.text();
+            let mut order: Vec<(usize, &crate::model::AppEntry)> = ad.apps.iter().enumerate().collect();
+            if v.files_sort == 3 {
+                order.sort_by_key(|(_, a)| a.name.to_lowercase());
+            }
+            for (i, a) in order {
+                if !found(&q, &[&a.name, &a.id]) && !a.folders.iter().any(|f| found(&q, &[&f.id])) {
+                    continue;
+                }
                 ui.id_scope(i, |ui| {
                     if a.folders.len() == 1 {
                         folder_row(ui, d, v, &a.name, &a.folders[0], true);
@@ -638,9 +733,15 @@ pub fn storage(ui: &Ui, d: &Data, v: &mut View) {
             ui.progress(0.0, 0.0, Tone::Neutral, true, true);
         });
     }
+    if d.files.data.is_some() || d.appdata.data.is_some() {
+        search_bar(ui, "files", &mut v.files_search, "Search files and app data", &FILE_SORTS, &mut v.files_sort);
+    }
     files_card(ui, d, v);
     appdata_card(ui, d, v);
 }
+
+/// The big files' orders (duplicates stay biggest saving first; app data biggest first).
+pub const FILE_SORTS: [&str; 4] = ["Biggest first", "Oldest first", "Newest first", "Name"];
 
 // ---- Memory -------------------------------------------------------------------------------------------------
 
@@ -871,7 +972,7 @@ fn check_rows(ui: &Ui, edge: Color, rows: &[CheckRow], green: bool) {
                         _ => (icon::CIRCLE_HELP, color::TEXT_MUTED),
                     };
                     ui.column(L::new().pad_top(2.0), |ui| ui.icon(i, 16.0, col));
-                    row_text_wrapped(ui, if c.name.is_empty() { &c.id } else { &c.name }, &c.detail);
+                    row_text_wrapped(ui, if c.name.is_empty() { &c.id } else { &c.name }, &clip_words(&c.detail, 48));
                 });
             });
         }

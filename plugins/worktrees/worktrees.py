@@ -15,7 +15,7 @@ Removing runs git's own `git worktree remove` (no --force) and `git branch -d` (
 default). The folder is deleted, not moved to the Trash, so items are marked permanent.
 
 clean --dry-run   {"items": [...]}       clean [ID...]   {"cleaned": [...], "failed": [...]}"""
-import filecmp, hashlib, json, os, subprocess, sys
+import filecmp, glob, hashlib, json, os, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
 # Folders never searched for repositories: caches and build output hold copies, not the user's repositories.
@@ -278,21 +278,71 @@ def survey():
     return go, keep
 
 
+SESSIONS = os.path.join(HOME, ".config", "Claude", "claude-code-sessions", "*", "*", "local_*.json")
+MAX_SESSION_FILE = 2 * 1024 * 1024
+
+
+def sessions():
+    """{real cwd: [(title, isArchived, lastActivityAt in seconds)]} from the Claude desktop app's session files.
+    Best effort: a missing folder, a big file or bad JSON is skipped, never an error."""
+    out = {}
+    for f in glob.glob(SESSIONS):
+        try:
+            if os.path.getsize(f) > MAX_SESSION_FILE:
+                continue
+            with open(f, encoding="utf-8") as fh:
+                d = json.load(fh)
+            cwd, last = d["cwd"], d.get("lastActivityAt")
+            if not isinstance(cwd, str) or not cwd:
+                continue
+            out.setdefault(os.path.realpath(cwd), []).append(
+                (d.get("title") if isinstance(d.get("title"), str) else "", d.get("isArchived") is True,
+                 last / 1000 if isinstance(last, (int, float)) and not isinstance(last, bool) else None))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return out
+
+
+def newest_change(path):
+    """The newest modification time in the worktree's own folder and its entries one level down (not .git's insides)."""
+    try:
+        newest = os.lstat(path).st_mtime
+        for e in os.scandir(path):
+            newest = max(newest, e.stat(follow_symlinks=False).st_mtime)
+        return newest
+    except OSError:
+        return None
+
+
 def dry_run():
     go, keep = survey()
+    sess = sessions()
     items = []
     for iid, (repo, (ref, _name), w) in sorted(go.items(), key=lambda kv: kv[1][2]["path"]):
         branch = w["branch"].removeprefix("refs/heads/")
         what = f"branch {branch}" if branch else "a detached HEAD"
-        detail = (f"A worktree of {repo.replace(HOME, '~', 1)} on {what}. All its work is in {ref}, nothing is uncommitted, "
+        detail = (f"{w['path'].replace(HOME, '~', 1)}: a worktree of {repo.replace(HOME, '~', 1)} on {what}. All its work is in {ref}, nothing is uncommitted, "
                   f"and its ignored files are made again by build tools or are copies of the main checkout's. git removes the folder for good (not to the Trash), and the branch "
                   f"only when merged.")
         others = [k for k in keep if k[0] == repo]
         if others:
             kept = "; ".join(f"{os.path.basename(k[1]['path'].rstrip('/'))} ({k[2]})" for k in others[:3])
             detail += f" Kept in this repository: {kept}{' and more' if len(others) > 3 else ''}."
-        items.append({"id": iid, "name": f"Worktree {w['path'].replace(HOME, '~', 1)}", "bytes": size(w["path"]),
-                      "detail": detail, "root": False, "permanent": True, "default": False})
+        item = {"id": iid, "name": f"Worktree {os.path.basename(w['path'].rstrip('/'))} in {repo.replace(HOME, '~', 1)}", "bytes": size(w["path"]),
+                "summary": f"A worktree whose work is all in {ref}", "root": False, "permanent": True, "default": False}
+        times = [t for t in (newest_change(w["path"]),) if t]
+        mine = sess.get(os.path.realpath(w["path"]))
+        if mine:
+            item["status"] = "Session open" if any(not a for _t, a, _l in mine) else "Session archived"
+            latest = max(mine, key=lambda m: m[2] or 0)
+            when = f" on {time.strftime('%d.%m.%Y', time.localtime(latest[2]))}" if latest[2] else ""
+            title = f' "{latest[0][:60]}"' if latest[0] else ""
+            detail += f" Claude desktop session{title}, last active{when}." if latest[2] else f" Claude desktop session{title}."
+            times += [m[2] for m in mine if m[2]]
+        item["detail"] = detail
+        if times:
+            item["modified"] = int(max(times))
+        items.append(item)
     return {"items": items}
 
 

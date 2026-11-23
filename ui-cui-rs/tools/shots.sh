@@ -136,6 +136,19 @@ battery_shots() {
     shot battery-conflict-light 2.5 CUI_THEME=light PENJING_CUI_PAGE=battery PENJING_FAKE_BATTERY=conflict
     shot battery-system-dark 2.5 CUI_THEME=dark PENJING_CUI_PAGE=battery PENJING_FAKE_BATTERY=system
 }
+# The lists with search and order (Apps, Cleanup, Storage) and Health, light and dark, and Apps at the smallest size.
+if [ "${PENJING_SHOTS_ONLY:-}" = lists ]; then
+    for theme in light dark; do
+        for page in apps cleanup health; do
+            shot "$page-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_PAGE=$page
+        done
+        shot "storage-$theme" 5 CUI_THEME=$theme PENJING_CUI_PAGE=storage PENJING_CUI_LOOK=1
+    done
+    SIZE=760x560 shot "apps-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=apps
+    SIZE=760x560 shot "cleanup-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=cleanup
+    clicked confirm-clean-light 760x560 'xdotool mousemove 339 254 click 1; sleep 0.5; xdotool mousemove 635 103 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
+    exit 0
+fi
 if [ "${PENJING_SHOTS_ONLY:-}" = battery ]; then
     battery_shots
     exit 0
@@ -227,7 +240,7 @@ wait "$pid" 2>/dev/null || true
 # ticked (for good), a source's Set up over Preferences, and the charge limit.
 clicked confirm-update-light 760x560 'xdotool mousemove 640 94 click 1' CUI_THEME=light
 clicked confirm-update-one-light 760x560 'xdotool mousemove 654 232 click 1' CUI_THEME=light
-clicked confirm-clean-light 760x560 'xdotool mousemove 339 200 click 1; sleep 0.5; xdotool mousemove 635 103 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
+clicked confirm-clean-light 760x560 'xdotool mousemove 339 254 click 1; sleep 0.5; xdotool mousemove 635 103 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
 clicked confirm-setup-light 760x560 'xdotool mousemove 606 337 click 1' CUI_THEME=light PENJING_CUI_PREFS=sources
 clicked confirm-battery-light 760x560 'xdotool mousemove 538 466 click 1; sleep 0.3; xdotool key Left Left Left Left Left; sleep 0.5; xdotool mousemove 655 456 click 1' CUI_THEME=light PENJING_CUI_PAGE=battery
 

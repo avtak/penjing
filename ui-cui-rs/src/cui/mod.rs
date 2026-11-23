@@ -887,6 +887,26 @@ impl Ui<'_> {
         changed
     }
 
+    /// A drop-down list of `items`; `index` is clamped into range first. `width` None: as wide as its longest item.
+    /// True when the choice changed.
+    pub fn select(&self, id: &str, items: &[&str], index: &mut usize, width: Option<f32>) -> bool {
+        if items.is_empty() || items.len() > c_int::MAX as usize {
+            return false;
+        }
+        let ptrs: Vec<*const c_char> = items.iter().map(|s| self.s(s)).collect();
+        let mut o = ffi::cui_select_opts::default();
+        if let Some(w) = width {
+            o.width = px(w).0;
+        }
+        let mut idx = (*index).min(items.len() - 1) as c_int;
+        let i = self.s(id);
+        // SAFETY: live context; `ptrs` holds `items.len()` valid strings for the call; `idx` is in range, and CUI
+        // only writes in-range values back.
+        let changed = unsafe { ffi::cui_select_ex(self.ctx, i, ptrs.as_ptr(), ptrs.len() as c_int, &mut idx, &o) };
+        *index = (idx.max(0) as usize).min(items.len() - 1);
+        changed
+    }
+
     /// Light, Dark (and System): 0, 1, 2. True when changed.
     pub fn theme_switcher(&self, mode: &mut usize, with_system: bool) -> bool {
         let max = if with_system { 2 } else { 1 };

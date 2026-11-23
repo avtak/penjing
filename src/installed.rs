@@ -52,6 +52,12 @@ pub struct App {
     pub path: Option<PathBuf>,
     /// A penjing manifest keeps it updated (or installed it).
     pub managed: Option<String>,
+    /// When it was installed or last updated (Unix seconds), where the source keeps it.
+    pub installed: Option<u64>,
+    /// GNOME's record of its use: when its window was last seen (Unix seconds), and its usage score (grows while
+    /// the app is in use; only comparable between apps). None elsewhere, or never used.
+    pub used: Option<u64>,
+    pub usage: Option<f64>,
 }
 
 impl App {
@@ -65,6 +71,14 @@ impl App {
         }
         if let Some(m) = &self.managed {
             v["penjing"] = json!(m);
+        }
+        for (k, x) in [("installed", self.installed), ("used", self.used)] {
+            if let Some(x) = x {
+                v[k] = json!(x);
+            }
+        }
+        if let Some(u) = self.usage {
+            v["usage"] = json!(u);
         }
         v
     }
@@ -187,8 +201,25 @@ fn out_c(prog: &str, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// file -> (package, installed size in bytes).
-fn owners(m: Manager, files: &[PathBuf]) -> BTreeMap<PathBuf, (String, Option<u64>)> {
+/// When a file or folder last changed, in Unix seconds.
+fn mtime(p: &Path) -> Option<u64> {
+    std::fs::metadata(p).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs())
+}
+
+/// A package's install (or last update) time from dpkg's list of its files, which is written then.
+fn dpkg_installed(pkg: &str) -> Option<u64> {
+    let info = Path::new("/var/lib/dpkg/info");
+    mtime(&info.join(format!("{pkg}.list"))).or_else(|| {
+        let pre = format!("{pkg}:");
+        std::fs::read_dir(info).ok()?.flatten().find(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(&pre) && n.ends_with(".list"))).and_then(|e| mtime(&e.path()))
+    })
+}
+
+/// A package, its installed size in bytes, and when it was installed or last updated.
+type Owner = (String, Option<u64>, Option<u64>);
+
+/// file -> its package.
+fn owners(m: Manager, files: &[PathBuf]) -> BTreeMap<PathBuf, Owner> {
     let mut out = BTreeMap::new();
     match m {
         Manager::Rpm => {
@@ -201,9 +232,10 @@ fn owners(m: Manager, files: &[PathBuf]) -> BTreeMap<PathBuf, (String, Option<u6
                             chunk
                                 .iter()
                                 .filter_map(|f| {
-                                    let t = out_c("rpm", &["-qf", "--qf", "%{NAME}\\t%{SIZE}\\n", "--", &f.to_string_lossy()])?;
-                                    let (n, sz) = t.lines().next()?.split_once('\t')?;
-                                    Some((f.clone(), (n.to_string(), sz.trim().parse::<u64>().ok())))
+                                    let t = out_c("rpm", &["-qf", "--qf", "%{NAME}\\t%{SIZE}\\t%{INSTALLTIME}\\n", "--", &f.to_string_lossy()])?;
+                                    let mut w = t.lines().next()?.split('\t');
+                                    let (n, sz, at) = (w.next()?, w.next()?, w.next());
+                                    Some((f.clone(), (n.to_string(), sz.trim().parse::<u64>().ok(), at.and_then(|a| a.trim().parse::<u64>().ok()))))
                                 })
                                 .collect::<Vec<_>>()
                         })
@@ -234,7 +266,7 @@ fn owners(m: Manager, files: &[PathBuf]) -> BTreeMap<PathBuf, (String, Option<u6
             }
             for f in files {
                 if let Some(p) = map.get(f.to_string_lossy().as_ref()) {
-                    out.insert(f.clone(), (p.clone(), sizes.get(p).copied()));
+                    out.insert(f.clone(), (p.clone(), sizes.get(p).copied(), dpkg_installed(p)));
                 }
             }
         }
@@ -242,10 +274,16 @@ fn owners(m: Manager, files: &[PathBuf]) -> BTreeMap<PathBuf, (String, Option<u6
             let mut a = vec!["-Qo", "--"];
             let strs: Vec<String> = files.iter().map(|f| f.to_string_lossy().into_owned()).collect();
             a.extend(strs.iter().map(String::as_str));
-            let map = parse_pacman_owners(&out_c("pacman", &a).unwrap_or_default());
+            let text = out_c("pacman", &a).unwrap_or_default();
+            let map = parse_pacman_owners(&text);
+            // "/path is owned by name 1.2-3": pacman's record of name 1.2-3 is written when it is installed.
+            let at = |name: &str| {
+                text.lines().find_map(|l| l.split_once(" is owned by ").map(|x| x.1).and_then(|r| r.split_once(' ')).filter(|(n, _)| *n == name).map(|(_, v)| v.trim().to_string()))
+                    .and_then(|v| mtime(&Path::new("/var/lib/pacman/local").join(format!("{name}-{v}/desc"))))
+            };
             for f in files {
                 if let Some(p) = map.get(f.to_string_lossy().as_ref()) {
-                    out.insert(f.clone(), (p.clone(), None));
+                    out.insert(f.clone(), (p.clone(), None, at(p)));
                 }
             }
         }
@@ -272,25 +310,28 @@ fn system_apps(langs: &[String], icons: &mut Ctx) -> Vec<App> {
     let files: Vec<PathBuf> = entries.iter().map(|e| e.file.clone()).collect();
     let own = owners(m, &files);
     // One row per package: a suite with several launchers is one thing to remove.
-    let mut by_pkg: BTreeMap<String, Vec<(Entry, Option<u64>)>> = BTreeMap::new();
+    // package -> its launchers, each with the package's size and time
+    #[allow(clippy::type_complexity)]
+    let mut by_pkg: BTreeMap<String, Vec<(Entry, Option<u64>, Option<u64>)>> = BTreeMap::new();
     for e in entries {
-        if let Some((pkg, size)) = own.get(&e.file) {
-            by_pkg.entry(pkg.clone()).or_default().push((e, *size));
+        if let Some((pkg, size, at)) = own.get(&e.file) {
+            by_pkg.entry(pkg.clone()).or_default().push((e, *size, *at));
         }
     }
     by_pkg
         .into_iter()
         .map(|(pkg, es)| {
             // The launcher that looks most like the package itself speaks for it, else the first.
-            let main = es.iter().find(|(e, _)| e.id == pkg || e.id.ends_with(&format!(".{pkg}"))).unwrap_or(&es[0]);
+            let main = es.iter().find(|(e, _, _)| e.id == pkg || e.id.ends_with(&format!(".{pkg}"))).unwrap_or(&es[0]);
             App {
                 id: format!("system:{pkg}"),
                 name: main.0.name.clone(),
                 source: "system",
                 icon: main.0.icon.as_deref().and_then(|i| icons.icon(i, None)),
                 bytes: main.1,
-                desktop_ids: es.iter().map(|(e, _)| e.id.clone()).collect(),
-                launcher_files: es.iter().map(|(e, _)| e.file.clone()).collect(),
+                installed: main.2,
+                desktop_ids: es.iter().map(|(e, _, _)| e.id.clone()).collect(),
+                launcher_files: es.iter().map(|(e, _, _)| e.file.clone()).collect(),
                 package: pkg,
                 ..App::default()
             }
@@ -346,6 +387,8 @@ fn flatpak_apps(langs: &[String], icons: &mut Ctx) -> Vec<App> {
             desktop_ids: vec![e.id.clone()],
             launcher_files: vec![file],
             installation: Some(if user { "user" } else { "system" }.into()),
+            // The deployed version's folder is made when it is installed or updated.
+            installed: mtime(&if user { data_home().join("flatpak") } else { PathBuf::from("/var/lib/flatpak") }.join(format!("app/{id}/current/active"))),
             package: id,
             ..App::default()
         });
@@ -367,13 +410,15 @@ fn snap_apps(langs: &[String], icons: &mut Ctx) -> Vec<App> {
         .map(|(snap, es)| {
             let main = es.iter().find(|e| e.id == format!("{snap}_{snap}")).unwrap_or(&es[0]);
             // The mounted image: /snap/<name>/current -> <revision>, /var/lib/snapd/snaps/<name>_<revision>.snap
-            let bytes = std::fs::read_link(format!("/snap/{snap}/current")).ok().and_then(|rev| std::fs::metadata(format!("/var/lib/snapd/snaps/{snap}_{}.snap", rev.to_string_lossy())).ok()).map(|m| m.len());
+            let file = std::fs::read_link(format!("/snap/{snap}/current")).ok().map(|rev| PathBuf::from(format!("/var/lib/snapd/snaps/{snap}_{}.snap", rev.to_string_lossy())));
+            let bytes = file.as_deref().and_then(|f| std::fs::metadata(f).ok()).map(|m| m.len());
             App {
                 id: format!("snap:{snap}"),
                 name: main.name.clone(),
                 source: "snap",
                 icon: main.icon.as_deref().or(Some(snap.as_str())).and_then(|i| icons.icon(i, Some(&snap))),
                 bytes,
+                installed: file.as_deref().and_then(mtime),
                 desktop_ids: es.iter().map(|e| e.id.clone()).collect(),
                 launcher_files: es.iter().map(|e| e.file.clone()).collect(),
                 package: snap,
@@ -428,6 +473,7 @@ fn appimage_apps(langs: &[String], icons: &mut Ctx, skip: &[PathBuf]) -> Vec<App
                 source: "appimage",
                 icon: shown.and_then(|e| e.icon.as_deref()).and_then(|i| icons.icon(i, None)),
                 bytes: std::fs::metadata(&f).ok().map(|m| m.len()),
+                installed: mtime(&f),
                 desktop_ids: mine.iter().map(|e| e.id.clone()).collect(),
                 launcher_files: mine.iter().map(|e| e.file.clone()).collect(),
                 package: file,
@@ -460,7 +506,9 @@ fn penjing_apps(langs: &[String], icons: &mut Ctx) -> Vec<App> {
                 .iter()
                 .filter(|e| {
                     let prog = exec_program(&e.exec);
-                    Path::new(&prog).starts_with(&path) || link_name.as_ref().is_some_and(|l| prog == *l || Path::new(&prog) == o.link.as_deref().unwrap_or(Path::new("/")))
+                    // A launcher of the user's own may start it through a link (~/.local/bin/antigravity -> the folder).
+                    let real = std::fs::canonicalize(&prog).ok();
+                    Path::new(&prog).starts_with(&path) || real.is_some_and(|r| r.starts_with(&path)) || link_name.as_ref().is_some_and(|l| prog == *l || Path::new(&prog) == o.link.as_deref().unwrap_or(Path::new("/")))
                 })
                 .collect();
             let shown = mine.iter().find(|e| e.visible);
@@ -471,6 +519,8 @@ fn penjing_apps(langs: &[String], icons: &mut Ctx) -> Vec<App> {
                 source: "penjing",
                 icon,
                 bytes: Some(tree_bytes(&path)),
+                // An update swaps in a new folder or file: its time is the last update's.
+                installed: mtime(&path),
                 desktop_ids: mine.iter().map(|e| e.id.clone()).collect(),
                 launcher_files: mine.iter().map(|e| e.file.clone()).collect(),
                 package: o.id.clone(),
@@ -506,6 +556,19 @@ impl Ctx {
     }
 }
 
+/// GNOME Shell's record of app use (`application_state`): desktop file name -> (usage score, last seen).
+pub fn parse_app_state(text: &str) -> BTreeMap<String, (f64, u64)> {
+    let attr = |l: &str, k: &str| l.split(&format!(" {k}=\"")).nth(1).and_then(|r| r.split('"').next()).map(String::from);
+    text.split("<application ")
+        .skip(1)
+        .filter_map(|l| {
+            let id = attr(&format!(" {l}"), "id")?;
+            let id = id.strip_suffix(".desktop").unwrap_or(&id).to_string();
+            Some((id, (attr(l, "score")?.parse().ok()?, attr(l, "last-seen").and_then(|x| x.parse().ok()).unwrap_or(0))))
+        })
+        .collect()
+}
+
 /// Every app, sorted by name. Apps that a penjing manifest keeps updated say so.
 pub fn all() -> Vec<App> {
     let langs = languages();
@@ -528,6 +591,14 @@ pub fn all() -> Vec<App> {
         }
     }
     ctx.cache.save();
+    // How much each app is used: GNOME keeps it; other desktops give nothing here.
+    let state = parse_app_state(&std::fs::read_to_string(data_home().join("gnome-shell/application_state")).unwrap_or_default());
+    for a in &mut apps {
+        for (score, seen) in a.desktop_ids.iter().filter_map(|d| state.get(d)) {
+            a.usage = Some(a.usage.unwrap_or(0.0) + score);
+            a.used = a.used.max((*seen > 0).then_some(*seen));
+        }
+    }
     apps.sort_by_key(|a| (a.name.to_lowercase(), a.id.clone()));
     apps
 }
@@ -596,6 +667,21 @@ mod tests {
         assert_eq!(rows[1].3, Some(1000));
         assert_eq!(parse_size("1.5\u{a0}GB"), Some(1_500_000_000));
         assert_eq!(parse_size("many"), None);
+    }
+
+    #[test]
+    fn gnome_usage_is_read_per_launcher() {
+        let t = r#"<?xml version="1.0"?>
+<application-state>
+  <context id="">
+    <application id="org.gnome.Loupe.desktop" score="0" last-seen="1795198465"/>
+    <application id="google-chrome.desktop" score="14939.8" last-seen="1795448029"/>
+  </context>
+</application-state>"#;
+        let m = parse_app_state(t);
+        assert_eq!(m.get("google-chrome"), Some(&(14939.8, 1795448029)));
+        assert_eq!(m.get("org.gnome.Loupe"), Some(&(0.0, 1795198465)));
+        assert_eq!(m.len(), 2);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 use crate::cui::{Align, B, Color, FILL, Font, Icon, InputOpts, Justify, L, T, Texture, Tone, Ui, Variant, color, icon, pct, px};
 use crate::model::{AppRow, Apps, Plan};
 use crate::pages::{glass, panel, row_text};
-use crate::util::{human, safe_arg};
+use crate::util::{ago, found, human, safe_arg};
 use crate::{Data, ReadKind, View};
 use std::collections::HashMap;
 
@@ -18,6 +18,8 @@ pub struct Target {
 
 pub struct AppsView {
     pub search: crate::cui::TextBuf,
+    /// An index of `SORTS`.
+    pub sort: usize,
     /// Icon files loaded as textures, by path. None: it could not be read (the generic icon is drawn).
     textures: HashMap<String, Option<Texture>>,
     loaded_this_frame: usize,
@@ -32,7 +34,7 @@ pub struct AppsView {
 
 impl AppsView {
     pub fn new() -> Self {
-        Self { search: crate::cui::TextBuf::new(200), textures: HashMap::new(), loaded_this_frame: 0, target: None, open: false, ticks: vec![], ticks_for: String::new(), env_done: false }
+        Self { search: crate::cui::TextBuf::new(200), sort: 0, textures: HashMap::new(), loaded_this_frame: 0, target: None, open: false, ticks: vec![], ticks_for: String::new(), env_done: false }
     }
 
     /// The picture for an icon file, loaded when first asked for; a few per frame, so a long list does not stall one.
@@ -124,8 +126,43 @@ pub fn update_glyph(plugin: &str) -> Icon {
 
 /// Matches the search text against the name, the package or app id and the source, ignoring case.
 pub fn matches(row: &AppRow, q: &str) -> bool {
-    let q = q.trim().to_lowercase();
-    q.is_empty() || [row.name.as_str(), row.package.as_str(), source_label(row)].iter().any(|f| f.to_lowercase().contains(&q))
+    found(q, &[row.name.as_str(), row.package.as_str(), source_label(row)])
+}
+
+/// The orders the list can take. Usage comes from GNOME; elsewhere those two keep the name order.
+pub const SORTS: [&str; 5] = ["Name", "Biggest first", "Most used", "Last used", "Newest first"];
+
+/// Puts `rows` in the order `SORTS[sort]` names; ties, and apps with nothing to go by, by name.
+pub fn sort_rows(rows: &mut [&AppRow], sort: usize) {
+    let key = |r: &AppRow| -> f64 {
+        match sort {
+            1 => r.bytes.unwrap_or(-1.0),
+            2 => r.usage.unwrap_or(-1.0),
+            3 => r.used.unwrap_or(-1.0),
+            4 => r.installed.unwrap_or(-1.0),
+            _ => 0.0,
+        }
+    };
+    rows.sort_by(|a, b| key(b).total_cmp(&key(a)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+}
+
+/// Where it comes from, then what the chosen order goes by: "Flatpak · 2.1 GB", "System package · used today".
+fn row_sub(r: &AppRow, sort: usize) -> String {
+    let mut parts = vec![source_label(r).to_string()];
+    match sort {
+        2 | 3 => parts.push(r.used.map_or_else(|| "no use recorded".into(), |u| format!("used {}", ago(u)))),
+        4 => {
+            if let Some(t) = r.installed {
+                parts.push(format!("installed or updated {}", ago(t)));
+            }
+        }
+        _ => {
+            if let Some(u) = r.used {
+                parts.push(format!("used {}", ago(u)));
+            }
+        }
+    }
+    parts.join("  ·  ")
 }
 
 pub fn page(ui: &Ui, d: &Data, v: &mut View) {
@@ -166,9 +203,15 @@ pub fn page(ui: &Ui, d: &Data, v: &mut View) {
         }
         return;
     };
-    ui.input("apps-search", &mut v.apps.search, InputOpts { placeholder: Some("Search apps"), icon: Some(icon::SEARCH), ..Default::default() });
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        ui.column(L::new().w(FILL), |ui| {
+            ui.input("apps-search", &mut v.apps.search, InputOpts { placeholder: Some("Search apps"), icon: Some(icon::SEARCH), ..Default::default() });
+        });
+        ui.select("apps-sort", &SORTS, &mut v.apps.sort, Some(150.0));
+    });
     let q = v.apps.search.text();
-    let shown: Vec<&AppRow> = apps.apps.iter().filter(|r| matches(r, &q)).collect();
+    let mut shown: Vec<&AppRow> = apps.apps.iter().filter(|r| matches(r, &q)).collect();
+    sort_rows(&mut shown, v.apps.sort);
     if shown.is_empty() {
         ui.column(L::new().w(FILL).pad_x(4.0), |ui| {
             let msg = if apps.apps.is_empty() { "No apps with a launcher found.".to_string() } else { format!("No app matches \"{}\".", q.trim()) };
@@ -194,7 +237,7 @@ pub fn page(ui: &Ui, d: &Data, v: &mut View) {
 fn row(ui: &Ui, d: &Data, v: &mut View, r: &AppRow) {
     ui.row(L::new().w(FILL).pad_x(20.0).pad_y(10.0).gap(14.0).align(Align::Center), |ui| {
         app_icon(ui, &mut v.apps, r.icon.as_deref(), 40.0);
-        row_text(ui, &r.name, Some(source_label(r)));
+        row_text(ui, &r.name, Some(&row_sub(r, v.apps.sort)));
         if let Some(b) = r.bytes {
             ui.text(&human(b), T::new().size(13.0).color(color::TEXT_SECONDARY).tabular(true).nowrap(true));
         }
@@ -350,6 +393,30 @@ mod tests {
 
     fn row(name: &str, package: &str, source: &str) -> AppRow {
         AppRow { id: format!("{source}:{package}"), name: name.into(), source: source.into(), package: package.into(), ..AppRow::default() }
+    }
+
+    #[test]
+    fn the_orders_put_the_right_app_first() {
+        let mut a = row("Alpha", "alpha", "system");
+        let mut b = row("Beta", "beta", "flatpak");
+        let c = row("Gamma", "gamma", "snap");
+        a.bytes = Some(10.0);
+        b.bytes = Some(99.0);
+        b.usage = Some(5.0);
+        a.used = Some(2000.0);
+        b.used = Some(1000.0);
+        b.installed = Some(50.0);
+        let mut v = vec![&c, &b, &a];
+        sort_rows(&mut v, 0);
+        assert_eq!(v.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Alpha", "Beta", "Gamma"]);
+        sort_rows(&mut v, 1);
+        assert_eq!(v[0].name, "Beta");
+        sort_rows(&mut v, 2);
+        assert_eq!(v[0].name, "Beta");
+        sort_rows(&mut v, 3);
+        assert_eq!(v[0].name, "Alpha");
+        sort_rows(&mut v, 4);
+        assert_eq!((v[0].name.as_str(), v[2].name.as_str()), ("Beta", "Gamma"));
     }
 
     #[test]

@@ -81,7 +81,7 @@ PY
       # uv has no dry run for prune, so the size is the whole cache; prune frees part of it.
       dir="$(uv cache dir 2>/dev/null)"; b="$(du -sb "$dir" 2>/dev/null | cut -f1)"
       [ "${b:-0}" -gt 0 ] || { echo '{"items":[]}'; exit 0; }
-      echo "{\"items\":[{\"id\":\"uv-cache\",\"name\":\"uv cache\",\"bytes\":null,\"detail\":$(s "The cache is $(numfmt --to=iec --suffix=B "$b"); pruning drops what can be downloaded again and keeps what was built here."),\"root\":false,\"permanent\":false}]}"
+      echo "{\"items\":[{\"id\":\"uv-cache\",\"name\":\"uv cache\",\"bytes\":null,\"detail\":$(s "The cache is $(numfmt --to=iec --suffix=B "$b"); pruning drops what can be downloaded again and keeps what was built here."),\"root\":false,\"permanent\":false,\"summary\":\"Downloaded Python packages; uv fetches them again if needed\"}]}"
     else
       # --ci keeps wheels built locally and drops ones that can be downloaded again.
       uv cache prune --ci >&2 || { echo '{"cleaned":[],"failed":[{"id":"uv-cache","error":"uv cache prune failed"}]}'; exit 0; }

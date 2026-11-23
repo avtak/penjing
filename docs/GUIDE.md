@@ -128,7 +128,9 @@ checks the key against a fingerprint it already has, and asks first. The system'
 
 The apps you have, each with its own icon and where it came from: System package, Flatpak, Snap, AppImage, or
 Added with Penjing. Only apps with a launcher are listed, as in your app menu. The search box finds an app by name,
-package or source. **Look again** (the arrows) reads the list again.
+package or source. The list beside it sorts by name, size, most used, last used, or newest (installed or updated
+last). How much and when an app was used comes from GNOME; on other desktops those two keep the name order.
+**Look again** (the arrows) reads the list again.
 
 **Uninstall** opens a question that shows what removing would do, before anything is removed:
 
@@ -159,6 +161,11 @@ A list of what can go, each with its size: package caches, unused packages, old 
 Trash, unused Flatpak runtimes, tool caches, old container images, build output, and more. Safe items are ticked
 at first. **Nothing is removed until you press Clean selected** and agree to the question.
 
+Each row has one short line, when it last changed, and its state where Penjing knows it: a leftover worktree's
+Claude session ("Session archived" or "Session open"), a background job ("Job finished" or "Job stopped").
+**More** shows the whole explanation. Search finds a row by any word in it; the list beside it sorts by size, age
+(oldest or newest first) or name.
+
 - A **lock** marks an item that needs root. The system's password dialog asks once for all of them, or not at all
   if you turned the password off in Preferences > General and installed the root helper.
 - **For good** marks an item that cannot be undone (the Trash, a leftover git worktree). It starts unticked, and
@@ -174,7 +181,8 @@ at first. **Nothing is removed until you press Clean selected** and agree to the
 ![Storage](../ui-cui-rs/screenshots/storage-light.png)
 
 Free space in your home folder, then **Look**, which finds big files (over 100 MB), copies of the same file, and
-what each app keeps in its hidden folders (apps over 100 MB, biggest first).
+what each app keeps in its hidden folders (apps over 100 MB, biggest first). Search finds files and apps by name or
+folder; big files sort by size, age or name. A long folder path is shortened in the middle.
 
 - The folder icon shows a file or folder in Files.
 - The trash icon moves a file to the Trash at once, with no question. Files can restore it from there.
@@ -225,8 +233,8 @@ If this laptop offers neither, the page says "Nothing to set here".
 
 ![Health](../ui-cui-rs/screenshots/health-light.png)
 
-Read-only checks: failed services, disk wear, battery health, start-up time and filesystem errors in this start's
-log. **Battery on the charger** says when the battery fell while the laptop was plugged in, in the last 24 hours: the
+Read-only checks: failed services, disk wear, battery health, start-up time (each part and the slowest services, one
+per line) and filesystem errors in this start's log. **Battery on the charger** says when the battery fell while the laptop was plugged in, in the last 24 hours: the
 laptop then used more than the charger gives (heavy work at once, or a phone or tablet charging from its other
 USB-C port). A tick means nothing was found where it looked, not that all is well. Nothing here changes the system.
 

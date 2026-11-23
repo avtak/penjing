@@ -177,7 +177,7 @@ def trash_empties_itself():
 
 
 def jobs():
-    """({id: (job folder, tmp, name, finished time)}, [why kept])."""
+    """({id: (job folder, tmp, name, last change, state)}, [why kept])."""
     go, kept = {}, []
     if not real_dir(JOBS):
         return go, kept
@@ -241,7 +241,7 @@ def jobs():
             kept.append(f"job {jid}: something in it changed in the last {DAYS} days")
             continue
         name = st.get("name") if isinstance(st.get("name"), str) else ""
-        go[f"claude-job-{jid}"] = (job, tmp, name.strip(), max(updated, changed))
+        go[f"claude-job-{jid}"] = (job, tmp, name.strip(), max(updated, changed), st["state"])
     return go, kept
 
 
@@ -298,7 +298,9 @@ def vm_item():
             "detail": f"The Linux machine Claude desktop runs Cowork sessions in{inside}. Penjing cannot confirm the app "
                       "would make all of it again (the sessions' disk is your work), so it is not offered. "
                       "Information only.",
-            "root": False, "permanent": False, "default": False, "info": True}
+            "root": False, "permanent": False, "default": False, "info": True,
+            "summary": "The Linux machine Claude desktop runs Cowork sessions in",
+            "modified": int(newest_change(bundle))}
 
 
 def tilde(p):
@@ -314,7 +316,7 @@ def dry_run():
     go, kept = jobs()
     auto = trash_empties_itself() if go else None
     later = f" The Trash here empties itself of files older than {auto} days." if auto else ""
-    for iid, (job, tmp, name, when) in sorted(go.items(), key=lambda kv: kv[1][3]):
+    for iid, (job, tmp, name, when, state) in sorted(go.items(), key=lambda kv: kv[1][3]):
         why = users([job])
         if why:
             kept.append(f"{os.path.basename(job)}: {why} uses it")
@@ -328,7 +330,9 @@ def dry_run():
                   f"goes to the Trash as \"tmp\"; restore it from there into the job's folder.{later}")
         # Not ticked: what an agent wrote there can be work.
         items.append({"id": iid, "name": f"Claude Code job {title}: working files", "bytes": disk_bytes(tmp),
-                      "detail": detail, "root": False, "permanent": False, "default": False})
+                      "detail": detail, "root": False, "permanent": False, "default": False,
+                      "summary": "Working files of a finished background job", "modified": int(when),
+                      "status": "Job finished" if state == "done" else "Job stopped"})
     for iid, (path, v, current) in sorted(versions().items(), key=lambda kv: version_key(kv[1][1])):
         if users([path]):
             continue
@@ -336,7 +340,9 @@ def dry_run():
                       "detail": f"The claude command runs {current}. Claude Code keeps its three newest versions and "
                                 f"would remove this one itself at its next update; it downloads any version again when "
                                 f"asked. To the Trash.",
-                      "root": False, "permanent": False})
+                      "root": False, "permanent": False,
+                      "summary": "Old Claude Code version, which it downloads again if asked",
+                      "modified": int(os.lstat(path).st_mtime)})
     vm = vm_item()
     if vm:
         items.append(vm)
@@ -367,7 +373,7 @@ def clean(ids):
 def one(iid, go, vs, cleaned, failed):
     """Clean one item, judged again just before."""
     if iid in go:
-        job, tmp, _name, _when = go[iid]
+        job, tmp = go[iid][:2]
         why = users([job])
         if why:
             failed.append({"id": iid, "error": f"in use by {why}"})

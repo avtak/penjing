@@ -31,7 +31,7 @@ import csv, hashlib, os, re, sys, time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from care_common import (HOME, DAY, Processes, References, day, emit, git, human, inside, mounts_within,  # noqa: E402
-                         newest_mtime, run, size, tilde)
+                         newest_mtime, run, short, size, tilde)
 
 SKIP = {"node_modules", "target", ".cache", ".local", ".var", ".cargo", ".rustup", ".npm", ".mozilla", ".steam",
         ".gradle", ".pub-cache", ".venv", "venv", "__pycache__", ".dart_tool", ".Trash", ".claude"}
@@ -365,7 +365,9 @@ def dry_run():
         if kept:
             detail += " Kept here: " + "; ".join(f"{r} ({w})" for r, w in kept[:4]) + ("" if len(kept) <= 4 else " and more") + "."
         items.append({"id": iid, "name": f"Build output in {tilde(repo)}", "bytes": total, "detail": detail,
-                      "root": False, "permanent": True, "default": False})
+                      "root": False, "permanent": True, "default": False,
+                      "summary": short(", ".join(dict.fromkeys(os.path.basename(f[0]) for f in folders)) + ", made again by the build tool"),
+                      "modified": int(changed)})
     if keep:
         print("build-output: kept: " + "; ".join(f"{tilde(r)} ({w})" for r, w in keep), file=sys.stderr)
     return {"items": items}

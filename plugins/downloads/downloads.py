@@ -391,12 +391,16 @@ def dry_run():
                       "detail": safe(f"{len(go)} file(s) in {folder.replace(HOME, '~', 1)} whose app is installed at the same "
                                      f"or a newer version, read from the package itself: {shown}. "
                                      "Moved to the Trash, so you can restore them."),
-                      "root": False, "permanent": False, "default": True})
+                      "root": False, "permanent": False, "default": True,
+                      "summary": "Installer files for apps you have installed already",
+                      "modified": int(max(st.st_mtime for _p, st, _w in go))})
     for iid, (p, st) in sorted(isos.items(), key=lambda kv: kv[1][0]):
         items.append({"id": iid, "name": safe(f"Installer image {os.path.basename(p)}"), "bytes": st.st_size,
                       "detail": safe(f"{p.replace(HOME, '~', 1)}, {human(st.st_size)}: a disc image, usually an installer; "
                                      "keep it if you still need it. Moved to the Trash."),
-                      "root": False, "permanent": False, "default": False})
+                      "root": False, "permanent": False, "default": False,
+                      "summary": "A disc image, usually an installer you may not need",
+                      "modified": int(st.st_mtime)})
     return {"items": items}
 
 

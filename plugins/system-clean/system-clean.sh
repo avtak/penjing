@@ -93,8 +93,9 @@ if n:
 helper_has() { [ -x "$HELPER" ] && grep -qE "(^|[|( ])$1\)" "$HELPER" 2>/dev/null; }
 TRASH="$HOME/.local/share/Trash"; THUMBS="$HOME/.cache/thumbnails"
 
-item() {  # id name bytes detail root permanent [default]: default false = not ticked, cleaned only when named
-  echo "{\"id\":$(s "$1"),\"name\":$(s "$2"),\"bytes\":$3,\"detail\":$(s "$4"),\"root\":$5,\"permanent\":$6,\"default\":${7:-true}}"
+item() {  # id name bytes detail root permanent [default [summary]]: default false = not ticked, cleaned only when named
+  local sum=""; [ -n "${8:-}" ] && sum=",\"summary\":$(s "$8")"
+  echo "{\"id\":$(s "$1"),\"name\":$(s "$2"),\"bytes\":$3,\"detail\":$(s "$4"),\"root\":$5,\"permanent\":$6,\"default\":${7:-true}$sum}"
 }
 # Every Trash folder `gio trash --empty` empties: the home one and each mounted drive's (.Trash-UID, .Trash/UID).
 trash_dirs() {
@@ -111,30 +112,30 @@ dry_run() {
   n="$(unneeded | wc -l)"; b="$(unneeded | awk '{t+=$2} END {print t+0}')"
   # Not ticked by default, and every name shown: dnf's idea of "unneeded" can include something you use.
   local what="nothing needs any more, by ${PM}'s count"; [ "$PM" = pacman ] && what="installed as dependencies that nothing needs any more (orphans)"
-  [ "$n" -gt 0 ] && rows+=("$(item autoremove "Unused packages" "$b" "$n package(s) $what. Read the list before you tick it: $(unneeded | awk '{print $1}' | paste -sd, - | sed 's/,/, /g')." true false false)")
+  [ "$n" -gt 0 ] && rows+=("$(item autoremove "Unused packages" "$b" "$n package(s) $what. Read the list before you tick it: $(unneeded | awk '{print $1}' | paste -sd, - | sed 's/,/, /g')." true false false "Packages that nothing needs any more")")
   b="$(cache_bytes)"
   local cdetail="Downloaded packages; fetched again when needed."; [ "$PM" = pacman ] && cdetail="Old downloaded packages; the two newest versions of each stay, to go back to."
-  [ "${b:-0}" -gt 0 ] && rows+=("$(item pkg-cache "Package cache" "$b" "$cdetail" true false)")
+  [ "${b:-0}" -gt 0 ] && rows+=("$(item pkg-cache "Package cache" "$b" "$cdetail" true false true "Downloaded packages, fetched again when needed")")
   mapfile -t ks < <(old_kernels)
-  [ "${#ks[@]}" -gt 0 ] && rows+=("$(item old-kernels "Old kernels" "$(kernel_bytes "${ks[@]}")" "${ks[*]}. The newest $KEEP_KERNELS stay, and the running one always. Not ticked: an older kernel is the way back if a new one fails." true false false)")
+  [ "${#ks[@]}" -gt 0 ] && rows+=("$(item old-kernels "Old kernels" "$(kernel_bytes "${ks[@]}")" "${ks[*]}. The newest $KEEP_KERNELS stay, and the running one always. Not ticked: an older kernel is the way back if a new one fails." true false false "Old kernels; the newest two and the running one stay")")
   b="$(journal_bytes)"
-  [ "$b" -gt 0 ] && rows+=("$(item journal "System logs" "$b" "Logs are $(journalctl --disk-usage 2>/dev/null | grep -oE '[0-9.]+[KMGT]' | head -n1); the oldest go until $JOURNAL_MAX are left. Deleted for good: they cannot be restored, and they are what you read to find out why something broke." true true false)")
+  [ "$b" -gt 0 ] && rows+=("$(item journal "System logs" "$b" "Logs are $(journalctl --disk-usage 2>/dev/null | grep -oE '[0-9.]+[KMGT]' | head -n1); the oldest go until $JOURNAL_MAX are left. Deleted for good: they cannot be restored, and they are what you read to find out why something broke." true true false "Oldest system logs beyond 200 MB")")
   mapfile -t cds < <(old_coredumps)
   if [ "${#cds[@]}" -gt 0 ]; then
     b="$(printf '%s\n' "${cds[@]}" | awk '{t+=$1} END {print t+0}')"
     local cd="${#cds[@]} crash dump(s) older than $COREDUMP_DAYS days in $COREDUMP_DIR, for debugging crashes; deleted for good. Newer ones stay."
     local why; why="$(crash_summary)"; [ -n "$why" ] && cd+=" $why"
     [ -e "$HELPER" ] && ! helper_has coredumps && cd+=" Needs the updated root helper first: $INSTALL_CMD"
-    rows+=("$(item coredumps "Crash dumps" "$b" "$cd" true true false)")
+    rows+=("$(item coredumps "Crash dumps" "$b" "$cd" true true false "Crash dumps older than 7 days")")
   fi
   b="$(bytes_of "$THUMBS")"
-  [ "$b" -gt 0 ] && rows+=("$(item thumbnails "Picture previews" "$b" "Thumbnails of files; made again when you open a folder." false false)")
+  [ "$b" -gt 0 ] && rows+=("$(item thumbnails "Picture previews" "$b" "Thumbnails of files; made again when you open a folder." false false true "Picture previews, made again when needed")")
   mapfile -t tds < <(trash_dirs)
   command -v gio >/dev/null || tds=()   # emptying needs gio (GLib); without it the Trash is not offered
   b=0; [ ${#tds[@]} -gt 0 ] && b="$(bytes_of "${tds[@]}")"   # du with no path would measure the current folder
   n="$(for d in "${tds[@]}"; do find "$d" -mindepth 1 -maxdepth 1 2>/dev/null; done | wc -l)"
   drives=$(( ${#tds[@]} - 1 )); where=""; [ "$drives" -gt 0 ] && where=", on this disk and $drives other drive(s)"
-  [ "$n" -gt 0 ] && rows+=("$(item trash "Trash" "$b" "$n item(s)$where. Emptied for good: they cannot be restored." false true)")
+  [ "$n" -gt 0 ] && rows+=("$(item trash "Trash" "$b" "$n item(s)$where. Emptied for good: they cannot be restored." false true true "Everything in the Trash, emptied for good")")
   echo "{\"items\":[$(join "${rows[@]}")]}"
 }
 

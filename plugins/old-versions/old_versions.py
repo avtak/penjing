@@ -22,7 +22,7 @@ import glob, hashlib, json, os, re, shutil, sys, time, tomllib
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from care_common import HOME, DAY, Processes, day, emit, human, inside, mounts_within, run, size, tilde, trash  # noqa: E402
+from care_common import HOME, DAY, Processes, day, emit, human, inside, mounts_within, newest_mtime, run, short, size, tilde, trash  # noqa: E402
 
 BACKUP_DAYS = 7
 SHARE = os.path.join(HOME, ".local", "share")
@@ -366,7 +366,9 @@ def dry_run():
         if others:
             detail += " Kept: " + "; ".join(f"{os.path.basename(k[0])} ({k[1]})" for k in others) + "."
         items.append({"id": backup_id(p), "name": f"Old {app} {ver} ({tilde(p)})", "bytes": size(p), "detail": detail,
-                      "root": False, "permanent": False, "default": True})
+                      "root": False, "permanent": False, "default": True,
+                      "summary": short(f"Backup of {app} from before an update; the new one has run since"),
+                      "modified": int(made)})
     pw = playwright(procs) if can_trash else None
     if pw and pw[1]:
         store, pgo, pkeep, newest = pw
@@ -377,7 +379,9 @@ def dry_run():
                   ". To the Trash; `npx playwright install` fetches one again if a project asks for it.")
         items.append({"id": playwright_id([p for p, _n, _r in pgo]), "name": "Older Playwright browsers",
                       "bytes": sum(size(p) or 0 for p, _n, _r in pgo), "detail": detail, "root": False,
-                      "permanent": False, "default": True})
+                      "permanent": False, "default": True,
+                      "summary": "Playwright browsers that a newer revision replaced",
+                      "modified": int(max(newest_mtime(p, 0) for p, _n, _r in pgo))})
     ugo, ukeep = uv_pythons(procs)
     for key, version, folder in ugo:
         detail = (f"Python {version} that uv installed ({tilde(folder)}). No uv tool, pipx or other environment under "
@@ -389,7 +393,9 @@ def dry_run():
         if ukeep:
             detail += " Kept: " + "; ".join(f"{k} ({w})" for k, w in ukeep) + "."
         items.append({"id": uv_id(key), "name": f"uv Python {version}", "bytes": size(folder), "detail": detail,
-                      "root": False, "permanent": True, "default": False})
+                      "root": False, "permanent": True, "default": False,
+                      "summary": "Python that nothing on this computer uses; uv installs it again",
+                      "modified": int(newest_mtime(folder, 0))})
     return {"items": items}
 
 

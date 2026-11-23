@@ -1,5 +1,16 @@
 # Changelog
 
+## Not released yet
+
+- **Apps**: sort by name, size, most used, last used (from GNOME) or newest (installed or updated last); each row
+  says when the app was last used.
+- **Cleanup**: one short line per item, when it last changed, and its state (a worktree's Claude session archived
+  or open, a background job finished or stopped); the full text under More. Search, and sort by size, age or name.
+- **Storage**: search over files and app data, big files sorted by size, age or name; long paths are shortened so
+  the size stays on the page.
+- **Health**: Start-up lists each part and the slowest services one per line.
+- **Updates**: a new Antigravity CLI (agy) shows as waiting, from agy's own update server.
+
 ## 0.1.1 (test version)
 
 A test version for the people trying Penjing before the first public one. What changed since 0.1.0:

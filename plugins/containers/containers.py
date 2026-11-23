@@ -51,6 +51,17 @@ def human(n):
         n /= 1024
 
 
+def when_unix(stamp):
+    """Unix seconds from an RFC 3339 time as podman and docker print it; None when it cannot be read."""
+    m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:\d\d)?", stamp or "")
+    if not m or stamp.startswith("0001-"):
+        return None
+    try:
+        return int(datetime.datetime.fromisoformat(m.group(1) + (m.group(2) or "Z").replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None
+
+
 def ago(stamp):
     """'3 days ago' from an RFC 3339 time as podman and docker print it; None when it cannot be read."""
     if not stamp or stamp.startswith("0001-"):
@@ -320,6 +331,8 @@ def survey(tool, sizes=True):
                 else f"Up to {human(full_size)} or more; layers they share with other images stay. ")
         how = (f"`{t} rmi` removes exactly these, by ID, never one a container uses; a later build that needs one "
                f"makes it again, slower once. Tagged images and volumes stay.")
+        made = [t_ for t_ in (when_unix(images[i].get("Created")) for i in ids_) if t_]
+        mod = {"modified": max(made)} if made else {}
         if kind == "old":
             shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
             items[f"{t}-untagged"] = {
@@ -328,6 +341,7 @@ def survey(tool, sizes=True):
                            f"newer build or pull of the same name replaced, and the unnamed build steps only they use. "
                            f"No container uses them. {size}{how}"),
                 "root": False, "permanent": False, "default": not tool.shared,
+                "summary": "Older versions of images that a newer build replaced", **mod,
                 "_kind": "untagged", "_group": "old"}
         elif kind == "local":
             shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
@@ -339,6 +353,7 @@ def survey(tool, sizes=True):
                            f"build steps only they use. No container uses them. No registry can give them again, and "
                            f"rebuilding the old version may not be possible. {size}{how}"),
                 "root": False, "permanent": True, "default": False,
+                "summary": "Replaced images built here; no registry can give them back", **mod,
                 "_kind": "untagged", "_group": "local"}
         else:
             items[f"{t}-unnamed"] = {
@@ -347,6 +362,7 @@ def survey(tool, sizes=True):
                            f"`load` or `import` made without a name, which may be the only copy of a container's "
                            f"state. No container uses them. {size}{how}"),
                 "root": False, "permanent": True, "default": False,
+                "summary": "Images that never had a name, such as build steps", **mod,
                 "_kind": "untagged", "_group": "unnamed"}
         items[{"old": f"{t}-untagged", "local": f"{t}-replaced-local", "unnamed": f"{t}-unnamed"}[kind]]["_ids"] = ids_
 
@@ -396,6 +412,9 @@ def survey(tool, sizes=True):
             "detail": (f"{what}, from {image}. {written}{extra} Its image stays. "
                        f"`{t} rm` removes it for good, and refuses if it runs by then."),
             "root": False, "permanent": not (untouched and pullable), "default": tick,
+            "summary": ("Created but never started; no container to lose" if state in ("created", "configured")
+                        else "Stopped container, its image stays"),
+            **({"modified": ts} if (ts := when_unix((c.get("State") or {}).get("FinishedAt")) or when_unix(c.get("Created"))) else {}),
             "_kind": "container", "_cid": cid}
 
     # Tagged images no container refers to, one item each, never ticked.
@@ -422,6 +441,8 @@ def survey(tool, sizes=True):
             "detail": (f"{names}, made {when or 'at an unknown time'}. No container uses it. {where} {freed} "
                        f"`{t} rmi` removes each name; the image goes with the last."),
             "root": False, "permanent": built, "default": False,
+            "summary": ("Image built here; no container uses it" if built else "Image no container uses; pull it again"),
+            **({"modified": ts} if (ts := when_unix(img.get("Created"))) else {}),
             "_kind": "image", "_iid": iid, "_tags": tags}
     for it in items.values():
         it["_children"] = children

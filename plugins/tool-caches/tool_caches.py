@@ -28,8 +28,20 @@ SYSTEM = ("/proc", "/sys", "/dev", "/run", "/usr", "/etc", "/boot", "/var/lib", 
 VERSION = re.compile(r"^\d+(\.\d+)+(-[0-9A-Za-z.\-]+)?$")
 
 
-def item(iid, name, bytes_, detail, default=True, permanent=False):
-    return {"id": iid, "name": name, "bytes": bytes_, "detail": detail, "root": False, "permanent": permanent, "default": default}
+def item(iid, name, bytes_, detail, default=True, permanent=False, summary=None, modified=None):
+    out = {"id": iid, "name": name, "bytes": bytes_, "detail": detail, "root": False, "permanent": permanent, "default": default}
+    if summary:
+        out["summary"] = summary
+    if modified:
+        out["modified"] = int(modified)
+    return out
+
+
+# One plain line each for the caches (no date: a cache has no age worth showing).
+SUMMARIES = {"cache-pnpm": "Packages no project of yours uses; pnpm downloads them again",
+             "cache-npm": "npm's download cache, checked and tidied; npm fetches again if needed",
+             "cache-pip": "Downloaded and built Python packages; pip makes them again",
+             "cache-go": "Go's build cache; the next build compiles again, slower once"}
 
 
 # --- pnpm, npm, pip, go: one command each -------------------------------------------------------------------------
@@ -101,7 +113,7 @@ def simple_items():
             continue
         # pnpm and npm decide themselves how much goes, so the size is not known before.
         bytes_ = b if iid in ("cache-pip", "cache-go") else None
-        items.append(item(iid, name, bytes_, detail(path, b), default))
+        items.append(item(iid, name, bytes_, detail(path, b), default, summary=SUMMARIES.get(iid)))
     return items
 
 
@@ -234,7 +246,9 @@ def gradle_item(procs):
               f"None was used in the last {RECENT_DAYS} days. The shared dependency caches (modules-2, jars, "
               "transforms) stay. Not ticked: a project outside your home, or one that has no wrapper, may still use "
               "one, and it is downloaded again (online) when it does.")
-    return item(iid, "Gradle: older versions", total, detail + " Deleted for good, not moved to the Trash.", default=False, permanent=True)
+    return item(iid, "Gradle: older versions", total, detail + " Deleted for good, not moved to the Trash.", default=False, permanent=True,
+                summary="Old Gradle versions no project asks for; downloaded again if needed",
+                modified=max(newest_mtime(p, 0) for _v, ps in plan for p in ps))
 
 
 def clean_gradle(iid, procs):
