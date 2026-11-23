@@ -11,7 +11,7 @@ Four things hold everywhere:
 - **Passwords come from the system.** Penjing never asks for your password itself. When a change needs root, the
   system's own password dialog appears. A lock icon marks the jobs that need it.
 - **Your work is kept.** What Penjing removes from your home folder goes to the Trash. The few things that cannot
-  be undone are marked "For good", start unticked, and are named in the question.
+  be undone are marked "Can't undo", start unticked, and are named in the question.
 - **Everything is recorded.** Preferences > History lists every change: when, who asked, and how it ended.
 
 Everything in the window is also a command: see [From the command line](#from-the-command-line).
@@ -169,7 +169,7 @@ Claude session ("Session archived" or "Session open"), a background job ("Job fi
 - A **lock** marks an item that needs root. The system's password dialog asks once for all of them, or not at all
   if you turned the password off in Preferences > General and installed the root helper.
 - Each row has one coloured tag. **Safe** (green): ticked, and it comes back by itself (a cache, a download). **Look
-  first** (yellow): left unticked, as it may hold something you want. **For good** (red): cannot be undone (the Trash,
+  first** (yellow): left unticked, as it may hold something you want. **Can't undo** (red): gone once cleaned, not to the Trash (emptying the Trash,
   a leftover git worktree); it starts unticked, and the question names it ("Cannot be undone"). **Information only**
   (blue): big but not safe to offer, with no box, and Clean selected never sends it.
 - A state is coloured too: green when settled ("Session archived", "Job finished"), yellow when something may still

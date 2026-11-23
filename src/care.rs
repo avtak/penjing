@@ -252,7 +252,7 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
             let mark = if info(i) {
                 "  (information only; not cleaned)"
             } else if i.v["permanent"] == json!(true) {
-                "  (for good; only when named)"
+                "  (can't undo; only when named)"
             } else if i.v["default"] == json!(false) {
                 "  (only when named)"
             } else if i.v["root"] == json!(true) {

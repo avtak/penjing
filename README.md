@@ -59,9 +59,9 @@
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="ui-cui-rs/screenshots/cleanup-dark.png">
-        <img src="ui-cui-rs/screenshots/cleanup-light.png" alt="Cleanup: items with sizes, the ones that cannot be undone marked For good and unticked">
+        <img src="ui-cui-rs/screenshots/cleanup-light.png" alt="Cleanup: items with sizes, the ones that cannot be undone marked Can't undo and unticked">
       </picture>
-      <p align="center"><b>Cleanup</b> with sizes first; "For good" is never ticked for you</p>
+      <p align="center"><b>Cleanup</b> with sizes first; "Can't undo" is never ticked for you</p>
     </td>
   </tr>
 </table>
@@ -101,7 +101,7 @@ whether the work on the laptop exists anywhere else.
 |---|---|
 | **Updates** | Every source in one list: system packages (dnf, apt, zypper through PackageKit, or pacman), Flatpak, Snap, uv, pipx, npm, Bun, cargo, apps from GitHub releases and vendor feeds, firmware (fwupd). One button updates everything; open apps are left alone. Updates that cannot be installed yet are shown with the reason. **+** adds an app from a link or a downloaded `.rpm`, `.deb`, AppImage or `.tar.gz` (an archive when its GitHub release has that very file), puts an app with a window in your app menu, and adds a vendor's official signed repository where one exists (Chrome, VS Code, AnyDesk, Brave, Docker and more, with pinned signing keys). |
 | **Apps** | The apps you have, with their own icons: from system packages, Flatpak, Snap, AppImages and apps Penjing installs. Search, and sort by name, size, use (GNOME) or newest. **Uninstall** shows first what would go: the app, and only what removing it newly leaves unused, never other packages that were unused before (an app that would take something the system needs is refused, with the reason); then the files it leaves behind, found by exact names only: settings and caches ticked, your data in them (profiles, messages) unticked. The app goes through your system's password dialog, the leftovers to the Trash, and Penjing checks afterwards that it is really gone. |
-| **Cleanup** | What can go, with sizes, age and state (a worktree's session archived, a job finished), searchable and sortable, before anything goes: package caches, unused packages, old kernels, logs, crash dumps, the Trash, unused Flatpak runtimes, tool caches (uv, pnpm, npm, pip), old container images, build output of projects you have not touched in weeks, leftover git worktrees, installers you already installed, data of removed Flatpak apps, AI agents' old working folders. Anything that cannot be undone is unticked and marked "For good". |
+| **Cleanup** | What can go, with sizes, age and state (a worktree's session archived, a job finished), searchable and sortable, before anything goes: package caches, unused packages, old kernels, logs, crash dumps, the Trash, unused Flatpak runtimes, tool caches (uv, pnpm, npm, pip), old container images, build output of projects you have not touched in weeks, leftover git worktrees, installers you already installed, data of removed Flatpak apps, AI agents' old working folders. Anything that cannot be undone is unticked and marked "Can't undo". |
 | **Storage** | Free space, big and duplicate files in your home folder, and what each app keeps in hidden folders, searchable and sortable. Files go to the Trash, never straight away. |
 | **Memory** | Memory per app, biggest first, with Stop. |
 | **Startup** | Apps and background jobs that start when you log in, on or off. |

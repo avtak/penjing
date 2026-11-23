@@ -439,7 +439,7 @@ pub fn verdict(it: &crate::model::CleanItem) -> (&'static str, Option<Icon>, Ton
     if it.info {
         ("Information only", Some(icon::INFO), Tone::Info)
     } else if it.permanent {
-        ("For good", Some(icon::TRIANGLE_ALERT), Tone::Danger)
+        ("Can't undo", Some(icon::TRIANGLE_ALERT), Tone::Danger)
     } else if it.default != Some(false) {
         ("Safe", Some(icon::CIRCLE_CHECK), Tone::Success)
     } else {
@@ -1107,7 +1107,7 @@ mod tests {
         use crate::model::CleanItem;
         let it = |info, permanent, default| CleanItem { info, permanent, default, ..CleanItem::default() };
         assert_eq!(super::verdict(&it(true, true, Some(false))).0, "Information only");
-        assert_eq!(super::verdict(&it(false, true, Some(false))).0, "For good");
+        assert_eq!(super::verdict(&it(false, true, Some(false))).0, "Can't undo");
         assert_eq!(super::verdict(&it(false, false, None)).0, "Safe");
         assert_eq!(super::verdict(&it(false, false, Some(false))).0, "Look first");
     }
