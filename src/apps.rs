@@ -1194,27 +1194,41 @@ fn launcher_text(name: &str, program: &Path, workdir: &Path, icon: Option<&Path>
 /// Puts an app penjing unpacked (a tar, an AppImage) in the desktop's app menu, as an installed app would be:
 /// `~/.local/share/applications/penjing-ID.desktop`. Not when another menu entry already starts it (the user's own,
 /// or one the app's own install made). Uninstall finds the entry by its Exec (it points into `own`) and removes it.
+/// A menu entry's text starts the app installed at `own` (its folder, or its AppImage itself), or its command `link`:
+/// past `env VAR=value`, and through links. Not a neighbour whose name starts the same.
+fn entry_starts(text: &str, own: &Path, link: Option<&str>) -> bool {
+    let own_s = own.to_string_lossy().to_string();
+    let own_real = std::fs::canonicalize(own).ok();
+    text.lines().filter_map(|l| l.strip_prefix("Exec=")).any(|e| {
+        // 23.11.2026: OpenNOW's own entry sets a variable first (`env LIBVA_DRIVER_NAME=iHD ...`), and Antigravity's
+        // starts it through ~/.local/bin/antigravity, a link into its folder; each got a second entry.
+        let prog = crate::installed::exec_program(e);
+        let real = std::fs::canonicalize(&prog).ok();
+        if let (Some(r), Some(o)) = (&real, &own_real)
+            && r.starts_with(o)
+        {
+            return true;
+        }
+        let e = prog.as_str();
+        e.strip_prefix(&own_s).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            || link.is_some_and(|l| e == l || Path::new(e).file_name().is_some_and(|n| n == l) && Path::new(e).starts_with(home().join(".local/bin")))
+    })
+}
+
 fn place_launcher(m: &Manifest, program: &Path, own: &Path, workdir: &Path, icon: Option<&Path>) -> String {
     let apps = home().join(".local/share/applications");
-    let own_s = own.to_string_lossy().to_string();
-    let starts_it = |text: &str| {
-        text.lines().filter_map(|l| l.strip_prefix("Exec=")).any(|e| {
-            // The program it starts, past `env VAR=value` (23.11.2026: OpenNOW's own entry sets a variable first,
-            // and a second entry was added).
-            let prog = crate::installed::exec_program(e);
-            let e = prog.as_str();
-            // Into this app (its folder, or its AppImage itself), not into a neighbour whose name starts the same.
-            e.strip_prefix(&own_s).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '"', ' '])) || m.install.link.as_deref().is_some_and(|l| e.split_whitespace().next() == Some(l))
-        })
-    };
     let ours = apps.join(format!("penjing-{}.desktop", m.id));
     let other = std::fs::read_dir(&apps)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.path() != ours && e.path().extension().is_some_and(|x| x == "desktop"))
-        .any(|e| std::fs::read_to_string(e.path()).is_ok_and(|t| starts_it(&t)));
+        .any(|e| std::fs::read_to_string(e.path()).is_ok_and(|t| entry_starts(&t, own, m.install.link.as_deref())));
     if other {
+        // Another entry starts it: Penjing's own, made before it could tell, goes, so the menu shows it once.
+        if ours.is_file() && std::fs::remove_file(&ours).is_ok() {
+            let _ = sh_quiet("update-desktop-database", &["-q", &apps.to_string_lossy()]);
+        }
         return String::new();
     }
     let text = launcher_text(&m.name, program, workdir, icon);
@@ -2239,6 +2253,22 @@ mod tests {
         assert!(text.contains("Icon=application-x-executable\n"));
         let exec = text.lines().find_map(|l| l.strip_prefix("Exec=")).unwrap();
         assert!(crate::installed::exec_program(exec).ends_with("/game"));
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn an_entry_of_the_users_own_is_found_through_env_and_links() {
+        let t = std::env::temp_dir().join(format!("penjing-entry-{}", std::process::id()));
+        let own = t.join("antigravity");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::create_dir_all(t.join("antigravity-2")).unwrap();
+        std::fs::write(own.join("antigravity"), "x").unwrap();
+        std::os::unix::fs::symlink(own.join("antigravity"), t.join("link")).unwrap();
+        let has = |exec: String| super::entry_starts(&format!("[Desktop Entry]\nExec={exec}\n"), &own, None);
+        assert!(has(format!("{}/link %U", t.display())), "through a link");
+        assert!(has(format!("env A=1 \"{}/antigravity\" %U", own.display())), "past env");
+        assert!(!has(format!("{}/antigravity-2/run", t.display())), "a neighbour is not it");
+        assert!(!has("/usr/bin/other".into()));
         let _ = std::fs::remove_dir_all(&t);
     }
 

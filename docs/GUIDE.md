@@ -168,9 +168,12 @@ Claude session ("Session archived" or "Session open"), a background job ("Job fi
 
 - A **lock** marks an item that needs root. The system's password dialog asks once for all of them, or not at all
   if you turned the password off in Preferences > General and installed the root helper.
-- **For good** marks an item that cannot be undone (the Trash, a leftover git worktree). It starts unticked, and
-  the question names it ("Cannot be undone").
-- **Information only** rows are big but not safe to offer. They have no box, and Clean selected never sends them.
+- Each row has one coloured tag. **Safe** (green): ticked, and it comes back by itself (a cache, a download). **Look
+  first** (yellow): left unticked, as it may hold something you want. **For good** (red): cannot be undone (the Trash,
+  a leftover git worktree); it starts unticked, and the question names it ("Cannot be undone"). **Information only**
+  (blue): big but not safe to offer, with no box, and Clean selected never sends it.
+- A state is coloured too: green when settled ("Session archived", "Job finished"), yellow when something may still
+  use it ("Session open", "Job stopped").
 - Everything else of yours goes to the Trash. Caches are made again when needed.
 - The line under the list says how many items are selected and how much they hold.
 

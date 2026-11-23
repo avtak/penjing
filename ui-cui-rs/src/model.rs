@@ -374,6 +374,9 @@ pub struct CleanItem {
     pub modified: Option<f64>,
     #[serde(deserialize_with = "s")]
     pub status: String,
+    /// The state's colour: "ok" green, "warn" yellow, "info" blue; anything else plain.
+    #[serde(deserialize_with = "s")]
+    pub status_tone: String,
     #[serde(deserialize_with = "b")]
     pub root: bool,
     #[serde(deserialize_with = "b")]

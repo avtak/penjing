@@ -333,7 +333,9 @@ def dry_run():
         times = [t for t in (newest_change(w["path"]),) if t]
         mine = sess.get(os.path.realpath(w["path"]))
         if mine:
-            item["status"] = "Session open" if any(not a for _t, a, _l in mine) else "Session archived"
+            open_ = any(not a for _t, a, _l in mine)
+            item["status"] = "Session open" if open_ else "Session archived"
+            item["status_tone"] = "warn" if open_ else "ok"
             latest = max(mine, key=lambda m: m[2] or 0)
             when = f" on {time.strftime('%d.%m.%Y', time.localtime(latest[2]))}" if latest[2] else ""
             title = f' "{latest[0][:60]}"' if latest[0] else ""

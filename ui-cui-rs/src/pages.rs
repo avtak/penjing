@@ -433,6 +433,20 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     });
 }
 
+/// What a row is, in one coloured word: blue shown only, red cannot be undone, green ticked and comes back by itself
+/// (a cache, a download), yellow left unticked so you look first.
+pub fn verdict(it: &crate::model::CleanItem) -> (&'static str, Option<Icon>, Tone) {
+    if it.info {
+        ("Information only", Some(icon::INFO), Tone::Info)
+    } else if it.permanent {
+        ("For good", Some(icon::TRIANGLE_ALERT), Tone::Danger)
+    } else if it.default != Some(false) {
+        ("Safe", Some(icon::CIRCLE_CHECK), Tone::Success)
+    } else {
+        ("Look first", Some(icon::SEARCH), Tone::Warning)
+    }
+}
+
 /// A search field that fills the row, and the list's order beside it.
 fn search_bar(ui: &Ui, id: &str, buf: &mut crate::cui::TextBuf, hint: &str, sorts: &[&str], sort: &mut usize) {
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
@@ -472,7 +486,13 @@ fn clean_row(ui: &Ui, v: &mut View, items: &[crate::model::CleanItem], k: usize)
                     muted(ui, &format!("Changed {}", crate::util::ago(m)), 12.0);
                 }
                 if !it.status.is_empty() {
-                    ui.badge(&it.status, None, ControlSize::Sm, Tone::Neutral);
+                    let tone = match it.status_tone.as_str() {
+                        "ok" => Tone::Success,
+                        "warn" => Tone::Warning,
+                        "info" => Tone::Info,
+                        _ => Tone::Neutral,
+                    };
+                    ui.badge(&it.status, None, ControlSize::Sm, tone);
                 }
                 if more && ui.button(if open { "Less" } else { "More" }, B::new().variant(Variant::Link).sm()) {
                     if open {
@@ -487,12 +507,8 @@ fn clean_row(ui: &Ui, v: &mut View, items: &[crate::model::CleanItem], k: usize)
             }
         });
         ui.row(L::new().gap(10.0).align(Align::Center).pad_top(1.0), |ui| {
-            if it.info {
-                ui.badge("Information only", None, ControlSize::Sm, Tone::Neutral);
-            }
-            if it.permanent {
-                ui.badge("For good", Some(icon::TRIANGLE_ALERT), ControlSize::Sm, Tone::Neutral);
-            }
+            let (word, glyph, tone) = verdict(it);
+            ui.badge(word, glyph, ControlSize::Sm, tone);
             if it.root {
                 ui.icon(icon::LOCK, 13.0, color::TEXT_MUTED);
             }
@@ -1085,6 +1101,16 @@ pub fn shell_quote(p: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::shell_quote;
+
+    #[test]
+    fn each_row_gets_the_colour_of_what_it_is() {
+        use crate::model::CleanItem;
+        let it = |info, permanent, default| CleanItem { info, permanent, default, ..CleanItem::default() };
+        assert_eq!(super::verdict(&it(true, true, Some(false))).0, "Information only");
+        assert_eq!(super::verdict(&it(false, true, Some(false))).0, "For good");
+        assert_eq!(super::verdict(&it(false, false, None)).0, "Safe");
+        assert_eq!(super::verdict(&it(false, false, Some(false))).0, "Look first");
+    }
 
     #[test]
     fn quoting() {

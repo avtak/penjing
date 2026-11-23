@@ -10,7 +10,10 @@
   the size stays on the page.
 - **Health**: Start-up lists each part and the slowest services one per line.
 - **Updates**: a new Antigravity CLI (agy) shows as waiting, from agy's own update server.
-- An app whose own menu entry starts it through `env VAR=value` (OpenNOW) no longer gets a second entry from Penjing.
+- An app whose own menu entry starts it through `env VAR=value` (OpenNOW) or a link (Antigravity) no longer gets a
+  second entry from Penjing, and a second one Penjing made before goes at the next update.
+- **Cleanup** tags have colours: Safe green, Look first yellow, For good red, Information only blue; a state is green
+  when settled and yellow when something may still use it.
 
 ## 0.1.1 (test version)
 

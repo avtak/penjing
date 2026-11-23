@@ -332,7 +332,8 @@ def dry_run():
         items.append({"id": iid, "name": f"Claude Code job {title}: working files", "bytes": disk_bytes(tmp),
                       "detail": detail, "root": False, "permanent": False, "default": False,
                       "summary": "Working files of a finished background job", "modified": int(when),
-                      "status": "Job finished" if state == "done" else "Job stopped"})
+                      "status": "Job finished" if state == "done" else "Job stopped",
+                      "status_tone": "ok" if state == "done" else "warn"})
     for iid, (path, v, current) in sorted(versions().items(), key=lambda kv: version_key(kv[1][1])):
         if users([path]):
             continue
