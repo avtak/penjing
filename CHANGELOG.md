@@ -8,6 +8,8 @@
 - **Backup**: `~/.config/penjing/backup-ignore` quiets folders and local branches you keep only here on purpose.
 - Each list remembers the order you chose.
 - Coloured tags are filled in dark mode, where their light tint left the words hard to read.
+- **Uninstall** no longer waits forever when PackageKit has removed the app but `pkcon` never finishes: once the app
+  is gone by the system's own records and `pkcon` is quiet, Penjing stops it and checks the removal as always.
 - **Apps**: sort by name, size, most used, last used (from GNOME) or newest (installed or updated last); each row
   says when the app was last used.
 - **Cleanup**: one short line per item, when it last changed, and its state (a worktree's Claude session archived

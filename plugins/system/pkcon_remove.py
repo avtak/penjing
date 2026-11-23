@@ -10,7 +10,7 @@ question, is answered "n". Exit code: pkcon's; 3 when the plan was refused.
 PackageKit 1.4 may ship pkgcli instead of pkcon (Arch, 19.11.2026): it prints the same plan and asks the same
 question, so it is driven the same way, with --no-autoremove (pkgcli removes unused dependencies by itself otherwise).
 Usage: pkcon_remove.py --allow NAME,NAME -- PACKAGE...   (PACKAGE: exactly the names to remove)"""
-import os, pty, re, shutil, subprocess, sys, time
+import os, pty, re, select, shutil, signal, subprocess, sys, time
 
 # pkcon where it exists, else PackageKit 1.4's pkgcli.
 TOOL = "pkcon" if shutil.which("pkcon") else "pkgcli"
@@ -19,6 +19,11 @@ PROCEED = b"Proceed with changes? [N/y]"
 MAX_PLAN = 8 * 1024 * 1024  # bytes of pkcon output between two questions that are still read whole
 NOISE = (b"Status:", b"Percentage:", b"Transaction:", b"Package:")
 ESC = re.compile(rb"\x1b\[[0-9;]*[A-Za-z]")  # pkgcli's progress bars and colours
+# pkcon once stayed waiting after PackageKit had finished the removal (Ubuntu VM, 23.11.2026: removed in 0.3 s, pkcon
+# still waiting two hours later), so Uninstall would spin forever. Quiet this long after the answer, with every
+# package gone by the system's own records, means it is done: pkcon is stopped. No output at all for HANG means stuck.
+QUIET_DONE = int(os.environ.get("PENJING_PKCON_QUIET") or 20)  # seconds; tests shorten it
+HANG = 30 * 60
 
 
 ARCHES = {"x86_64", "i686", "i586", "i386", "amd64", "aarch64", "arm64", "armhf", "armv7hl", "armv6hl", "ppc64le", "ppc64", "s390x",
@@ -95,6 +100,32 @@ def wait_until_known(pkgs):
         time.sleep(2)
 
 
+def still_installed(p):
+    """The system's own package records, not PackageKit's (which a stuck pkcon may be waiting on). None: no tool."""
+    for cmd, ok in ((["rpm", "-q", "--", p], lambda r: r.returncode == 0),
+                    (["dpkg-query", "-W", "-f=${Status}", "--", p], lambda r: "install ok installed" in r.stdout),
+                    (["pacman", "-Q", "--", p], lambda r: r.returncode == 0)):
+        if shutil.which(cmd[0]):
+            try:
+                return ok(subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30))
+            except subprocess.TimeoutExpired:
+                return True
+    return None
+
+
+def stop(pid):
+    try:
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(50):
+            if os.waitpid(pid, os.WNOHANG)[0]:
+                return
+            time.sleep(0.1)
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+    except (ProcessLookupError, ChildProcessError):
+        pass
+
+
 def main(argv):
     if "--allow" not in argv or "--" not in argv:
         print("usage: pkcon_remove.py --allow NAME,NAME -- PACKAGE...", file=sys.stderr)
@@ -116,7 +147,24 @@ def main(argv):
     too_long = False
     refused = False
     pending = b""
+    answered = False
+    last = time.monotonic()
     while True:
+        ready, _, _ = select.select([fd], [], [], 5)
+        if not ready:
+            quiet = time.monotonic() - last
+            if answered and not refused and quiet > QUIET_DONE and all(still_installed(p) is False for p in pkgs):
+                stop(pid)
+                sys.stdout.write("penjing: PackageKit removed it, but pkcon did not finish; stopped pkcon.\n")
+                sys.stdout.flush()
+                return 0
+            if quiet > HANG:
+                stop(pid)
+                sys.stdout.write(f"penjing: pkcon gave no sign of life for {HANG // 60} minutes; stopped it.\n")
+                sys.stdout.flush()
+                return 1
+            continue
+        last = time.monotonic()
         try:
             data = os.read(fd, 4096)
         except OSError:
@@ -153,6 +201,7 @@ def main(argv):
                 refused = True
                 sys.stdout.write("\npenjing: not done: PackageKit's plan holds more than penjing planned: " + ", ".join(bad) + ". Nothing was removed.\n")
             os.write(fd, b"n\n" if bad else b"y\n")
+            answered = True
             seen = b""
             too_long = False
     _, status = os.waitpid(pid, 0)
