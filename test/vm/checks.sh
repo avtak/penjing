@@ -114,6 +114,12 @@ a = json.load(open(sys.argv[1]))["apps"]
 h = [x for x in a if x["id"] == "system:btop"]
 sys.exit(0 if h and h[0]["source"] == "system" and h[0]["name"] else 1)
 PY
+  # Its install time, from this system's package records (rpm, dpkg or pacman): installed a moment ago.
+  python3 - ~/checks/apps-list.log <<'PY' && pass "apps: btop's install time is read" || fail "apps install time" "$(python3 -c 'import json,sys; print([x for x in json.load(open(sys.argv[1]))["apps"] if x["id"]=="system:btop"])' ~/checks/apps-list.log)"
+import json, sys, time
+h = [x for x in json.load(open(sys.argv[1]))["apps"] if x["id"] == "system:btop"]
+sys.exit(0 if h and isinstance(h[0].get("installed"), int) and abs(time.time() - h[0]["installed"]) < 7200 else 1)
+PY
   run apps-plan penjing uninstall system:btop --dry-run --json
   python3 - ~/checks/apps-plan.log <<'PY' && pass "uninstall: dry run names the app and only its exact leftovers" || fail "uninstall dry run" "$(head -c 400 ~/checks/apps-plan.log)"
 import json, sys
@@ -133,14 +139,43 @@ PY
   pkg_present tree && pass "uninstall: an unrelated orphan (tree) is still installed" || fail "uninstall removed an unrelated package" "tree is gone: $(tail -4 ~/checks/uninstall-btop.log | tr '\n' ';')"
   [ -f ~/.config/btopper/keep.txt ] && pass "uninstall: a folder with a similar name stayed" || fail "uninstall" "$HOME/.config/btopper was touched"
   penjing history 2>/dev/null | grep -q "uninstall system:btop" && pass "uninstall: recorded in the history" || fail "uninstall history" "no uninstall line"
+  # A leftover of the removed app, untouched for 100 days: proven by Penjing's own history, so Cleanup offers it,
+  # unticked (data); a folder of an app that is still installed (tree) is not offered.
+  mkdir -p ~/.local/share/btop ~/.local/share/tree; echo x > ~/.local/share/btop/old.dat; echo x > ~/.local/share/tree/t
+  touch -d '100 days ago' ~/.local/share/btop/old.dat ~/.local/share/btop ~/.local/share/tree/t ~/.local/share/tree
+  run leftovers penjing clean -p app-leftovers --dry-run --json
+  python3 - ~/checks/leftovers.log <<'PY' && pass "cleanup: a removed app's old data is offered, unticked; an installed app's is not" || fail "app leftovers" "$(head -c 400 ~/checks/leftovers.log)"
+import json, sys
+d = json.load(open(sys.argv[1]))
+its = [i for p in d.get("plugins", []) for i in ((p.get("result") or {}).get("items") or [])] or d.get("items", [])
+by = {i["id"]: i for i in its}
+b = by.get("app-leftover:share/btop")
+sys.exit(0 if b and b.get("default") is False and "app-leftover:share/tree" not in by else 1)
+PY
   # Ubuntu's server image has ubuntu-server depend on htop: removing it would take that too, which is refused.
   if dpkg-query -W -f='${Status}' ubuntu-server 2>/dev/null | grep -q 'install ok installed' && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q htop >/dev/null 2>&1; then
     penjing uninstall system:htop --dry-run >/dev/null 2>&1 && fail "uninstall: refused when something needs the app" "htop was allowed although ubuntu-server needs it" || pass "uninstall: refused when something needs the app (htop, ubuntu-server)"
   fi
 else note uninstall "could not install btop here: $(tail -2 ~/checks/uninstall-prepare.log 2>/dev/null | tr '\n' ';')"; fi
 
+# A menu entry whose program is gone is offered; the projects map finds a project and its Node version.
+mkdir -p ~/.local/share/applications
+printf '[Desktop Entry]\nType=Application\nName=Ghost\nExec=/opt/nothing/ghost %%U\n' > ~/.local/share/applications/ghost.desktop
+run menu-entries penjing clean -p menu-entries --dry-run --json
+grep -q '"menu-entry:apps/ghost.desktop"' ~/checks/menu-entries.log && pass "cleanup: a menu entry whose program is gone is offered" || fail "menu entries" "$(head -c 300 ~/checks/menu-entries.log)"
+if command -v git >/dev/null; then
+  mkdir -p ~/proj && git -C ~/proj init -q && echo 20 > ~/proj/.nvmrc
+  run projects penjing projects --json
+  python3 - ~/checks/projects.log <<'PY' && pass "projects: a project and its Node version are found" || fail "projects" "$(head -c 300 ~/checks/projects.log)"
+import json, sys
+d = json.load(open(sys.argv[1]))
+p = [x for x in d["projects"] if x["path"].endswith("/proj")]
+sys.exit(0 if p and any("Node" in e["label"] for e in p[0]["envs"]) else 1)
+PY
+else note projects "git is not installed here"; fi
+
 n="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | penjing mcp 2>/dev/null | python3 -c 'import json,sys; ls=[json.loads(l) for l in sys.stdin]; print(len(ls[-1]["result"]["tools"]))' 2>/dev/null)"
-[ "$n" = 15 ] && pass "mcp (15 tools)" || fail mcp "tools: ${n:-none}"
+[ "$n" = 16 ] && pass "mcp (16 tools)" || fail mcp "tools: ${n:-none}"
 
 run history penjing history
 grep -qE "done +penjing (update|clean|add|setup|uninstall)" ~/checks/history.log && pass "history records changes" || fail history "$(head -3 ~/checks/history.log | tr '\n' ';')"
