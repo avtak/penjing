@@ -139,13 +139,14 @@ battery_shots() {
 # The lists with search and order (Apps, Cleanup, Storage) and Health, light and dark, and Apps at the smallest size.
 if [ "${PENJING_SHOTS_ONLY:-}" = lists ]; then
     for theme in light dark; do
-        for page in apps cleanup health; do
+        for page in apps cleanup health projects; do
             shot "$page-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_PAGE=$page
         done
         shot "storage-$theme" 5 CUI_THEME=$theme PENJING_CUI_PAGE=storage PENJING_CUI_LOOK=1
     done
     SIZE=760x560 shot "apps-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=apps
     SIZE=760x560 shot "cleanup-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=cleanup
+    SIZE=760x560 shot "projects-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=projects
     clicked confirm-clean-light 760x560 'xdotool mousemove 339 254 click 1; sleep 0.5; xdotool mousemove 635 103 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
     exit 0
 fi
@@ -180,7 +181,7 @@ fi
 
 battery_shots
 for theme in light dark; do
-    for page in updates apps cleanup memory startup battery health backup; do
+    for page in updates apps cleanup projects memory startup battery health backup; do
         shot "$page-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_PAGE=$page
     done
     shot "storage-$theme" 5 CUI_THEME=$theme PENJING_CUI_PAGE=storage PENJING_CUI_LOOK=1

@@ -79,6 +79,8 @@ Usage:
   penjing trash PATH...               move files to the Trash; they can be restored [-y]
   penjing appdata [--json]            what hidden folders (app data, caches) hold, per app
   penjing appdata clear ID            move one cache folder to the Trash, e.g. .cache/pip [-y]
+  penjing projects [--json]           your projects and the environments they use (Python, Node, Rust,
+                                      Conda, images), and what uses each environment; reads only
   penjing clean --dry-run [--json]    what can be cleaned, and how much
   penjing clean [-y] [ITEM...]        clean all but the Trash, or the items named (trash empties it for good)
   penjing setup save [FILE]           record what is installed (packages, Flatpaks, Snaps, developer tools,
@@ -308,6 +310,7 @@ fn run(a: Args) -> Result<bool, String> {
             }
             _ => Err("appdata takes nothing, or clear and one cache: penjing appdata clear .cache/pip".into()),
         },
+        "projects" => care::projects(a.json),
         "clean" => care::clean(a.plugin.as_deref(), &a.rest, a.dry_run, a.yes, a.json),
         "setup" => match a.rest.first().map(String::as_str) {
             Some("save") if a.rest.len() <= 2 => setup::save(a.rest.get(1).map(String::as_str)),

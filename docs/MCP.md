@@ -28,6 +28,7 @@ Reading (marked read-only; a client may run them without asking):
 | `repositories` | vendors with an official signed repository, and which are set up |
 | `big_files` | big and duplicate files in the home folder |
 | `app_data` | what hidden folders hold, per app |
+| `projects` | the projects and the environments each uses, and what uses each environment (read from files) |
 | `list_apps` | the apps installed here that have a launcher: id, name, source, package or app ID, size, icon file. Reading only |
 | `history` | the last changes Penjing made |
 

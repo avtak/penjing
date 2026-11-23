@@ -172,6 +172,12 @@ Claude session ("Session archived" or "Session open"), a background job ("Job fi
   first** (yellow): left unticked, as it may hold something you want. **Can't undo** (red): gone once cleaned, not to the Trash (emptying the Trash,
   a leftover git worktree); it starts unticked, and the question names it ("Cannot be undone"). **Information only**
   (blue): big but not safe to offer, with no box, and Clean selected never sends it.
+- New in 0.1.2: broken and duplicate **menu entries** (an entry whose program is gone, which can hide the system's
+  own; two entries starting the same app), dead links in `~/.local/bin`, and **leftovers of removed apps**: their cache,
+  settings and data, only when Penjing can prove the app is gone (its uninstall, or the package manager's removal log),
+  nothing installed has that name, and nothing touched the folder for 90 days. Caches are ticked; settings and data
+  are unticked, so you look first. Everything goes to the Trash.
+- A cache that a tool prunes itself (uv, pnpm, npm) shows "up to" its size: the tool decides how much goes.
 - A state is coloured too: green when settled ("Session archived", "Job finished"), yellow when something may still
   use it ("Session open", "Job stopped").
 - Everything else of yours goes to the Trash. Caches are made again when needed.
@@ -193,6 +199,19 @@ folder; big files sort by size, age or name. A long folder path is shortened in 
   needed, so it may start slower once. Only caches have Clear. Settings and data go when you uninstall the app.
 
 Nothing here asks for a password. To free the space, empty the Trash under Cleanup.
+
+## Projects
+
+![Projects](../ui-cui-rs/screenshots/projects-light.png)
+
+Your projects (git repositories in your home folder) and the environments they use, both ways. **Shared
+environments** lists each Python, Node version, Rust toolchain and Conda environment with what uses it: projects (a
+venv built on it, `.python-version`, `.nvmrc`, `rust-toolchain`), Jupyter kernels, scripts in `~/.local/bin` and your
+own services. **In use** (green) means something names it; **Default** (blue) is the one your system or tool starts by
+default; **No link found** (yellow) means no file names it, which is not the same as unused: a script may still pick
+it when it runs. Each says the one command that brings it back. **Projects** lists each project, newest change first,
+with its environments, their size and number of packages, and whether it has a remote. Penjing only reads files here;
+nothing is changed or offered for deletion.
 
 ## Memory
 
@@ -252,6 +271,10 @@ run first. Restore only your own snapshots.
 
 Below that, **What else is backed up** checks what exists only on this laptop: backup tools, git repositories
 with no remote or with commits that were never pushed, and big data that git ignores. No password.
+
+To quiet a warning about something you keep only here on purpose, list it in `~/.config/penjing/backup-ignore`, one
+per line: a folder (`~/scratch`) skips its repositories and ignored data; `~/dev/proj:br/*` stops those local
+branches counting as unpushed. A check shortened this way says so.
 
 ## Preferences
 

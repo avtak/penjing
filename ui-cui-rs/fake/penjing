@@ -599,6 +599,32 @@ def battery_result():
     return {"settings": [st], "warnings": warnings}
 
 
+def cmd_projects(rest):
+    H = HOME
+    out({"seconds": 1.4, "projects": [
+        {"path": f"{H}/projects/web", "name": "web", "modified": NOW - 2 * 86400, "remote": True, "envs": [
+            {"kind": "node", "label": "Node 20 (.nvmrc)", "path": None, "bytes": None, "packages": None, "env": "node-20.18.0"},
+            {"kind": "node", "label": "node_modules", "path": f"{H}/projects/web/node_modules", "bytes": 412 * MB, "packages": 1184, "env": None},
+            {"kind": "compose", "label": "Images: postgres:16, redis:7", "path": None, "bytes": None, "packages": None, "env": None}]},
+        {"path": f"{H}/projects/ml", "name": "ml", "modified": NOW - 9 * 86400, "remote": False, "envs": [
+            {"kind": "venv", "label": "Python 3.12 venv (.venv)", "path": f"{H}/projects/ml/.venv", "bytes": int(1.4 * GB), "packages": 212, "env": "uv-3.12.7"}]},
+        {"path": f"{H}/projects/app", "name": "app", "modified": NOW - 40 * 86400, "remote": True, "envs": [
+            {"kind": "rust", "label": "Rust 1.80.0 (rust-toolchain.toml)", "path": None, "bytes": None, "packages": None, "env": "rust-1.80.0"},
+            {"kind": "rust", "label": "Build output (target)", "path": f"{H}/projects/app/target", "bytes": int(2.3 * GB), "packages": None, "env": None}]},
+    ], "environments": [
+        {"id": "uv-3.12.7", "kind": "python", "label": "Python 3.12.7 (uv)", "path": f"{H}/.local/share/uv/python/cpython-3.12.7", "bytes": 92 * MB, "modified": NOW - 60 * 86400,
+         "used_by": [f"{H}/projects/ml"], "users": ["Jupyter kernel python3"], "default": False, "comes_back": "uv python install 3.12.7"},
+        {"id": "pyenv-3.10.14", "kind": "python", "label": "Python 3.10.14 (pyenv)", "path": f"{H}/.pyenv/versions/3.10.14", "bytes": 251 * MB, "modified": NOW - 150 * 86400,
+         "used_by": [], "users": [], "default": False, "comes_back": "pyenv install 3.10.14"},
+        {"id": "system-3.14", "kind": "python", "label": "Python 3.14 (system)", "path": "/usr/bin/python3.14", "bytes": None, "modified": None,
+         "used_by": [], "users": ["~/.local/bin/notes-sync"], "default": True, "comes_back": None},
+        {"id": "node-20.18.0", "kind": "node", "label": "Node 20.18.0 (nvm)", "path": f"{H}/.nvm/versions/node/v20.18.0", "bytes": 196 * MB, "modified": NOW - 20 * 86400,
+         "used_by": [f"{H}/projects/web"], "users": [], "default": True, "comes_back": "nvm install 20.18.0"},
+        {"id": "rust-1.80.0", "kind": "rust", "label": "Rust 1.80.0 toolchain (rustup)", "path": f"{H}/.rustup/toolchains/1.80.0-x86_64-unknown-linux-gnu", "bytes": int(1.1 * GB), "modified": NOW - 41 * 86400,
+         "used_by": [f"{H}/projects/app"], "users": [], "default": False, "comes_back": "rustup toolchain install 1.80.0"},
+    ]})
+
+
 def cmd_apps(rest):
     rows = []
     for ident, name, source, package, size, rgb, extra in APPS:
@@ -730,6 +756,8 @@ def main():
         ST.setdefault("repos", []).append(rest[1])
         save_state(ST)
         print("AnyDesk 8.1.0 is installed from its official repository. It now updates with System packages.")
+    elif cmd == "projects":
+        cmd_projects(rest)
     elif cmd == "apps":
         cmd_apps(rest)
     elif cmd == "uninstall":

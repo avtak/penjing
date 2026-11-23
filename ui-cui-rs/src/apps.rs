@@ -34,7 +34,7 @@ pub struct AppsView {
 
 impl AppsView {
     pub fn new() -> Self {
-        Self { search: crate::cui::TextBuf::new(200), sort: 0, textures: HashMap::new(), loaded_this_frame: 0, target: None, open: false, ticks: vec![], ticks_for: String::new(), env_done: false }
+        Self { search: crate::cui::TextBuf::new(200), sort: crate::look::load_sort("apps_sort").min(SORTS.len() - 1), textures: HashMap::new(), loaded_this_frame: 0, target: None, open: false, ticks: vec![], ticks_for: String::new(), env_done: false }
     }
 
     /// The picture for an icon file, loaded when first asked for; a few per frame, so a long list does not stall one.
@@ -207,7 +207,9 @@ pub fn page(ui: &Ui, d: &Data, v: &mut View) {
         ui.column(L::new().w(FILL), |ui| {
             ui.input("apps-search", &mut v.apps.search, InputOpts { placeholder: Some("Search apps"), icon: Some(icon::SEARCH), ..Default::default() });
         });
-        ui.select("apps-sort", &SORTS, &mut v.apps.sort, Some(150.0));
+        if ui.select("apps-sort", &SORTS, &mut v.apps.sort, Some(150.0)) {
+            crate::look::save_sort("apps_sort", v.apps.sort);
+        }
     });
     let q = v.apps.search.text();
     let mut shown: Vec<&AppRow> = apps.apps.iter().filter(|r| matches(r, &q)).collect();

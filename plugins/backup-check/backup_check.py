@@ -12,6 +12,9 @@ status   {"group", "description", "checks": [{"id", "name", "state": ok|warn|unk
   with no remote, or with commits no remote has.
 - ignored-data: git-ignored files and folders of 500 MB or more inside those repositories that are not build output
   or caches (data sets, models): git does not carry them anywhere.
+- backup-ignore: ~/.config/penjing/backup-ignore (or under XDG_CONFIG_HOME), one entry per line, # comments. A folder
+  (~/scratch): repositories and ignored data at or under it are not checked. FOLDER:BRANCH-GLOB (~/dev/x:br/*): those
+  local branches of that repository are not counted as unpushed. A check the list shortened says so.
 A check without findings is "ok" for what it looked at, and its words say what that was."""
 import glob, json, os, re, shutil, subprocess, sys
 from datetime import datetime
@@ -60,6 +63,40 @@ def human(b):
 
 def tilde(p):
     return "~" + p[len(HOME):] if p == HOME or p.startswith(HOME + "/") else p
+
+
+def ignore_file():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+    return os.path.join(base, "penjing/backup-ignore")
+
+
+def read_ignore():
+    """(folders, {folder: [branch globs]}) from the backup-ignore file; empty when there is none."""
+    folders, branches = [], {}
+    try:
+        lines = open(ignore_file(), errors="replace").read().splitlines()
+    except OSError:
+        return folders, branches
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        folder, glob_ = line.rsplit(":", 1) if ":" in line else (line, "")
+        folder = os.path.normpath(os.path.expanduser(folder.strip())) if folder.strip() else ""
+        if not folder:
+            continue
+        if glob_.strip():
+            branches.setdefault(folder, []).append(glob_.strip())
+        else:
+            folders.append(folder)
+    return folders, branches
+
+
+def under(path, folder):
+    return path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
+HINT = " To stop warning about a folder or branch, add it to ~/.config/penjing/backup-ignore."
 
 
 def listing(names, n=3):
@@ -239,7 +276,7 @@ def local_url(url):
     return url.startswith(("/", "~", ".", "file://")) or (":" not in url and "@" not in url)
 
 
-def look_at(repo):
+def look_at(repo, globs=()):
     """{remotes, local (every remote is on this computer), unpushed (commits on local branches no remote-tracking
     branch has), ignored [(path, bytes)]}. Raises RuntimeError when git cannot read the repository."""
     git = lambda *a: run("git", "-C", repo, *a, timeout=60)
@@ -248,12 +285,16 @@ def look_at(repo):
         raise RuntimeError(err.strip().splitlines()[-1] if err.strip() else "git remote failed")
     urls = {l.split()[1] for l in out.splitlines() if len(l.split()) >= 2}
     remotes = sorted({l.split()[0] for l in out.splitlines() if l.split()})
-    unpushed = 0
+    unpushed = skipped = 0
     if remotes:
-        rc, out, err = git("rev-list", "--count", "--branches", "--not", "--remotes")
-        if rc != 0 or not out.strip().isdigit():
-            raise RuntimeError(err.strip().splitlines()[-1] if err.strip() else "git rev-list failed")
-        unpushed = int(out.strip())
+        counts = []
+        for ex in ([f"--exclude={g}" for g in globs], []) if globs else ([],):
+            rc, out, err = git("rev-list", "--count", *ex, "--branches", "--not", "--remotes")
+            if rc != 0 or not out.strip().isdigit():
+                raise RuntimeError(err.strip().splitlines()[-1] if err.strip() else "git rev-list failed")
+            counts.append(int(out.strip()))
+        unpushed = counts[0]
+        skipped = counts[-1] - counts[0]
     rc, out, _ = git("ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
     sizes = {}
     if rc == 0:
@@ -268,7 +309,7 @@ def look_at(repo):
             top = rel.split("/")[0]
             sizes[top] = sizes.get(top, 0) + (size or 0)
     ignored = [(os.path.join(repo, top), b) for top, b in sizes.items() if b >= BIG]
-    return {"remotes": remotes, "local": bool(urls) and all(local_url(u) for u in urls), "unpushed": unpushed, "ignored": ignored}
+    return {"remotes": remotes, "local": bool(urls) and all(local_url(u) for u in urls), "unpushed": unpushed, "skipped": skipped, "ignored": ignored}
 
 
 def grouped(paths):
@@ -288,11 +329,16 @@ def grouped(paths):
 
 def repo_checks():
     repos = repositories()
+    ign_folders, ign_branches = read_ignore()
+    skipped_repos = [r for r in repos if any(under(r, f) for f in ign_folders)]
+    repos = [r for r in repos if r not in skipped_repos]
+    used_folders = {f for f in ign_folders if any(under(r, f) for r in skipped_repos)}
+    skipped_commits = skipped_data = 0
     seen = f"{len(repos)} git repositor{'ies' if len(repos) != 1 else 'y'} under your home folder"
     no_remote, local, unpushed, ignored, unread = [], [], [], [], []
     for r in repos:
         try:
-            info = look_at(r)
+            info = look_at(r, ign_branches.get(r, ()))
         except (OSError, RuntimeError) as e:
             unread.append(f"{tilde(r)} ({e})")
             continue
@@ -302,8 +348,19 @@ def repo_checks():
             local.append(r)
         if info["remotes"] and info["unpushed"]:
             unpushed.append(f"{tilde(r)} ({info['unpushed']} commit{'s' if info['unpushed'] != 1 else ''})")
-        ignored += info["ignored"]
+        skipped_commits += info["skipped"]
+        keep = [(p, b) for p, b in info["ignored"] if not any(under(p, f) for f in ign_folders)]
+        skipped_data += len(info["ignored"]) - len(keep)
+        ignored += keep
     out = []
+    n_folders = len(used_folders)
+    plural = lambda n, w: f"{n} {w}" if n == 1 else f"{n} {w}s"
+    note_repos = (f" ({plural(len(skipped_repos), 'repository').replace('repositorys', 'repositories')} in "
+                  f"{plural(n_folders, 'ignored folder')} not counted, backup-ignore.)") if skipped_repos else ""
+    note_commits = (f" ({plural(skipped_commits, 'commit')} on ignored branches not counted, backup-ignore.)"
+                    if skipped_commits else "")
+    note_data = (f" ({plural(len(ign_folders), 'ignored folder')} not "
+                 f"checked, backup-ignore.)" if skipped_repos or skipped_data else "")
     unread_text = f" Git could not read {len(unread)}: {listing(unread, 3)}." if unread else ""
     with_remote = len(repos) - len(no_remote) - len(unread)
     local_text = (f" {len(local)} more {'has' if len(local) == 1 else 'have'} only a remote on this computer (a folder, "
@@ -312,22 +369,22 @@ def repo_checks():
         n = f"{len(no_remote)} of {seen} exist only here" if no_remote else f"Of {seen}, none lacks a remote"
         shown = f": {listing(grouped(no_remote), 5)}" if no_remote else ""
         out.append(check("no-remote", "Repositories with no remote", "warn",
-                         f"{n}{shown}.{local_text} Add a remote elsewhere and push, or make sure a backup covers them.{unread_text}"))
+                         f"{n}{shown}.{local_text} Add a remote elsewhere and push, or make sure a backup covers them.{unread_text}{note_repos}{HINT}"))
     else:
         state = "unknown" if unread and not with_remote else "ok"
         out.append(check("no-remote", "Repositories with no remote", state,
-                         f"Each of the {with_remote} readable of {seen} has a remote.{unread_text}" if unread else
-                         f"Each of the {seen} has a remote."))
+                         (f"Each of the {with_remote} readable of {seen} has a remote.{unread_text}" if unread else
+                          f"Each of the {seen} has a remote.") + note_repos))
     scope = (f"In the {with_remote} repositor{'ies' if with_remote != 1 else 'y'} with a remote"
              if with_remote != len(repos) else "In all of them")
     if unpushed:
         out.append(check("unpushed", "Commits not pushed", "warn",
                          f"Commits no remote has, in {listing(unpushed, 5)}. git push sends them. Uncommitted changes "
-                         "and stashes are not looked at."))
+                         "and stashes are not looked at." + note_commits + HINT))
     elif with_remote:
         out.append(check("unpushed", "Commits not pushed", "ok",
                          f"{scope}, every commit on a branch is on a remote too, as far as git last heard from it. "
-                         "Uncommitted changes and stashes are not looked at."))
+                         "Uncommitted changes and stashes are not looked at." + note_commits))
     else:
         out.append(check("unpushed", "Commits not pushed", "unknown", "No repository with a remote to compare with."))
     if ignored:
@@ -336,10 +393,10 @@ def repo_checks():
         shown = [f"{tilde(p)} ({human(b)})" for p, b in ignored]
         out.append(check("ignored-data", "Data git leaves out", "warn",
                          f"{human(total)} that git ignores, so no push carries it: {listing(shown, 4)}. "
-                         "It exists only here unless a backup covers it."))
+                         "It exists only here unless a backup covers it." + note_data + HINT))
     else:
         out.append(check("ignored-data", "Data git leaves out", "ok",
-                         f"No ignored file or folder of {human(BIG)} or more in them, besides build output and caches."))
+                         f"No ignored file or folder of {human(BIG)} or more in them, besides build output and caches." + note_data))
     return out
 
 

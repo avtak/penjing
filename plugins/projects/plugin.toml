@@ -1,0 +1,9 @@
+contract = 1
+id = "projects"
+name = "Projects and environments"
+kind = "care"
+exec = "projects.py"
+order = 151
+# Read-only map: projects under home and the Python, Node, Rust and conda environments they use. Changes nothing.
+needs = ["python3", "du"]
+subcommands = ["map"]

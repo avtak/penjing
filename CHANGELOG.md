@@ -2,6 +2,12 @@
 
 ## Not released yet
 
+- **Projects** (new section): your projects and the environments they use, both ways, read from files only.
+- **Cleanup**: broken and duplicate menu entries and dead command links; leftovers of removed apps, only when proven
+  gone (caches ticked, settings and data unticked, all to the Trash); uv, pnpm and npm caches show "up to" their size.
+- **Backup**: `~/.config/penjing/backup-ignore` quiets folders and local branches you keep only here on purpose.
+- Each list remembers the order you chose.
+- Coloured tags are filled in dark mode, where their light tint left the words hard to read.
 - **Apps**: sort by name, size, most used, last used (from GNOME) or newest (installed or updated last); each row
   says when the app was last used.
 - **Cleanup**: one short line per item, when it last changed, and its state (a worktree's Claude session archived

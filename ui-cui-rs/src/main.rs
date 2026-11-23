@@ -39,6 +39,7 @@ pub enum Page {
     Apps,
     Cleanup,
     Storage,
+    Projects,
     Memory,
     Startup,
     Battery,
@@ -47,15 +48,16 @@ pub enum Page {
 }
 
 impl Page {
-    const ALL: [Page; 9] = [Page::Updates, Page::Apps, Page::Cleanup, Page::Storage, Page::Memory, Page::Startup, Page::Battery, Page::Health, Page::Backup];
+    const ALL: [Page; 10] =
+        [Page::Updates, Page::Apps, Page::Cleanup, Page::Storage, Page::Projects, Page::Memory, Page::Startup, Page::Battery, Page::Health, Page::Backup];
     fn name(self) -> &'static str {
-        ["updates", "apps", "cleanup", "storage", "memory", "startup", "battery", "health", "backup"][self as usize]
+        ["updates", "apps", "cleanup", "storage", "projects", "memory", "startup", "battery", "health", "backup"][self as usize]
     }
     fn title(self) -> &'static str {
-        ["Updates", "Apps", "Cleanup", "Storage", "Memory", "Startup", "Battery", "Health", "Backup"][self as usize]
+        ["Updates", "Apps", "Cleanup", "Storage", "Projects", "Memory", "Startup", "Battery", "Health", "Backup"][self as usize]
     }
     fn icon(self) -> Icon {
-        [icon::DOWNLOAD, icon::PACKAGE, icon::SPARKLES, icon::FOLDER, icon::ACTIVITY, icon::ROCKET, icon::BATTERY, icon::HEART, icon::ARCHIVE][self as usize]
+        [icon::DOWNLOAD, icon::PACKAGE, icon::SPARKLES, icon::FOLDER, icon::LINK, icon::ACTIVITY, icon::ROCKET, icon::BATTERY, icon::HEART, icon::ARCHIVE][self as usize]
     }
 }
 
@@ -161,6 +163,7 @@ pub struct Data {
     pub helper: Slot<Helper>,
     /// The installed apps, and the plan for the one in the uninstall dialog.
     pub apps: Slot<model::Apps>,
+    pub projects: Slot<model::Projects>,
     pub plan: Slot<model::Plan>,
     version_task: Option<Task>,
     pub version: String,
@@ -220,6 +223,7 @@ pub enum ReadKind {
     Helper,
     Look,
     Apps,
+    Projects,
     /// The dry run for the app in the uninstall dialog.
     Plan,
 }
@@ -251,6 +255,8 @@ pub struct View {
     /// Storage's search over big files and app data, and the big files' order (`pages::FILE_SORTS`).
     pub files_search: cui::TextBuf,
     pub files_sort: usize,
+    /// Projects: the search, and which shared environments are opened to show who uses them.
+    pub projects_search: cui::TextBuf,
     pub startup_on: Vec<bool>,
     pub power_idx: usize,
     pub charge: f32,
@@ -387,6 +393,7 @@ fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
         ReadKind::Remind => d.remind.start(&eng, &["remind", "status", "--json"], 30),
         ReadKind::Helper => d.helper.start(&eng, &["helper", "--json"], 30),
         ReadKind::Apps => d.apps.start(&eng, &["apps", "--json"], 120),
+        ReadKind::Projects => d.projects.start(&eng, &["projects", "--json"], 180),
         ReadKind::Plan => {
             // The plan of the app in the dialog; one for another app is dropped.
             if let Some(t) = &v.apps.target
@@ -475,6 +482,7 @@ fn poll(ui: &Ui, app: &mut App) {
         v.remind_on = d.remind.data.as_ref().is_some_and(|r| r.on);
     }
     d.apps.take("apps");
+    d.projects.take("projects");
     d.plan.take("uninstall");
     if d.version_task.as_ref().is_some_and(Task::done)
         && let Some(t) = d.version_task.take()
@@ -713,6 +721,10 @@ fn status_line(d: &Data, v: &View, p: Page) -> String {
                 String::new()
             }
         }
+        Page::Projects => match &d.projects.data {
+            Some(p) => format!("{} projects", p.projects.len()),
+            None => String::new(),
+        },
         Page::Memory => match memory_from_plugin(d) {
             Some((u, t, unit)) => format!("{u:.1} of {t:.0} {unit}"),
             None if d.mem_total > 0.0 => format!("{:.1} of {:.0} GB", d.mem_used / 1073741824.0, d.mem_total / 1073741824.0),
@@ -789,7 +801,7 @@ fn sidebar(ui: &Ui, d: &Data, v: &mut View) {
         nav_row(ui, d, v, Page::Updates, compact);
         nav_row(ui, d, v, Page::Apps, compact);
         separator_pad(ui);
-        for p in [Page::Cleanup, Page::Storage, Page::Memory, Page::Startup] {
+        for p in [Page::Cleanup, Page::Storage, Page::Projects, Page::Memory, Page::Startup] {
             nav_row(ui, d, v, p, compact);
         }
         if d.has_battery {
@@ -1584,6 +1596,7 @@ fn frame_inner(ui: &Ui, app: &mut App) {
                             Page::Apps => apps::page(ui, d, v),
                             Page::Cleanup => pages::cleanup(ui, d, v),
                             Page::Storage => pages::storage(ui, d, v),
+                            Page::Projects => pages::projects(ui, d, v),
                             Page::Memory => pages::memory(ui, d, v),
                             Page::Startup => pages::startup(ui, d, v),
                             Page::Battery => pages::battery(ui, d, v),
@@ -1655,6 +1668,7 @@ fn main() {
         remind: Slot::new(),
         helper: Slot::new(),
         apps: Slot::new(),
+        projects: Slot::new(),
         plan: Slot::new(),
         version_task: Some(eng.run(&["--version"], false, None)),
         version: String::new(),
@@ -1683,10 +1697,11 @@ fn main() {
         bonsai: None,
         clean_tick: vec![],
         clean_search: cui::TextBuf::new(200),
-        clean_sort: 0,
+        clean_sort: look::load_sort("clean_sort").min(pages::CLEAN_SORTS.len() - 1),
         clean_more: HashSet::new(),
         files_search: cui::TextBuf::new(200),
-        files_sort: 0,
+        files_sort: look::load_sort("files_sort").min(pages::FILE_SORTS.len() - 1),
+        projects_search: cui::TextBuf::new(200),
         startup_on: vec![],
         power_idx: 0,
         charge: 80.0,

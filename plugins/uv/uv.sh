@@ -78,10 +78,12 @@ PY
     echo "{\"removed\":[$(for a in "$@"; do printf '%s,' "$(s "$a")"; done | sed 's/,$//')]}" ;;
   clean)
     if [ "${2:-}" = "--dry-run" ]; then
-      # uv has no dry run for prune, so the size is the whole cache; prune frees part of it.
-      dir="$(uv cache dir 2>/dev/null)"; b="$(du -sb "$dir" 2>/dev/null | cut -f1)"
+      # uv has no dry run for prune, so `bytes` stays unknown; `holds` is the whole cache, the most prune can free.
+      command -v uv >/dev/null || { echo '{"items":[]}'; exit 0; }
+      dir="$(timeout 10 uv cache dir 2>/dev/null)"
+      b="$([ -d "$dir" ] && timeout 120 nice -n 19 du -sbx -- "$dir" 2>/dev/null | cut -f1)"
       [ "${b:-0}" -gt 0 ] || { echo '{"items":[]}'; exit 0; }
-      echo "{\"items\":[{\"id\":\"uv-cache\",\"name\":\"uv cache\",\"bytes\":null,\"detail\":$(s "The cache is $(numfmt --to=iec --suffix=B "$b"); pruning drops what can be downloaded again and keeps what was built here."),\"root\":false,\"permanent\":false,\"summary\":\"Downloaded Python packages; uv fetches them again if needed\"}]}"
+      echo "{\"items\":[{\"id\":\"uv-cache\",\"name\":\"uv cache\",\"bytes\":null,\"holds\":$b,\"detail\":$(s "The cache is $(numfmt --to=iec --suffix=B "$b"); pruning drops what can be downloaded again and keeps what was built here."),\"root\":false,\"permanent\":false,\"summary\":$(s "Downloaded Python packages; uv fetches them again if needed")}]}"
     else
       # --ci keeps wheels built locally and drops ones that can be downloaded again.
       uv cache prune --ci >&2 || { echo '{"cleaned":[],"failed":[{"id":"uv-cache","error":"uv cache prune failed"}]}'; exit 0; }

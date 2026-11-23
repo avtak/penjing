@@ -28,8 +28,10 @@ SYSTEM = ("/proc", "/sys", "/dev", "/run", "/usr", "/etc", "/boot", "/var/lib", 
 VERSION = re.compile(r"^\d+(\.\d+)+(-[0-9A-Za-z.\-]+)?$")
 
 
-def item(iid, name, bytes_, detail, default=True, permanent=False, summary=None, modified=None):
+def item(iid, name, bytes_, detail, default=True, permanent=False, summary=None, modified=None, holds=None):
     out = {"id": iid, "name": name, "bytes": bytes_, "detail": detail, "root": False, "permanent": permanent, "default": default}
+    if holds is not None:
+        out["holds"] = int(holds)
     if summary:
         out["summary"] = summary
     if modified:
@@ -38,8 +40,8 @@ def item(iid, name, bytes_, detail, default=True, permanent=False, summary=None,
 
 
 # One plain line each for the caches (no date: a cache has no age worth showing).
-SUMMARIES = {"cache-pnpm": "Packages no project of yours uses; pnpm downloads them again",
-             "cache-npm": "npm's download cache, checked and tidied; npm fetches again if needed",
+SUMMARIES = {"cache-pnpm": "Packages no project uses; pnpm downloads them again",
+             "cache-npm": "npm's download cache, tidied; npm fetches again if needed",
              "cache-pip": "Downloaded and built Python packages; pip makes them again",
              "cache-go": "Go's build cache; the next build compiles again, slower once"}
 
@@ -111,9 +113,12 @@ def simple_items():
         b = size(path)
         if not b:
             continue
-        # pnpm and npm decide themselves how much goes, so the size is not known before.
-        bytes_ = b if iid in ("cache-pip", "cache-go") else None
-        items.append(item(iid, name, bytes_, detail(path, b), default, summary=SUMMARIES.get(iid)))
+        # pnpm and npm have no dry run and decide themselves how much goes, so `bytes` stays unknown; `holds` is
+        # the folder's size, the most a clean can free (the window shows "up to ...").
+        exact = iid in ("cache-pip", "cache-go")
+        summary = SUMMARIES.get(iid)
+        items.append(item(iid, name, b if exact else None, detail(path, b), default, summary=summary,
+                          holds=None if exact else b))
     return items
 
 

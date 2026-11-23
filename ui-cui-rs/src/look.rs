@@ -306,6 +306,15 @@ fn save_key(key: &str, value: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, &path)
 }
 
+/// A list's chosen order (`apps_sort=2`), 0 when none was chosen. Kept so the list opens as it was left.
+pub fn load_sort(key: &str) -> usize {
+    std::fs::read_to_string(window_ini()).ok().and_then(|t| ini_value(&t, key)).and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+pub fn save_sort(key: &str, index: usize) {
+    let _ = save_key(key, &index.to_string());
+}
+
 /// Whether the welcome was shown once already (`welcomed=1` in window.ini).
 pub fn welcomed() -> bool {
     std::fs::read_to_string(window_ini()).ok().and_then(|t| ini_value(&t, "welcomed")).is_some_and(|v| v == "1")

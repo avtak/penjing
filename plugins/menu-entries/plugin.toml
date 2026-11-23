@@ -1,0 +1,9 @@
+contract = 1
+id = "menu-entries"
+name = "Menu entries"
+kind = "care"
+exec = "menu_entries.py"
+order = 136
+# Broken and duplicate app-menu entries in ~/.local/share/applications and ~/.config/autostart, and dead links in ~/.local/bin. To the Trash.
+needs = ["python3", "gio"]
+subcommands = ["clean --dry-run", "clean"]

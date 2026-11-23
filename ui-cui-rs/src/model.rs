@@ -377,6 +377,9 @@ pub struct CleanItem {
     /// The state's colour: "ok" green, "warn" yellow, "info" blue; anything else plain.
     #[serde(deserialize_with = "s")]
     pub status_tone: String,
+    /// What the cache holds now, when what a prune frees is not known (`bytes` is null): shown as "up to".
+    #[serde(deserialize_with = "on")]
+    pub holds: Option<f64>,
     #[serde(deserialize_with = "b")]
     pub root: bool,
     #[serde(deserialize_with = "b")]
@@ -774,6 +777,75 @@ pub fn manifest_id(toml: &str) -> Option<String> {
 // ---- apps and uninstall ---------------------------------------------------------------------------------------
 
 /// `penjing apps --json`
+/// `penjing projects --json`: projects and the environments they use, both ways. Read from files only.
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Projects {
+    #[serde(deserialize_with = "n")]
+    pub seconds: f64,
+    #[serde(deserialize_with = "v")]
+    pub projects: Vec<Project>,
+    #[serde(deserialize_with = "v")]
+    pub environments: Vec<EnvRow>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Project {
+    #[serde(deserialize_with = "s")]
+    pub path: String,
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "on")]
+    pub modified: Option<f64>,
+    #[serde(deserialize_with = "b")]
+    pub remote: bool,
+    #[serde(deserialize_with = "v")]
+    pub envs: Vec<ProjectEnv>,
+}
+
+/// One environment a project uses: its own (a venv, node_modules) or a link to a shared one (`env`).
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct ProjectEnv {
+    #[serde(deserialize_with = "s")]
+    pub kind: String,
+    #[serde(deserialize_with = "s")]
+    pub label: String,
+    #[serde(deserialize_with = "on")]
+    pub bytes: Option<f64>,
+    #[serde(deserialize_with = "on")]
+    pub packages: Option<f64>,
+    #[serde(deserialize_with = "os")]
+    pub env: Option<String>,
+}
+
+/// A shared environment (a Python, Node, Rust toolchain or Conda env) and everything found that uses it.
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct EnvRow {
+    #[serde(deserialize_with = "s")]
+    pub id: String,
+    #[serde(deserialize_with = "s")]
+    pub kind: String,
+    #[serde(deserialize_with = "s")]
+    pub label: String,
+    #[serde(deserialize_with = "s")]
+    pub path: String,
+    #[serde(deserialize_with = "on")]
+    pub bytes: Option<f64>,
+    #[serde(deserialize_with = "on")]
+    pub modified: Option<f64>,
+    #[serde(deserialize_with = "vs")]
+    pub used_by: Vec<String>,
+    #[serde(deserialize_with = "vs")]
+    pub users: Vec<String>,
+    #[serde(deserialize_with = "b")]
+    pub default: bool,
+    #[serde(deserialize_with = "os")]
+    pub comes_back: Option<String>,
+}
+
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(default)]
 pub struct Apps {

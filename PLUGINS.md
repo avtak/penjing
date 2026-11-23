@@ -39,7 +39,7 @@ stdout carries exactly one JSON object. Progress and tool output go to stderr, a
 | `update [<id>...]` | Updates the named items, or all of them without ids. `{"updated": [ids], "failed": [{"id", "error"}], "notes": [text]}` |
 | `remove <id>` | `{"removed": [ids]}` |
 | `running <id>` | `{"running": true}` if the app is open, so penjing will not replace it |
-| `clean --dry-run` | `{"items": [{"id", "name", "bytes", "detail", "root", "permanent"}]}`. Changes nothing. `bytes` may be null when the plugin cannot know; `root`: needs the password; `permanent`: cannot be undone (the Trash); `summary` (optional): one plain line of 80 characters or fewer, what it is and why it can go, no long paths or hashes (the window shows it beside the name; `detail` sits behind "More"); `modified` (optional): integer Unix seconds of its last change, only where the plugin knows it, never guessed; `status` (optional): 24 characters or fewer for a state the user wants to see ("Session archived", "Job finished"), only where known; `status_tone` (optional): `ok` (settled: green), `warn` (may still be in use: yellow) or `info` (blue), the colour of that state; `"info": true`: shown for information only (big, but not safe to offer: the window draws no checkbox, the engine never cleans it and refuses it by name, and its size is not counted in what can go) |
+| `clean --dry-run` | `{"items": [{"id", "name", "bytes", "detail", "root", "permanent"}]}`. Changes nothing. `bytes` may be null when the plugin cannot know; `root`: needs the password; `permanent`: cannot be undone (the Trash); `summary` (optional): one plain line of 80 characters or fewer, what it is and why it can go, no long paths or hashes (the window shows it beside the name; `detail` sits behind "More"); `modified` (optional): integer Unix seconds of its last change, only where the plugin knows it, never guessed; `status` (optional): 24 characters or fewer for a state the user wants to see ("Session archived", "Job finished"), only where known; `holds` (optional): integer bytes the item's folder holds now, given where `bytes` is null because the tool has no dry run (a clean frees at most this; the window shows "up to" and leaves it out of the total); `status_tone` (optional): `ok` (settled: green), `warn` (may still be in use: yellow) or `info` (blue), the colour of that state; `"info": true`: shown for information only (big, but not safe to offer: the window draws no checkbox, the engine never cleans it and refuses it by name, and its size is not counted in what can go) |
 | `clean [ID...]` | `{"cleaned": [ID], "failed": [{"id", "error"}]}`. No IDs: everything the dry run lists. Ask for the password once for all root items (one `pkexec` call) |
 | `status` | care plugins: `{"settings": [{"id", "name", "value", "options"` or `"min", "max", "step", "unit", "note"}]}`, or `{"settings": [], "note"}` when the machine has nothing to set. A `true`/`false` value is an on/off switch (`set ID on|off`). An optional `"group"` title and `"description"` give the plugin its own group in the window |
 | `status` (a list) | care plugins that list running things: `{"group", "description", "items": [{"id", "name", "bytes", "detail", "stop": true}]}`; the window shows a size and a Stop button per item |
@@ -221,7 +221,7 @@ disabled = ["fwupd"]
 
 ## Care plugins
 
-`kind = "care"`: settings, cleanup and checks, not updates (`plugins/power`, `plugins/battery`, `plugins/passwords`, `plugins/system-clean`, `plugins/startup`, `plugins/memory`, `plugins/files`, `plugins/worktrees`, `plugins/downloads`, `plugins/flatpak-leftovers`, `plugins/containers`, `plugins/vm-disks`, `plugins/build-output`, `plugins/tool-caches`, `plugins/old-versions`, `plugins/agent-leftovers`, `plugins/health`, `plugins/backup-check`).
+`kind = "care"`: settings, cleanup and checks, not updates (`plugins/power`, `plugins/battery`, `plugins/passwords`, `plugins/system-clean`, `plugins/startup`, `plugins/memory`, `plugins/files`, `plugins/worktrees`, `plugins/downloads`, `plugins/flatpak-leftovers`, `plugins/containers`, `plugins/vm-disks`, `plugins/build-output`, `plugins/tool-caches`, `plugins/old-versions`, `plugins/agent-leftovers`, `plugins/app-leftovers`, `plugins/menu-entries`, `plugins/health`, `plugins/backup-check`, `plugins/projects`).
 
 A care plugin's `status` may add `"warnings": [{"title", "detail"}]` (things the person should know about these
 settings: the battery plugin names other tools that set the charge limit), and a setting may carry `"locked": "why"`
@@ -331,6 +331,32 @@ venvs under home; without `.links` nothing goes), both to the Trash; and, untick
 `plugins/startup` lists what starts at login: XDG autostart apps (`app:<file>.desktop`; a system entry is switched off
 by a user copy with `Hidden=true`, which switching on deletes) and the user's own systemd user units with an `[Install]`
 section (`job:<unit>`, `systemctl --user enable|disable --now`). GNOME's own parts (`NoDisplay=true`) are left out.
+`plugins/menu-entries` offers broken and duplicate app-menu entries in the user's own folders (`~/.local/share/applications`,
+`~/.config/autostart`) and dead links in `~/.local/bin`; system folders are only read. A broken entry (its Exec or TryExec
+program missing, or a Flatpak app not installed) is ticked and says when it hides a system entry of the same name. A
+duplicate (two visible entries starting the same program with the same arguments) is unticked, and only the user's file
+is offered, a `penjing-*` one first. Hidden or NoDisplay entries whose program exists are never offered, and what cannot
+be judged (`sh -c` and the like) is left alone. All to the Trash; `clean` judges again first.
+
+`plugins/app-leftovers` offers the cache, settings and data folders (`~/.cache`, `~/.config`, `~/.local/share`, `~/snap`,
+known hidden folders) of apps proven gone: named by Penjing's own uninstall history, by a removal in the dnf, dpkg or
+pacman log a user can read, or a snap that is not installed; installed under no source (packages, Flatpak, Snap, desktop
+entries, PATH); not on a list of shared names; nothing inside open or changed for 90 days or since the removal; no
+link, mount or `.git`. An unreadable package list means nothing is offered. Caches are ticked, settings and data
+unticked, all to the Trash; `clean` checks every rule again. Folders whose app cannot be proven gone appear only as one
+information row, when they add up to over 100 MB.
+
+`plugins/projects` answers `map`: the git repositories under home (depth 4, 20 s budget) and the environments each
+uses (a venv and the Python it was built on, `.python-version`, `.nvmrc`, `.tool-versions`, `rust-toolchain`,
+`environment.yml`, compose images, Gradle), and back the other way: each shared Python, Node, Rust toolchain or Conda
+environment with the projects, Jupyter kernels, `~/.local/bin` scripts and user services that name it, whether it is the
+default, and the one command that brings it back. Read from files only, never run; "no link found" is not "unused".
+`penjing projects` prints it.
+
+`plugins/backup-check` reads `~/.config/penjing/backup-ignore`: one folder per line (its repositories and ignored data
+are not counted) or `FOLDER:BRANCH-GLOB` (those local branches are not counted as unpushed); a check shortened that
+way says so.
+
 `plugins/agent-leftovers` acts only on the layouts it was checked against (18.11.2026) and keeps anything else.
 Claude Code background jobs (`~/.claude/jobs/<8 hex>/`: `state.json`, `timeline.jsonl`, `tmp/`, nothing more): of
 a job whose state is done or stopped with no tasks in flight, last updated over 30 days ago, with nothing in it newer, not in `pins.json`

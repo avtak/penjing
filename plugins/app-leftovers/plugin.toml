@@ -1,0 +1,10 @@
+contract = 1
+id = "app-leftovers"
+name = "Leftovers of removed apps"
+kind = "care"
+exec = "app_leftovers.py"
+order = 136
+# Settings, data and cache folders of apps that are proven gone (see app_leftovers.py). Caches ticked, the rest
+# unticked, all to the Trash. Anything not proven is kept; unprovable big folders are only counted, never offered.
+needs = ["python3", "du", "gio"]
+subcommands = ["clean --dry-run", "clean"]

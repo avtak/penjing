@@ -755,10 +755,14 @@ impl Ui<'_> {
     }
 
     pub fn badge(&self, text: &str, icon: Option<Icon>, size: ControlSize, tone: Tone) {
+        // In dark mode a coloured badge is filled: its light tint, mixed into Penjing's see-through dark surfaces,
+        // left the words the colour of their background (23.11.2026). Neutral ones keep the quiet look.
+        let solid = tone != Tone::Neutral && self.theme_mode() == ThemeMode::Dark;
         let o = ffi::cui_badge_opts {
             icon: icon_ptr(icon),
             size: size.raw(),
             tone: tone.raw(),
+            solid,
             ..Default::default()
         };
         let t = self.s(text);

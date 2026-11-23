@@ -453,7 +453,9 @@ fn search_bar(ui: &Ui, id: &str, buf: &mut crate::cui::TextBuf, hint: &str, sort
         ui.column(L::new().w(FILL), |ui| {
             ui.input(&format!("{id}-search"), buf, crate::cui::InputOpts { placeholder: Some(hint), icon: Some(icon::SEARCH), ..Default::default() });
         });
-        ui.select(&format!("{id}-sort"), sorts, sort, Some(150.0));
+        if ui.select(&format!("{id}-sort"), sorts, sort, Some(150.0)) {
+            crate::look::save_sort(&format!("{id}_sort"), *sort);
+        }
     });
 }
 
@@ -512,7 +514,12 @@ fn clean_row(ui: &Ui, v: &mut View, items: &[crate::model::CleanItem], k: usize)
             if it.root {
                 ui.icon(icon::LOCK, 13.0, color::TEXT_MUTED);
             }
-            size_text(ui, &it.bytes.map_or_else(|| "size unknown".into(), human));
+            let size = match (it.bytes, it.holds) {
+                (Some(b), _) => human(b),
+                (None, Some(h)) => format!("up to {}", human(h)),
+                _ => "size unknown".into(),
+            };
+            size_text(ui, &size);
         });
     });
 }
@@ -758,6 +765,126 @@ pub fn storage(ui: &Ui, d: &Data, v: &mut View) {
 
 /// The big files' orders (duplicates stay biggest saving first; app data biggest first).
 pub const FILE_SORTS: [&str; 4] = ["Biggest first", "Oldest first", "Newest first", "Name"];
+
+// ---- Projects -----------------------------------------------------------------------------------------------
+
+/// Who uses an environment, in words: "Used by vogi, sprachvogel-ml and a Jupyter kernel".
+pub fn users_text(e: &crate::model::EnvRow) -> String {
+    let mut who: Vec<String> = e.used_by.iter().map(|p| base_name(p).to_string()).collect();
+    who.extend(e.users.iter().cloned());
+    match who.len() {
+        0 => "No link found: no project file, script, kernel or service names it.".into(),
+        1 => format!("Used by {}", who[0]),
+        n if n <= 4 => format!("Used by {} and {}", who[..n - 1].join(", "), who[n - 1]),
+        n => format!("Used by {}, {} and {} more", who[0], who[1], n - 2),
+    }
+}
+
+pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    if d.projects.data.is_none() && !d.projects.busy() && d.projects.err.is_empty() {
+        v.read(ReadKind::Projects);
+    }
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        title_block(ui, "Projects", "Your projects and the environments they use, both ways. Penjing only reads files here.");
+        if refresh(ui, "Look again", d.projects.busy(), false) {
+            v.read(ReadKind::Projects);
+        }
+    });
+    let Some(pm) = &d.projects.data else {
+        if !d.projects.err.is_empty() {
+            ui.alert("Could not map the projects", &d.projects.err, Tone::Danger);
+        } else {
+            skeletons(ui, edge, 5, |k| if k % 2 == 1 { 55.0 } else { 80.0 });
+        }
+        return;
+    };
+    ui.input("projects-search", &mut v.projects_search, crate::cui::InputOpts { placeholder: Some("Search projects and environments"), icon: Some(icon::SEARCH), ..Default::default() });
+    let q = v.projects_search.text();
+    // Shared environments first: what the cleanup will one day lean on.
+    let envs: Vec<&crate::model::EnvRow> = pm.environments.iter().filter(|e| found(&q, &[&e.label, &e.path, &e.used_by.join(" "), &e.users.join(" ")])).collect();
+    if !envs.is_empty() {
+        panel(ui, edge, |ui| {
+            ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(8.0), |ui| {
+                card_title(ui, "Shared environments", "Pythons, Node versions, Rust toolchains and Conda environments, and what was found that uses each. \"No link found\" is not the same as unused: a script may still pick it when it runs.");
+            });
+            for (k, e) in envs.iter().enumerate() {
+                ui.id_scope(k, |ui| {
+                    row_sep(ui);
+                    ui.row(L::new().w(FILL).pad_x(20.0).pad_y(11.0).gap(12.0).align(Align::Start), |ui| {
+                        ui.column(L::new().w(FILL).gap(4.0), |ui| {
+                            ui.text(&clip_words(&e.label, 40), T::new().font(Font::MEDIUM));
+                            secondary(ui, &clip_words(&users_text(e), 40));
+                            if let Some(c) = &e.comes_back {
+                                muted(ui, &format!("Comes back with: {c}"), 12.0);
+                            }
+                        });
+                        ui.row(L::new().gap(8.0).align(Align::Center).pad_top(1.0), |ui| {
+                            let n = e.used_by.len() + e.users.len();
+                            if e.default {
+                                ui.badge("Default", None, ControlSize::Sm, Tone::Info);
+                            } else if n == 0 {
+                                ui.badge("No link found", None, ControlSize::Sm, Tone::Warning);
+                            } else {
+                                ui.badge("In use", None, ControlSize::Sm, Tone::Success);
+                            }
+                            if let Some(b) = e.bytes {
+                                size_text(ui, &human(b));
+                            }
+                        });
+                    });
+                });
+            }
+            ui.gap(6.0);
+        });
+    }
+    let mut projs: Vec<&crate::model::Project> = pm
+        .projects
+        .iter()
+        .filter(|p| found(&q, &[&p.name, &p.path, &p.envs.iter().map(|e| e.label.as_str()).collect::<Vec<_>>().join(" ")]))
+        .collect();
+    projs.sort_by(|a, b| b.modified.unwrap_or(0.0).total_cmp(&a.modified.unwrap_or(0.0)));
+    panel(ui, edge, |ui| {
+        ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(8.0), |ui| {
+            card_title(ui, "Projects", &format!("{} git repositories in your home folder, newest change first. Looked through in {:.1} s.", pm.projects.len(), pm.seconds));
+        });
+        if projs.is_empty() {
+            ui.column(L::new().pad(20.0), |ui| ui.text("Nothing matches.", T::new().color(color::TEXT_SECONDARY)));
+        }
+        for (k, p) in projs.iter().enumerate() {
+            ui.id_scope(k, |ui| {
+                row_sep(ui);
+                ui.column(L::new().w(FILL).pad_x(20.0).pad_y(11.0).gap(4.0), |ui| {
+                    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+                        ui.text(&clip_words(&p.name, 36), T::new().font(Font::MEDIUM));
+                        ui.spacer();
+                        if p.remote {
+                            ui.badge("Has a remote", None, ControlSize::Sm, Tone::Success);
+                        } else {
+                            ui.badge("Only here", None, ControlSize::Sm, Tone::Warning);
+                        }
+                    });
+                    let when = p.modified.map(|m| format!("  ·  changed {}", ago(m))).unwrap_or_default();
+                    muted(ui, &format!("{}{when}", clip_middle(&tilde(&p.path, &home_dir()), 48)), 12.0);
+                    if p.envs.is_empty() {
+                        muted(ui, "No environment found in its files.", 12.0);
+                    }
+                    for e in &p.envs {
+                        let mut line = format!("• {}", e.label);
+                        if let Some(n) = e.packages {
+                            line += &format!(", {n:.0} packages");
+                        }
+                        if let Some(b) = e.bytes {
+                            line += &format!(", {}", human(b));
+                        }
+                        secondary(ui, &clip_words(&line, 40));
+                    }
+                });
+            });
+        }
+        ui.gap(6.0);
+    });
+}
 
 // ---- Memory -------------------------------------------------------------------------------------------------
 
