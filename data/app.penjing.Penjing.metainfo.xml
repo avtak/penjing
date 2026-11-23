@@ -57,6 +57,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.2" date="2026-11-23" type="development">
+      <description>
+        <p>A test version: a Projects section mapping projects to their environments, search and sorting in Apps, Cleanup and Storage, cleanup of broken menu entries and of leftovers of removed apps, coloured tags, and an uninstall that no longer hangs.</p>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-11-20" type="development">
       <description>
         <p>A test version before the first public one: safer uninstall, apps from archives in the app menu, a battery limit that follows the system's own setting, and fixes for Arch and openSUSE.</p>

@@ -1,6 +1,9 @@
 # Changelog
 
-## Not released yet
+## 0.1.2 (test version)
+
+A test version, from what using 0.1.1 showed. What changed since 0.1.1:
+
 
 - **Projects** (new section): your projects and the environments they use, both ways, read from files only.
 - **Cleanup**: broken and duplicate menu entries and dead command links; leftovers of removed apps, only when proven
