@@ -41,5 +41,14 @@ jobs:
         run: |
           files=$( { git ls-files '*.sh' helper/penjing-root helper/install.sh; grep -rlE '^#!.*(ba)?sh' plugins | grep -v '\.py$'; } | sort -u)
           shellcheck -S warning $files
+      - name: Plugin programs are executable in git
+        # A plugin's exec file committed without its execute bit fails on every install (0.1.2: app-leftovers).
+        run: |
+          bad=0
+          for t in plugins/*/plugin.toml; do
+            f="$(dirname "$t")/$(sed -n 's/^exec *= *"\(.*\)"/\1/p' "$t")"
+            [ "$(git ls-files -s "$f" | cut -c1-6)" = 100755 ] || { echo "not executable in git: $f"; bad=1; }
+          done
+          exit $bad
       - name: Python syntax
         run: python3 -m py_compile $(git ls-files 'plugins/*.py' 'plugins/**/*.py')

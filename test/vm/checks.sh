@@ -143,7 +143,8 @@ PY
   # unticked (data); a folder of an app that is still installed (tree) is not offered.
   mkdir -p ~/.local/share/btop ~/.local/share/tree; echo x > ~/.local/share/btop/old.dat; echo x > ~/.local/share/tree/t
   touch -d '100 days ago' ~/.local/share/btop/old.dat ~/.local/share/btop ~/.local/share/tree/t ~/.local/share/tree
-  run leftovers penjing clean -p app-leftovers --dry-run --json
+  # JSON on stdout only: the plugins' progress lines go to stderr.
+  penjing clean -p app-leftovers --dry-run --json >~/checks/leftovers.log 2>~/checks/leftovers.err
   python3 - ~/checks/leftovers.log <<'PY' && pass "cleanup: a removed app's old data is offered, unticked; an installed app's is not" || fail "app leftovers" "$(head -c 400 ~/checks/leftovers.log)"
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -161,11 +162,11 @@ else note uninstall "could not install btop here: $(tail -2 ~/checks/uninstall-p
 # A menu entry whose program is gone is offered; the projects map finds a project and its Node version.
 mkdir -p ~/.local/share/applications
 printf '[Desktop Entry]\nType=Application\nName=Ghost\nExec=/opt/nothing/ghost %%U\n' > ~/.local/share/applications/ghost.desktop
-run menu-entries penjing clean -p menu-entries --dry-run --json
+penjing clean -p menu-entries --dry-run --json >~/checks/menu-entries.log 2>~/checks/menu-entries.err
 grep -q '"menu-entry:apps/ghost.desktop"' ~/checks/menu-entries.log && pass "cleanup: a menu entry whose program is gone is offered" || fail "menu entries" "$(head -c 300 ~/checks/menu-entries.log)"
 if command -v git >/dev/null; then
   mkdir -p ~/proj && git -C ~/proj init -q && echo 20 > ~/proj/.nvmrc
-  run projects penjing projects --json
+  penjing projects --json >~/checks/projects.log 2>~/checks/projects.err
   python3 - ~/checks/projects.log <<'PY' && pass "projects: a project and its Node version are found" || fail "projects" "$(head -c 300 ~/checks/projects.log)"
 import json, sys
 d = json.load(open(sys.argv[1]))
