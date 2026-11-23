@@ -148,11 +148,33 @@ pub fn parse_entry(file: &Path, text: &str, langs: &[String]) -> Option<Entry> {
 
 /// The program an `Exec=` line starts: its first word, quotes read.
 pub fn exec_program(exec: &str) -> String {
-    let e = exec.trim();
-    if let Some(rest) = e.strip_prefix('"') {
-        return rest.split('"').next().unwrap_or("").replace("\\\\", "\\");
+    // Words, a quoted one kept whole.
+    let mut words = vec![];
+    let mut rest = exec.trim();
+    while !rest.is_empty() {
+        let (w, r) = match rest.strip_prefix('"') {
+            Some(q) => q.split_once('"').map_or((q, ""), |(w, r)| (w, r)),
+            None => rest.split_once(char::is_whitespace).unwrap_or((rest, "")),
+        };
+        words.push(w.replace("\\\\", "\\"));
+        rest = r.trim_start();
     }
-    e.split_whitespace().next().unwrap_or("").to_string()
+    // `env VAR=value ... program` (a launcher that sets a variable first) starts `program`.
+    let mut it = words.into_iter().peekable();
+    if it.peek().is_some_and(|w| w == "env" || w.ends_with("/env")) {
+        it.next();
+        while let Some(w) = it.peek() {
+            if w == "-u" || w == "--unset" {
+                it.next();
+                it.next();
+            } else if w.contains('=') || w.starts_with('-') {
+                it.next();
+            } else {
+                break;
+            }
+        }
+    }
+    it.next().unwrap_or_default()
 }
 
 fn read_entries(dir: &Path, langs: &[String]) -> Vec<Entry> {
@@ -641,10 +663,17 @@ mod tests {
     }
 
     #[test]
+    fn a_launcher_that_sets_a_variable_first_names_its_program() {
+        assert_eq!(exec_program("env LIBVA_DRIVER_NAME=iHD /home/u/Applications/OpenNOW.AppImage %U"), "/home/u/Applications/OpenNOW.AppImage");
+        assert_eq!(exec_program("/usr/bin/env -u X A=1 \"/opt/My App/run\" %F"), "/opt/My App/run");
+        assert_eq!(exec_program("env"), "");
+    }
+
+    #[test]
     fn exec_lines_name_their_program() {
         assert_eq!(exec_program("/home/u/Applications/T3-Code.AppImage --no-sandbox %U"), "/home/u/Applications/T3-Code.AppImage");
         assert_eq!(exec_program("\"/home/u/My Apps/x.AppImage\" %U"), "/home/u/My Apps/x.AppImage");
-        assert_eq!(exec_program("env FOO=1 app"), "env");
+        assert_eq!(exec_program("env FOO=1 app"), "app");
     }
 
     #[test]

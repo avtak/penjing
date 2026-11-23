@@ -1199,7 +1199,10 @@ fn place_launcher(m: &Manifest, program: &Path, own: &Path, workdir: &Path, icon
     let own_s = own.to_string_lossy().to_string();
     let starts_it = |text: &str| {
         text.lines().filter_map(|l| l.strip_prefix("Exec=")).any(|e| {
-            let e = e.trim_start_matches('"');
+            // The program it starts, past `env VAR=value` (23.11.2026: OpenNOW's own entry sets a variable first,
+            // and a second entry was added).
+            let prog = crate::installed::exec_program(e);
+            let e = prog.as_str();
             // Into this app (its folder, or its AppImage itself), not into a neighbour whose name starts the same.
             e.strip_prefix(&own_s).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '"', ' '])) || m.install.link.as_deref().is_some_and(|l| e.split_whitespace().next() == Some(l))
         })
