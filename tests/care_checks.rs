@@ -139,6 +139,12 @@ fn agent_leftovers_offers_only_what_it_knows() {
     let (ok, _, err) = run(&h, Path::new(env!("CARGO_BIN_EXE_penjing")), &["clean", "-p", "agent-leftovers", "-y", "claude-desktop-vm"]);
     assert!(!ok && err.contains("information only"), "{err}");
 
+    // The plugin itself, asked to clean with no IDs, cleans nothing (never "everything it would offer").
+    let (ok, v, err) = run(&h, &exe, &["clean"]);
+    assert!(ok, "{err}");
+    assert_eq!((v["cleaned"].as_array().map(Vec::len), v["failed"].as_array().map(Vec::len)), (Some(0), Some(0)), "{v}");
+    assert!(offered.join("tmp/run.log").is_file(), "a clean with no IDs removed something");
+
     let all = ["claude-job-aaaaaaaa", "claude-job-abababab", "claude-code-1.0.0", "claude-code-1.0.2", "claude-desktop-vm", "claude-job-ffffffff"];
     // 1.0.0 is linked from ~/.local/bin: refused like the information row and the busy job.
     let mut args = vec!["clean"];

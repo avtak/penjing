@@ -24,6 +24,10 @@ fn a_pkcon_that_never_finishes_is_stopped_once_the_package_is_gone() {
     )
     .unwrap();
     std::process::Command::new("chmod").args(["+x", &fake.to_string_lossy()]).status().unwrap();
+    // The system's records (a stand-in rpm): installed while the plan is read, gone once asked afterwards.
+    let rpm = bin.join("rpm");
+    std::fs::write(&rpm, "#!/bin/sh\ncase \"$1\" in -qa) echo zzpenjingfake;; *) exit 1;; esac\n").unwrap();
+    std::process::Command::new("chmod").args(["+x", &rpm.to_string_lossy()]).status().unwrap();
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/system/pkcon_remove.py");
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     let start = Instant::now();

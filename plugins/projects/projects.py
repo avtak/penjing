@@ -18,7 +18,7 @@ PENJING_PROJECTS_ROOT points it at another home (tests).
 import glob, json, os, re, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from care_common import run, emit  # noqa: E402
+from care_common import run, emit, git  # noqa: E402
 
 HOME = os.path.realpath(os.environ.get("PENJING_PROJECTS_ROOT", os.path.expanduser("~")))
 DEPTH = 4
@@ -269,9 +269,9 @@ def find_projects(deadline):
 
 def project_times(repo):
     """(newest commit time or folder mtime, has a remote). An empty repository has no commit; use the folder."""
-    r = run(["git", "-C", repo, "log", "-1", "--format=%ct"], timeout=10)
+    r = git(repo, "log", "-1", "--format=%ct", timeout=10)
     t = int(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip().isdigit() else (mtime(repo) or 0)
-    remote = bool(run(["git", "-C", repo, "remote"], timeout=10).stdout.strip())
+    remote = bool(git(repo, "remote", timeout=10).stdout.strip())
     return t, remote
 
 

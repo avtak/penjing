@@ -62,7 +62,7 @@ fn offers_broken_and_duplicate_entries_and_cleans_only_what_was_asked() {
         printf '#!/bin/sh\n' > ~/tools/same; chmod +x ~/tools/same
         de ~/sysapps/ai.opencode.desktop OpenCode 'Exec=/tools-system/opencode'
         de ~/sysapps/sysdup.desktop SysDup "Exec=$HOME/tools/same"
-        de $A/gone.desktop Gone 'Exec=/nonexistent/gone-prog %U'
+        de $A/gone.desktop Gone "Exec=$HOME/removed-app/gone-prog %U"
         de $A/ai.opencode.desktop OpenCode $'Exec=/usr/bin/ai.opencode.nope\nNoDisplay=true'
         de $A/hidden-ok.desktop HiddenOk $'Exec='$HOME$'/tools/prog\nNoDisplay=true'
         de $A/envprog.desktop EnvProg "Exec=env A=1 $HOME/tools/prog"
@@ -105,5 +105,36 @@ fn offers_broken_and_duplicate_entries_and_cleans_only_what_was_asked() {
     assert!(home.join(".local/bin/deadlink").symlink_metadata().is_ok());
     let trash = home.join(".local/share/Trash/files");
     assert!(trash.join("gone.desktop").exists() && trash.join("penjing-same.desktop").exists(), "not in the Trash");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_broken_entry_is_ticked_only_on_strong_proof() {
+    if Command::new("gio").arg("--version").output().is_err() {
+        return;
+    }
+    let home = temp_home("menu-proof");
+    sh(&home, r#"
+        A=~/.local/share/applications; mkdir -p $A ~/sysapps ~/nas ~/old
+        de() { printf '[Desktop Entry]\nType=Application\nName=%s\n%s\n' "$2" "$3" > "$1"; }
+        touch ~/old/other
+        de $A/home-gone.desktop HomeGone "Exec=$HOME/old/gone-prog"
+        de $A/usr-gone.desktop UsrGone 'Exec=/usr/bin/penjing-test-no-such-program'
+        de $A/bare.desktop Bare 'Exec=penjing-test-no-such-command --x'
+        de $A/elsewhere.desktop Elsewhere 'Exec=/media/disk/app/run'
+        de $A/unmounted.desktop Unmounted "Exec=$HOME/nas/apps/tool"
+        de $A/try-bare.desktop TryBare $'Exec=/usr/bin/env\nTryExec=penjing-test-no-such-command'
+    "#);
+    let its = items(&home);
+    let by = |id: &str| its.iter().find(|i| i["id"] == format!("menu-entry:apps/{id}.desktop")).unwrap_or_else(|| panic!("{id} not offered: {its:?}"));
+    // A program gone from the system's folders or from a home folder that is there: ticked.
+    for id in ["home-gone", "usr-gone"] {
+        assert_eq!(by(id)["default"], true, "{}", by(id));
+    }
+    // Offered, but not ticked: a command the session's PATH may find, a program elsewhere, a folder like an empty mount point.
+    for id in ["bare", "elsewhere", "unmounted", "try-bare"] {
+        assert_eq!(by(id)["default"], false, "{}", by(id));
+        assert!(by(id)["detail"].as_str().unwrap().contains("Not ticked: "), "{}", by(id));
+    }
     let _ = std::fs::remove_dir_all(&home);
 }

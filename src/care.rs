@@ -199,6 +199,24 @@ fn dry_run(only: Option<&str>) -> Result<Vec<Item>, String> {
     Ok(items)
 }
 
+/// Whether an agent may clean these names from this list. Every row with a named ID is checked, not only the first:
+/// the clean takes all rows with that ID (two plugins may use the same one), so one permanent row among them refuses.
+fn agent_may_clean(rows: &[&Value], names: &[String]) -> Result<(), String> {
+    if names.is_empty() {
+        return Err("an agent names the items it cleans".into());
+    }
+    for n in names {
+        let same: Vec<&&Value> = rows.iter().filter(|v| v["id"] == json!(n)).collect();
+        if same.is_empty() {
+            return Err(format!("{n}: not in the list"));
+        }
+        if same.iter().any(|v| v["permanent"] != json!(false) || v["default"] == json!(false)) {
+            return Err(format!("{n} is the user's to clean, in Penjing's Cleanup (it cannot be undone, or it is never ticked by default)"));
+        }
+    }
+    Ok(())
+}
+
 /// `penjing clean`: always shows the dry run first. Without ITEMs it cleans everything listed except
 /// what is lost for good (the Trash): that needs its name. `--dry-run` only shows.
 pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json: bool) -> Result<bool, String> {
@@ -223,15 +241,8 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
     // false, and not "default": false (unused packages, old kernels: the user's to choose). Checked here, on the
     // list this run cleans from, not only by the MCP server.
     if !dry && crate::history::agent() {
-        if names.is_empty() {
-            return Err("an agent names the items it cleans".into());
-        }
-        for n in names {
-            let i = items.iter().find(|i| i.v["id"] == json!(n)).ok_or(format!("{n}: not in the list"))?;
-            if i.v["permanent"] != json!(false) || i.v["default"] == json!(false) {
-                return Err(format!("{n} is the user's to clean, in Penjing's Cleanup (it cannot be undone, or it is never ticked by default)"));
-            }
-        }
+        let rows: Vec<&Value> = items.iter().map(|i| &i.v).collect();
+        agent_may_clean(&rows, names)?;
     }
     let chosen: Vec<&Item> = items
         .iter()
@@ -464,5 +475,24 @@ pub fn appdata_clear(id: &str, yes: bool) -> Result<bool, String> {
             eprintln!("!! {}: {e}", p.id);
             Ok(false)
         }
+    }
+}
+
+#[cfg(test)]
+mod agent_tests {
+    use super::*;
+
+    #[test]
+    fn an_agent_is_refused_when_any_row_with_the_id_is_the_users() {
+        let safe = json!({"id": "cache", "permanent": false, "default": true});
+        let lost = json!({"id": "cache", "permanent": true, "default": true});
+        let off = json!({"id": "cache", "permanent": false, "default": false});
+        let names = vec!["cache".to_string()];
+        assert!(agent_may_clean(&[&safe], &names).is_ok());
+        // The first row is safe, but the clean would take the second one too.
+        assert!(agent_may_clean(&[&safe, &lost], &names).is_err());
+        assert!(agent_may_clean(&[&safe, &off], &names).is_err());
+        assert!(agent_may_clean(&[&safe], &[]).is_err());
+        assert!(agent_may_clean(&[&safe], &["other".to_string()]).is_err());
     }
 }
