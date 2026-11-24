@@ -239,7 +239,7 @@ xdotool key Escape
 sleep 0.6
 xdotool mousemove 90 247 click 1                    # Cleanup
 sleep 0.8
-xdotool mousemove ${TRASH_X:-345} ${TRASH_Y:-160} click 1   # tick the Trash
+xdotool mousemove ${TRASH_X:-340} ${TRASH_Y:-255} click 1   # tick the Trash
 sleep 0.4
 xdotool mousemove ${CLEAN_X:-985} 83 click 1        # Clean selected
 sleep 1
