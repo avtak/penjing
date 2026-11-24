@@ -5,7 +5,8 @@
 names in --allow, and the same names to remove (the app and the dependencies nothing else uses). No --autoremove:
 that is global on apt and would take every orphan of today with it. This runs `pkcon remove` in a pseudo-terminal (as pkcon_ask.py does for updates:
 `pkcon -y` would forbid the password dialog), reads PackageKit's own list of what "has to be removed" and answers
-"y" to "Proceed with changes? [N/y]" only when every package on it is in --allow. Anything else, or any other
+"y" to "Proceed with changes? [N/y]" only when at least one package was read from it and every one is exactly a name
+in --allow (the longest name the printed package can have that the system's records say is installed). Anything else, or any other
 question, is answered "n". Exit code: pkcon's; 3 when the plan was refused.
 PackageKit 1.4 may ship pkgcli instead of pkcon (Arch, 19.11.2026): it prints the same plan and asks the same
 question, so it is driven the same way, with --no-autoremove (pkgcli removes unused dependencies by itself otherwise).
@@ -33,9 +34,9 @@ VERSION = re.compile(r"^(\d+:)?\d")  # a version starts with a digit (an epoch f
 
 def names_of(printable):
     """The names a printed package can have: 'hello-2.12-1.fc43.x86_64', 'hello-2.10-5.amd64', PackageKit's
-    'hello_2.12-1.fc43_x86_64' and openSUSE's 'hello_2.12-1.2.x86_64' -> {'hello'}. A name is only what comes
+    'hello_2.12-1.fc43_x86_64' and openSUSE's 'hello_2.12-1.2.x86_64' -> {'hello', ...}. A name is only what comes
     before a '-' or '_' that a version follows, and a version starts with a digit: 'python3-requests-2.31.all'
-    is python3-requests, never python3. The caller accepts a package when one of the names is on its list."""
+    is python3-requests or python3, never python. Which of them is the package, package_of() decides."""
     p = printable.strip().split(";")[0].split("\t")[0].strip()
     if not p:
         return set()
@@ -50,11 +51,37 @@ def names_of(printable):
     return out
 
 
-def planned(buf, allow):
-    """What is wrong with the plan, as a list; empty when it is fine. The packages listed under 'have to be
-    removed:' that are not allowed (the list is indented), any other kind of change, and a plan with no such
-    list at all: what cannot be read is not allowed."""
-    bad, on, header = [], False, False
+def installed_names():
+    """Every package name the system's own records know (rpm, dpkg, pacman, all that exist), or an empty set.
+    More names here can only make a plan's line match a longer name, never a shorter one."""
+    names = set()
+    for cmd in (["rpm", "-qa", "--qf", "%{NAME}\\n"], ["dpkg-query", "-W", "-f=${Package}\\n"], ["pacman", "-Qq"]):
+        if shutil.which(cmd[0]):
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+            except subprocess.TimeoutExpired:
+                continue
+            if r.returncode == 0:
+                names.update(n.strip() for n in r.stdout.splitlines() if n.strip())
+    return names
+
+
+def package_of(printable, installed):
+    """The package a printed line names: the longest of its possible names that is installed. 'gcc-13-13.2.0-1.x86_64'
+    could be gcc or gcc-13; with gcc-13 installed it is gcc-13, so allowing gcc never lets gcc-13 through. None when
+    no possible name is installed (or nothing says what is installed): such a line is not allowed."""
+    known = [n for n in names_of(printable) if n in installed]
+    return max(known, key=len) if known else None
+
+
+def planned(buf, allow, installed=None):
+    """What is wrong with the plan, as a list; empty when it is fine. Every package listed under 'have to be
+    removed:' (the list is indented; blank lines inside it are skipped) must be exactly an allowed name; any other
+    kind of change is wrong, and so is a plan with no such list or a list with no package read from it: what cannot
+    be read is not allowed."""
+    if installed is None:
+        installed = installed_names()
+    bad, on, header, read = [], False, False, 0
     for line in buf.decode("utf-8", "replace").splitlines():
         m = re.search(r"have to be (\w+)", line)
         if m:
@@ -64,13 +91,18 @@ def planned(buf, allow):
             else:
                 bad.append(line.strip())
             continue
-        if on and line[:1] in (" ", "\t") and line.strip():
-            if not (names_of(line.split()[0]) & allow):
+        if on and not line.strip():
+            continue
+        if on and line[:1] in (" ", "\t"):
+            read += 1
+            if package_of(line.split()[0], installed) not in allow:
                 bad.append(line.strip())
         else:
             on = False
     if not header and not bad:
         bad.append("(a plan with no list of what is removed)")
+    elif header and not read:
+        bad.append("(a list of what is removed that could not be read)")
     return bad
 
 
