@@ -3,7 +3,8 @@
 #   app:<file>.desktop   XDG autostart: ~/.config/autostart, and /etc/xdg/autostart entries meant to be seen
 #   job:<unit>           systemd user services and timers the user made (~/.config/systemd/user) with an [Install]
 # A system autostart entry is switched off by a user copy with Hidden=true (the XDG way); the system file is
-# never touched. Switching it back on deletes that copy. The user's own entries are edited in place.
+# never touched. Switching it back on deletes that copy. The user's own entries are edited, and one that is a link is
+# replaced by a real file: what the link points to is never written.
 set -uo pipefail
 s() {   # a JSON string: \ and " escaped, and control characters (tab, newline, ...) as \uXXXX
   local x="${1//\\/\\\\}" o="" c i; x="${x//\"/\\\"}"
@@ -85,13 +86,22 @@ status() {
   echo "{\"group\":\"Apps at startup\",\"description\":\"What starts when you log in. Off keeps it installed: an app no longer opens at login, and a background job stops now and does not start again until you switch it back on.\",\"settings\":[$(join "${rows[@]}")]$([ ${#rows[@]} -eq 0 ] && echo ",\"note\":$(s "$note")")}"
 }
 
+# An entry in ~/.config/autostart may be a link to the app's launcher (~/.local/share/applications) or to any other
+# file. Writing through it would change that file: Hidden=true in a launcher hides the app from the menu. So a new
+# version is written beside it and renamed over the entry, which replaces the link itself and never its target.
+replace() {  # path: stdin becomes the file at path, a real file even where path was a link (dangling or not)
+  local tmp; tmp="$(mktemp "$(dirname "$1")/.penjing-XXXXXX")" || return 1
+  if cat > "$tmp" && chmod 644 "$tmp" && mv -fT -- "$tmp" "$1"; then return 0; fi
+  rm -f -- "$tmp"; return 1
+}
+
 entry_switch() {  # file on|off: rewrite Hidden and X-GNOME-Autostart-enabled in [Desktop Entry] only
-  local tmp; tmp="$(mktemp)"
-  awk -v off="$2" '
+  local text
+  text="$(awk -v off="$2" '
     /^\[/ { g = ($0 == "[Desktop Entry]"); print; if (g && off == "off") { print "Hidden=true"; print "X-GNOME-Autostart-enabled=false" }; next }
     g && (/^Hidden=/ || /^X-GNOME-Autostart-enabled=/) { next }
-    { print }' "$1" > "$tmp" && cat "$tmp" > "$1"
-  rm -f "$tmp"
+    { print }' "$1")" || return 1
+  printf '%s\n' "$text" | replace "$1"
 }
 
 set_app() {  # file on|off
@@ -106,7 +116,7 @@ set_app() {  # file on|off
     if [ -f "$u" ]; then
       entry_switch "$u" off
     else
-      printf '[Desktop Entry]\nType=Application\nName=%s\nHidden=true\nX-GNOME-Autostart-enabled=false\n%s\n' "$(key "$sys" Name)" "$MARK" > "$u"
+      printf '[Desktop Entry]\nType=Application\nName=%s\nHidden=true\nX-GNOME-Autostart-enabled=false\n%s\n' "$(key "$sys" Name)" "$MARK" | replace "$u"
     fi
   fi
 }
