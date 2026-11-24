@@ -20,7 +20,7 @@ Claude desktop's virtual machine, ~/.config/Claude/vm_bundles: information only.
 Others looked for (18.11.2026): Codex (~/.codex absent), OpenCode (~/.local/share/opencode, 24 MB, sessions),
   Gemini/Antigravity (~/.gemini: conversations and brain, records; its cache 13 MB): no clear, sizeable cache.
 
-clean --dry-run   {"items": [...]}       clean [ID...]   {"cleaned": [...], "failed": [...]}"""
+clean --dry-run   {"items": [...]}       clean [ID...] (no ID: nothing)   {"cleaned": [...], "failed": [...]}"""
 import json, os, re, subprocess, sys, time
 from datetime import datetime, timezone
 
@@ -363,7 +363,7 @@ def clean(ids):
     go, _ = jobs()  # judged again: something may have changed since the dry run
     vs = versions()
     cleaned, failed = [], []
-    for iid in ids or list(go) + list(vs):
+    for iid in ids:  # only what is named: no IDs cleans nothing, never everything it would offer
         try:
             one(iid, go, vs, cleaned, failed)
         except OSError as e:  # gone or unreadable since it was judged: say so, and go on with the rest

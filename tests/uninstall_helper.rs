@@ -21,8 +21,18 @@ fn fake_pkcon(dir: &Path, header: &str, listed: &[&str]) -> PathBuf {
     script.push_str(&format!("printf 'Proceed with changes? [N/y] '\nread a\necho \"$a\" > '{}'\necho \"Removing\"\n", dir.join("answer").display()));
     std::fs::write(bin.join("pkcon"), script).unwrap();
     Command::new("chmod").arg("+x").arg(bin.join("pkcon")).status().unwrap();
+    // The system's own records (a stand-in rpm, first on PATH): every package these tests print is installed.
+    let mut names: Vec<String> = INSTALLED.iter().map(|s| s.to_string()).collect();
+    names.extend((0..400).map(|i| format!("package-number-{i}")));
+    std::fs::write(bin.join("installed"), names.join("\n") + "\n").unwrap();
+    let rpm = format!("#!/bin/sh\ncase \"$1\" in -qa) cat '{0}';; -q) grep -qx -- \"$3\" '{0}';; esac\n", bin.join("installed").display());
+    std::fs::write(bin.join("rpm"), rpm).unwrap();
+    Command::new("chmod").arg("+x").arg(bin.join("rpm")).status().unwrap();
     bin
 }
+
+const INSTALLED: &[&str] = &["foo", "libfoo-common", "libfoo1", "bar", "gnome-shell", "foo-bar", "foobar", "python3",
+    "python3-requests", "gcc", "gcc-13"];
 
 fn run(tag: &str, listed: &[&str], allow: &str) -> (i32, String, String) {
     let (code, answer, out, _) = run_with(tag, HEADER, listed, allow, &["foo"]);
@@ -135,4 +145,40 @@ fn a_name_is_what_comes_before_a_version_that_starts_with_a_digit() {
     assert_eq!((code, answer.as_str()), (3, "n"));
     let (code, answer, _) = run("epoch", &["foo-1:2.0-1.amd64"], "foo");
     assert_eq!((code, answer.as_str()), (0, "y"));
+}
+
+#[test]
+fn a_versioned_name_is_not_the_shorter_name() {
+    // gcc-13 is its own package: allowing gcc does not let gcc-13 through, in rpm's or PackageKit's spelling.
+    let (code, answer, out) = run("gcc13", &["gcc-13-13.2.0-1.fc45.x86_64"], "foo,gcc");
+    assert_eq!((code, answer.as_str()), (3, "n"), "{out}");
+    let (code, answer, _) = run("gcc13-pk", &["gcc-13_13.2.0-1.fc45_x86_64  GNU C"], "foo,gcc");
+    assert_eq!((code, answer.as_str()), (3, "n"));
+    let (code, answer, _) = run("gcc13-ok", &["gcc-13-13.2.0-1.fc45.x86_64"], "foo,gcc-13");
+    assert_eq!((code, answer.as_str()), (0, "y"));
+    // gcc itself, whose version starts with 13, is still gcc.
+    let (code, answer, _) = run("gcc", &["gcc-13.2.0-1.fc45.x86_64"], "foo,gcc");
+    assert_eq!((code, answer.as_str()), (0, "y"));
+    // A package the system's records do not know is not allowed, whatever it starts with.
+    let (code, answer, _) = run("unknown", &["foo-extra-1.0-1.fc45.x86_64"], "foo");
+    assert_eq!((code, answer.as_str()), (3, "n"));
+}
+
+#[test]
+fn a_plan_whose_list_is_not_indented_is_refused() {
+    // The header, then the packages at the start of the line: no package was read, so nothing was checked.
+    let dir = std::env::temp_dir().join(format!("penjing-pkcon-remove-flat-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let bin = fake_pkcon(&dir, HEADER, &[]);
+    let pkcon = std::fs::read_to_string(bin.join("pkcon")).unwrap();
+    let flat = pkcon.replacen(&format!("echo \"{HEADER}\"\n"), &format!("echo \"{HEADER}\"\necho \"gnome-shell-49.1-1.fc45.x86_64\"\n"), 1);
+    assert_ne!(pkcon, flat);
+    std::fs::write(bin.join("pkcon"), flat).unwrap();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/system/pkcon_remove.py");
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    let o = Command::new("python3").arg("-I").arg(script).args(["--allow", "foo", "--", "foo"]).env("PATH", path).output().unwrap();
+    let answer = std::fs::read_to_string(dir.join("answer")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!((o.status.code(), answer.trim()), (Some(3), "n"), "{}", String::from_utf8_lossy(&o.stdout));
 }

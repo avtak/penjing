@@ -46,7 +46,7 @@ link = "t3code"                 # optional: ~/.local/bin/t3code
 - **process_match:** `pgrep -f` names; any match counts as open (a helper process).
 - **rpm:** `rpm = "<package name>"`. Downloads, checks the hash, installs through PackageKit (`pkcon install-local`), which asks through polkit.
 - **binary:** a plain executable at `path`; `version_cmd` prints the version (last word counts). The old one is kept in penjing's state folder. A version with `+` (`0.4.0+local`) is a local build and is never replaced.
-- **flatpak-bundle:** `flatpak = "<app ID>"`. Installs system-wide; flatpak asks through polkit.
+- **flatpak-bundle:** `flatpak = "<app ID>"`. Installs for the user (`--user`); an older system-wide copy is left alone, with the command that removes it.
 - **updater:** `[source] updater = "<command>"`. For a vendor feed penjing cannot read yet. The command must answer `--check` with `installed:` and `newest:` (or `available:`) lines and the words `Update available`, and update when run with no arguments. Without an `installed:` line, `install.version_cmd` (or `version_file`) gives the version, else penjing shows "version unknown".
 - **link:** `~/.local/bin/<link>` is replaced only when it is a symlink into the app's own install; anything else there is moved aside to `<link>.old` and the update note says so.
 - **Version order:** an update is offered only when the new version is known to be newer. A tag penjing cannot order (not a version number) that differs from the installed one is shown as "different version, check": its own Update button installs it, "Update all" does not.

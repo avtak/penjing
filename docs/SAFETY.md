@@ -8,8 +8,9 @@ asks, and what it never does.
 1. **Look first.** Every cleanup is listed with its size before anything goes (`penjing clean --dry-run`, the
    Cleanup page). Updates are listed per source before they install.
 2. **Never your work.** Files you made go to the Trash, never straight away. A git worktree is offered only when
-   every commit, including its own history, is in the main branch, nothing is uncommitted and its ignored files
-   are build output or copies. Build output only where git ignores it, the tool can make it again, and nothing
+   its last commit is in the main branch, every commit its own history points at (its last 500 moves) is kept by a
+   branch, tag or remote, nothing is uncommitted, it has no submodules, and its ignored files are build output,
+   caches marked as such (`CACHEDIR.TAG`) or copies of the main checkout's. Build output only where git ignores it, the tool can make it again, and nothing
    runs from it.
 3. **"Can't undo" is marked.** Anything that cannot be undone (the Trash, worktrees, a container's data, system logs
    and crash dumps, Gradle's old versions, uv's Pythons) is unticked and labelled; `penjing clean` without names
@@ -50,16 +51,18 @@ The helper runs only these jobs, each its own polkit action, so the dialog says 
 | Job | What it does, as root |
 |---|---|
 | `battery-limit N` | sets the charge limit (20 to 100) in the kernel and a small service that sets it again at boot. Never offered while the system's own setting (UPower's charge threshold, GNOME's "Preserve Battery Health") is on: that one sets the limit itself |
-| `clean ITEM...` | only these items: unused packages, the package cache, old kernels (newest two and the running one stay), logs beyond 200 MB, crash dumps older than 7 days in systemd's own folder |
-| `set-policy` | writes the rule that lets the battery limit and cleanup run without a password, or removes it; changing it always asks |
+| `clean ITEM...` | only the package cache: downloaded packages, fetched again when needed |
+| `remove-old ITEM...` | only these items: unused packages, old kernels (Fedora with dnf5; the newest two and the running one stay), logs beyond 200 MB, crash dumps older than 7 days in systemd's own folder; always asks |
+| `set-policy` | writes the rule that lets the battery limit and the package cache run without a password, or removes it; changing it always asks |
 | `add-repo` / `remove-repo` | adds or removes a vendor repository from the root-owned vendor list, after checking its key; always asks |
 | `system-upgrade` | Arch only: `pacman -Syu`, after reading its plan and refusing one that would replace a package; always asks |
 | `install NAME...` | Arch only: installs packages for a setup restore; always asks |
 
 **The "no password" setting** (Preferences > Security) lets members of `wheel`, `sudo` or `admin`, at the
-computer and in an active session, run the battery limit and cleanup without the password. Anyone who can use
-your unlocked session as you could then clean caches and old kernels or change the charge limit. Installs and
-repositories always ask.
+computer and in an active session, run the battery limit and the package cache cleanup without the password
+(the helper's `battery-limit` and `clean` jobs). Anyone who can use your unlocked session as you could then empty
+the package cache or change the charge limit. Removing unused packages, old kernels, logs and crash dumps
+(`remove-old`), installs and repositories always ask: they cannot be undone, or they are off by default.
 
 ## Update reminders (optional, off until you turn them on)
 
@@ -96,7 +99,9 @@ An AI agent cannot switch reminders on or off.
   removing the app newly orphans: packages that were unused before (apt's auto-remove list, old kernels) are not
   the app's and stay. Penjing gives PackageKit exactly the planned names, never "auto-remove". PackageKit then
   shows its own plan, and Penjing's helper answers its question only when that whole plan, read to the end, holds
-  nothing beyond Penjing's; a plan it cannot read is answered no.
+  nothing beyond Penjing's. Each package on it must be exactly a planned name, by the longest name the system's
+  own records say is installed (planning `gcc` never lets `gcc-13` through). A plan it cannot read, or one with
+  no package read from it, is answered no.
   The plan needs no root: `apt-get -s`, `dnf --assumeno`, `pacman -Rs --print`, and on openSUSE `rpm -e --test`
   (zypper's own dry run needs root). openSUSE therefore removes only the app's package, and its unused
   dependencies stay. Without PackageKit (Arch has none by default) a system package is not removed: Penjing says
@@ -137,6 +142,10 @@ shell commands. Connect agents through `penjing mcp` and leave those prompts on.
   own plan first, from a private copy of the package lists, and refuses an upgrade that would replace an installed
   package (pacman would swap them without asking); the helper checks it again as root before it upgrades. A
   conflict is not swapped either: pacman stops, because nothing answers its question under `--noconfirm`;
+- start a program that a git repository in your home names. The cleanup list, the projects map and the backup
+  check read every repository under home, and one may come from someone else (an archive unpacked in Downloads).
+  Every git call turns off what a repository's own config or hooks can start: fsmonitor, hooks, the filters it
+  defines, signature checks, the pager and any network fetch;
 - add a repository that is not signed with a pinned key, or install a download whose published checksum does not match;
 - send anything anywhere: no telemetry, no account. It talks only to the sources it updates from, GitHub's public
   API when you look for an app's source, and, only with update reminders on, once a day to ask GitHub for its own

@@ -154,26 +154,27 @@ Where the binary's size goes (unstripped symbols): CUI about 437 KB; std's backt
 Rust keeps it even with `panic = "abort"`); serde and the models about 105 KB; the app about 129 KB; the rest of std
 about 170 KB. Text shaping is 53 KB of it. `opt-level = "z"` saves only 8 KB more than `"s"`.
 
-## Parity with the GTK window
+## How it fits the desktop
 
-Reached 17.11.2026; the GTK window was then removed (18.11.2026):
+Penjing had a GTK window before this one. This window did everything it did by 17.11.2026, and the GTK window was
+removed on 18.11.2026 (it is in git history). What the window does to fit in with the desktop:
 
-- One window per user and engine: a second `penjing-cui` (Files' "Open With", a link) hands its argument to the
-  first window over a socket in `$XDG_RUNTIME_DIR` (0600, peer uid checked), which raises itself (EWMH
-  `_NET_ACTIVE_WINDOW`) and opens Add an app. the root `install.sh` writes the launcher with the .rpm, .deb and
+- One window per user and engine. A second `penjing-cui` (Files' "Open With", a link) hands its argument to the
+  first window over a socket in `$XDG_RUNTIME_DIR` (0600, peer uid checked). The first window raises itself (EWMH
+  `_NET_ACTIVE_WINDOW`) and opens Add an app. The root `install.sh` writes the launcher with the .rpm, .deb and
   .AppImage types.
 - Care settings in general: a care plugin the window has no page for shows in Preferences > General, drawn by
-  shape (switch, choice, number with Apply), as the GTK window draws it.
+  shape (switch, choice, number with Apply).
 - Show in folder selects the file (`org.freedesktop.FileManager1.ShowItems`), else opens the folder.
 - Choosing a file does not block the window: the desktop portal's chooser (the one the user set), else zenity,
   else kdialog, on a thread, starting in Downloads.
 - Reads time out (60 s to 10 min by command): the engine and its plugins, in their own process group, get
   SIGTERM. Jobs that change the system never do: stopping a package manager halfway can break it.
 
-Still open, CUI's own gaps for its author: screen readers, Persian input and RTL editing, native Wayland (it runs
-through XWayland), following the light/dark setting live (it follows it at start, and when System is picked).
-Windows and macOS: CUI has the backends; `build.rs` and the few Linux calls (`xdg-open`, `/proc/meminfo`,
-`statvfs`, the socket, X11) need their counterparts.
+Not done yet, because CUI does not offer it yet: screen readers, Persian input and right-to-left editing, native
+Wayland (the window runs through XWayland), and following the light or dark setting live (it follows it at start,
+and when System is picked). Windows and macOS: CUI has the backends; `build.rs` and the few Linux calls
+(`xdg-open`, `/proc/meminfo`, `statvfs`, the socket, X11) need their counterparts.
 
 ## Files
 

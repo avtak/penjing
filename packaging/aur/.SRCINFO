@@ -1,0 +1,27 @@
+pkgbase = penjing-bin
+	pkgdesc = Update everything on your laptop, and look after it
+	pkgver = 0.1.2
+	pkgrel = 1
+	url = https://github.com/avtak/penjing
+	arch = x86_64
+	license = GPL-3.0-or-later
+	depends = glibc
+	depends = gcc-libs
+	depends = libx11
+	depends = python
+	depends = polkit
+	optdepends = packagekit: uninstall apps from the Apps section
+	optdepends = python-gobject: app icons in Apps, and the desktop file chooser
+	optdepends = libnotify: notify-send for update reminders
+	optdepends = flatpak: Flatpak updates and cleanup
+	optdepends = fwupd: firmware updates
+	provides = penjing
+	conflicts = penjing
+	options = !strip
+	options = !debug
+	source = https://github.com/avtak/penjing/releases/download/v0.1.2/penjing-0.1.2-x86_64-linux.tar.gz
+	source = SHA256SUMS-0.1.2::https://github.com/avtak/penjing/releases/download/v0.1.2/SHA256SUMS
+	sha256sums = 25baf54713496387417f3cf28c1229c5cd7ebf38d170f22fd7c483bee4117054
+	sha256sums = e98f3ab9d7bbf167c6219ef04241e7fb5a9d372945a27c3e53d676766eeef661
+
+pkgname = penjing-bin

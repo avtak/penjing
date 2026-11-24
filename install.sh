@@ -149,6 +149,7 @@ Comment=Update and look after this laptop
 Exec=env "PENJING_BIN=$bin/penjing" "$bin/penjing-cui" %u
 Icon=$id
 Categories=System;PackageManager;
+Keywords=update;upgrade;package;flatpak;snap;firmware;cleanup;disk;uninstall;battery;startup;backup;
 MimeType=application/x-rpm;application/x-redhat-package-manager;application/vnd.debian.binary-package;application/x-deb;application/vnd.appimage;application/x-iso9660-appimage;
 StartupWMClass=$id
 Terminal=false

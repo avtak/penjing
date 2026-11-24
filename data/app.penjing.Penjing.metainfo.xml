@@ -33,6 +33,24 @@
   <url type="homepage">https://github.com/avtak/penjing</url>
   <url type="bugtracker">https://github.com/avtak/penjing/issues</url>
   <url type="vcs-browser">https://github.com/avtak/penjing</url>
+  <keywords>
+    <keyword>update</keyword>
+    <keyword>upgrade</keyword>
+    <keyword>package</keyword>
+    <keyword>Flatpak</keyword>
+    <keyword>Snap</keyword>
+    <keyword>firmware</keyword>
+    <keyword>cleanup</keyword>
+    <keyword>disk space</keyword>
+    <keyword>uninstall</keyword>
+    <keyword>battery</keyword>
+    <keyword>startup</keyword>
+    <keyword>backup</keyword>
+  </keywords>
+  <branding>
+    <color type="primary" scheme_preference="light">#8ff0a4</color>
+    <color type="primary" scheme_preference="dark">#1f6b45</color>
+  </branding>
   <categories>
     <category>System</category>
     <category>Settings</category>
@@ -69,7 +87,7 @@
     </release>
     <release version="0.1.0" date="2026-11-18" type="development">
       <description>
-        <p>The first public version, a preview. Linux only.</p>
+        <p>The first version, a preview built for testing. It was not published. Linux only.</p>
       </description>
     </release>
   </releases>

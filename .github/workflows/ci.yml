@@ -1,9 +1,13 @@
-# Build and test both crates (stable and the minimum Rust in Cargo.toml), clippy, shellcheck, Python syntax.
+# Build and test both crates (stable and the minimum Rust in Cargo.toml), clippy, shellcheck, Python syntax, the
+# app's metadata and launcher, and known security advisories for the crates both lock files name.
 # The distribution matrix runs in VMs on a maintainer's machine (test/vm/), not here: it needs KVM and real systemd.
+# Once a week it runs again on its own, because a new advisory can appear without any change here.
 name: CI
 on:
   push:
   pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
 permissions:
   contents: read
 jobs:
@@ -16,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build dependencies
-        run: sudo apt-get update -q && sudo apt-get install -y -q libx11-dev
+        run: sudo apt-get update -q && sudo apt-get install -y -q libx11-dev appstream desktop-file-utils
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15; the toolchain is chosen below
         with:
           toolchain: ${{ matrix.rust }}
@@ -25,6 +29,15 @@ jobs:
         run: make build
       - name: Test
         run: make test
+      - name: The metainfo and the launcher are valid
+        # The launcher is written by install.sh, so check the one an install really writes. --no-net: the links are
+        # checked by people, not on every push.
+        if: matrix.rust == 'stable'
+        run: |
+          root="$RUNNER_TEMP/install"
+          HOME="$RUNNER_TEMP/home" ./install.sh --no-build --prefix "$root" >/dev/null
+          appstreamcli validate --no-net --explain "$root/share/metainfo/app.penjing.Penjing.metainfo.xml"
+          desktop-file-validate "$root/share/applications/app.penjing.Penjing.desktop"
       - name: Licence notices are current
         if: matrix.rust == 'stable'
         run: python3 tools/notices.py --check
@@ -33,6 +46,20 @@ jobs:
         run: |
           cargo clippy --release --all-targets -- -D warnings
           cd ui-cui-rs && cargo clippy --release --all-targets -- -D warnings
+  advisories:
+    # Known security problems in the crates Cargo.lock and ui-cui-rs/Cargo.lock name (the RustSec database).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-audit
+      - name: cargo audit
+        run: |
+          cargo audit
+          cd ui-cui-rs && cargo audit
   scripts:
     runs-on: ubuntu-24.04
     steps:
