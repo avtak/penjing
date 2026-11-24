@@ -28,7 +28,7 @@ pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// Update all: how many updates, from how many sources, and whether firmware waits for its own button.
+/// Update all: how many updates, from how many sources, and whether firmware is left out.
 pub fn update_all(check: &Check) -> Words {
     let mut sources = 0;
     let mut n = 0;
@@ -44,7 +44,7 @@ pub fn update_all(check: &Check) -> Words {
     }
     let mut happens = String::from("Penjing installs the new versions now. Open apps are skipped.");
     if firmware {
-        happens.push_str(" Firmware has its own button.");
+        happens.push_str(" Firmware is not included: update it from its own card.");
     }
     Words {
         title: format!("Update {} from {}?", plural(n, "app", "apps"), plural(sources, "source", "sources")),
@@ -73,6 +73,21 @@ pub fn update_one(plugin: &str, name: &str) -> Words {
         danger: false,
         action: "Update".into(),
     }
+}
+
+/// The Clean button says what is ticked: "Clean 4 items, 2.1 GB", or "Nothing selected".
+pub fn clean_label(picked: &[&CleanItem]) -> String {
+    let bytes: f64 = picked.iter().filter_map(|i| i.bytes).sum();
+    match picked.len() {
+        0 => "Nothing selected".into(),
+        n if bytes > 0.0 => format!("Clean {}, {}", plural(n, "item", "items"), human(bytes)),
+        n => format!("Clean {}", plural(n, "item", "items")),
+    }
+}
+
+/// Select all: every item that can be ticked, except what cannot be undone (and information, which has no box).
+pub fn select_all_ticks(it: &CleanItem) -> bool {
+    !it.info && !it.permanent
 }
 
 /// Clean selected. `picked` are the ticked items (information rows are never among them).
@@ -206,7 +221,7 @@ mod tests {
     fn update_all_names_the_count_and_the_sources() {
         let w = update_all(&check());
         assert_eq!(w.title, "Update 3 apps from 2 sources?");
-        assert!(w.happens.contains("Open apps are skipped") && w.happens.contains("Firmware has its own button"), "{w:?}");
+        assert!(w.happens.contains("Open apps are skipped") && w.happens.contains("Firmware is not included"), "{w:?}");
         assert!(w.asks.contains("once"), "{w:?}");
         assert!(w.undo.contains("cannot be rolled back"), "{w:?}");
     }
@@ -237,6 +252,25 @@ mod tests {
         assert!(w.asks.contains("password once"));
         let w = clean(&[&b]);
         assert!(w.asks.contains("does not ask"), "{w:?}");
+    }
+
+    #[test]
+    fn the_clean_button_says_what_is_ticked() {
+        let (a, b) = (item("cache", 1.5e9, false, false), item("logs", 6e8, true, false));
+        let unknown = CleanItem { id: "pip".into(), bytes: None, holds: Some(3e8), ..Default::default() };
+        assert_eq!(clean_label(&[]), "Nothing selected");
+        assert_eq!(clean_label(&[&a]), format!("Clean 1 item, {}", human(1.5e9)));
+        assert_eq!(clean_label(&[&a, &b, &unknown]), format!("Clean 3 items, {}", human(2.1e9)));
+        assert_eq!(clean_label(&[&unknown]), "Clean 1 item");
+    }
+
+    #[test]
+    fn select_all_leaves_out_what_cannot_be_undone() {
+        assert!(select_all_ticks(&item("cache", 1.0, false, false)));
+        let look_first = CleanItem { default: Some(false), ..item("kernels", 1.0, true, false) };
+        assert!(select_all_ticks(&look_first));
+        assert!(!select_all_ticks(&item("trash", 1.0, false, true)));
+        assert!(!select_all_ticks(&CleanItem { info: true, ..item("big", 1.0, false, false) }));
     }
 
     #[test]

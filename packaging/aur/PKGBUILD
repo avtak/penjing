@@ -19,6 +19,7 @@ optdepends=(
   'libnotify: notify-send for update reminders'
   'flatpak: Flatpak updates and cleanup'
   'fwupd: firmware updates'
+  'gnome-shell-extension-appindicator: the top bar icon on GNOME'
 )
 provides=('penjing')
 conflicts=('penjing')

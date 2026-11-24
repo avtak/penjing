@@ -37,6 +37,8 @@ sleep 0.5
 export DISPLAY=$disp
 unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 export PENJING_BIN=$here/fake/penjing PENJING_FAKE_DELAY=0.3 CUI_RENDERER=software CUI_SCALE=1
+# The top bar icon is a stand-in too: it shows nothing and answers --probe with PENJING_FAKE_TRAY (0: a top bar).
+export PENJING_TRAY_BIN=$here/fake/penjing-tray
 # A throwaway home, so the Backup page shows ~/.config/penjing/setup.toml and nothing personal.
 export HOME=$sandbox/home XDG_CONFIG_HOME=$sandbox/home/.config PENJING_CUI_DISK=/
 mkdir -p "$XDG_CONFIG_HOME/penjing" "$sandbox/bin"
@@ -56,7 +58,7 @@ shot() {
     env PENJING_FAKE_STATE="$sandbox/state.json" "$@" "$bin" >/dev/null 2>&1 &
     pid=$!
     sleep "$wait"
-    # SIZE=WxH shot ...: the window resized to that (760x560 is the smallest), the picture cut to it.
+    # SIZE=WxH shot ...: the window resized to that (640x560 is the smallest), the picture cut to it.
     if [ -n "${SIZE:-}" ]; then
         win=$(xdotool search --name Penjing | head -1)
         xdotool windowsize "$win" "${SIZE%x*}" "${SIZE#*x}" windowmove "$win" 0 0
@@ -70,7 +72,7 @@ shot() {
     echo "$out/$name.png"
 }
 
-# clicked NAME SIZE 'XDOTOOL STEPS' [VAR=VALUE ...]: start the window, make it SIZE (760x560 is the smallest it
+# clicked NAME SIZE 'XDOTOOL STEPS' [VAR=VALUE ...]: start the window, make it SIZE (640x560 is the smallest it
 # opens at; empty keeps 1120x760), run the steps as a person would, and save the top left corner of that size.
 clicked() {
     local name=$1 size=$2 steps=$3
@@ -114,6 +116,17 @@ text_prefs_shots() {
         printf '[window]\nwelcomed=1\n' > "$XDG_CONFIG_HOME/penjing/window.ini"
     done
 }
+# Preferences > General, scrolled to Top bar: kept in the top bar (light), and a desktop without one (dark).
+topbar_shots() {
+    printf '[window]\nwelcomed=1\non_close=tray\n' > "$XDG_CONFIG_HOME/penjing/window.ini"
+    clicked preferences-topbar-light "" 'xdotool mousemove 560 400; sleep 0.3; xdotool click 5 click 5 click 5 click 5; sleep 0.8' CUI_THEME=light PENJING_CUI_PREFS=general
+    printf '[window]\nwelcomed=1\n' > "$XDG_CONFIG_HOME/penjing/window.ini"
+    clicked preferences-topbar-none-dark "" 'xdotool mousemove 560 400; sleep 0.3; xdotool click 5 click 5 click 5 click 5; sleep 0.8' CUI_THEME=dark PENJING_CUI_PREFS=general PENJING_FAKE_TRAY=2
+}
+if [ "${PENJING_SHOTS_ONLY:-}" = topbar ]; then
+    topbar_shots
+    exit 0
+fi
 if [ "${PENJING_SHOTS_ONLY:-}" = prefs ]; then
     text_prefs_shots
     exit 0
@@ -136,7 +149,17 @@ battery_shots() {
     shot battery-conflict-light 2.5 CUI_THEME=light PENJING_CUI_PAGE=battery PENJING_FAKE_BATTERY=conflict
     shot battery-system-dark 2.5 CUI_THEME=dark PENJING_CUI_PAGE=battery PENJING_FAKE_BATTERY=system
 }
-# The lists with search and order (Apps, Cleanup, Storage) and Health, light and dark, and Apps at the smallest size.
+# The narrow window, light and dark: 760 px and 640 px (the smallest; the sidebar shows only icons below 800).
+narrow_shots() {
+    local theme page
+    for theme in light dark; do
+        for page in updates apps cleanup health; do
+            SIZE=760x560 shot "$page-760-$theme" 4 CUI_THEME=$theme PENJING_CUI_PAGE=$page
+            SIZE=640x560 shot "$page-640-$theme" 4 CUI_THEME=$theme PENJING_CUI_PAGE=$page
+        done
+    done
+}
+# The lists with search and order (Apps, Cleanup, Storage) and Health, light and dark, and the narrow window.
 if [ "${PENJING_SHOTS_ONLY:-}" = lists ]; then
     for theme in light dark; do
         for page in apps cleanup health projects; do
@@ -144,10 +167,9 @@ if [ "${PENJING_SHOTS_ONLY:-}" = lists ]; then
         done
         shot "storage-$theme" 5 CUI_THEME=$theme PENJING_CUI_PAGE=storage PENJING_CUI_LOOK=1
     done
-    SIZE=760x560 shot "apps-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=apps
-    SIZE=760x560 shot "cleanup-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=cleanup
+    narrow_shots
     SIZE=760x560 shot "projects-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=projects
-    clicked confirm-clean-light 760x560 'xdotool mousemove 339 254 click 1; sleep 0.5; xdotool mousemove 635 103 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
+    clicked confirm-clean-light 760x560 'xdotool mousemove 117 271 click 1; sleep 0.5; xdotool mousemove 640 93 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
     exit 0
 fi
 if [ "${PENJING_SHOTS_ONLY:-}" = battery ]; then
@@ -188,9 +210,11 @@ for theme in light dark; do
     shot "preferences-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_PREFS=general
 done
 text_prefs_shots
+topbar_shots
 # Apps: the list, the dialogs built from the dry run (the smallest window too), a Persian name, a refusal.
 shot "apps-search-light" 3.5 CUI_THEME=light PENJING_CUI_PAGE=apps
-SIZE=760x560 shot "apps-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=apps
+narrow_shots
+SIZE=760x560 shot "projects-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=projects
 for theme in light dark; do
     shot "uninstall-$theme" 4 CUI_THEME=$theme PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=system:firefox
     SIZE=760x560 shot "uninstall-760-$theme" 4.5 CUI_THEME=$theme PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=system:firefox
@@ -229,7 +253,7 @@ xdotool key Escape
 sleep 0.6
 xdotool mousemove 90 247 click 1                    # Cleanup
 sleep 0.8
-xdotool mousemove ${TRASH_X:-345} ${TRASH_Y:-160} click 1   # tick the Trash
+xdotool mousemove ${TRASH_X:-340} ${TRASH_Y:-255} click 1   # tick the Trash
 sleep 0.4
 xdotool mousemove ${CLEAN_X:-985} 83 click 1        # Clean selected
 sleep 1
@@ -237,13 +261,13 @@ import -display "$disp" -window root "$out/confirm-trash-light.png"; echo "$out/
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
 
-# The question before a change, at the smallest size (760x560): Update all, one item, a cleanup with the Trash
+# The question before a change, at 760x560: Update all, one item, a cleanup with the Trash
 # ticked (for good), a source's Set up over Preferences, and the charge limit.
-clicked confirm-update-light 760x560 'xdotool mousemove 640 94 click 1' CUI_THEME=light
-clicked confirm-update-one-light 760x560 'xdotool mousemove 654 232 click 1' CUI_THEME=light
-clicked confirm-clean-light 760x560 'xdotool mousemove 339 254 click 1; sleep 0.5; xdotool mousemove 635 103 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
+clicked confirm-update-light 760x560 'xdotool mousemove 662 82 click 1' CUI_THEME=light
+clicked confirm-update-one-light 760x560 'xdotool mousemove 677 212 click 1' CUI_THEME=light
+clicked confirm-clean-light 760x560 'xdotool mousemove 117 271 click 1; sleep 0.5; xdotool mousemove 640 93 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
 clicked confirm-setup-light 760x560 'xdotool mousemove 606 337 click 1' CUI_THEME=light PENJING_CUI_PREFS=sources
-clicked confirm-battery-light 760x560 'xdotool mousemove 538 466 click 1; sleep 0.3; xdotool key Left Left Left Left Left; sleep 0.5; xdotool mousemove 655 456 click 1' CUI_THEME=light PENJING_CUI_PAGE=battery
+clicked confirm-battery-light 760x560 'xdotool mousemove 498 430 click 1; sleep 0.3; xdotool key Left Left Left Left Left; sleep 0.5; xdotool mousemove 677 420 click 1' CUI_THEME=light PENJING_CUI_PAGE=battery
 
 # Update reminders: the switch in Preferences, and the quiet line when a newer Penjing was seen (the fake engine
 # says so with PENJING_FAKE_NEWER=1).
@@ -251,7 +275,7 @@ clicked preferences-reminders-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_
 clicked updates-newer-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_FAKE_NEWER=1
 clicked about-newer-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_PREFS=about PENJING_FAKE_NEWER=1
 
-# Uninstall, as a person would: the dialog, then Remove, with the live log (760x560, the smallest window).
+# Uninstall, as a person would: the dialog, then Remove, with the live log (760x560).
 rm -f "$sandbox/state.json"
 env PENJING_FAKE_STATE="$sandbox/state.json" CUI_THEME=light PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=system:firefox "$bin" >/dev/null 2>&1 &
 pid=$!

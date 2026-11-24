@@ -9,7 +9,7 @@ and a small safe wrapper. It is only a face: every action is `penjing <command>`
 |---|---|---|
 | Updates | one card per source with updates, Update per row; Update all and Check again; the sources that are up to date; Not updated by anything (Find sources, Add, Updated by hand); the + button adds an app | `check --json`, `coverage --json`, `scan --json`, `update ...`, `coverage --known NAME` |
 | Apps | the apps with a launcher, each with its own icon (PNG or JPEG: CUI's stb_image cannot draw SVG, so the engine converts one into a PNG), name, source and size; a search field; Uninstall opens a dialog built from the dry run: the app and what goes with it, the files it leaves behind with boxes (ticked ones are certain), and plain lines about the password dialog and the Trash; then it runs as a job with the live log. A plan the engine refuses is shown as a warning, with no Remove button | `apps --json`, `uninstall ID --dry-run --json`, `uninstall ID -y --leftovers ...` or `--keep-leftovers` |
-| Cleanup | checklist, Clean selected; `default:false` and `permanent` start unticked; the Trash asks first; `info` rows have no checkbox and are not counted | `clean --dry-run --json`, `clean -y ID...` |
+| Cleanup | checklist; the button names the selection ("Clean 4 items, 1.1 GB", "Nothing selected"); Select all and Select none act on the rows shown, and Select all never ticks a `permanent` row; `default:false` and `permanent` start unticked; the Trash asks first; `info` rows have no checkbox and are not counted | `clean --dry-run --json`, `clean -y ID...` |
 | Storage | free space; one Look for big and duplicate files and big app data; Trash, Show in folder; Clear for caches, asks first | `files --json`, `appdata --json`, `trash PATH -y`, `appdata clear ID -y` |
 | Memory | memory in use; apps with a bar and Stop, asks first | `care --json` (memory), `stop ID -y` |
 | Startup | a switch per app or job | `care --json` (startup), `set ID on/off` |
@@ -22,7 +22,18 @@ The first time the window opens (`welcomed=1` in `window.ini` says it did), a we
 
 The gear (Ctrl+,) opens Preferences: style (light, dark, system; kept in `~/.config/penjing/window.ini`), colour (CUI's eight accents as swatches, `accent=` in the same file; green is Penjing's own green, the others are CUI's; the surfaces and the backdrop are tinted to the accent's hue; `PENJING_CUI_ACCENT=violet` tries one without saving), bold text (a switch, `bold=1`; the body uses Inter Medium, the labels a SemiBold or Bold Inter from the system's fonts if there is one; applies at once), text size (Normal 100%, Larger 115%, Largest 130%, `text_size=larger`; it is the window's scale factor on top of the system's, set before the window opens through vendored patch 0003, so a change shows after a restart, and **Restart now** starts a new window the same way: same program, arguments and environment, with `PENJING_CUI_AFTER` set so that it waits for this one to end; `PENJING_CUI_BOLD=1|0` and `PENJING_CUI_TEXT=normal|larger|largest` try one without saving), the reminder switch (`remind on`/`off`), the password switch (`set password ...`), sources on and off (`enable`/`disable`) and About (with the newest Penjing the daily reminder saw). The Log
 button (Ctrl+L) shows what the engine prints, live; a running job opens it and shows in the sidebar. Ctrl+R checks
-again. Show in folder runs `xdg-open` on the folder (no shell; the path is one argument). On start the window
+again. Ctrl+F focuses the page's search field (CUI focuses a field only when it is made, so each Ctrl+F gives the
+search fields a new id; `pages::Find`), Ctrl+1..9 and Ctrl+0 open a section by its place in the sidebar, Alt+Up and
+Alt+Down the one before and after; none of them while a dialog is open or a text field has the keyboard. Esc closes
+every dialog (CUI's own) and Tab moves through the controls in the order they are drawn. The window can be 640 px
+wide (`MIN_WIDTH`); below 800 px (`NARROW_BELOW`) the sidebar shows only icons, with each section's name, status and
+key as a tooltip, and the page's side margins shrink.
+Preferences > General > Top bar: "When the window closes", Quit (the default) or Keep in the top bar (`on_close=tray`
+in window.ini), which starts `penjing-tray` (`src/tray.rs`; a program of its own in the engine's crate, so closing
+the window still ends the window), and "Start in the top bar at login", which writes or removes
+`~/.config/autostart/app.penjing.Tray.desktop`. At start the window asks `penjing-tray --probe` on a thread; without
+a StatusNotifierWatcher on the session bus the choice is greyed out with the reason. `penjing-cui --page=updates`
+(what the icon's "N updates waiting" runs) opens that section, in the window already open too. Show in folder runs `xdg-open` on the folder (no shell; the path is one argument). On start the window
 follows the desktop's light or dark: the freedesktop portal's `color-scheme`, else GNOME's gsettings.
 `penjing-cui LINK-or-FILE` opens Add an app with it. Closing the window while a job runs
 (an update, a cleanup) does not cut the engine off: the window goes, the process waits for the job to finish and
@@ -129,8 +140,10 @@ For screenshots and tests: `PENJING_CUI_WELCOME=1|2|3` (the welcome at that step
 `tools/shots.sh` starts its own `Xvfb :99`, runs the window with the fake engine, a throwaway home, no session bus
 and a stub `xdg-open`, and saves every section in light and dark, Preferences, the log, Add an app, the Apps list and
 the uninstall dialogs, clicked flows (the Update all question, then its live log; the Stop question; the
-empty-the-Trash question; Uninstall with the live log), and at the smallest size (760x560, `SIZE=760x560`) the
-questions before a change, the uninstall dialog and the reminder switch into `screenshots/`.
+empty-the-Trash question; Uninstall with the live log), and at 760x560 (`SIZE=760x560`) the
+questions before a change, the uninstall dialog and the reminder switch, and Updates, Apps, Cleanup and Health at
+760 and 640 px wide (the smallest), light and dark, into `screenshots/`. `fake/penjing-tray` stands in for the top
+bar icon (`PENJING_FAKE_TRAY=2`: no top bar); `PENJING_SHOTS_ONLY=topbar` takes Preferences > General > Top bar.
 `PENJING_SHOTS_ONLY=text` takes Updates and Preferences at the largest text size and with bold text on a 1366x768
 screen, `PENJING_SHOTS_ONLY=prefs` Preferences after choosing bold text and a larger size (the note and Restart now),
 and `PENJING_SHOTS_ONLY=welcome` the welcome and the colours.

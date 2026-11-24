@@ -265,6 +265,7 @@ fn run(a: Args) -> Result<bool, String> {
         "mcp" => mcp::serve(),
         "remind" => match a.rest.first().map(String::as_str) {
             None => remind::run(),
+            Some("check") => remind::check_only(),
             Some("status") => remind::status(a.json),
             Some(w @ ("on" | "off")) => {
                 if history::agent() {
@@ -272,7 +273,7 @@ fn run(a: Args) -> Result<bool, String> {
                 }
                 remind::switch(w == "on")
             }
-            _ => Err("remind | remind on | remind off | remind status [--json]".into()),
+            _ => Err("remind | remind check | remind on | remind off | remind status [--json]".into()),
         },
         "history" => {
             let n = a.rest.first().and_then(|x| x.parse().ok()).unwrap_or(50);
@@ -409,12 +410,19 @@ fn cmd_plugins(as_json: bool) -> Result<bool, String> {
 fn cmd_query(a: &Args) -> Result<bool, String> {
     let mut ok = true;
     let mut all = vec![];
+    // What a check finds is also the reminder's count (the top bar icon shows it): the sources `remind` counts.
+    let mut counts: Vec<(String, Option<usize>)> = vec![];
+    let off = if a.cmd == "check" { config::load().map(|c| c.disabled).unwrap_or_default() } else { Default::default() };
+    let counted = |p: &Plugin| a.cmd == "check" && !p.manual && p.kind == "packages" && !off.contains(&p.id);
     for p in selected(a, &a.cmd)? {
         if !a.json {
             heading(&p);
         }
         match p.call(&a.cmd, &[], a.yes) {
             Ok(mut v) => {
+                if counted(&p) {
+                    counts.push((p.id.clone(), Some(remind::count_updates(&v))));
+                }
                 if !a.json {
                     print_result(&a.cmd, &v);
                 } else if a.cmd == "check" {
@@ -424,10 +432,16 @@ fn cmd_query(a: &Args) -> Result<bool, String> {
             }
             Err(e) => {
                 ok = false;
+                if counted(&p) {
+                    counts.push((p.id.clone(), None));
+                }
                 eprintln!("!! {}: {e}", p.id);
                 all.push(json!({"plugin": p.id, "name": p.name, "manual": p.manual, "error": e}));
             }
         }
+    }
+    if a.cmd == "check" && !counts.is_empty() {
+        remind::note_check(&counts, a.plugin.is_none());
     }
     if a.json {
         say!("{}", json!({ "plugins": all }));

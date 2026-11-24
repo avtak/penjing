@@ -2,9 +2,9 @@
 //! dry run (`penjing uninstall ID --dry-run --json`) and then runs `penjing uninstall ID -y ...` as a job with the
 //! live log. The engine decides what goes and whether it may; this only shows it and passes the choice back.
 
-use crate::cui::{Align, B, Color, FILL, Font, Icon, InputOpts, Justify, L, T, Texture, Tone, Ui, Variant, color, icon, pct, px};
+use crate::cui::{Align, B, Color, FILL, Font, Icon, Justify, L, T, Texture, Tone, Ui, Variant, color, icon, pct, px};
 use crate::model::{AppRow, Apps, Plan};
-use crate::pages::{glass, panel, row_text};
+use crate::pages::{glass, panel};
 use crate::util::{ago, found, human, safe_arg};
 use crate::{Data, ReadKind, View};
 use std::collections::HashMap;
@@ -146,8 +146,9 @@ pub fn sort_rows(rows: &mut [&AppRow], sort: usize) {
     rows.sort_by(|a, b| key(b).total_cmp(&key(a)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
 }
 
-/// Where it comes from, then what the chosen order goes by: "Flatpak · 2.1 GB", "System package · used today".
-fn row_sub(r: &AppRow, sort: usize) -> String {
+/// Where it comes from, then what the chosen order goes by: "Flatpak", "System package" and "used today". Each
+/// phrase stays whole: a narrow window moves "used 6 days ago" to the next line, it does not break it.
+fn row_sub(r: &AppRow, sort: usize) -> Vec<String> {
     let mut parts = vec![source_label(r).to_string()];
     match sort {
         2 | 3 => parts.push(r.used.map_or_else(|| "no use recorded".into(), |u| format!("used {}", ago(u)))),
@@ -162,7 +163,20 @@ fn row_sub(r: &AppRow, sort: usize) -> String {
             }
         }
     }
-    parts.join("  ·  ")
+    parts
+}
+
+/// The app's name, then its phrases on one line, or on more when they do not fit, each phrase whole.
+fn row_title(ui: &Ui, name: &str, parts: &[String]) {
+    ui.column(L::new().w(FILL).gap(3.0), |ui| {
+        ui.text(name, T::new().font(Font::MEDIUM).nowrap(true));
+        ui.row(L::new().w(FILL).wrap(true).gap(6.0), |ui| {
+            for (k, p) in parts.iter().enumerate() {
+                let t = if k + 1 < parts.len() { format!("{p}  ·") } else { p.clone() };
+                ui.text(&t, T::new().size(12.5).color(color::TEXT_SECONDARY).nowrap(true));
+            }
+        });
+    });
 }
 
 pub fn page(ui: &Ui, d: &Data, v: &mut View) {
@@ -205,7 +219,7 @@ pub fn page(ui: &Ui, d: &Data, v: &mut View) {
     };
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
         ui.column(L::new().w(FILL), |ui| {
-            ui.input("apps-search", &mut v.apps.search, InputOpts { placeholder: Some("Search apps"), icon: Some(icon::SEARCH), ..Default::default() });
+            crate::pages::search_field(ui, v.find, "apps", &mut v.apps.search, "Search apps");
         });
         if ui.select("apps-sort", &SORTS, &mut v.apps.sort, Some(150.0)) {
             crate::look::save_sort("apps_sort", v.apps.sort);
@@ -239,7 +253,7 @@ pub fn page(ui: &Ui, d: &Data, v: &mut View) {
 fn row(ui: &Ui, d: &Data, v: &mut View, r: &AppRow) {
     ui.row(L::new().w(FILL).pad_x(20.0).pad_y(10.0).gap(14.0).align(Align::Center), |ui| {
         app_icon(ui, &mut v.apps, r.icon.as_deref(), 40.0);
-        row_text(ui, &r.name, Some(&row_sub(r, v.apps.sort)));
+        row_title(ui, &r.name, &row_sub(r, v.apps.sort));
         if let Some(b) = r.bytes {
             ui.text(&human(b), T::new().size(13.0).color(color::TEXT_SECONDARY).tabular(true).nowrap(true));
         }

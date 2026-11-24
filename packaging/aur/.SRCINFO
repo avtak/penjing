@@ -15,6 +15,7 @@ pkgbase = penjing-bin
 	optdepends = libnotify: notify-send for update reminders
 	optdepends = flatpak: Flatpak updates and cleanup
 	optdepends = fwupd: firmware updates
+	optdepends = gnome-shell-extension-appindicator: the top bar icon on GNOME
 	provides = penjing
 	conflicts = penjing
 	options = !strip

@@ -279,7 +279,8 @@ make purge                                       # also removes ~/.config/penjin
 
 Open **Penjing** from your apps. A short welcome shows the first time. The sidebar has every section above except
 History; the gear opens Preferences, which holds the style, the password setting, the sources and History.
-Preferences also has a daily reminder for when updates are waiting (off until you turn it on).
+Preferences also has a daily reminder for when updates are waiting, and a small top bar icon that shows the count
+and opens Penjing (both off until you turn them on).
 **[How to use Penjing](docs/GUIDE.md)** goes through every section, what its buttons do, and what asks for a
 password. Or from a terminal:
 

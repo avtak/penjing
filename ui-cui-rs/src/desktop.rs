@@ -20,18 +20,43 @@ use crate::cui;
 /// The window's X11 id, set at its first frame, for the listener thread to raise it.
 pub static WINDOW: AtomicU64 = AtomicU64::new(0);
 
-/// What later starts asked for: a link or file for Add an app, or None for "show the window". Also the socket
-/// this window answers on, so that closing removes that socket and no other.
+/// What a start asks of the window: to show itself, to open a link or file in Add an app, or to show a section
+/// (`penjing-cui --page=updates`, from the top bar icon).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    Show,
+    Open(String),
+    Page(String),
+}
+
+impl Request {
+    /// From the command line: `--page=NAME`, a link or file, or nothing.
+    pub fn from_arg(arg: Option<&str>) -> Request {
+        match arg {
+            Some(a) if a.starts_with("--page=") => a.strip_prefix("--page=").filter(|p| page_name(p)).map_or(Request::Show, |p| Request::Page(p.into())),
+            Some(a) if !a.is_empty() && !a.starts_with('-') => Request::Open(normalize_arg(a)),
+            _ => Request::Show,
+        }
+    }
+}
+
+/// A section's name as the window knows them: a few lowercase letters, nothing else travels.
+fn page_name(p: &str) -> bool {
+    !p.is_empty() && p.len() <= 20 && p.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+/// What later starts asked for. Also the socket this window answers on, so that closing removes that socket and
+/// no other.
 #[derive(Clone)]
 pub struct Inbox {
-    q: Arc<Mutex<Vec<Option<String>>>>,
+    q: Arc<Mutex<Vec<Request>>>,
     sock: PathBuf,
     /// The socket file's device and inode, as bound.
     id: (u64, u64),
 }
 
 impl Inbox {
-    pub fn take(&self) -> Vec<Option<String>> {
+    pub fn take(&self) -> Vec<Request> {
         std::mem::take(&mut *self.q.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
@@ -184,11 +209,11 @@ fn private_dir(dir: &Path) -> bool {
 
 /// Hands `arg` to a window already open for this engine, or becomes the window later starts reach. Everything
 /// happens in a folder only this user can enter, under a lock, so two starts at once cannot both become first.
-pub fn claim(engine_bin: &str, arg: Option<&str>) -> Start {
-    claim_at(socket_path(engine_bin), arg)
+pub fn claim(engine_bin: &str, req: &Request) -> Start {
+    claim_at(socket_path(engine_bin), req)
 }
 
-fn claim_at(path: PathBuf, arg: Option<&str>) -> Start {
+fn claim_at(path: PathBuf, req: &Request) -> Start {
     let Some(dir) = path.parent() else { return Start::Alone };
     if !dir.exists() {
         let _ = std::fs::DirBuilder::new().mode(0o700).create(dir);
@@ -207,8 +232,9 @@ fn claim_at(path: PathBuf, arg: Option<&str>) -> Start {
         if peer_uid(&s) != Some(uid()) {
             return Start::Alone;
         }
-        let msg = match arg {
-            Some(a) if !a.contains('\n') => format!("open\t{a}\n"),
+        let msg = match req {
+            Request::Open(a) if !a.contains('\n') => format!("open\t{a}\n"),
+            Request::Page(p) if page_name(p) => format!("page\t{p}\n"),
             _ => "show\n".to_string(),
         };
         let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
@@ -256,8 +282,9 @@ fn serve(conn: UnixStream, q: &Inbox) {
     // A message cut at MAX_MSG has no end of line: refused, not taken shortened.
     let Some(line) = line.strip_suffix('\n') else { return };
     let item = match line.split_once('\t') {
-        Some(("open", a)) if !a.is_empty() => Some(a.to_string()),
-        _ if line == "show" => None,
+        Some(("open", a)) if !a.is_empty() => Request::Open(a.to_string()),
+        Some(("page", p)) if page_name(p) => Request::Page(p.to_string()),
+        _ if line == "show" => Request::Show,
         _ => return,
     };
     q.q.lock().unwrap_or_else(|e| e.into_inner()).push(item);
@@ -534,21 +561,32 @@ mod tests {
     }
 
     #[test]
+    fn a_page_comes_only_as_a_plain_name() {
+        assert_eq!(Request::from_arg(Some("--page=updates")), Request::Page("updates".into()));
+        assert_eq!(Request::from_arg(Some("--page=../x")), Request::Show);
+        assert_eq!(Request::from_arg(Some("--page=")), Request::Show);
+        assert_eq!(Request::from_arg(Some("--other")), Request::Show);
+        assert_eq!(Request::from_arg(None), Request::Show);
+        assert_eq!(Request::from_arg(Some("https://example.com/a")), Request::Open("https://example.com/a".into()));
+    }
+
+    #[test]
     fn a_second_start_reaches_the_first() {
         // Its own folder, named directly: no environment variable that other tests running at once might read.
         let tmp = std::env::temp_dir().join(format!("penjing-cui-test-{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
         std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o700)).unwrap();
         let sock = tmp.join("test.sock");
-        let Start::First(inbox) = claim_at(sock.clone(), None) else { panic!("no first window") };
-        assert!(matches!(claim_at(sock.clone(), Some("/tmp/a.rpm")), Start::Handed));
-        assert!(matches!(claim_at(sock.clone(), None), Start::Handed));
-        assert_eq!(inbox.take(), vec![Some("/tmp/a.rpm".to_string()), None]);
+        let Start::First(inbox) = claim_at(sock.clone(), &Request::Show) else { panic!("no first window") };
+        assert!(matches!(claim_at(sock.clone(), &Request::Open("/tmp/a.rpm".into())), Start::Handed));
+        assert!(matches!(claim_at(sock.clone(), &Request::Show), Start::Handed));
+        assert!(matches!(claim_at(sock.clone(), &Request::Page("updates".into())), Start::Handed));
+        assert_eq!(inbox.take(), vec![Request::Open("/tmp/a.rpm".into()), Request::Show, Request::Page("updates".into())]);
         inbox.release();
         assert!(!sock.exists());
         // A socket left behind by a crash is taken over; the old window's release leaves the new socket alone.
         drop(UnixListener::bind(&sock).unwrap());
-        let Start::First(second) = claim_at(sock.clone(), None) else { panic!("the stale socket was not taken over") };
+        let Start::First(second) = claim_at(sock.clone(), &Request::Show) else { panic!("the stale socket was not taken over") };
         inbox.release();
         assert!(sock.exists());
         second.release();

@@ -115,13 +115,19 @@ pub fn waiting_title(n: usize) -> String {
     if n == 1 { "1 update is waiting".into() } else { format!("{n} updates are waiting") }
 }
 
-/// What to say, if anything. `waiting`: the updates now; `newer`: a newer Penjing not named yet.
-pub fn plan(st: &State, waiting: usize, newer: Option<&str>, now: i64) -> Option<Note> {
+/// What to say, if anything. `waiting`: the updates now; `newer`: a newer Penjing not named yet. `tray`: Penjing's
+/// icon runs in the top bar and shows the count already, so only more updates than last said are worth a
+/// notification, once.
+pub fn plan(st: &State, waiting: usize, newer: Option<&str>, now: i64, tray: bool) -> Option<Note> {
     let names_version = newer.map(str::to_string);
     let version_line = newer.map(|v| format!("Penjing {v} is out."));
     if waiting > 0 {
-        if st.notified_count == waiting && now - st.notified_at < SAME_COUNT_FOR {
+        let said = if tray { waiting <= st.notified_count } else { st.notified_count == waiting && now - st.notified_at < SAME_COUNT_FOR };
+        if said && newer.is_none() {
             return None;
+        }
+        if said {
+            return Some(Note { title: format!("Penjing {} is out", newer.unwrap_or_default()), body: "See what is new, then update Penjing the way you installed it.".into(), names_version });
         }
         let mut body = String::from("Open Penjing to see them. Nothing is installed until you press Update.");
         if let Some(l) = version_line {
@@ -315,7 +321,10 @@ pub fn run() -> Result<bool, String> {
     }
 
     let newer = unannounced(&st, current);
-    if let Some(note) = plan(&st, waiting, newer.as_deref(), t)
+    if waiting == 0 {
+        st.notified_count = 0; // the next updates are new ones
+    }
+    if let Some(note) = plan(&st, waiting, newer.as_deref(), t, tray_running())
         && notify(&note)
     {
         if waiting > 0 {
@@ -328,6 +337,58 @@ pub fn run() -> Result<bool, String> {
     save_state(&st);
     println!("{}", if waiting == 0 { "Nothing is waiting.".to_string() } else { format!("{}.", waiting_title(waiting)) });
     Ok(true)
+}
+
+/// `penjing remind check`: the quiet check alone, for Penjing's top bar icon. No notification, no network.
+pub fn check_only() -> Result<bool, String> {
+    let mut st = load_state();
+    st.counts = check_counts(&st.counts)?;
+    st.checked = now();
+    let waiting: usize = st.counts.values().sum();
+    if waiting == 0 {
+        st.notified_count = 0;
+    }
+    save_state(&st);
+    println!("{}", if waiting == 0 { "Nothing is waiting.".to_string() } else { format!("{}.", waiting_title(waiting)) });
+    Ok(true)
+}
+
+/// What a `penjing check` found, kept as the reminder's count too, so that the top bar icon shows what the window
+/// shows. `found`: per source that counts (on, not firmware, a package source), its updates, or None when it could
+/// not answer (it keeps its last count). `all`: every source was asked (no -p): then this is a full check.
+pub fn note_check(found: &[(String, Option<usize>)], all: bool) {
+    let mut st = load_state();
+    let old = std::mem::take(&mut st.counts);
+    if !all {
+        st.counts = old.clone();
+    }
+    for (id, n) in found {
+        match n.or_else(|| old.get(id).copied()) {
+            Some(n) => st.counts.insert(id.clone(), n),
+            None => st.counts.remove(id),
+        };
+    }
+    if all {
+        st.checked = now();
+    }
+    if st.counts.values().sum::<usize>() == 0 {
+        st.notified_count = 0;
+    }
+    save_state(&st);
+}
+
+/// Where Penjing's top bar icon keeps its lock while it runs (penjing-tray reads the same path).
+fn tray_lock_path() -> Option<PathBuf> {
+    match std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_dir()) {
+        Some(d) => Some(d.join("penjing-tray.lock")),
+        None => Some(paths::state_home()?.join("penjing/tray.lock")),
+    }
+}
+
+/// Penjing's icon runs in the top bar: its lock is held.
+pub fn tray_running() -> bool {
+    let Some(f) = tray_lock_path().and_then(|p| std::fs::File::open(p).ok()) else { return false };
+    matches!(f.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))
 }
 
 // ---- the timer ----------------------------------------------------------------------------------------------
@@ -448,16 +509,28 @@ mod tests {
     #[test]
     fn says_what_is_waiting_once() {
         let mut st = State::default();
-        let n = plan(&st, 5, None, 1000).unwrap();
+        let n = plan(&st, 5, None, 1000, false).unwrap();
         assert_eq!(n.title, "5 updates are waiting");
         assert!(n.body.contains("Nothing is installed until you press Update"));
-        assert_eq!(plan(&st, 1, None, 1000).unwrap().title, "1 update is waiting");
-        assert!(plan(&st, 0, None, 1000).is_none(), "nothing waiting, nothing to say");
+        assert_eq!(plan(&st, 1, None, 1000, false).unwrap().title, "1 update is waiting");
+        assert!(plan(&st, 0, None, 1000, false).is_none(), "nothing waiting, nothing to say");
         // The same count a few hours later is not said again; a day later it is, and so is a different count.
         (st.notified_count, st.notified_at) = (5, 1000);
-        assert!(plan(&st, 5, None, 1000 + 3600).is_none());
-        assert!(plan(&st, 5, None, 1000 + 86_400).is_some());
-        assert!(plan(&st, 6, None, 1000 + 3600).is_some());
+        assert!(plan(&st, 5, None, 1000 + 3600, false).is_none());
+        assert!(plan(&st, 5, None, 1000 + 86_400, false).is_some());
+        assert!(plan(&st, 6, None, 1000 + 3600, false).is_some());
+    }
+
+    #[test]
+    fn with_the_icon_only_more_updates_are_said() {
+        let mut st = State::default();
+        assert!(plan(&st, 3, None, 1000, true).is_some(), "the first count is said");
+        (st.notified_count, st.notified_at) = (3, 1000);
+        assert!(plan(&st, 3, None, 1000 + 86_400 * 3, true).is_none(), "the icon shows it: not said again, even days later");
+        assert!(plan(&st, 2, None, 1000, true).is_none(), "fewer is not news");
+        assert_eq!(plan(&st, 4, None, 1000, true).unwrap().title, "4 updates are waiting");
+        let v = plan(&st, 3, Some("0.2.0"), 1000, true).unwrap();
+        assert_eq!((v.title.as_str(), v.names_version.as_deref()), ("Penjing 0.2.0 is out", Some("0.2.0")));
     }
 
     #[test]
@@ -465,9 +538,9 @@ mod tests {
         let mut st = State { latest: Some(Latest { version: "0.2.0".into(), url: "u".into(), ..Latest::default() }), ..State::default() };
         assert_eq!(unannounced(&st, "0.1.0").as_deref(), Some("0.2.0"));
         assert_eq!(unannounced(&st, "0.2.0"), None);
-        let with_updates = plan(&st, 3, Some("0.2.0"), 0).unwrap();
+        let with_updates = plan(&st, 3, Some("0.2.0"), 0, false).unwrap();
         assert!(with_updates.body.ends_with("Penjing 0.2.0 is out.") && with_updates.names_version.as_deref() == Some("0.2.0"));
-        let alone = plan(&st, 0, Some("0.2.0"), 0).unwrap();
+        let alone = plan(&st, 0, Some("0.2.0"), 0, false).unwrap();
         assert_eq!(alone.title, "Penjing 0.2.0 is out");
         st.latest.as_mut().unwrap().notified = "0.2.0".into();
         assert_eq!(unannounced(&st, "0.1.0"), None, "said once");

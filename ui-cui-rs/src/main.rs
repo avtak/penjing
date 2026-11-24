@@ -18,10 +18,11 @@ mod engine;
 mod look;
 mod model;
 mod pages;
+mod tray;
 mod util;
 mod welcome;
 
-use cui::{Align, B, Color, Dir, FILL, Font, Icon, Key, L, LogBuffer, LogLevel, MOD_PRIMARY, T, Texture, ThemeMode, Tone, Ui, Variant,
+use cui::{Align, B, Color, Dir, FILL, Font, Icon, Key, L, LogBuffer, LogLevel, MOD_ALT, MOD_PRIMARY, T, Texture, ThemeMode, Tone, Ui, Variant,
     color, icon, px};
 use engine::{Engine, Task};
 use model::{AppData, Care, Check, Checks, Clean, Coverage, Files, Helper, History, Plugins, Remind, Repos, Scan};
@@ -247,6 +248,14 @@ pub struct View {
     pub q: Vec<Cmd>,
     pub edge: Color,
     pub bonsai: Option<Texture>,
+    /// Ctrl+F asked for the page's search field.
+    pub find: pages::Find,
+    /// When the window closes: keep the icon in the top bar; and start it at login. Whether the desktop can show
+    /// it (asked once, off the UI thread).
+    pub keep_in_tray: bool,
+    pub tray_login: bool,
+    pub tray_avail: tray::Avail,
+    tray_probe: Option<JoinHandle<tray::Avail>>,
     pub clean_tick: Vec<bool>,
     /// Cleanup's search, order (an index of `pages::CLEAN_SORTS`) and the rows opened with More, by id.
     pub clean_search: cui::TextBuf,
@@ -308,6 +317,18 @@ pub struct View {
 }
 
 impl View {
+    /// Shows the section named `name` (as PENJING_CUI_PAGE names them); an unknown name changes nothing.
+    pub fn open_page(&mut self, name: &str) {
+        if let Some(p) = Page::ALL.into_iter().find(|x| x.name() == name) {
+            self.page = p;
+        }
+    }
+
+    /// A dialog is open: the page under it takes no shortcut and the title area does not move the window.
+    pub fn modal_open(&self) -> bool {
+        self.prefs_open || self.confirm_open || self.welcome_open || self.add.open || self.apps.open
+    }
+
     /// Asks before a change, in the one shape (ask.rs). Nothing runs until the user presses the button.
     pub fn ask(&mut self, what: Confirm, words: ask::Words) {
         self.question = Some(Question { what, words });
@@ -771,17 +792,110 @@ fn status_line(d: &Data, v: &View, p: Page) -> String {
 /// Below this window height the sidebar drops each section's second line, so Backup and the Log button
 /// (or the running job's card) still fit (KDE VM, 18.11.2026: at 760x520 they were cut off).
 const COMPACT_BELOW: f32 = 700.0;
+/// Below this window width the sidebar shows only the sections' icons (their names are tooltips), so the window
+/// still works as half of a 1366 px screen (683 px).
+const NARROW_BELOW: f32 = 800.0;
+/// The smallest window: a half of a 1366 px screen fits with room to spare.
+const MIN_WIDTH: i32 = 640;
 
-fn nav_row(ui: &Ui, d: &Data, v: &mut View, p: Page, compact: bool) {
+/// The sections in the sidebar's order: Battery only on a laptop with a battery.
+fn shown_pages(d: &Data) -> Vec<Page> {
+    Page::ALL.into_iter().filter(|p| *p != Page::Battery || d.has_battery).collect()
+}
+
+/// The shortcut that opens a section: Ctrl+1 for the first, Ctrl+0 for the tenth.
+fn page_shortcut(n: usize) -> Option<String> {
+    (n < 10).then(|| format!("Ctrl {}", (n + 1) % 10))
+}
+
+/// The section `step` places away from `now` in `pages`, going round at either end.
+fn page_step(pages: &[Page], now: Page, step: isize) -> Page {
+    let n = pages.len() as isize;
+    match pages.iter().position(|p| *p == now) {
+        Some(k) if n > 0 => pages[(k as isize + step).rem_euclid(n) as usize],
+        _ => pages.first().copied().unwrap_or(now),
+    }
+}
+
+/// The keys that move between sections: Ctrl+1..9 and Ctrl+0 by place, Alt+Up and Alt+Down to the one before
+/// and after.
+fn page_keys(ui: &Ui, d: &Data, v: &mut View) {
+    let pages = shown_pages(d);
+    for (n, key) in Key::DIGITS.into_iter().enumerate() {
+        if ui.shortcut(MOD_PRIMARY, key)
+            && let Some(p) = pages.get(n)
+        {
+            v.page = *p;
+        }
+    }
+    if ui.shortcut(MOD_ALT, Key::Up) {
+        v.page = page_step(&pages, v.page, -1);
+    }
+    if ui.shortcut(MOD_ALT, Key::Down) {
+        v.page = page_step(&pages, v.page, 1);
+    }
+}
+
+fn nav_row(ui: &Ui, d: &Data, v: &mut View, p: Page, compact: bool, narrow: bool) {
     let sub = status_line(d, v, p);
+    let place = shown_pages(d).iter().position(|q| *q == p).and_then(page_shortcut);
     ui.id_scope(p as usize, |ui| {
-        if ui.list_item(p.title(), Some(p.icon()), if compact { None } else { Some(&sub) }, v.page == p) {
+        // Narrow: the icon alone, its name and state in the tooltip.
+        let title = if narrow { "" } else { p.title() };
+        if ui.list_item(title, Some(p.icon()), if compact || narrow { None } else { Some(&sub) }, v.page == p) {
             v.page = p;
+        }
+        if narrow {
+            let mut tip = String::from(p.title());
+            if !sub.is_empty() {
+                tip = format!("{tip}: {sub}");
+            }
+            if let Some(k) = &place {
+                tip = format!("{tip}  ({k})");
+            }
+            ui.tooltip(&tip);
+        }
+    });
+}
+
+/// The sidebar with only icons, for a narrow window.
+fn sidebar_narrow(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    let compact = ui.viewport().1 < COMPACT_BELOW;
+    let l = L::new().w(px(60.0)).h(FILL).bg(color::SURFACE_MUTED).border(1.0).border_color(edge).radius(20.0).elevation(cui::Elevation::Raised);
+    ui.column(l.pad_x(6.0).pad_top(14.0).pad_bottom(10.0).gap(2.0).align(Align::Center), |ui| {
+        ui.column(L::new().pad_bottom(if compact { 8.0 } else { 14.0 }), |ui| {
+            if let Some(b) = v.bonsai {
+                ui.image(b, px(30.0), px(30.0));
+            }
+        });
+        let pages = shown_pages(d);
+        for (k, p) in pages.iter().enumerate() {
+            if k > 0 && matches!(p, Page::Cleanup | Page::Health) {
+                ui.column(L::new().w(FILL).pad_y(if compact { 3.0 } else { 6.0 }).pad_x(6.0), |ui| ui.separator());
+            }
+            nav_row(ui, d, v, *p, compact, true);
+        }
+        ui.spacer();
+        let tip = match d.job_label() {
+            Some(label) => format!("{label} is running. Show the log"),
+            None if v.log_open => "Hide the log".into(),
+            None => "Show the log".into(),
+        };
+        let busy = d.job_label().is_some();
+        if ui.icon_button(icon::SQUARE_TERMINAL, B::new().variant(Variant::Ghost).tooltip(&tip).shortcut("Ctrl L").loading(busy)) {
+            v.log_open = !v.log_open;
+        }
+        if ui.icon_button(icon::SETTINGS, B::new().variant(Variant::Ghost).tooltip("Preferences").shortcut("Ctrl ,")) {
+            v.prefs_open = true;
         }
     });
 }
 
 fn sidebar(ui: &Ui, d: &Data, v: &mut View) {
+    if ui.viewport().0 < NARROW_BELOW {
+        return sidebar_narrow(ui, d, v);
+    }
     let edge = v.edge;
     let compact = ui.viewport().1 < COMPACT_BELOW;
     let l = L::new().w(px(256.0)).h(FILL).bg(color::SURFACE_MUTED).border(1.0).border_color(edge).radius(20.0).elevation(cui::Elevation::Raised);
@@ -798,18 +912,18 @@ fn sidebar(ui: &Ui, d: &Data, v: &mut View) {
                 v.prefs_open = true;
             }
         });
-        nav_row(ui, d, v, Page::Updates, compact);
-        nav_row(ui, d, v, Page::Apps, compact);
+        nav_row(ui, d, v, Page::Updates, compact, false);
+        nav_row(ui, d, v, Page::Apps, compact, false);
         separator_pad(ui);
         for p in [Page::Cleanup, Page::Storage, Page::Projects, Page::Memory, Page::Startup] {
-            nav_row(ui, d, v, p, compact);
+            nav_row(ui, d, v, p, compact, false);
         }
         if d.has_battery {
-            nav_row(ui, d, v, Page::Battery, compact);
+            nav_row(ui, d, v, Page::Battery, compact, false);
         }
         separator_pad(ui);
-        nav_row(ui, d, v, Page::Health, compact);
-        nav_row(ui, d, v, Page::Backup, compact);
+        nav_row(ui, d, v, Page::Health, compact, false);
+        nav_row(ui, d, v, Page::Backup, compact, false);
         ui.spacer();
         if let Some(label) = d.job_label() {
             pages::glass(ui, edge, L::new().pad(14.0).gap(10.0).w(FILL), |ui| {
@@ -861,6 +975,47 @@ pub fn reminder_switch(ui: &Ui, d: &Data, v: &mut View) {
             v.act(Act::Remind, "remind", "", argv(&["remind", arg]));
         }
     });
+}
+
+/// When the window closes: Quit, or Keep in the top bar (Penjing's icon, its own small program), and then whether
+/// the icon starts at login. Greyed out, with the reason, where the desktop shows no such icons.
+fn top_bar_rows(ui: &Ui, v: &mut View) {
+    let why = v.tray_avail.why_not();
+    let note = why.unwrap_or("Keep in the top bar: a small icon shows how many updates are waiting and opens Penjing.");
+    ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+        pages::row_text(ui, "When the window closes", Some(note));
+        let mut i = usize::from(v.keep_in_tray && why.is_none());
+        ui.disabled(why.is_some(), |ui| {
+            if ui.segmented("##on-close", &["Quit", "Keep in the top bar"], None, &mut i, false) {
+                v.keep_in_tray = i == 1;
+                if let Err(e) = look::save_keep_in_tray(v.keep_in_tray) {
+                    v.toast(format!("Could not keep the choice: {e}"));
+                }
+                if v.keep_in_tray {
+                    tray::start();
+                } else {
+                    tray::stop();
+                    if v.tray_login {
+                        v.tray_login = false;
+                        if let Err(e) = tray::set_login(false) {
+                            v.toast(format!("Could not remove the login entry: {e}"));
+                        }
+                    }
+                }
+            }
+        });
+    });
+    if v.keep_in_tray && why.is_none() {
+        ui.column(L::new().w(FILL).pad_left(2.0), |ui| {
+            if ui.checkbox("Start in the top bar at login", &mut v.tray_login, Some("Only the icon starts; the window opens when you click it.")) {
+                let on = v.tray_login;
+                if let Err(e) = tray::set_login(on) {
+                    v.tray_login = !on;
+                    v.toast(format!("Could not change the login entry: {e}"));
+                }
+            }
+        });
+    }
 }
 
 /// The style: light, dark, or as the system says. It applies at once and is kept in window.ini. In Preferences
@@ -966,6 +1121,13 @@ fn prefs_general(ui: &Ui, d: &Data, v: &mut View) {
     ui.column(L::new().w(FILL).gap(10.0), |ui| {
         ui.text("Reminders", T::new().font(Font::MEDIUM).size(15.0));
         reminder_switch(ui, d, v);
+    });
+    ui.gap(8.0);
+    ui.separator();
+    ui.gap(8.0);
+    ui.column(L::new().w(FILL).gap(10.0), |ui| {
+        ui.text("Top bar", T::new().font(Font::MEDIUM).size(15.0));
+        top_bar_rows(ui, v);
     });
     ui.gap(8.0);
     ui.separator();
@@ -1426,7 +1588,7 @@ fn window_buttons(ui: &Ui, maximized: bool) {
 fn title_area_input(ui: &Ui, v: &mut View, backdrop: (bool, bool)) {
     let (x, y) = ui.mouse_pos();
     let (hovered, pressed) = backdrop;
-    if y > TITLE_HEIGHT || !hovered || v.prefs_open || v.confirm_open || v.welcome_open || v.add.open {
+    if y > TITLE_HEIGHT || !hovered || v.modal_open() {
         return;
     }
     if ui.mouse_pressed(true) {
@@ -1546,14 +1708,28 @@ fn frame_inner(ui: &Ui, app: &mut App) {
     apply_weight(ui, app);
     poll(ui, app);
     poll_system(ui, &mut app.d);
-    // A later start: Files' Open With, or a link. Showing the window is already done by the inbox.
-    for link in app.inbox.as_ref().map(desktop::Inbox::take).unwrap_or_default().into_iter().flatten() {
-        add::open(&mut app.v, Some(&link));
+    // A later start: Files' Open With, a link, or the top bar icon asking for a section. Showing the window is
+    // already done by the inbox.
+    for req in app.inbox.as_ref().map(desktop::Inbox::take).unwrap_or_default() {
+        match req {
+            desktop::Request::Open(link) => add::open(&mut app.v, Some(&link)),
+            desktop::Request::Page(p) => app.v.open_page(&p),
+            desktop::Request::Show => {}
+        }
     }
     if app.v.dark_hint.as_ref().is_some_and(JoinHandle::is_finished)
         && let Some(h) = app.v.dark_hint.take()
     {
         ui.set_theme_mode(if h.join().unwrap_or(false) { ThemeMode::Dark } else { ThemeMode::Light });
+    }
+    if app.v.tray_probe.as_ref().is_some_and(JoinHandle::is_finished)
+        && let Some(h) = app.v.tray_probe.take()
+    {
+        app.v.tray_avail = h.join().unwrap_or(tray::Avail::NoBus);
+        // Kept in the top bar: the icon shows while the window is open too, and stays after it.
+        if app.v.keep_in_tray && app.v.tray_avail == tray::Avail::Yes {
+            tray::start();
+        }
     }
     if !app.d.has_battery && app.v.page == Page::Battery {
         app.v.page = Page::Updates;
@@ -1563,6 +1739,12 @@ fn frame_inner(ui: &Ui, app: &mut App) {
     if !ui.wants_keyboard() {
         if ui.shortcut(MOD_PRIMARY, Key::Comma) {
             v.prefs_open = true;
+        }
+        if !v.modal_open() {
+            if ui.shortcut(MOD_PRIMARY, Key::F) {
+                v.find.ask();
+            }
+            page_keys(ui, d, v);
         }
         if ui.shortcut(MOD_PRIMARY, Key::R) && !d.job_busy() {
             v.read(ReadKind::Check);
@@ -1590,7 +1772,8 @@ fn frame_inner(ui: &Ui, app: &mut App) {
                 ui.scroll("page", cui::FIT, 0.0, |ui| {
                     ui.row(L::new().w(FILL).justify(cui::Justify::Center), |ui| {
                         let top = if own_frame { 6.0 } else { 40.0 };
-                        let l = L::new().w(FILL).max_width(840.0).pad_x(44.0).pad_top(top).pad_bottom(48.0).gap(20.0);
+                        let side = if ui.viewport().0 < NARROW_BELOW { 20.0 } else { 44.0 };
+                        let l = L::new().w(FILL).max_width(840.0).pad_x(side).pad_top(top).pad_bottom(48.0).gap(20.0);
                         ui.column(l, |ui| match v.page {
                             Page::Updates => pages::updates(ui, d, v),
                             Page::Apps => apps::page(ui, d, v),
@@ -1620,6 +1803,7 @@ fn frame_inner(ui: &Ui, app: &mut App) {
     apps::dialog(ui, d, v);
     welcome::dialog(ui, d, v);
     confirmation(ui, v); // last, so it is on top of Preferences and Add an app
+    v.find.done();
     if own_frame {
         title_area_input(ui, &mut app.v, backdrop);
     }
@@ -1644,10 +1828,11 @@ fn main() {
 
     let eng = Engine::from_env();
     // `penjing-cui LINK-or-FILE` (Files' Open With gives a file:// URI): a window already open takes it.
-    let arg = std::env::args().nth(1).or_else(|| std::env::var("PENJING_CUI_ADD").ok()).filter(|l| !l.is_empty()).map(|a| desktop::normalize_arg(&a));
-    let inbox = match desktop::claim(eng.bin(), arg.as_deref()) {
+    let arg = std::env::args().nth(1).or_else(|| std::env::var("PENJING_CUI_ADD").ok()).filter(|l| !l.is_empty());
+    let req = desktop::Request::from_arg(arg.as_deref());
+    let inbox = match desktop::claim(eng.bin(), &req) {
         desktop::Start::Handed => {
-            eprintln!("Penjing is open already: it was brought to the front{}.", if arg.is_some() { ", with Add an app" } else { "" });
+            eprintln!("Penjing is open already: it was brought to the front{}.", if matches!(req, desktop::Request::Open(_)) { ", with Add an app" } else { "" });
             return;
         }
         desktop::Start::First(inbox) => Some(inbox),
@@ -1697,6 +1882,11 @@ fn main() {
         bonsai: None,
         clean_tick: vec![],
         clean_search: cui::TextBuf::new(200),
+        find: pages::Find::default(),
+        keep_in_tray: look::load_keep_in_tray(),
+        tray_login: tray::login_on(),
+        tray_avail: tray::Avail::Checking,
+        tray_probe: Some(std::thread::spawn(tray::probe)),
         clean_sort: look::load_sort("clean_sort").min(pages::CLEAN_SORTS.len() - 1),
         clean_more: HashSet::new(),
         files_search: cui::TextBuf::new(200),
@@ -1758,7 +1948,7 @@ fn main() {
     }
     // The welcome, once: the first time the window opens (not when a link, a file or a screenshot hook sends it
     // somewhere else). PENJING_CUI_WELCOME=1|2|3 shows that step without remembering, for screenshots.
-    let hooked = arg.is_some()
+    let hooked = req != desktop::Request::Show
         || ["PENJING_CUI_PAGE", "PENJING_CUI_PREFS", "PENJING_CUI_LOOK", "PENJING_CUI_LOG", "PENJING_CUI_ADD", "PENJING_CUI_UNINSTALL"]
             .iter()
             .any(|k| std::env::var_os(k).is_some());
@@ -1769,9 +1959,11 @@ fn main() {
     } else if !hooked && !look::welcomed() {
         welcome::open(&mut v, 0);
     }
-    // `penjing-cui LINK-or-FILE`: straight to Add an app.
-    if let Some(link) = &arg {
-        add::open(&mut v, Some(link));
+    // `penjing-cui LINK-or-FILE`: straight to Add an app; `--page=updates`: that section.
+    match &req {
+        desktop::Request::Open(link) => add::open(&mut v, Some(link)),
+        desktop::Request::Page(p) => v.open_page(p),
+        desktop::Request::Show => {}
     }
 
     cui::os::x11_guard_errors();
@@ -1785,13 +1977,16 @@ fn main() {
         title: "Penjing",
         width: 1120,
         height: 760,
-        min_width: 760,
+        min_width: MIN_WIDTH,
         min_height: 560,
         accent: accent_at_start,
         app_id: Some("app.penjing.Penjing"),
     };
     match cui::run(&desc, app, frame) {
         Ok((code, mut app)) => {
+            if app.v.keep_in_tray && app.v.tray_avail == tray::Avail::Yes {
+                tray::start(); // one running already ends at once
+            }
             if let Some(i) = &app.inbox {
                 i.release(); // a start from now on opens a new window
             }
@@ -1825,4 +2020,26 @@ fn finish_job(app: App) {
         eprintln!("{line}");
     }
     eprintln!("penjing-cui: {label}: {}", if task.ok() { "done" } else { "failed" });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn section_keys_follow_the_sidebar() {
+        let all: Vec<Page> = Page::ALL.into();
+        let no_battery: Vec<Page> = Page::ALL.into_iter().filter(|p| *p != Page::Battery).collect();
+        assert_eq!(page_step(&all, Page::Updates, 1), Page::Apps);
+        assert_eq!(page_step(&all, Page::Updates, -1), Page::Backup);
+        assert_eq!(page_step(&all, Page::Backup, 1), Page::Updates);
+        assert_eq!(page_step(&no_battery, Page::Startup, 1), Page::Health);
+        // A section that is not shown (Battery, once the battery is gone) goes to the first.
+        assert_eq!(page_step(&no_battery, Page::Battery, 1), Page::Updates);
+        assert_eq!(page_shortcut(0).as_deref(), Some("Ctrl 1"));
+        assert_eq!(page_shortcut(8).as_deref(), Some("Ctrl 9"));
+        assert_eq!(page_shortcut(9).as_deref(), Some("Ctrl 0"));
+        assert_eq!(page_shortcut(10), None);
+        assert_eq!(Key::DIGITS.len(), 10);
+    }
 }

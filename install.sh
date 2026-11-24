@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs penjing from this source folder: the engine, the window, the plugins, the app catalogue, the root
-# helper's sources, a launcher and an icon. Copies, not links: the source folder can go afterwards.
+# Installs penjing from this source folder: the engine, the window, the top bar icon, the plugins, the app
+# catalogue, the root helper's sources, a launcher and an icon. Copies, not links: the source folder can go afterwards.
 #
 #   ./install.sh                    build and install for this user (prefix ~/.local, no root)
 #   ./install.sh --prefix /usr/local    for every user (run with sudo)
@@ -50,13 +50,17 @@ uninstall() {
   if [ "$prefix" = "${HOME:-/nonexistent}/.local" ] && [ -f "$units/penjing-remind.timer" ] && command -v systemctl >/dev/null; then
     systemctl --user disable --now penjing-remind.timer >/dev/null 2>&1 || true
   fi
+  # This user's top bar icon: ended, and its login entry removed when it starts this install's copy.
+  if [ -x "$bin/penjing-tray" ]; then "$bin/penjing-tray" --quit >/dev/null 2>&1 || true; fi
+  autostart="${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/autostart/app.penjing.Tray.desktop"
+  if [ -f "$autostart" ] && grep -qF "Exec=\"$bin/penjing-tray\"" "$autostart"; then rm -f -- "$autostart"; fi
   if [ -f "$list" ]; then
     while IFS= read -r f; do
       # Only files under this prefix that an install recorded.
       case "$f" in "$prefix"/*) rm -f -- "$f" ;; esac
     done < "$list"
   else
-    rm -f -- "$bin/penjing" "$bin/penjing-cui" "$apps/$id.desktop" "$icons/$id.svg"
+    rm -f -- "$bin/penjing" "$bin/penjing-cui" "$bin/penjing-tray" "$apps/$id.desktop" "$icons/$id.svg"
   fi
   rm -f -- "$units/penjing-remind.service" "$units/penjing-remind.timer"
   rm -rf -- "${share:?}/plugins" "${share:?}/apps" "${share:?}/helper" "${share:?}/repos"
@@ -98,7 +102,7 @@ if [ "$build" = 1 ]; then
   (cd "$src" && cargo build --release)
   (cd "$src/ui-cui-rs" && cargo build --release)
 fi
-for f in "$src/target/release/penjing" "$src/ui-cui-rs/target/release/penjing-cui"; do
+for f in "$src/target/release/penjing" "$src/target/release/penjing-tray" "$src/ui-cui-rs/target/release/penjing-cui"; do
   [ -x "$f" ] || { echo "$f is not built (run without --no-build)." >&2; exit 1; }
 done
 
@@ -109,6 +113,7 @@ put() {  # mode source destination: copy, replacing a link or file there
 }
 put 755 "$src/target/release/penjing" "$bin/penjing"
 put 755 "$src/ui-cui-rs/target/release/penjing-cui" "$bin/penjing-cui"
+put 755 "$src/target/release/penjing-tray" "$bin/penjing-tray"   # the top bar icon (Preferences turns it on)
 put 644 "$src/ui-cui-rs/assets/$id.svg" "$icons/$id.svg"
 # What GNOME Software and KDE Discover read about the app.
 mkdir -p "$prefix/share/metainfo"

@@ -1,0 +1,9 @@
+#!/bin/sh
+# A stand-in for penjing-tray, for screenshots and tests of the window: it shows no icon and changes nothing.
+# PENJING_FAKE_TRAY=2 says the desktop has no top bar for icons (what --probe answers on stock GNOME).
+case "$1" in
+  --probe) exit "${PENJING_FAKE_TRAY:-0}" ;;
+  --quit) echo "fake penjing-tray: would ask the running icon to quit" ;;
+  *) echo "fake penjing-tray: would show the icon in the top bar ($*)" ;;
+esac
+exit 0
