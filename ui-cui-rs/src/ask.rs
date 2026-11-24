@@ -28,7 +28,7 @@ pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// Update all: how many updates, from how many sources, and whether firmware waits for its own button.
+/// Update all: how many updates, from how many sources, and whether firmware is left out.
 pub fn update_all(check: &Check) -> Words {
     let mut sources = 0;
     let mut n = 0;
@@ -44,7 +44,7 @@ pub fn update_all(check: &Check) -> Words {
     }
     let mut happens = String::from("Penjing installs the new versions now. Open apps are skipped.");
     if firmware {
-        happens.push_str(" Firmware has its own button.");
+        happens.push_str(" Firmware is not included: update it from its own card.");
     }
     Words {
         title: format!("Update {} from {}?", plural(n, "app", "apps"), plural(sources, "source", "sources")),
@@ -206,7 +206,7 @@ mod tests {
     fn update_all_names_the_count_and_the_sources() {
         let w = update_all(&check());
         assert_eq!(w.title, "Update 3 apps from 2 sources?");
-        assert!(w.happens.contains("Open apps are skipped") && w.happens.contains("Firmware has its own button"), "{w:?}");
+        assert!(w.happens.contains("Open apps are skipped") && w.happens.contains("Firmware is not included"), "{w:?}");
         assert!(w.asks.contains("once"), "{w:?}");
         assert!(w.undo.contains("cannot be rolled back"), "{w:?}");
     }

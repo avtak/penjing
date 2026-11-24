@@ -177,7 +177,7 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
                     }
                     ui.spacer();
                     if p.manual {
-                        muted(ui, "Its own button installs it", 12.0);
+                        muted(ui, "Update all skips this. Use Update below.", 12.0);
                     }
                 });
                 if let Some(e) = &p.error {
