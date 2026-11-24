@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Leftover git worktrees (agent sessions leave many: .claude/worktrees). One cleanup item per worktree, never
 ticked by default, only when nothing in it can be lost:
-- its HEAD is in the main branch, and so is every commit its own history (reflog) ever pointed at;
+- its HEAD is in the main branch, and every commit its own history (reflog, its last 500 moves) pointed at is
+  kept by a branch, tag or remote (removing the worktree loses its reflog, not those);
+- no submodules (git status would run git in them under their own config; git's own remove refuses them);
 - nothing uncommitted or untracked, no files hidden from git (assume-unchanged, skip-worktree);
 - no ignored files beyond what a build tool made again from the project's own files, shown by a mark the tool left
   (cargo's CACHEDIR.TAG beside a Cargo.toml, node_modules beside a package.json and its lockfile, a venv's pyvenv.cfg

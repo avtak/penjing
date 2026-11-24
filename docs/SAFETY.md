@@ -8,8 +8,9 @@ asks, and what it never does.
 1. **Look first.** Every cleanup is listed with its size before anything goes (`penjing clean --dry-run`, the
    Cleanup page). Updates are listed per source before they install.
 2. **Never your work.** Files you made go to the Trash, never straight away. A git worktree is offered only when
-   every commit, including its own history, is in the main branch, nothing is uncommitted and its ignored files
-   are build output or copies. Build output only where git ignores it, the tool can make it again, and nothing
+   its last commit is in the main branch, every commit its own history points at (its last 500 moves) is kept by a
+   branch, tag or remote, nothing is uncommitted, it has no submodules, and its ignored files are build output,
+   caches marked as such (`CACHEDIR.TAG`) or copies of the main checkout's. Build output only where git ignores it, the tool can make it again, and nothing
    runs from it.
 3. **"Can't undo" is marked.** Anything that cannot be undone (the Trash, worktrees, a container's data, system logs
    and crash dumps, Gradle's old versions, uv's Pythons) is unticked and labelled; `penjing clean` without names
