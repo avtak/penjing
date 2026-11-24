@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 (test version)
+
+A test version, from two reviews before the first public release. What changed since 0.1.2:
 
 - **Update reminders** no longer hang when no notification server answers (a desktop still starting, or none at all):
   Penjing asks the server first and waits for a click only when it has buttons. Found by the Fedora VM round.

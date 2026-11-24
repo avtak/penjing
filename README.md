@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/avtak/penjing/actions/workflows/ci.yml"><img src="https://github.com/avtak/penjing/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="../../releases"><img src="https://img.shields.io/badge/version-0.1.2%20test-2e7d32" alt="Version 0.1.2, a test version"></a>
+  <a href="../../releases"><img src="https://img.shields.io/badge/version-0.1.3%20test-2e7d32" alt="Version 0.1.3, a test version"></a>
   <img src="https://img.shields.io/badge/platform-Linux-1f6feb" alt="Linux">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-555" alt="GPL-3.0 licence"></a>
 </p>
@@ -74,7 +74,7 @@
 ### Pick the file for your system
 
 From the [Releases page](../../releases), download the one file for your system (64-bit PCs, x86_64; ARM64 is
-planned). The newest is **0.1.2, a test version** for the people trying Penjing before the first public release.
+planned). The newest is **0.1.3, a test version** for the people trying Penjing before the first public release.
 Download it, and `SHA256SUMS` if you want to check it first: `sha256sum -c --ignore-missing SHA256SUMS`.
 
 | Your system | Download | Install it |
@@ -86,8 +86,8 @@ Download it, and `SHA256SUMS` if you want to check it first: `sha256sum -c --ign
 The packages install system-wide in `/usr`, with **Penjing** in your apps menu, and remove cleanly with
 `sudo dnf remove penjing` or `sudo apt remove penjing`. The tarball installs for you alone; keep its folder, since
 `make uninstall` runs from it. Use one way at a time: a copy in `~/.local` comes first and hides a package.
-The packages are not signed yet (that comes with the Fedora COPR repository), so check `SHA256SUMS`. Releases
-after 0.1.2 also carry a build provenance attestation, which shows that GitHub's release workflow built the file
+The packages are not signed yet (that comes with the Fedora COPR repository), so check `SHA256SUMS`. Releases made
+once the repository is public also carry a build provenance attestation, which shows that GitHub's release workflow built the file
 from this repository. With the [GitHub CLI](https://cli.github.com):
 `gh attestation verify penjing_<version>_amd64.deb --repo avtak/penjing` (or the `.rpm` or tarball you downloaded).
 
@@ -325,7 +325,7 @@ Details: [docs/MCP.md](docs/MCP.md).
 The aim: one careful caretaker for a Linux laptop, current, clean and healthy, that you can trust with root and
 that lets AI agents help without being able to do harm.
 
-- **Now, 0.1:** a preview for Linux, built from source or downloaded ready-built from the Releases page (0.1.2 is a
+- **Now, 0.1:** a preview for Linux, built from source or downloaded ready-built from the Releases page (0.1.3 is a
   test version before the first public release; every version keeps its own page there).
 - **Next:** ARM64 builds; listed in GNOME Software and KDE
   Discover through a Fedora COPR repository, then the AUR and openSUSE's Build Service; updates held back by a

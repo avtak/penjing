@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.3" date="2026-11-24" type="development">
+      <description>
+        <p>A test version: safer cleanup and uninstall checks, a password always asked before removing packages, kernels, logs or crash dumps, an optional top bar icon, keyboard shortcuts, a narrower window, and clearer cleanup choices.</p>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-11-23" type="development">
       <description>
         <p>A test version: a Projects section mapping projects to their environments, search and sorting in Apps, Cleanup and Storage, cleanup of broken menu entries and of leftovers of removed apps, coloured tags, and an uninstall that no longer hangs.</p>
