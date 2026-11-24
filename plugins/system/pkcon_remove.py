@@ -5,8 +5,9 @@
 names in --allow, and the same names to remove (the app and the dependencies nothing else uses). No --autoremove:
 that is global on apt and would take every orphan of today with it. This runs `pkcon remove` in a pseudo-terminal (as pkcon_ask.py does for updates:
 `pkcon -y` would forbid the password dialog), reads PackageKit's own list of what "has to be removed" and answers
-"y" to "Proceed with changes? [N/y]" only when at least one package was read from it and every one is exactly a name
-in --allow (the longest name the printed package can have that the system's records say is installed). Anything else, or any other
+"y" to "Proceed with changes? [N/y]" only when at least one package was read from it, every one is exactly a name
+in --allow (the longest name the printed package can have that the system's records say is installed), and nothing
+but those packages is between the header and the question (planned() says exactly what is read). Anything else, or any other
 question, is answered "n". Exit code: pkcon's; 3 when the plan was refused.
 PackageKit 1.4 may ship pkgcli instead of pkcon (Arch, 19.11.2026): it prints the same plan and asks the same
 question, so it is driven the same way, with --no-autoremove (pkgcli removes unused dependencies by itself otherwise).
@@ -74,34 +75,51 @@ def package_of(printable, installed):
     return max(known, key=len) if known else None
 
 
+HEADER = re.compile(r"The following packages have to be (\w+):")
+NOISE_TEXT = tuple(n.decode() for n in NOISE)
+
+
 def planned(buf, allow, installed=None):
-    """What is wrong with the plan, as a list; empty when it is fine. Every package listed under 'have to be
-    removed:' (the list is indented; blank lines inside it are skipped) must be exactly an allowed name; any other
-    kind of change is wrong, and so is a plan with no such list or a list with no package read from it: what cannot
-    be read is not allowed."""
+    """What is wrong with the plan, as a list; empty when it is fine. buf is everything printed since the last
+    question, ending with "Proceed with changes? [N/y]". The plan must read exactly so:
+    - a header, a whole line at the start of the line: "The following packages have to be removed:" (any other
+      kind of change, "have to be installed", is wrong), with nothing but pkcon's progress lines before it;
+    - after it, up to the question, only indented packages, each exactly an allowed name (package_of), blank
+      lines, and pkcon's own Status/Percentage/Transaction/Package lines. Any other line is wrong: a list that
+      seemed to end, or went on after some text, is not read past;
+    - at least one package, and the question alone on the last line.
+    Lines end with \n (a terminal's \r\n counts as one); a lone \r after the header is wrong, since a terminal
+    would show only what follows it. What cannot be read is not allowed."""
     if installed is None:
         installed = installed_names()
-    bad, on, header, read = [], False, False, 0
-    for line in buf.decode("utf-8", "replace").splitlines():
-        m = re.search(r"have to be (\w+)", line)
+    lines = buf.decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
+    bad, header, read = [], False, 0
+    if not lines[-1].split("\r")[-1].lstrip().startswith(PROCEED.decode()):
+        bad.append("(the question is not on the plan's last line)")
+    for line in lines[:-1]:
+        if not header:
+            line = line.split("\r")[-1]  # what a progress line redrawn with \r left on the screen
+        m = HEADER.fullmatch(line.rstrip())
         if m:
-            on = True
-            if m.group(1) == "removed":
-                header = True
-            else:
+            if m.group(1) != "removed":
                 bad.append(line.strip())
+            header = True
             continue
-        if on and not line.strip():
+        if not header:
             continue
-        if on and line[:1] in (" ", "\t"):
+        if "\r" in line:
+            bad.append(f"(a line with a carriage return: {line.strip()[:80]})")
+        elif not line.strip() or line.startswith(NOISE_TEXT):
+            continue
+        elif line[:1] in (" ", "\t"):
             read += 1
             if package_of(line.split()[0], installed) not in allow:
                 bad.append(line.strip())
         else:
-            on = False
-    if not header and not bad:
+            bad.append(f"(a line in the plan that is not a package: {line.strip()[:80]})")
+    if not header:
         bad.append("(a plan with no list of what is removed)")
-    elif header and not read:
+    elif not read:
         bad.append("(a list of what is removed that could not be read)")
     return bad
 
