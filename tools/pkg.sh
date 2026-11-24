@@ -44,6 +44,7 @@ deb="$work/deb"; cp -a "$root" "$deb"; mkdir -p "$deb/DEBIAN"
   echo "Maintainer: avtak <45354976+avtak@users.noreply.github.com>"
   echo "Depends: python3, packagekit, packagekit-tools, pkexec, libx11-6, libc6 (>= 2.35)"
   echo "Recommends: python3-gi, libnotify-bin"
+  echo "Suggests: gnome-shell-extension-appindicator"
   echo "Section: admin"
   echo "Priority: optional"
   echo "Homepage: https://github.com/avtak/penjing"
@@ -74,6 +75,7 @@ Requires: /usr/bin/pkcon
 Requires: /usr/bin/pkexec
 Recommends: python3-gobject
 Recommends: /usr/bin/notify-send
+Suggests: gnome-shell-extension-appindicator
 %description
 $about
 %install
@@ -81,6 +83,7 @@ cp -a $root/. %{buildroot}/
 %files
 /usr/bin/penjing
 /usr/bin/penjing-cui
+/usr/bin/penjing-tray
 /usr/share/penjing
 /usr/share/applications/app.penjing.Penjing.desktop
 /usr/share/icons/hicolor/scalable/apps/app.penjing.Penjing.svg
