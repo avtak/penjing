@@ -195,12 +195,13 @@ rules() {  # the rules file for the jobs given as yes
 }
 
 set_policy() {
-  local print=0 free=() a job val
+  local print=0 free=() a job val j known
   [ "${1:-}" = --print ] && { print=1; shift; }
   [ $# -gt 0 ] || die "set-policy needs JOB=yes or JOB=ask (jobs: $JOBS)"
   for a in "$@"; do
     job="${a%%=*}"; val="${a#*=}"
-    [[ " $JOBS " == *" $job "* ]] || die "unknown job '$job' (jobs: $JOBS)"
+    known=0; for j in $JOBS; do [ "$job" = "$j" ] && known=1; done   # the whole name, never a part of the list
+    [ $known = 1 ] || die "unknown job '$job' (jobs: $JOBS)"
     case "$val" in yes) free+=("$job") ;; ask) ;; *) die "$job: say yes or ask" ;; esac
   done
   if [ $print = 1 ]; then rules "${free[@]}"; return; fi

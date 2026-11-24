@@ -40,6 +40,11 @@ fn what_cannot_be_undone_always_asks_for_the_password() {
     assert!(rule.contains(r#"var free = ["org.penjing.battery-limit","org.penjing.clean"];"#), "{rule}");
     let (ok, out) = helper(&["set-policy", "--print", "remove-old=yes"]);
     assert!(!ok && out.contains("unknown job"), "{out}");
+    // A job name is matched whole: two names with a space between are not one job.
+    for bad in ["battery-limit clean=yes", "clean =yes", "lean=yes", "=yes"] {
+        let (ok, out) = helper(&["set-policy", "--print", bad]);
+        assert!(!ok && out.contains("unknown job"), "{bad}: {out}");
+    }
     // Refused before anything runs: the names are checked first, and these are not the clean job's.
     for item in ["autoremove", "old-kernels", "journal", "coredumps"] {
         let (ok, out) = helper(&["clean", item]);
