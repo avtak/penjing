@@ -20,6 +20,7 @@
   <a href="#install">Install</a> ·
   <a href="#what-it-does">What it does</a> ·
   <a href="#why-you-can-trust-it">Trust</a> ·
+  <a href="#how-it-differs">Compared</a> ·
   <a href="#light-by-design">Light</a> ·
   <a href="#tested-on">Tested on</a> ·
   <a href="#where-it-is-going">Roadmap</a> ·
@@ -68,125 +69,6 @@
 
 <sub>The pictures show the window with sample data from its test engine, light or dark as your GitHub theme is.</sub>
 
-## The idea
-
-Penjing (盆景) is the Chinese art of shaping miniature trees, the art bonsai came from: small, patient care that
-keeps something healthy for years. That is what this app does for a laptop. It does not replace your package
-manager or your software centre; it tends everything around them, carefully, and tells you what it did.
-
-## Why
-
-A Linux laptop gets software from many places, and each has its own updater: the system's package manager,
-Flatpak, Snap, `uv`, `pipx`, `npm`, `cargo`, apps downloaded from GitHub or a vendor's site, and firmware.
-GNOME Software and Discover cover some of them; the rest are updated by hand, or forgotten. Meanwhile caches,
-old kernels, container images, build folders and leftovers from AI coding agents fill the disk, and nobody checks
-whether the work on the laptop exists anywhere else.
-
-## How it helps
-
-- **Monday morning:** one list shows what is waiting in every source, and one button updates all of it. Apps you
-  have open are left for later, and an update that cannot install yet says why instead of failing quietly.
-- **The disk is full:** Cleanup shows what can go and how big it is, marks what cannot be undone, and moves files to
-  the Trash rather than deleting them.
-- **A new laptop:** one file records what is installed (packages, Flatpaks, Snaps, developer tools, extensions,
-  repositories) and sets the new one up the same way.
-- **Before something breaks:** Health reads failed services, disk wear, battery health and filesystem errors, and
-  Backup finds data and git repositories that exist only on this laptop.
-- **Your AI agent:** ask it "what is waiting?" or "what can I clean?". It reads everything, and it asks you before
-  every change; the things that cannot be undone are not open to it at all.
-
-## What it does
-
-| Section | What you get |
-|---|---|
-| **Updates** | Every source in one list: system packages (dnf, apt, zypper through PackageKit, or pacman), Flatpak, Snap, uv, pipx, npm, Bun, cargo, apps from GitHub releases and vendor feeds, firmware (fwupd). One button updates everything; open apps are left alone. Updates that cannot be installed yet are shown with the reason. **+** adds an app from a link or a downloaded `.rpm`, `.deb`, AppImage or `.tar.gz` (an archive when its GitHub release has that very file), puts an app with a window in your app menu, and adds a vendor's official signed repository where one exists (Chrome, VS Code, AnyDesk, Brave, Docker and more, with pinned signing keys). |
-| **Apps** | The apps you have, with their own icons: from system packages, Flatpak, Snap, AppImages and apps Penjing installs. Search, and sort by name, size, use (GNOME) or newest. **Uninstall** shows first what would go: the app, and only what removing it newly leaves unused, never other packages that were unused before (an app that would take something the system needs is refused, with the reason); then the files it leaves behind, found by exact names only: settings and caches ticked, your data in them (profiles, messages) unticked. The app goes through your system's password dialog, the leftovers to the Trash, and Penjing checks afterwards that it is really gone. |
-| **Cleanup** | What can go, with sizes, age and state (a worktree's session archived, a job finished), searchable and sortable, before anything goes: package caches, unused packages, old kernels, logs, crash dumps, the Trash, unused Flatpak runtimes, tool caches (uv, pnpm, npm, pip), old container images, build output of projects you have not touched in weeks, leftover git worktrees, installers you already installed, data of removed Flatpak apps, leftovers of removed apps (only when proven gone), broken and duplicate menu entries, AI agents' old working folders. Anything that cannot be undone is unticked and marked "Can't undo". |
-| **Storage** | Free space, big and duplicate files in your home folder, and what each app keeps in hidden folders, searchable and sortable. Files go to the Trash, never straight away. |
-| **Projects** | Your projects and the environments each uses (Python, Node, Rust, Conda, container images), and what uses each environment, with the command that brings it back. Read-only. |
-| **Memory** | Memory per app, biggest first, with Stop. |
-| **Startup** | Apps and background jobs that start when you log in, on or off. |
-| **Battery** | Power mode and a charge limit that keeps the battery healthy (where the laptop supports one). Your system's own setting (GNOME's "Preserve Battery Health") comes first, and another tool that also sets the limit (TLP, asusctl and others) is named, so two never fight. |
-| **Health** | Read-only checks: failed services, disk wear, battery health, the battery falling while on the charger, start-up time, filesystem errors. |
-| **Backup** | A snapshot of what is installed (to set up a new laptop the same way), and a check of what exists only on this laptop: data no backup covers, git repositories with no remote or unpushed commits. |
-| **History** | Every change Penjing made: when, who asked (you in the window, the command line, or an AI agent), and how it ended. |
-
-Everything in the window is also a command (`penjing --help`), and AI agents can use it too (see below).
-
-## Why you can trust it
-
-- **A dry run first, always.** Cleanup lists everything with its size; nothing goes until you choose it.
-- **Your work is never removed.** A git worktree goes only if every commit is in the main branch and nothing is
-  uncommitted; build output only if git ignores it and the tool can make it again; files go to the Trash.
-- **Root only through polkit.** Penjing never uses `sudo`. The optional root helper runs a fixed list of named jobs
-  with checked arguments, and each job is its own action in the password dialog.
-- **Checked afterwards.** After an update or a cleanup, Penjing looks again rather than trusting an exit code.
-- **Nothing removed as a side effect.** An update that would remove a package (Arch replaces packages that way) is
-  refused with the reason, and an uninstall that would take more than its plan is stopped before it starts.
-- **Signed repositories only**, with the vendor's key checked against a fingerprint pinned in Penjing.
-- **Everything is recorded.** The history says what changed, when, and who asked: you, the command line, or an agent.
-- **No telemetry, no account.** Penjing talks only to where your software comes from: your distribution's mirrors
-  (through PackageKit, or pacman on Arch), Flathub and the other Flatpak remotes you use, the Snap Store (through snapd),
-  PyPI (uv, pipx), the npm registry (npm and Bun packages), crates.io (cargo tools), the Linux Vendor Firmware Service
-  (LVFS, through fwupd), GitHub for apps you added from it, the vendors' own update feeds and tool updaters (Claude Code,
-  Bun, Antigravity), and the vendors whose repositories you add. One more call exists, and only if you turn on **update reminders**: once a day
-  it asks GitHub's public API for the latest Penjing release (no token, nothing about you), so it can tell you a
-  newer Penjing is out. With reminders off, it never makes that call.
-- **Free software** under the GPL-3.0: anyone can use, change and share it, and every copy, changed or not, stays
-  open and credits its authors. CI checks every change.
-
-What Penjing touches, and exactly what the root helper can do: [docs/SAFETY.md](docs/SAFETY.md).
-
-## Light by design
-
-Penjing is small, and it stays out of the way when you are not using it. Measured on a Fedora 45 laptop
-(19.11.2026), the window on a private X server (Xvfb, 1120x760) with a stand-in engine that only prints what an
-action would do, and the real engine's list of 49 apps:
-
-| | Penjing |
-|---|---|
-| Download | 1.4 MB (`.deb`) to 1.9 MB (`.rpm`) |
-| Installed | about 5.4 MB: the command (3.3 MB), the window (1.6 MB), plugins, data and licence texts (0.6 MB) |
-| Libraries it needs | the window: the C library, X11 and what X11 needs, 8 in `ldd`'s list; the command: 4 |
-| Memory, window open, software drawing | 14 to 15 MB on Updates; 21 MB on Apps, with the 49 apps and their icons |
-| Memory, window open, default drawing | 63 to 101 MB (see below) |
-| CPU when idle | 0 to 1 tick in 30 seconds: the window draws only when something changes |
-| First frame on screen | 150 ms (17.11.2026) |
-
-*How:* the window was started with a throwaway home folder, left alone for 25 seconds, then its resident memory was
-read from `/proc/PID/status` (`VmRSS`); the CPU is the change in its user and system time over the next 30 seconds.
-Three runs each; the memory above is the lowest to the highest run. "Software
-drawing" is `CUI_RENDERER=software`; "default" is how you start it: the window first tries OpenGL. An Xvfb display has
-no graphics card, so there OpenGL means Mesa's software renderer (llvmpipe), which brings its own threads and
-buffers: that is the 63 to 101 MB. On a laptop with a graphics card the default was not measured here. The first
-frame was measured the same way on 17.11.2026 (`ui-cui-rs/README.md` has the method and the other numbers).
-
-No browser engine, no Electron, no bundled runtime: the window is drawn with [CUI](https://github.com/yappologistic/CUI),
-a small C library, and the plugins are short scripts run by the Python and shell every Linux desktop already has.
-Nothing runs in the background: Penjing works when you open it or run a command, and the optional update reminder
-looks once a day. For comparison, GNOME Software on the same laptop is a 13.5 MB package (`rpm -q --qf '%{SIZE}'
-gnome-software`) whose program has 137 entries in `ldd`'s list, counted the same way (checked 19.11.2026).
-
-## Tested on
-
-| System | Desktop | What was checked |
-|---|---|---|
-| Fedora 45 | GNOME (Wayland) | Used every day: every section, the window, the root helper, MCP |
-| Ubuntu 24.04 | headless VM | Install, a real update, the root helper, adding an app, MCP, uninstall (other unused packages stay) |
-| Debian 13 | headless VM | Install, a cleanup through the root helper, adding an app, MCP, uninstall |
-| openSUSE Tumbleweed | headless VM | Install, a real update, the root helper, adding an app, MCP, uninstall (also right after a zypper install) |
-| Arch | headless VM | Install, a full upgrade through the root helper (one that would replace a package is refused), adding an app from an archive, MCP, uninstall with PackageKit 1.4's `pkgcli` |
-| Ubuntu 24.04 | KDE Plasma 5.27 (X11) | The window, and system updates through KDE's password dialog |
-
-The `.rpm` was installed, run and removed on Fedora 45 and openSUSE Tumbleweed, the `.deb` on Ubuntu 24.04, and
-the tarball on Fedora 45 and Ubuntu 24.04. The VM round is in [`test/vm/`](test/vm/): anyone with KVM can run it. Not verified yet: the root helper's password
-dialog on desktops other than GNOME, a real firmware update, the window on HiDPI screens. If you run Penjing
-somewhere else, an issue saying how it went helps.
-
-**Limits:** Linux only. The window is X11 (it runs through XWayland on Wayland desktops) and draws its own frame. No
-screen reader support yet, and the interface is in English only. The battery charge limit needs a laptop whose
-kernel driver offers one.
-
 ## Install
 
 ### Pick the file for your system
@@ -204,7 +86,10 @@ Download it, and `SHA256SUMS` if you want to check it first: `sha256sum -c --ign
 The packages install system-wide in `/usr`, with **Penjing** in your apps menu, and remove cleanly with
 `sudo dnf remove penjing` or `sudo apt remove penjing`. The tarball installs for you alone; keep its folder, since
 `make uninstall` runs from it. Use one way at a time: a copy in `~/.local` comes first and hides a package.
-The packages are not signed yet (that comes with the Fedora COPR repository), so check `SHA256SUMS`.
+The packages are not signed yet (that comes with the Fedora COPR repository), so check `SHA256SUMS`. Releases
+after 0.1.2 also carry a build provenance attestation, which shows that GitHub's release workflow built the file
+from this repository. With the [GitHub CLI](https://cli.github.com):
+`gh attestation verify penjing_<version>_amd64.deb --repo avtak/penjing` (or the `.rpm` or tarball you downloaded).
 
 ### From source
 
@@ -249,6 +134,129 @@ It needs `pkexec`. If it is missing, install the package `pkexec` (Ubuntu, Debia
 Arch). It shows the SHA-256 of each file before installing and asks first. [docs/SAFETY.md](docs/SAFETY.md) lists
 exactly what it can do.
 
+## The idea
+
+Penjing (盆景) is the Chinese art of shaping miniature trees, the art bonsai came from: small, patient care that
+keeps something healthy for years. That is what this app does for a laptop. It does not replace your package
+manager or your software centre; it tends everything around them, carefully, and tells you what it did.
+
+## Why
+
+A Linux laptop gets software from many places, and each has its own updater: the system's package manager,
+Flatpak, Snap, `uv`, `pipx`, `npm`, `cargo`, apps downloaded from GitHub or a vendor's site, and firmware.
+GNOME Software and Discover cover some of them; the rest are updated by hand, or forgotten. Meanwhile caches,
+old kernels, container images, build folders and leftovers from AI coding agents fill the disk, and nobody checks
+whether the work on the laptop exists anywhere else.
+
+## How it helps
+
+- **Monday morning:** one list shows what is waiting in every source, and one button updates all of it. Apps you
+  have open are left for later, and an update that cannot install yet says why instead of failing quietly.
+- **The disk is full:** Cleanup shows what can go and how big it is, marks what cannot be undone, and moves files to
+  the Trash rather than deleting them.
+- **A new laptop:** one file records what is installed (packages, Flatpaks, Snaps, developer tools, extensions,
+  repositories) and sets the new one up the same way.
+- **Before something breaks:** Health reads failed services, disk wear, battery health and filesystem errors, and
+  Backup finds data and git repositories that exist only on this laptop.
+- **Your AI agent:** ask it "what is waiting?" or "what can I clean?". It reads everything, and it asks you before
+  every change; the things that cannot be undone are not open to it at all.
+
+## What it does
+
+| Section | What you get |
+|---|---|
+| **Updates** | Every source in one list: system packages (dnf, apt, zypper through PackageKit, or pacman), Flatpak, Snap, uv, pipx, npm, Bun, cargo, apps from GitHub releases and vendor feeds, firmware (fwupd). One button updates everything; open apps are left alone. Updates that cannot be installed yet are shown with the reason. **+** adds an app from a link or a downloaded `.rpm`, `.deb`, AppImage or `.tar.gz` (an archive when its GitHub release has that very file), puts an app with a window in your app menu, and adds a vendor's official signed repository where one exists (Chrome, VS Code, AnyDesk, Brave, Docker and more, with pinned signing keys). |
+| **Apps** | The apps you have, with their own icons: from system packages, Flatpak, Snap, AppImages and apps Penjing installs. Search, and sort by name, biggest first, most used, last used (both from GNOME) or newest first. **Uninstall** shows first what would go: the app, and only what removing it newly leaves unused, never other packages that were unused before (an app that would take something the system needs is refused, with the reason); then the files it leaves behind, found by exact names only: settings and caches ticked, your data in them (profiles, messages) unticked. The app goes through your system's password dialog, the leftovers to the Trash, and Penjing checks afterwards that it is really gone. |
+| **Cleanup** | What can go, with sizes, age and state (a worktree's session archived, a job finished), searchable and sortable, before anything goes: package caches, unused packages, old kernels, logs, crash dumps, the Trash, unused Flatpak runtimes, tool caches (uv, pnpm, npm, pip), old container images, build output of projects you have not touched in weeks, leftover git worktrees, installers you already installed, data of removed Flatpak apps, leftovers of removed apps (only when proven gone), broken and duplicate menu entries, AI agents' old working folders. Anything that cannot be undone is unticked and marked "Can't undo". |
+| **Storage** | Free space, big and duplicate files in your home folder, and what each app keeps in hidden folders, searchable and sortable. Files go to the Trash, never straight away. |
+| **Projects** | Your projects and the environments each uses (Python, Node, Rust, Conda, container images), and what uses each environment, with the command that brings it back. Read-only. |
+| **Memory** | Memory per app, biggest first, with Stop. |
+| **Startup** | Apps and background jobs that start when you log in, on or off. |
+| **Battery** | Power mode and a charge limit that keeps the battery healthy (where the laptop supports one). Your system's own setting (GNOME's "Preserve Battery Health") comes first, and another tool that also sets the limit (TLP, asusctl and others) is named, so two never fight. |
+| **Health** | Read-only checks: failed services, disk wear, battery health, the battery falling while on the charger, start-up time, filesystem errors. |
+| **Backup** | A snapshot of what is installed (to set up a new laptop the same way), and a check of what exists only on this laptop: data no backup covers, git repositories with no remote or unpushed commits. |
+| **History** (in Preferences) | Every change Penjing made: when, who asked (you in the window, the command line, or an AI agent), and how it ended. |
+
+Everything in the window is also a command (`penjing --help`), and AI agents can use it too (see below).
+
+## Why you can trust it
+
+- **A dry run first, always.** Cleanup lists everything with its size; nothing goes until you choose it.
+- **Your work is never removed.** A git worktree goes only if every commit is in the main branch and nothing is
+  uncommitted; build output only if git ignores it and the tool can make it again; files go to the Trash.
+- **Root only through polkit.** Penjing never uses `sudo`. The optional root helper runs a fixed list of named jobs
+  with checked arguments, and each job is its own action in the password dialog.
+- **Checked afterwards.** After an update or a cleanup, Penjing looks again rather than trusting an exit code.
+- **Nothing removed as a side effect.** An update that would remove a package (Arch replaces packages that way) is
+  refused with the reason, and an uninstall that would take more than its plan is stopped before it starts.
+- **Signed repositories only**, with the vendor's key checked against a fingerprint pinned in Penjing.
+- **Everything is recorded.** The history says what changed, when, and who asked: you, the command line, or an agent.
+- **No telemetry, no account.** Penjing talks only to where your software comes from: your distribution's mirrors
+  (through PackageKit, or pacman on Arch), Flathub and the other Flatpak remotes you use, the Snap Store (through snapd),
+  PyPI (uv, pipx), the npm registry (npm and Bun packages), crates.io (cargo tools), the Linux Vendor Firmware Service
+  (LVFS, through fwupd), GitHub for apps you added from it, the vendors' own update feeds and tool updaters (Claude Code,
+  Bun, Antigravity), and the vendors whose repositories you add. One more call exists, and only if you turn on **update reminders**: once a day
+  it asks GitHub's public API for the latest Penjing release (no token, nothing about you), so it can tell you a
+  newer Penjing is out. With reminders off, it never makes that call.
+- **Free software** under the GPL-3.0: anyone can use, change and share it, and every copy, changed or not, stays
+  open and credits its authors. CI checks every change.
+
+What Penjing touches, and exactly what the root helper can do: [docs/SAFETY.md](docs/SAFETY.md).
+
+## How it differs
+
+Penjing works next to these tools, not instead of them. What each is for, and what Penjing does another way:
+
+| Tool | What it is for | What Penjing does another way |
+|---|---|---|
+| **Topgrade** | One command that runs the update step of every package manager and tool it finds. It knows many more tools than Penjing. | Penjing first lists what is waiting in each source, with versions, and updates from a window or a command. It leaves open apps alone, refuses an update that would remove a package, and looks again afterwards. It also does the cleanup and care below. |
+| **GNOME Software**, KDE Discover | Finding, installing and reviewing apps, and updating system packages, Flatpaks and firmware. | Penjing is not a store: you cannot browse apps in it. It adds the sources a software centre leaves out (uv, pipx, npm, Bun, cargo, apps from GitHub and vendor feeds), uninstall with leftovers shown first, and the cleanup and care sections. |
+| **BleachBit** | Cleaning caches, logs, browser data and history of many apps, and shredding files. | Penjing's cleanup is narrower and leans on the tools' own commands: package caches, old kernels, containers, build output, git worktrees, leftovers of removed apps. It does not clean browser data or shred files, and files of yours go to the Trash. |
+
+## Light by design
+
+Penjing is small, and it stays out of the way when you are not using it. Measured on a Fedora 45 laptop
+(19.11.2026), the window on a private X server (Xvfb, 1120x760) with a stand-in engine that only prints what an
+action would do, and the real engine's list of 49 apps:
+
+| | Penjing |
+|---|---|
+| Download | 1.4 MB (`.deb`) to 1.9 MB (`.rpm`) |
+| Installed | about 5.4 MB: the command (3.3 MB), the window (1.6 MB), plugins, data and licence texts (0.6 MB) |
+| Libraries it needs | the window: the C library, X11 and what X11 needs, 8 in `ldd`'s list; the command: 4 |
+| Memory, window open, software drawing | 14 to 15 MB on Updates; 21 MB on Apps, with the 49 apps and their icons |
+| Memory, window open, default drawing | 63 to 101 MB, on a display with no graphics card (see how it was measured) |
+| CPU when idle | 0 to 1 tick in 30 seconds: the window draws only when something changes |
+| First frame on screen | 150 ms (17.11.2026) |
+
+How it was measured, and what "default drawing" means: [docs/DETAILS.md](docs/DETAILS.md#how-light-it-is).
+
+No browser engine, no Electron, no bundled runtime: the window is drawn with [CUI](https://github.com/yappologistic/CUI),
+a small C library, and the plugins are short scripts run by the Python and shell every Linux desktop already has.
+Nothing runs in the background: Penjing works when you open it or run a command, and the optional update reminder
+looks once a day. For comparison, GNOME Software on the same laptop is a 13.5 MB package whose program has 137
+entries in `ldd`'s list (checked 19.11.2026).
+
+## Tested on
+
+| System | Desktop | What was checked |
+|---|---|---|
+| Fedora 45 | GNOME (Wayland) | Used every day: every section, the window, the root helper, MCP |
+| Ubuntu 24.04 | headless VM | Install, a real update, the root helper, adding an app, MCP, uninstall (other unused packages stay) |
+| Debian 13 | headless VM | Install, a cleanup through the root helper, adding an app, MCP, uninstall |
+| openSUSE Tumbleweed | headless VM | Install, a real update, the root helper, adding an app, MCP, uninstall (also right after a zypper install) |
+| Arch | headless VM | Install, a full upgrade through the root helper (one that would replace a package is refused), adding an app from an archive, MCP, uninstall with PackageKit 1.4's `pkgcli` |
+| Ubuntu 24.04 | KDE Plasma 5.27 (X11) | The window, and system updates through KDE's password dialog |
+
+The `.rpm` was installed, run and removed on Fedora 45 and openSUSE Tumbleweed, the `.deb` on Ubuntu 24.04, and
+the tarball on Fedora 45 and Ubuntu 24.04. The VM round is in [`test/vm/`](test/vm/): anyone with KVM can run it. Not verified yet: the root helper's password
+dialog on desktops other than GNOME, a real firmware update, the window on HiDPI screens. If you run Penjing
+somewhere else, an issue saying how it went helps.
+
+**Limits:** Linux only. The window is X11 (it runs through XWayland on Wayland desktops) and draws its own frame. No
+screen reader support yet, and the interface is in English only. The battery charge limit needs a laptop whose
+kernel driver offers one.
+
 ## Uninstall
 
 **Remove the root helper first**, if you installed it: `sudo /usr/share/penjing/helper/install.sh --remove` (from the
@@ -268,9 +276,11 @@ make purge                                       # also removes ~/.config/penjin
 
 ## Using it
 
-Open **Penjing** from your apps. A short welcome shows the first time. The sidebar has the sections above; the gear opens Preferences (style, the
-password setting, sources, history). Preferences also has a daily reminder for when updates are waiting (off until you turn it on).
-**[How to use Penjing](docs/GUIDE.md)** goes through every section, what its buttons do, and what asks for a password. Or from a terminal:
+Open **Penjing** from your apps. A short welcome shows the first time. The sidebar has every section above except
+History; the gear opens Preferences, which holds the style, the password setting, the sources and History.
+Preferences also has a daily reminder for when updates are waiting (off until you turn it on).
+**[How to use Penjing](docs/GUIDE.md)** goes through every section, what its buttons do, and what asks for a
+password. Or from a terminal:
 
 ```bash
 penjing check                 # what is waiting, per source
@@ -297,8 +307,8 @@ claude mcp add --scope user penjing -- penjing mcp
 Reading is free. Every change (update, clean, a setting, stopping an app, switching a source) is marked as one,
 so your agent asks you before each call, and root steps still show the password dialog. Some things an agent can
 never do, because an agent can be talked into things by what it reads: cleanups that cannot be undone or are not
-ticked by default, updating a source you switched off, firmware, repositories, installing apps, and the password
-setting. The MCP server is the gate: it offers an agent only the tools above, and marks each of its calls as an
+ticked by default, updating a source you switched off, firmware, repositories, installing apps, the password
+setting and the reminder switch. The MCP server is the gate: it offers an agent only the tools above, and marks each of its calls as an
 agent's, so the engine refuses it those things (and uninstalling, the Trash, restoring a setup) even if a tool were
 asked in a roundabout way. Every change an agent makes is in the history.
 
@@ -327,9 +337,10 @@ The full list: [ROADMAP.md](ROADMAP.md).
 
 Penjing grows by sources and checks, and most of them are small. You can help by:
 
-- **Trying it** on your distribution and desktop, and [opening an issue](../../issues/new/choose) with
-  `penjing doctor`'s output.
-- **Adding a source or a check** as a plugin, in any language that prints JSON ([PLUGINS.md](PLUGINS.md)).
+- **Trying it** on your distribution and desktop, and telling us how it went with the **Works on my distro**
+  [issue form](../../issues/new/choose) (it asks for `penjing doctor`'s output).
+- **Adding a source or a check** as a plugin, in any language that prints JSON ([PLUGINS.md](PLUGINS.md)), or
+  asking for one with the **New source or plugin request** form.
 - **Adding an app or a vendor's repository** that Penjing should know ([APPS.md](APPS.md)).
 - **Running the VM round** on a distribution not in the table above.
 
