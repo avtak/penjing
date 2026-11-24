@@ -2,7 +2,7 @@
 //! dry run (`penjing uninstall ID --dry-run --json`) and then runs `penjing uninstall ID -y ...` as a job with the
 //! live log. The engine decides what goes and whether it may; this only shows it and passes the choice back.
 
-use crate::cui::{Align, B, Color, FILL, Font, Icon, InputOpts, Justify, L, T, Texture, Tone, Ui, Variant, color, icon, pct, px};
+use crate::cui::{Align, B, Color, FILL, Font, Icon, Justify, L, T, Texture, Tone, Ui, Variant, color, icon, pct, px};
 use crate::model::{AppRow, Apps, Plan};
 use crate::pages::{glass, panel, row_text};
 use crate::util::{ago, found, human, safe_arg};
@@ -205,7 +205,7 @@ pub fn page(ui: &Ui, d: &Data, v: &mut View) {
     };
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
         ui.column(L::new().w(FILL), |ui| {
-            ui.input("apps-search", &mut v.apps.search, InputOpts { placeholder: Some("Search apps"), icon: Some(icon::SEARCH), ..Default::default() });
+            crate::pages::search_field(ui, v.find, "apps", &mut v.apps.search, "Search apps");
         });
         if ui.select("apps-sort", &SORTS, &mut v.apps.sort, Some(150.0)) {
             crate::look::save_sort("apps_sort", v.apps.sort);

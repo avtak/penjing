@@ -409,7 +409,7 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     }
     let order = clean_order(items, &v.clean_search.text(), v.clean_sort);
     ui.column(L::new().w(FILL).gap(8.0), |ui| {
-        search_bar(ui, "clean", &mut v.clean_search, "Search what can go", &CLEAN_SORTS, &mut v.clean_sort);
+        search_bar(ui, v.find, "clean", &mut v.clean_search, "Search what can go", &CLEAN_SORTS, &mut v.clean_sort);
         if order.is_empty() {
             return;
         }
@@ -468,12 +468,36 @@ pub fn verdict(it: &crate::model::CleanItem) -> (&'static str, Option<Icon>, Ton
     }
 }
 
+/// Ctrl+F: the page's search field takes the keyboard. CUI focuses a field only when the field is made
+/// (`autofocus`), so each Ctrl+F gives the fields a new id; the text is kept on our side and stays.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Find {
+    generation: u32,
+    now: bool,
+}
+
+impl Find {
+    /// Ctrl+F was pressed: the search field drawn this frame takes the keyboard.
+    pub fn ask(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.now = true;
+    }
+    /// The end of the frame: a page without a search field does not hand the request to the next page.
+    pub fn done(&mut self) {
+        self.now = false;
+    }
+}
+
+/// A page's search field (Ctrl+F focuses it).
+pub fn search_field(ui: &Ui, find: Find, id: &str, buf: &mut crate::cui::TextBuf, hint: &str) {
+    let o = crate::cui::InputOpts { placeholder: Some(hint), icon: Some(icon::SEARCH), autofocus: find.now, ..Default::default() };
+    ui.input(&format!("{id}-search-{}", find.generation), buf, o);
+}
+
 /// A search field that fills the row, and the list's order beside it.
-fn search_bar(ui: &Ui, id: &str, buf: &mut crate::cui::TextBuf, hint: &str, sorts: &[&str], sort: &mut usize) {
+fn search_bar(ui: &Ui, find: Find, id: &str, buf: &mut crate::cui::TextBuf, hint: &str, sorts: &[&str], sort: &mut usize) {
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
-        ui.column(L::new().w(FILL), |ui| {
-            ui.input(&format!("{id}-search"), buf, crate::cui::InputOpts { placeholder: Some(hint), icon: Some(icon::SEARCH), ..Default::default() });
-        });
+        ui.column(L::new().w(FILL), |ui| search_field(ui, find, id, buf, hint));
         if ui.select(&format!("{id}-sort"), sorts, sort, Some(150.0)) {
             crate::look::save_sort(&format!("{id}_sort"), *sort);
         }
@@ -778,7 +802,7 @@ pub fn storage(ui: &Ui, d: &Data, v: &mut View) {
         });
     }
     if d.files.data.is_some() || d.appdata.data.is_some() {
-        search_bar(ui, "files", &mut v.files_search, "Search files and app data", &FILE_SORTS, &mut v.files_sort);
+        search_bar(ui, v.find, "files", &mut v.files_search, "Search files and app data", &FILE_SORTS, &mut v.files_sort);
     }
     files_card(ui, d, v);
     appdata_card(ui, d, v);
@@ -820,7 +844,7 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
         }
         return;
     };
-    ui.input("projects-search", &mut v.projects_search, crate::cui::InputOpts { placeholder: Some("Search projects and environments"), icon: Some(icon::SEARCH), ..Default::default() });
+    search_field(ui, v.find, "projects", &mut v.projects_search, "Search projects and environments");
     let q = v.projects_search.text();
     // Shared environments first: what the cleanup will one day lean on.
     let envs: Vec<&crate::model::EnvRow> = pm.environments.iter().filter(|e| found(&q, &[&e.label, &e.path, &e.used_by.join(" "), &e.users.join(" ")])).collect();

@@ -249,7 +249,15 @@ impl Accent {
         Accent::ALL.into_iter().find(|a| a.name() == s)
     }
 }
-c_enum!(Key: ffi::cui_key { Comma = ffi::CUI_KEY_COMMA, R = ffi::CUI_KEY_R, L = ffi::CUI_KEY_L });
+c_enum!(Key: ffi::cui_key { Comma = ffi::CUI_KEY_COMMA, R = ffi::CUI_KEY_R, L = ffi::CUI_KEY_L, F = ffi::CUI_KEY_F,
+    Up = ffi::CUI_KEY_UP, Down = ffi::CUI_KEY_DOWN, N0 = ffi::CUI_KEY_0, N1 = ffi::CUI_KEY_1, N2 = ffi::CUI_KEY_2,
+    N3 = ffi::CUI_KEY_3, N4 = ffi::CUI_KEY_4, N5 = ffi::CUI_KEY_5, N6 = ffi::CUI_KEY_6, N7 = ffi::CUI_KEY_7,
+    N8 = ffi::CUI_KEY_8, N9 = ffi::CUI_KEY_9 });
+
+impl Key {
+    /// Ctrl+1 to Ctrl+9, then Ctrl+0 for the tenth: the digit keys in the order they sit on the keyboard.
+    pub const DIGITS: [Key; 10] = [Key::N1, Key::N2, Key::N3, Key::N4, Key::N5, Key::N6, Key::N7, Key::N8, Key::N9, Key::N0];
+}
 
 /// A font: one of CUI's roles, or one loaded with `Ui::load_font`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -266,6 +274,8 @@ impl Font {
     pub const INTER_MEDIUM: Font = Font(17);
 }
 
+/// Alt, for moving between sections.
+pub const MOD_ALT: c_int = ffi::CUI_MOD_ALT as c_int;
 /// The shortcut modifier: Ctrl here (Command on macOS).
 pub const MOD_PRIMARY: c_int = if cfg!(target_os = "macos") { ffi::CUI_MOD_SUPER as c_int } else { ffi::CUI_MOD_CTRL as c_int };
 

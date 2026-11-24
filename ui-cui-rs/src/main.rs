@@ -21,7 +21,7 @@ mod pages;
 mod util;
 mod welcome;
 
-use cui::{Align, B, Color, Dir, FILL, Font, Icon, Key, L, LogBuffer, LogLevel, MOD_PRIMARY, T, Texture, ThemeMode, Tone, Ui, Variant,
+use cui::{Align, B, Color, Dir, FILL, Font, Icon, Key, L, LogBuffer, LogLevel, MOD_ALT, MOD_PRIMARY, T, Texture, ThemeMode, Tone, Ui, Variant,
     color, icon, px};
 use engine::{Engine, Task};
 use model::{AppData, Care, Check, Checks, Clean, Coverage, Files, Helper, History, Plugins, Remind, Repos, Scan};
@@ -247,6 +247,8 @@ pub struct View {
     pub q: Vec<Cmd>,
     pub edge: Color,
     pub bonsai: Option<Texture>,
+    /// Ctrl+F asked for the page's search field.
+    pub find: pages::Find,
     pub clean_tick: Vec<bool>,
     /// Cleanup's search, order (an index of `pages::CLEAN_SORTS`) and the rows opened with More, by id.
     pub clean_search: cui::TextBuf,
@@ -308,6 +310,11 @@ pub struct View {
 }
 
 impl View {
+    /// A dialog is open: the page under it takes no shortcut and the title area does not move the window.
+    pub fn modal_open(&self) -> bool {
+        self.prefs_open || self.confirm_open || self.welcome_open || self.add.open || self.apps.open
+    }
+
     /// Asks before a change, in the one shape (ask.rs). Nothing runs until the user presses the button.
     pub fn ask(&mut self, what: Confirm, words: ask::Words) {
         self.question = Some(Question { what, words });
@@ -771,6 +778,39 @@ fn status_line(d: &Data, v: &View, p: Page) -> String {
 /// Below this window height the sidebar drops each section's second line, so Backup and the Log button
 /// (or the running job's card) still fit (KDE VM, 18.11.2026: at 760x520 they were cut off).
 const COMPACT_BELOW: f32 = 700.0;
+
+/// The sections in the sidebar's order: Battery only on a laptop with a battery.
+fn shown_pages(d: &Data) -> Vec<Page> {
+    Page::ALL.into_iter().filter(|p| *p != Page::Battery || d.has_battery).collect()
+}
+
+/// The section `step` places away from `now` in `pages`, going round at either end.
+fn page_step(pages: &[Page], now: Page, step: isize) -> Page {
+    let n = pages.len() as isize;
+    match pages.iter().position(|p| *p == now) {
+        Some(k) if n > 0 => pages[(k as isize + step).rem_euclid(n) as usize],
+        _ => pages.first().copied().unwrap_or(now),
+    }
+}
+
+/// The keys that move between sections: Ctrl+1..9 and Ctrl+0 by place, Alt+Up and Alt+Down to the one before
+/// and after.
+fn page_keys(ui: &Ui, d: &Data, v: &mut View) {
+    let pages = shown_pages(d);
+    for (n, key) in Key::DIGITS.into_iter().enumerate() {
+        if ui.shortcut(MOD_PRIMARY, key)
+            && let Some(p) = pages.get(n)
+        {
+            v.page = *p;
+        }
+    }
+    if ui.shortcut(MOD_ALT, Key::Up) {
+        v.page = page_step(&pages, v.page, -1);
+    }
+    if ui.shortcut(MOD_ALT, Key::Down) {
+        v.page = page_step(&pages, v.page, 1);
+    }
+}
 
 fn nav_row(ui: &Ui, d: &Data, v: &mut View, p: Page, compact: bool) {
     let sub = status_line(d, v, p);
@@ -1426,7 +1466,7 @@ fn window_buttons(ui: &Ui, maximized: bool) {
 fn title_area_input(ui: &Ui, v: &mut View, backdrop: (bool, bool)) {
     let (x, y) = ui.mouse_pos();
     let (hovered, pressed) = backdrop;
-    if y > TITLE_HEIGHT || !hovered || v.prefs_open || v.confirm_open || v.welcome_open || v.add.open {
+    if y > TITLE_HEIGHT || !hovered || v.modal_open() {
         return;
     }
     if ui.mouse_pressed(true) {
@@ -1564,6 +1604,12 @@ fn frame_inner(ui: &Ui, app: &mut App) {
         if ui.shortcut(MOD_PRIMARY, Key::Comma) {
             v.prefs_open = true;
         }
+        if !v.modal_open() {
+            if ui.shortcut(MOD_PRIMARY, Key::F) {
+                v.find.ask();
+            }
+            page_keys(ui, d, v);
+        }
         if ui.shortcut(MOD_PRIMARY, Key::R) && !d.job_busy() {
             v.read(ReadKind::Check);
             v.read(ReadKind::Care);
@@ -1620,6 +1666,7 @@ fn frame_inner(ui: &Ui, app: &mut App) {
     apps::dialog(ui, d, v);
     welcome::dialog(ui, d, v);
     confirmation(ui, v); // last, so it is on top of Preferences and Add an app
+    v.find.done();
     if own_frame {
         title_area_input(ui, &mut app.v, backdrop);
     }
@@ -1697,6 +1744,7 @@ fn main() {
         bonsai: None,
         clean_tick: vec![],
         clean_search: cui::TextBuf::new(200),
+        find: pages::Find::default(),
         clean_sort: look::load_sort("clean_sort").min(pages::CLEAN_SORTS.len() - 1),
         clean_more: HashSet::new(),
         files_search: cui::TextBuf::new(200),
@@ -1825,4 +1873,22 @@ fn finish_job(app: App) {
         eprintln!("{line}");
     }
     eprintln!("penjing-cui: {label}: {}", if task.ok() { "done" } else { "failed" });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn section_keys_follow_the_sidebar() {
+        let all: Vec<Page> = Page::ALL.into();
+        let no_battery: Vec<Page> = Page::ALL.into_iter().filter(|p| *p != Page::Battery).collect();
+        assert_eq!(page_step(&all, Page::Updates, 1), Page::Apps);
+        assert_eq!(page_step(&all, Page::Updates, -1), Page::Backup);
+        assert_eq!(page_step(&all, Page::Backup, 1), Page::Updates);
+        assert_eq!(page_step(&no_battery, Page::Startup, 1), Page::Health);
+        // A section that is not shown (Battery, once the battery is gone) goes to the first.
+        assert_eq!(page_step(&no_battery, Page::Battery, 1), Page::Updates);
+        assert_eq!(Key::DIGITS.len(), 10);
+    }
 }
