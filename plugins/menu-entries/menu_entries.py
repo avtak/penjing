@@ -4,7 +4,10 @@
 Three kinds of item, all moved to the Trash (`gio trash`), never deleted:
 
   Broken     a Type=Application entry whose program does not exist (an absolute Exec path that is gone, a bare name not
-             on PATH, or a TryExec that names a missing program). Ticked: it starts nothing. Entries that cannot be
+             on PATH, or a TryExec that names a missing program). Ticked only on strong proof: a path under /usr, /opt
+             or home whose disk is there (no fstab mount point above it unmounted, the nearest folder above it not
+             empty), or flatpak saying the app is not installed. A bare name not on PATH, a path elsewhere (/mnt,
+             /media, a second disk) or on a disk that may be unmounted is offered unticked. Entries that cannot be
              judged are never offered (sh/bash -c, a path with ~ or $, an unknown relative path, flatpak when flatpak
              cannot say). `flatpak run ID` is broken when `flatpak info ID` fails. The detail says when the file has the
              name of a system entry and so hides or replaces it in the menu.
@@ -20,10 +23,10 @@ PENJING_MENU_SYSTEM_DIRS (colon separated) replaces the system application folde
 /usr/local/share/applications, Flatpak exports, /var/lib/snapd/desktop/applications); the tests use it.
 
 clean --dry-run   {"items": [...]}       clean [ID...]   {"cleaned": [...], "failed": [...]}"""
-import json, os, shutil, subprocess, sys
+import json, os, re, shutil, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from care_common import HOME, run, emit, human, tilde, short, trash  # noqa: E402
+from care_common import HOME, run, emit, human, inside, tilde, short, trash  # noqa: E402
 
 DATA = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share")
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
@@ -145,6 +148,63 @@ def judge(keys):
     return (st, prog) if st != "ok" else ("ok", None)
 
 
+# Where a missing program is proof enough to tick its entry: the system's own folders and the home folder. Anywhere
+# else (/mnt, /media, /run/media, /srv, a second disk) the program may only be on a disk that is not there now.
+SURE_ROOTS = ("/usr", "/opt")
+
+
+def fstab_mount_points():
+    points = []
+    try:
+        for line in open("/etc/fstab", errors="replace"):
+            parts = line.split()
+            if len(parts) > 2 and not parts[0].startswith("#") and parts[1].startswith("/") and parts[1] != "/":
+                points.append(os.path.normpath(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), parts[1])))
+    except OSError:
+        pass
+    return points
+
+
+def mounted_points():
+    points = set()
+    try:
+        for line in open("/proc/self/mountinfo", errors="surrogateescape"):
+            parts = line.split()
+            if len(parts) > 4:
+                points.add(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), parts[4]))
+    except OSError:
+        pass
+    return points
+
+
+def mount_absent(prog):
+    """The program may be on a disk that is not mounted now: an fstab mount point above it is not mounted, or the
+    nearest folder above it that exists is empty (what a mount point looks like with nothing on it)."""
+    mounted = mounted_points()
+    if any(inside(prog, mp) and mp not in mounted for mp in fstab_mount_points()):
+        return True
+    up = os.path.dirname(prog)
+    while up != "/" and not os.path.isdir(up):
+        up = os.path.dirname(up)
+    try:
+        return up != "/" and not os.listdir(up)
+    except OSError:
+        return True
+
+
+def doubt(prog):
+    """Why a missing program is not proof enough to tick its entry, or None when it is. A name not on PATH may be on
+    the session's own PATH (set in .profile, a version manager's shims), which a plugin does not see."""
+    if not prog.startswith("/"):
+        return "the command is not on the PATH Penjing sees, and your session may find it elsewhere"
+    prog = os.path.normpath(prog)
+    if not any(inside(prog, r) for r in (*SURE_ROOTS, os.path.normpath(HOME))):
+        return "it is outside /usr, /opt and your home folder, perhaps on a disk that is not connected"
+    if mount_absent(prog):
+        return "its folder looks like a disk that is not mounted now"
+    return None
+
+
 def hidden(keys):
     return keys.get("NoDisplay", "").lower() == "true" or keys.get("Hidden", "").lower() == "true"
 
@@ -203,9 +263,14 @@ def scan():
             if tag == "apps" and n in system and read_entry(system[n]) is not None:
                 shown = (read_entry(system[n]).get("Name") or n)
                 what += (f". It hides the system's {shown} entry" if hidden(keys) else f". It replaces the system's {shown} entry")
+            # flatpak itself said the app is not installed: proof. Otherwise the program's place decides.
+            why = None if os.path.basename(command(keys.get("Exec", ""))[0]) == "flatpak" and not keys.get("TryExec") else doubt(prog)
             detail = f"{tilde(path)}: {what}, so it starts nothing. Moved to the Trash, so you can restore it."
-            items[f"menu-entry:{tag}/{n}"] = item(f"menu-entry:{tag}/{n}", title(keys, n), path, detail, True,
-                                                   f"Starts a program that is gone: {prog}", "Program missing", "ok")
+            if why:
+                detail += f" Not ticked: {why}."
+            items[f"menu-entry:{tag}/{n}"] = item(f"menu-entry:{tag}/{n}", title(keys, n), path, detail, why is None,
+                                                   f"Starts a program that is gone: {prog}",
+                                                   "Program missing" if why is None else "Program not found", "ok" if why is None else "warn")
     items.update(duplicates(system, broken))
     try:
         links = sorted(os.listdir(LOCAL_BIN))
