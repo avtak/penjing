@@ -407,6 +407,24 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
         });
         return;
     }
+    // An installed root helper older than this Penjing's: the rows it cleans need the new one first.
+    if d.helper.data.is_none() && !d.helper.busy() && d.helper.err.is_empty() {
+        v.read(ReadKind::Helper);
+    }
+    if let Some(cmd) = d.clean.data.as_ref().and_then(|c| c.helper_update(d.helper.data.as_ref())) {
+        glass(ui, edge, L::new().w(FILL).pad(16.0).gap(10.0), |ui| {
+            ui.row(L::new().w(FILL).gap(10.0).align(Align::Start), |ui| {
+                ui.column(L::new().pad_top(2.0), |ui| ui.icon(icon::TRIANGLE_ALERT, 15.0, color::WARNING));
+                ui.column(L::new().w(FILL), |ui| {
+                    ui.text(
+                        "Update the root helper first: unused packages, old kernels, logs and crash dumps need this version's. Run this once in a terminal; it asks before it changes anything:",
+                        T::new().size(13.0),
+                    );
+                });
+            });
+            command_line(ui, "copy-helper-clean", &cmd);
+        });
+    }
     let order = clean_order(items, &v.clean_search.text(), v.clean_sort);
     ui.column(L::new().w(FILL).gap(8.0), |ui| {
         search_bar(ui, v.find, "clean", &mut v.clean_search, "Search what can go", &CLEAN_SORTS, &mut v.clean_sort);

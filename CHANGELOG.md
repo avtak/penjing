@@ -10,6 +10,11 @@
   history) when the count is over four hours old. While it runs, the daily reminder only says more updates than it
   said before. Where the desktop shows no top bar icons (GNOME without the AppIndicator extension), the choice is
   greyed out and says why. `penjing remind check` is the quiet check alone.
+- The top bar icon skips a message it cannot read instead of quitting, refuses ones over 1 MB without holding
+  them, and reads byte arrays as bytes. Its login entry has `TryExec`, so after removing a package the desktop
+  skips it, and `install.sh --uninstall` finds it by either path. A `%` in its path is written as `%%`.
+- **Cleanup** says when the installed root helper is older than this Penjing and the rows it cleans need the new
+  one, with the command that updates it (and a Copy button).
 - **Keyboard:** Ctrl+F goes to the page's search field; Ctrl+1 to Ctrl+9 and Ctrl+0 open a section by its place
   in the sidebar; Alt+Up and Alt+Down the one above or below.
 - **Narrow window:** the window can be 640 pixels wide, so it fits half of a 1366 pixel screen; below 800 pixels the

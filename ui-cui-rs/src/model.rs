@@ -398,7 +398,27 @@ impl CleanItem {
     }
 }
 
+/// What system-clean appends to a row's explanation while the installed root helper has no `remove-old` job.
+const OLD_HELPER_MARK: &str = "Needs the updated root helper first:";
+/// The rows cleaned through the helper's `remove-old` job (system-clean's ids).
+const REMOVE_OLD: [&str; 4] = ["autoremove", "old-kernels", "journal", "coredumps"];
+
 impl Clean {
+    /// The command that updates the root helper, when a row here needs a newer one than is installed: a row says so
+    /// (system-clean's mark, with its command), or the helper is installed but not this version's while a row that
+    /// goes through its `remove-old` job is listed.
+    pub fn helper_update(&self, helper: Option<&Helper>) -> Option<String> {
+        let marked = self.items.iter().find_map(|i| {
+            let rest = i.detail.split_once(OLD_HELPER_MARK)?.1;
+            let cmd = rest.trim().trim_end_matches('.').trim();
+            (!cmd.is_empty()).then(|| cmd.to_string())
+        });
+        marked.or_else(|| {
+            let h = helper.filter(|h| h.installed && !h.current && !h.command.is_empty())?;
+            self.items.iter().any(|i| !i.info && REMOVE_OLD.contains(&i.id.as_str())).then(|| h.command.clone())
+        })
+    }
+
     /// What can go: the items that are not information only.
     pub fn bytes(&self) -> f64 {
         self.items.iter().filter(|i| !i.info).filter_map(|i| i.bytes).sum()
@@ -978,6 +998,21 @@ mod tests {
         assert_eq!(c.items[1].bytes, Some(12.0));
         assert!(!c.items[1].ticked_at_first());
         assert!(c.items[2].ticked_at_first());
+    }
+
+    #[test]
+    fn an_old_root_helper_is_named_with_its_command() {
+        let c: Clean = parse(br#"{"items":[{"id":"coredumps","detail":"3 crash dumps. Needs the updated root helper first: sudo /usr/share/penjing/helper/install.sh"},{"id":"trash"}]}"#).unwrap();
+        assert_eq!(c.helper_update(None).as_deref(), Some("sudo /usr/share/penjing/helper/install.sh"));
+        let old = Helper { installed: true, current: false, command: "sudo /x/install.sh".into() };
+        let kernels: Clean = parse(br#"{"items":[{"id":"old-kernels","default":false}]}"#).unwrap();
+        assert_eq!(kernels.helper_update(Some(&old)).as_deref(), Some("sudo /x/install.sh"));
+        let current = Helper { current: true, ..old.clone() };
+        assert_eq!(kernels.helper_update(Some(&current)), None);
+        let none = Helper { installed: false, ..old.clone() };
+        assert_eq!(kernels.helper_update(Some(&none)), None, "no helper: the rows say how to install it");
+        let trash: Clean = parse(br#"{"items":[{"id":"trash"}]}"#).unwrap();
+        assert_eq!(trash.helper_update(Some(&old)), None, "nothing here needs the helper");
     }
 
     #[test]
