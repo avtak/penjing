@@ -45,18 +45,28 @@ The sidebar on the left lists the sections in the order of this guide. Each show
 (the window drops them when it is shorter than 700 pixels, so everything still fits). Battery is there only on a
 laptop with a battery. The gear opens Preferences. **Log** at the bottom shows what Penjing prints.
 
-The window opens at 1120 by 760 and can be as small as 760 by 560. It draws its own title bar: drag an empty
-place at the top to move it, and double-click to maximise.
+The window opens at 1120 by 760 and can be as small as 640 by 560, so it fits half of a 1366 pixel screen. Below
+800 pixels wide the sidebar shows only the icons: point at one for its name and status. It draws its own title
+bar: drag an empty place at the top to move it, and double-click to maximise.
+
+![Updates in a narrow window](../ui-cui-rs/screenshots/updates-640-light.png)
 
 **Keyboard shortcuts**
 
 | Keys | What it does |
 |---|---|
 | Ctrl+R | Look at every source again (the same as **Check again**). Not while a job runs. |
+| Ctrl+F | Go to the search field of Apps, Cleanup, Storage or Projects |
+| Ctrl+1 to Ctrl+9, Ctrl+0 | Open a section by its place in the sidebar: Ctrl+1 is Updates, Ctrl+0 the tenth |
+| Alt+Up, Alt+Down | Open the section above or below in the sidebar |
 | Ctrl+, | Open Preferences |
 | Ctrl+L | Show or hide the Log |
-| Esc | Close the open dialog or question, doing nothing |
+| Esc | Close the open dialog or question, doing nothing; in a text field, leave it first |
+| Tab, Shift+Tab | Move between the gear, the sections, Log, the window's buttons and the page's own controls |
+| Enter, Space | Press the button, or tick the box, that has the focus |
 | Enter | In Add an app, the same as **Look it up** |
+
+The section keys and Ctrl+F do nothing while a dialog is open or you are typing in a text field.
 
 ### The Log
 
@@ -92,8 +102,8 @@ Both update buttons ask first:
   Update all leaves it alone.
 - **Can't be installed yet** lists updates the system knows of but cannot install, with the reason ("Waiting: ...").
   They have no button, and they install on their own once that arrives.
-- Firmware has its own **Update** button on its card ("Its own button installs it"), because a firmware update can
-  need a restart. Update all never installs firmware.
+- Firmware has its own **Update** button on its card ("Update all skips this. Use Update below."), because a firmware
+  update can need a restart. Update all never installs firmware, and its question says so.
 - A source that failed shows the reason, and the other sources still work.
 
 Below the cards:
@@ -160,7 +170,9 @@ History. **Cancel** or Esc changes nothing.
 
 A list of what can go, each with its size: package caches, unused packages, old kernels, logs, crash dumps, the
 Trash, unused Flatpak runtimes, tool caches, old container images, build output, and more. Safe items are ticked
-at first. **Nothing is removed until you press Clean selected** and agree to the question.
+at first. The button says what is ticked ("Clean 4 items, 1.1 GB"), and **nothing is removed until you press it**
+and agree to the question. **Select all** ticks every row shown (search narrows them) except what can't be undone,
+which you always tick yourself; **Select none** unticks them.
 
 Each row has one short line, when it last changed, and its state where Penjing knows it: a leftover worktree's
 Claude session ("Session archived" or "Session open"), a background job ("Job finished" or "Job stopped").
@@ -172,7 +184,7 @@ Claude session ("Session archived" or "Session open"), a background job ("Job fi
 - Each row has one coloured tag. **Safe** (green): ticked, and it comes back by itself (a cache, a download). **Look
   first** (yellow): left unticked, as it may hold something you want. **Can't undo** (red): gone once cleaned, not to the Trash (emptying the Trash,
   a leftover git worktree); it starts unticked, and the question names it ("Cannot be undone"). **Information only**
-  (blue): big but not safe to offer, with no box, and Clean selected never sends it.
+  (blue): big but not safe to offer, with no box, and the Clean button never sends it.
 - New in 0.1.2: broken and duplicate **menu entries** (an entry whose program is gone, which can hide the system's
   own; two entries starting the same app), dead links in `~/.local/bin`, and **leftovers of removed apps**: their cache,
   settings and data, only when Penjing can prove the app is gone (its uninstall, or the package manager's removal log),
@@ -182,7 +194,6 @@ Claude session ("Session archived" or "Session open"), a background job ("Job fi
 - A state is coloured too: green when settled ("Session archived", "Job finished"), yellow when something may still
   use it ("Session open", "Job stopped").
 - Everything else of yours goes to the Trash. Caches are made again when needed.
-- The line under the list says how many items are selected and how much they hold.
 
 ![The question before a cleanup with the Trash ticked](../ui-cui-rs/screenshots/confirm-clean-light.png)
 
@@ -257,7 +268,8 @@ If this laptop offers neither, the page says "Nothing to set here".
 ![Health](../ui-cui-rs/screenshots/health-light.png)
 
 Read-only checks: failed services, disk wear, battery health, start-up time (each part and the slowest services, one
-per line) and filesystem errors in this start's log. **Battery on the charger** says when the battery fell while the laptop was plugged in, in the last 24 hours: the
+per line) and filesystem errors in this start's log. A failed service names the command that says why, for
+example `systemctl --user status syncthing.service`. **Battery on the charger** says when the battery fell while the laptop was plugged in, in the last 24 hours: the
 laptop then used more than the charger gives (heavy work at once, or a phone or tablet charging from its other
 USB-C port). A tick means nothing was found where it looked, not that all is well. Nothing here changes the system.
 
@@ -302,6 +314,13 @@ The gear in the sidebar, or Ctrl+,. Four tabs.
   ![The Updates page at Largest, on a 1366x768 screen](../ui-cui-rs/screenshots/updates-largest-light.png)
 
 - **Reminders.** **Tell me when updates are waiting** is off until you turn it on. See below.
+- **Top bar.** **When the window closes:** **Quit** (the default) or **Keep in the top bar**, which leaves Penjing's
+  small icon there (see [Penjing in the top bar](#penjing-in-the-top-bar)). With the icon kept, **Start in the top
+  bar at login** starts the icon alone when you log in (off by default). Where the desktop shows no icons in its
+  top bar, the choice is greyed out and says why.
+
+  ![Preferences > General > Top bar](../ui-cui-rs/screenshots/preferences-topbar-light.png)
+
 - **Security.** **Ask for the password** is a switch for the battery limit and the root cleanups. On, every one
   asks. Off, they run without the dialog. It needs the root helper (see below); without it the page says so and
   every root job asks. Installing or removing software always asks. Changing this switch asks for the password
@@ -339,11 +358,33 @@ Off until you turn them on in Preferences > General. When on, a systemd timer in
 remind` once a day, mid-morning or when the laptop is next on. It looks at every source, and if updates are
 waiting, sends one desktop notification (clicking it opens Penjing). It installs nothing, never asks for a
 password, and the check itself is not written to History (turning the switch on or off is). It does not repeat the
-same count within 12 hours.
+same count within 12 hours, and while Penjing's top bar icon runs, it tells you only when more updates are waiting
+than it last said.
 
 With reminders on, it also asks GitHub's public API once a day whether a newer Penjing is out. That is the only
 network call Penjing adds, and with reminders off there is none. A newer one shows in About, in a quiet line on
 Updates, and once in a notification. If reminders cannot be turned on here, the switch says why. Turn them off from the same switch. [SAFETY.md](SAFETY.md) has the details.
+
+## Penjing in the top bar
+
+Off until you choose **Keep in the top bar** in Preferences > General. The icon is a small program of its own,
+`penjing-tray` (about 3 MB of memory), not the window kept hidden: closing the window ends the window. Its menu:
+
+- **Open Penjing**, which a click on the icon does too;
+- **3 updates waiting**, which opens the Updates page, or **Up to date**;
+- **Check now**;
+- **Quit**, which removes the icon until the window opens again (or the next login, with **Start in the top bar at
+  login** on).
+
+The count is the one the reminders keep, and the window's own checks update it. When it is older than four hours,
+the icon checks again the same quiet way: no password, nothing installed, nothing in History. There is no CPU or
+memory readout. While the icon runs, the daily reminder does not repeat its count: it sends a notification only
+when more updates are waiting than it last said.
+
+It is a StatusNotifierItem, the kind of tray icon KDE Plasma shows, and most other desktops whose panel has a
+system tray. GNOME shows it with the **AppIndicator and KStatusNotifierItem Support** extension (the package
+`gnome-shell-extension-appindicator` on Fedora, Ubuntu and Debian); without it, the choice is greyed out and
+closing the window quits. Tested so far with GNOME 51 and that extension.
 
 ## The optional root helper
 

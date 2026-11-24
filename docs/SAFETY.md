@@ -29,10 +29,12 @@ asks, and what it never does.
 
 | Where | What |
 |---|---|
-| `~/.config/penjing/` | `config.toml` (sources on or off, names you update by hand, whether reminders are on), `window.ini` (style, and whether the welcome was shown), `apps/` (apps you added), `plugins/` (your own plugins), `setup.toml` (a setup snapshot, when you save one) |
-| `~/.local/state/penjing/` | per-plugin state, downloads in progress, the history, and `reminder.json` (what the last reminder saw) |
-| the install prefix (`~/.local` by default) | `bin/penjing`, `bin/penjing-cui`, `share/penjing/`, the launcher and icon, and the reminder's two systemd files (below) |
+| `~/.config/penjing/` | `config.toml` (sources on or off, names you update by hand, whether reminders are on), `window.ini` (style, whether the welcome was shown, and whether the top bar icon stays when the window closes), `apps/` (apps you added), `plugins/` (your own plugins), `setup.toml` (a setup snapshot, when you save one) |
+| `~/.local/state/penjing/` | per-plugin state, downloads in progress, the history, and `reminder.json` (the updates waiting per source: what the last reminder, `penjing check` or the top bar icon's check saw) |
+| the install prefix (`~/.local` by default) | `bin/penjing`, `bin/penjing-cui`, `bin/penjing-tray`, `share/penjing/`, the launcher and icon, and the reminder's two systemd files (below) |
 | `~/.config/systemd/user/timers.target.wants/` | a link to the reminder's timer, only while you have reminders on |
+| `~/.config/autostart/app.penjing.Tray.desktop` | starts the top bar icon at login, only while **Start in the top bar at login** is on; removed when it is switched off, when **Quit** is chosen, and by uninstall |
+| `$XDG_RUNTIME_DIR/penjing-tray.lock` | held while the top bar icon runs: one icon per user, and the reminder reads it so as not to repeat the icon's count |
 | apps you added | where their manifest says (`~/Applications`, `~/.local/share/<app>`); the previous version is kept beside the new one |
 
 ## The root helper (optional)
@@ -85,6 +87,16 @@ Preferences > General has a switch, "Tell me when updates are waiting". On, it r
 shows GitHub your address; it sends nothing else. The answer is used only if it is a release page of this project.
 The window shows what the timer last saw (About, and a quiet line on Updates) and never asks the network itself.
 An AI agent cannot switch reminders on or off.
+
+## The top bar icon (optional, off until you choose it)
+
+`penjing-tray` is a separate small program (no new libraries: it speaks the few D-Bus messages a StatusNotifierItem
+needs itself). It registers one icon with the desktop's `org.kde.StatusNotifierWatcher` on your session bus, owns
+the names `app.penjing.Tray` and `org.kde.StatusNotifierItem-<pid>-1`, and answers the menu. It shows the count in
+`reminder.json`; when that is older than four hours, or on **Check now**, it runs `penjing remind check`: the
+reminder's quiet check (no password, `PENJING_NO_PROMPT=1`, nothing in the history), without a notification and
+without the network call above. It changes nothing on the system, starts the window when you click it, and asks
+for no permission. An AI agent has no tool for it.
 
 ## What uninstall can remove
 

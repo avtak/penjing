@@ -278,8 +278,8 @@ trip in podman (Ubuntu, Fedora, openSUSE).
 
 ## Preferences
 
-Preferences > General holds the style, the colour, text size, update reminders, and the password setting
-(Security). The password setting lets the battery limit and clearing the package cache run without the dialog; removing
+Preferences > General holds the style, the colour, text size, update reminders, the top bar icon, and the password
+setting (Security). The password setting lets the battery limit and clearing the package cache run without the dialog; removing
 unused packages, old kernels, logs and crash dumps always asks. It needs the
 root helper, installed once with `penjing helper`'s command; changing the setting asks for the password once.
 
@@ -304,6 +304,19 @@ and, if updates are waiting, sends one desktop notification (`notify-send`, or t
 With reminders on, it also asks GitHub's public API once a day for the latest Penjing release, without a token.
 With reminders off, Penjing never makes that call. `penjing remind status` says whether it is on and what it last
 saw.
+
+## The top bar icon
+
+`penjing-tray` is Penjing's icon in the top bar: a StatusNotifierItem with a dbusmenu, in a process of its own (the
+window is not kept hidden). Preferences > General > Top bar starts it ("Keep in the top bar") and can add a login
+entry (`~/.config/autostart/app.penjing.Tray.desktop`, which runs `penjing-tray --login`: it waits up to two minutes
+for the top bar). It shows the count in `~/.local/state/penjing/reminder.json`, which `penjing remind`, `penjing
+check` and `penjing remind check` write; when the count is over four hours old, or on Check now, it runs `penjing
+remind check` (the reminder's quiet check, without a notification or the GitHub call). One runs per user (a lock in
+`$XDG_RUNTIME_DIR`, and the bus name `app.penjing.Tray`); while it runs, `penjing remind` notifies only when more
+updates are waiting than it last said. `penjing-tray --probe` exits 0 when the session has a StatusNotifierWatcher
+and 2 when not (stock GNOME); `--quit` ends a running one. It speaks the D-Bus protocol itself, with the standard
+library only, and stays at about 3 MB.
 
 ## The optional root helper
 

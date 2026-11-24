@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Penjing in the top bar** (off until you choose it): Preferences > General > Top bar, "When the window closes:
+  Quit / Keep in the top bar", and "Start in the top bar at login". The icon is a small program of its own,
+  `penjing-tray` (about 3 MB of memory; no new libraries), not the window kept hidden. Its menu: Open Penjing (a
+  click on the icon too), "3 updates waiting" (opens Updates) or "Up to date", Check now, Quit. It shows the count
+  the reminders keep, which `penjing check` now keeps too, and checks again quietly (no password, nothing in the
+  history) when the count is over four hours old. While it runs, the daily reminder only says more updates than it
+  said before. Where the desktop shows no top bar icons (GNOME without the AppIndicator extension), the choice is
+  greyed out and says why. `penjing remind check` is the quiet check alone.
+- **Keyboard:** Ctrl+F goes to the page's search field; Ctrl+1 to Ctrl+9 and Ctrl+0 open a section by its place
+  in the sidebar; Alt+Up and Alt+Down the one above or below.
+- **Narrow window:** the window can be 640 pixels wide, so it fits half of a 1366 pixel screen; below 800 pixels the
+  sidebar shows only icons. The Apps line no longer breaks inside a phrase ("used 6 / days ago").
+- **Cleanup:** the button says what is ticked ("Clean 4 items, 1.1 GB"); **Select all** (never what can't be
+  undone) and **Select none**.
+- **Updates:** the firmware card and the Update all question say plainly that Update all skips firmware.
+- **Health:** a failed service names the real command that says why (`systemctl --user status syncthing.service`),
+  not "systemctl status NAME".
+
 - **Releases** carry a build provenance attestation for the tarball, the `.deb` and the `.rpm` once the repository
   is public: `gh attestation verify FILE --repo avtak/penjing` shows that GitHub's release workflow built it.
 - **CI** checks the crates of both lock files for known security advisories (also once a week on its own), and
