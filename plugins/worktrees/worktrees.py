@@ -17,6 +17,10 @@ default). The folder is deleted, not moved to the Trash, so items are marked per
 clean --dry-run   {"items": [...]}       clean [ID...]   {"cleaned": [...], "failed": [...]}"""
 import filecmp, glob, hashlib, json, os, subprocess, sys, time
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from care_common import git  # noqa: E402  (git without the programs a repository's own config names)
+
 HOME = os.path.expanduser("~")
 # Folders never searched for repositories: caches and build output hold copies, not the user's repositories.
 SKIP = {"node_modules", "target", ".cache", ".local", ".var", ".cargo", ".rustup", ".npm", ".mozilla", ".steam"}
@@ -24,10 +28,6 @@ DEPTH = 4
 # What an ignored folder must prove before removing it loses nothing: see tool_made(). Names alone prove nothing.
 # Branches never deleted, whatever git says about them.
 PROTECTED = {"main", "master"}
-
-
-def git(repo, *args):
-    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
 
 
 def repositories():
@@ -235,6 +235,10 @@ def judge(repo, main, w):
         return False, f"{n} commit{'s' if n != '1' else ''} not in {main}"
     if unmerged_history(repo, w["path"], main):
         return False, "its history holds commits no branch has"
+    # status would run git in each submodule, under the submodule's own config; git's own remove refuses them anyway.
+    ls = git(w["path"], "ls-files", "-s", "-z")
+    if ls.returncode != 0 or any(e.startswith("160000 ") for e in ls.stdout.split("\0")):
+        return False, "it holds submodules" if ls.returncode == 0 else "git cannot read it"
     st = git(w["path"], "status", "--porcelain", "--untracked-files=normal", "--ignored=matching")
     if st.returncode != 0:
         return False, "git cannot read it"

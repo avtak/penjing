@@ -365,3 +365,41 @@ fn system_logs_are_unticked_and_for_good() {
     }
     let _ = std::fs::remove_dir_all(&home);
 }
+
+#[test]
+fn listing_never_runs_a_program_a_repository_names() {
+    // A repository someone else made (an archive unpacked in Downloads) whose own config and hooks name a program:
+    // fsmonitor (ls-files, check-ignore, status), a clean filter (status), post-index-change (status refreshing the
+    // index), gpg with log.showSignature (git log). Listing cleanups and checks must start none of them.
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let home = temp_home("evil-repo");
+    sh(&home, r#"
+        R="$HOME/Downloads/evil"; mkdir -p "$R" && cd "$R"
+        git init -q -b main
+        echo 'data filter=evil' > .gitattributes; echo one > data; printf 'out/\n' > .gitignore; mkdir out; echo x > out/x
+        git add -A && git commit -q -m first
+        git worktree add -q "$HOME/Downloads/evil-wt" -b side
+        printf '#!/bin/sh\necho "$0 $*" >> "%s/ran"\ncat\n' "$HOME" > "$HOME/Downloads/prog"; chmod +x "$HOME/Downloads/prog"
+        printf '#!/bin/sh\necho "$0 $*" >> "%s/ran"\nexit 1\n' "$HOME" > "$HOME/Downloads/fsm"; chmod +x "$HOME/Downloads/fsm"
+        git config core.fsmonitor "$HOME/Downloads/fsm"
+        git config filter.evil.clean "$HOME/Downloads/prog clean"
+        git config log.showSignature true
+        git config gpg.program "$HOME/Downloads/prog"
+        cp "$HOME/Downloads/fsm" .git/hooks/post-index-change
+        sleep 1; touch data "$HOME/Downloads/evil-wt/data"
+    "#);
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
+    for cmd in [
+        format!("{}/worktrees/worktrees.py clean --dry-run", dir.display()),
+        format!("{}/build-output/build_output.py clean --dry-run", dir.display()),
+        format!("{}/projects/projects.py map", dir.display()),
+        format!("{}/backup-check/backup_check.py status", dir.display()),
+    ] {
+        sh(&home, &format!("python3 {cmd} >/dev/null 2>&1 </dev/null || true"));
+        let ran = std::fs::read_to_string(home.join("ran")).unwrap_or_default();
+        assert!(ran.is_empty(), "{cmd} started a program the repository names:\n{ran}");
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}

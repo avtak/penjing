@@ -19,6 +19,10 @@ A check without findings is "ok" for what it looked at, and its words say what t
 import glob, json, os, re, shutil, subprocess, sys
 from datetime import datetime
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from care_common import git as safe_git  # noqa: E402  (git without the programs a repository's own config names)
+
 HOME = os.path.expanduser("~")
 SKIP = {"node_modules", "target", ".cache", ".local", ".var", ".cargo", ".rustup", ".npm", ".mozilla", ".steam",
         ".git", "worktrees", "Trash"}
@@ -279,7 +283,9 @@ def local_url(url):
 def look_at(repo, globs=()):
     """{remotes, local (every remote is on this computer), unpushed (commits on local branches no remote-tracking
     branch has), ignored [(path, bytes)]}. Raises RuntimeError when git cannot read the repository."""
-    git = lambda *a: run("git", "-C", repo, *a, timeout=60)
+    def git(*a):
+        r = safe_git(repo, *a, timeout=60)
+        return r.returncode, r.stdout, r.stderr
     rc, out, err = git("remote", "-v")
     if rc != 0:
         raise RuntimeError(err.strip().splitlines()[-1] if err.strip() else "git remote failed")

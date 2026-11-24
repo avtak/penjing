@@ -137,6 +137,10 @@ shell commands. Connect agents through `penjing mcp` and leave those prompts on.
   own plan first, from a private copy of the package lists, and refuses an upgrade that would replace an installed
   package (pacman would swap them without asking); the helper checks it again as root before it upgrades. A
   conflict is not swapped either: pacman stops, because nothing answers its question under `--noconfirm`;
+- start a program that a git repository in your home names. The cleanup list, the projects map and the backup
+  check read every repository under home, and one may come from someone else (an archive unpacked in Downloads).
+  Every git call turns off what a repository's own config or hooks can start: fsmonitor, hooks, the filters it
+  defines, signature checks, the pager and any network fetch;
 - add a repository that is not signed with a pinned key, or install a download whose published checksum does not match;
 - send anything anywhere: no telemetry, no account. It talks only to the sources it updates from, GitHub's public
   API when you look for an app's source, and, only with update reminders on, once a day to ask GitHub for its own

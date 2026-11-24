@@ -18,11 +18,64 @@ def run(cmd, cwd=None, timeout=300, env=None):
         return subprocess.CompletedProcess(cmd, 124, "", f"{cmd[0]}: no answer in {timeout} s")
 
 
+# Every repository under home is read, and any of them may come from someone else (an archive unpacked in
+# Downloads). A repository's own config and hooks can name programs that git starts even for a command that only
+# reads, so listing a cleanup would run them. These switches turn each of them off for every git call here (git
+# passes -c on to the git programs it starts itself):
+# - core.fsmonitor: started by ls-files, check-ignore and status;
+# - hooks (core.hooksPath): post-index-change runs when status refreshes the index, reference-transaction when a
+#   branch is deleted, pre-auto-gc with automatic gc, which is off too;
+# - log.showSignature: git log would start gpg.program;
+# - the pager (--no-pager, pager.<command>);
+# - every transport (protocol.*.allow=never, GIT_NO_LAZY_FETCH): a partial clone fetches a missing object by itself,
+#   through core.sshCommand or a remote's uploadpack;
+# - the clean filters a repository defines itself (filter.<name>.clean, .process), which status runs on changed
+#   files: emptied per repository by git_filters(). The user's own global or system filters (git-lfs) stay.
+# No call here makes git show a diff, so diff.external and textconv are never started.
+GIT_SAFE = ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false",
+            "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "protocol.allow=never",
+            *[x for p in ("file", "git", "ssh", "http", "https", "ext") for x in ("-c", f"protocol.{p}.allow=never")]]
+GIT_ENV = {"GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
+_git_filters = {}
+
+
+def git_filters(repo):
+    """The -c switches that empty every filter the repository's own config (or a file it includes) defines, or None
+    when they cannot be listed or carried safely: then git is not run there at all."""
+    if repo in _git_filters:
+        return _git_filters[repo]
+    env = {**os.environ, **GIT_ENV}
+    cmd = ["git", *GIT_SAFE, "-C", repo, "config", "-z", "--show-scope", "--get-regexp", r"^filter\."]
+    r = run(cmd, timeout=30, env=env)
+    scoped = r.returncode in (0, 1)  # 1: no filter at all
+    if not scoped:  # git before 2.26 has no --show-scope: every filter is emptied, the user's own too
+        r = run([c for c in cmd if c != "--show-scope"], timeout=30, env=env)
+    out = None
+    if r.returncode in (0, 1):
+        parts = [p for p in r.stdout.split("\0") if p]
+        entries = zip(parts[0::2], parts[1::2]) if scoped else (("local", p) for p in parts)
+        names = set()
+        for scope, entry in entries:
+            if scope in ("global", "system"):
+                continue  # the user's own
+            key = entry.split("\n", 1)[0]
+            names.add(key[len("filter."):].rsplit(".", 1)[0])
+        if all("=" not in n and "\n" not in n for n in names):
+            out = [x for n in sorted(names) for v in ("clean=", "smudge=", "process=", "required=false")
+                   for x in ("-c", f"filter.{n}.{v}")]
+    _git_filters[repo] = out
+    return out
+
+
 def git(repo, *args, timeout=120):
-    """git in repo. Paths given to ls-files are taken literally (a folder named `p[1]` is not a pattern);
-    check-ignore takes path names, not patterns, and refuses that switch."""
+    """git in repo, without any program the repository's own config or hooks name (GIT_SAFE). Paths given to
+    ls-files are taken literally (a folder named `p[1]` is not a pattern); check-ignore takes path names, not
+    patterns, and refuses that switch. A repository whose filters cannot be turned off is a failed result."""
+    flt = git_filters(repo)
+    if flt is None:
+        return subprocess.CompletedProcess(args, 1, "", f"{repo}: its git config cannot be read safely")
     lit = [] if args[:1] == ("check-ignore",) else ["--literal-pathspecs"]
-    return run(["git", *lit, "-C", repo, *args], timeout=timeout)
+    return run(["git", *GIT_SAFE, *flt, *lit, "-C", repo, *args], timeout=timeout, env={**os.environ, **GIT_ENV})
 
 
 def readable(s):
