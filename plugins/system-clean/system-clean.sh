@@ -7,7 +7,9 @@
 #   coredumps    systemd's crash dumps older than 7 days, with what keeps crashing (30 days)   root, permanent, off by default
 #   thumbnails   picture previews; made again when needed
 #   trash        the Trash, emptied for good                     permanent
-# Every root step runs in one pkexec call, so one password (or none: helper/install.sh, Care > Passwords).
+# Root steps run through the helper in at most two pkexec calls: its clean job (the package cache), which the "No
+# password" setting may cover, and its remove-old job (unused packages, old kernels, logs, crash dumps), which always
+# asks for the password: they cannot be undone or are off by default.
 set -uo pipefail
 s() {   # a JSON string: \ and " escaped, and control characters (tab, newline, ...) as \uXXXX
   local x="${1//\\/\\\\}" o="" c i; x="${x//\"/\\\"}"
@@ -88,8 +90,8 @@ if n:
     more = f" and {len(n) - 6} more" if len(n) > 6 else ""
     print(f"What crashed in the last 30 days: {top}{more}.")'
 }
-# The installed helper knows the coredumps job only from this version on: until it is installed again, the item
-# says so and is never sent to it (an old helper refuses the whole call over an item it does not know).
+# An older installed helper has no remove-old job (and did those items through clean, which "No password" may cover):
+# until it is installed again, those items say so and are never sent to it.
 helper_has() { [ -x "$HELPER" ] && grep -qE "(^|[|( ])$1\)" "$HELPER" 2>/dev/null; }
 TRASH="$HOME/.local/share/Trash"; THUMBS="$HOME/.cache/thumbnails"
 
@@ -125,7 +127,7 @@ dry_run() {
     b="$(printf '%s\n' "${cds[@]}" | awk '{t+=$1} END {print t+0}')"
     local cd="${#cds[@]} crash dump(s) older than $COREDUMP_DAYS days in $COREDUMP_DIR, for debugging crashes; deleted for good. Newer ones stay."
     local why; why="$(crash_summary)"; [ -n "$why" ] && cd+=" $why"
-    [ -e "$HELPER" ] && ! helper_has coredumps && cd+=" Needs the updated root helper first: $INSTALL_CMD"
+    [ -e "$HELPER" ] && ! helper_has remove-old && cd+=" Needs the updated root helper first: $INSTALL_CMD"
     rows+=("$(item coredumps "Crash dumps" "$b" "$cd" true true false "Crash dumps older than 7 days")")
   fi
   b="$(bytes_of "$THUMBS")"
@@ -139,41 +141,48 @@ dry_run() {
   echo "{\"items\":[$(join "${rows[@]}")]}"
 }
 
+# pkexec HELPER JOB IDS...: what it cleaned and what failed, added to clean's done_ and failed (bash scoping).
+root_job() {
+  local job="$1" out rc k v id; shift
+  echo "Root job $job: $*" >&2
+  out="$(pkexec "$HELPER" "$job" "$@" 2>&1)"; rc=$?
+  printf '%s\n' "$out" | grep -v '^cleaned: \|^failed: ' >&2
+  while read -r k v; do
+    case "$k" in cleaned:) done_+=("$(s "$v")") ;; failed:) failed+=("{\"id\":$(s "$v"),\"error\":\"see the log\"}") ;; esac
+  done <<<"$out"
+  if [ "$rc" -ne 0 ] && ! grep -q '^cleaned: \|^failed: ' <<<"$out"; then
+    for id in "$@"; do failed+=("{\"id\":$(s "$id"),\"error\":\"password dialog closed or refused; not done\"}"); done
+  fi
+}
+
 clean() {
-  local want=("$@") ids=() done_=() failed=() id
+  local want=("$@") cache=() lasting=() done_=() failed=() id
   # No names: everything the dry run lists except what is lost for good (the Trash, logs, crash dumps) or off by
   # default (unused packages, old kernels): those go only when named (safety review, 16.11.2026; logs and crash
   # dumps, 18.11.2026).
   [ ${#want[@]} -gt 0 ] || mapfile -t want < <(dry_run | python3 -c 'import json,sys; [print(i["id"]) for i in json.load(sys.stdin)["items"] if not i["permanent"] and i.get("default", True)]')
   for id in "${want[@]}"; do
     case "$id" in
-      autoremove|old-kernels|journal) ids+=("$id") ;;
-      coredumps)   if [ -e "$HELPER" ] && ! helper_has coredumps; then
-                     failed+=("{\"id\":\"coredumps\",\"error\":$(s "the installed root helper is older and has no coredumps job; install it again: $INSTALL_CMD")}")
-                   else ids+=(coredumps); fi ;;
-      pkg-cache|dnf-cache) ids+=(pkg-cache)
+      autoremove|old-kernels|journal|coredumps)
+                   if [ -e "$HELPER" ] && ! helper_has remove-old; then
+                     failed+=("{\"id\":$(s "$id"),\"error\":$(s "the installed root helper is older and would not ask for the password for this; install it again: $INSTALL_CMD")}")
+                   else lasting+=("$id"); fi ;;
+      pkg-cache|dnf-cache) cache+=(pkg-cache)
                    case "$PM" in dnf5|dnf) "$PM" clean all >/dev/null 2>&1 ;; esac ;;   # also the user's own dnf cache
       thumbnails)  find "$THUMBS" -type f -delete 2>/dev/null; done_+=("$(s thumbnails)") ;;
       trash)       if gio trash --empty; then done_+=("$(s trash)"); else failed+=("{\"id\":\"trash\",\"error\":\"gio trash --empty failed\"}"); fi ;;
       *)           failed+=("{\"id\":$(s "$id"),\"error\":\"unknown item\"}") ;;
     esac
   done
-  if [ ${#ids[@]} -gt 0 ]; then
+  if [ $(( ${#cache[@]} + ${#lasting[@]} )) -gt 0 ]; then
     # Root work only through the installed helper, whose dialog names the job; no "pkexec /bin/sh" fallback.
     if ! command -v pkexec >/dev/null; then
-      for id in "${ids[@]}"; do failed+=("{\"id\":$(s "$id"),\"error\":\"pkexec is not installed (package pkexec or polkit)\"}"); done
+      for id in "${cache[@]}" "${lasting[@]}"; do failed+=("{\"id\":$(s "$id"),\"error\":\"pkexec is not installed (package pkexec or polkit)\"}"); done
     elif ! { [ -x "$HELPER" ] && [ "$(stat -c %u "$HELPER")" = 0 ]; }; then
-      for id in "${ids[@]}"; do failed+=("{\"id\":$(s "$id"),\"error\":$(s "needs penjing's root helper: $INSTALL_CMD")}"); done
+      for id in "${cache[@]}" "${lasting[@]}"; do failed+=("{\"id\":$(s "$id"),\"error\":$(s "needs penjing's root helper: $INSTALL_CMD")}"); done
     else
-      echo "Root jobs (one password at most): ${ids[*]}" >&2
-      out="$(pkexec "$HELPER" clean "${ids[@]}" 2>&1)"; rc=$?
-      printf '%s\n' "$out" | grep -v '^cleaned: \|^failed: ' >&2
-      while read -r k v; do
-        case "$k" in cleaned:) done_+=("$(s "$v")") ;; failed:) failed+=("{\"id\":$(s "$v"),\"error\":\"see the log\"}") ;; esac
-      done <<<"$out"
-      if [ "$rc" -ne 0 ] && ! grep -q '^cleaned: \|^failed: ' <<<"$out"; then
-        failed+=("{\"id\":\"root\",\"error\":\"password dialog closed or refused; nothing that needs root was done\"}")
-      fi
+      [ ${#cache[@]} -eq 0 ] || root_job clean "${cache[@]}"
+      [ ${#lasting[@]} -eq 0 ] || root_job remove-old "${lasting[@]}"
     fi
   fi
   echo "{\"cleaned\":[$(join "${done_[@]}")],\"failed\":[$(join "${failed[@]}")]}"

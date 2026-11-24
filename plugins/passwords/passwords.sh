@@ -26,7 +26,7 @@ case "${1:-}" in
       echo "{\"settings\":[],\"note\":$(s "Every root job asks for the password. To choose otherwise, run once in a terminal: sudo $SRC/helper/install.sh")}"; exit 0
     fi
     all_free && v="$FREE" || v="$ASK"
-    echo "{\"settings\":[{\"id\":\"password\",\"name\":\"Password for root jobs\",\"value\":$(s "$v"),\"options\":[$(s "$ASK"),$(s "$FREE")],\"note\":$(s "Battery limit and cleanup only. Installing or removing software still asks.")}]}" ;;
+    echo "{\"settings\":[{\"id\":\"password\",\"name\":\"Password for root jobs\",\"value\":$(s "$v"),\"options\":[$(s "$ASK"),$(s "$FREE")],\"note\":$(s "Battery limit and the package cache only. Removing packages, old kernels, logs or crash dumps, and installing software, still ask.")}]}" ;;
   set)
     [ "${2:-}" = password ] || { echo "passwords: the only setting is password" >&2; exit 2; }
     case "${3:-}" in "$ASK"|ask) want=ask ;; "$FREE"|no) want=yes ;; *) echo "passwords: say '$ASK' or '$FREE'" >&2; exit 2 ;; esac
@@ -39,7 +39,7 @@ case "${1:-}" in
     done
     if all_free; then now=yes; else now=ask; fi
     [ "$now" = "$want" ] || { echo "passwords: polkit does not show the change yet" >&2; exit 1; }
-    [ "$want" = yes ] && msg="Battery limit and cleanup run without the password now." || msg="Battery limit and cleanup ask for the password again."
+    [ "$want" = yes ] && msg="Battery limit and the package cache run without the password now." || msg="Battery limit and the package cache ask for the password again."
     echo "{\"ok\":true,\"notes\":[$(s "$msg")]}" ;;
   *) echo "passwords plugin: unknown subcommand ${1:-}" >&2; exit 2 ;;
 esac

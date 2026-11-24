@@ -50,16 +50,18 @@ The helper runs only these jobs, each its own polkit action, so the dialog says 
 | Job | What it does, as root |
 |---|---|
 | `battery-limit N` | sets the charge limit (20 to 100) in the kernel and a small service that sets it again at boot. Never offered while the system's own setting (UPower's charge threshold, GNOME's "Preserve Battery Health") is on: that one sets the limit itself |
-| `clean ITEM...` | only these items: unused packages, the package cache, old kernels (newest two and the running one stay), logs beyond 200 MB, crash dumps older than 7 days in systemd's own folder |
-| `set-policy` | writes the rule that lets the battery limit and cleanup run without a password, or removes it; changing it always asks |
+| `clean ITEM...` | only the package cache: downloaded packages, fetched again when needed |
+| `remove-old ITEM...` | only these items: unused packages, old kernels (newest two and the running one stay), logs beyond 200 MB, crash dumps older than 7 days in systemd's own folder; always asks |
+| `set-policy` | writes the rule that lets the battery limit and the package cache run without a password, or removes it; changing it always asks |
 | `add-repo` / `remove-repo` | adds or removes a vendor repository from the root-owned vendor list, after checking its key; always asks |
 | `system-upgrade` | Arch only: `pacman -Syu`, after reading its plan and refusing one that would replace a package; always asks |
 | `install NAME...` | Arch only: installs packages for a setup restore; always asks |
 
 **The "no password" setting** (Preferences > Security) lets members of `wheel`, `sudo` or `admin`, at the
-computer and in an active session, run the battery limit and cleanup without the password. Anyone who can use
-your unlocked session as you could then clean caches and old kernels or change the charge limit. Installs and
-repositories always ask.
+computer and in an active session, run the battery limit and the package cache cleanup without the password
+(the helper's `battery-limit` and `clean` jobs). Anyone who can use your unlocked session as you could then empty
+the package cache or change the charge limit. Removing unused packages, old kernels, logs and crash dumps
+(`remove-old`), installs and repositories always ask: they cannot be undone, or they are off by default.
 
 ## Update reminders (optional, off until you turn them on)
 

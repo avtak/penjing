@@ -4,8 +4,11 @@
 # It runs a fixed list of jobs with checked arguments, never a command it is given.
 # Each job is its own polkit action (helper/org.penjing.policy, matched on the first argument):
 #   battery-limit N     org.penjing.battery-limit   charge limit now and at every boot (exit 3: now only)
-#   clean ITEM...       org.penjing.clean           autoremove pkg-cache old-kernels journal (each system's own way),
-#                                                   coredumps (systemd's crash dumps older than 7 days)
+#   clean ITEM...       org.penjing.clean           pkg-cache: downloaded packages, fetched again when needed. The
+#                                                   "no password" setting may cover it
+#   remove-old ITEM...  org.penjing.remove-old      autoremove old-kernels journal (each system's own way), coredumps
+#                                                   (systemd's crash dumps older than 7 days): what cannot be undone or
+#                                                   is off by default; always asks
 #   set-policy JOB=yes|ask ...  org.penjing.set-policy   which jobs need no password; always asks
 #   system-upgrade      org.penjing.system-upgrade  Arch: pacman -Syu, the whole system at once, refused when its
 #                                                   plan replaces (removes) a package; always asks
@@ -26,7 +29,7 @@ KEEP_KERNELS=2; JOURNAL_MAX=200M
 # COREDUMP_DAYS. Its in-progress files (.#core...) and anything else there are never touched.
 COREDUMP_DIR=/var/lib/systemd/coredump; COREDUMP_DAYS=7
 COREDUMP_RE='core\.[^./]+\.[0-9]+\.[0-9a-f]{32}\.[0-9]+\.[0-9]+(\.(zst|xz|lz4))?'
-JOBS="battery-limit clean"   # set-policy, the installs and the repositories are never in this list: they always ask
+JOBS="battery-limit clean"   # set-policy, remove-old, the installs and the repositories are never in this list: they always ask
 # The vendors add-repo may add: root-owned, put there by helper/install.sh from repos/vendors.toml.
 CATALOGUE=/usr/local/share/penjing/vendors.toml
 KEYMARKS=/var/lib/penjing/rpm-keys   # an empty file per key fingerprint that add-repo itself imported into rpm
@@ -89,12 +92,9 @@ coredumps() {
   echo "removed $n crash dump(s) older than $COREDUMP_DAYS days from $COREDUMP_DIR"
 }
 
-clean() {
-  [ $# -gt 0 ] || die "clean needs one or more of: autoremove pkg-cache old-kernels journal coredumps"
+# Each item is run on its own; one that fails does not stop the others. The callers below have checked the names.
+run_items() {
   local id m; m="$(pm)"
-  for id in "$@"; do
-    case "$id" in autoremove|pkg-cache|dnf-cache|old-kernels|journal|coredumps) ;; *) die "unknown cleanup item '$id'" ;; esac
-  done
   for id in "$@"; do
     case "$id:$m" in
       autoremove:dnf5|autoremove:dnf) "$m" autoremove -y ;;
@@ -110,6 +110,31 @@ clean() {
       *) echo "$id is not done on this system ($m)" >&2; false ;;
     esac && echo "cleaned: $id" || echo "failed: $id"
   done
+}
+
+# clean: only what is fetched or made again when needed. The "no password" rule may cover this job, so nothing that
+# cannot be had back (logs, crash dumps) or that is off by default (packages, kernels) is ever done through it.
+clean() {
+  [ $# -gt 0 ] || die "clean needs one or more of: pkg-cache"
+  local id
+  for id in "$@"; do
+    case "$id" in
+      pkg-cache|dnf-cache) ;;
+      autoremove|old-kernels|journal|coredumps) die "$id goes through remove-old, which always asks for the password" ;;
+      *) die "unknown cleanup item '$id'" ;;
+    esac
+  done
+  run_items "$@"
+}
+
+# remove-old: unused packages, old kernels, logs, crash dumps. Its own polkit action, never in JOBS: it always asks.
+remove_old() {
+  [ $# -gt 0 ] || die "remove-old needs one or more of: autoremove old-kernels journal coredumps"
+  local id
+  for id in "$@"; do
+    case "$id" in autoremove|old-kernels|journal|coredumps) ;; *) die "unknown remove-old item '$id'" ;; esac
+  done
+  run_items "$@"
 }
 
 # Arch's own plan for the upgrade, read first from a private copy of the package lists (the real ones stay as they
@@ -432,10 +457,11 @@ remove_repo() {
 case "${1:-}" in
   battery-limit) shift; battery_limit "$@" ;;
   clean)         shift; clean "$@" ;;
+  remove-old)    shift; remove_old "$@" ;;
   set-policy)    shift; set_policy "$@" ;;
   system-upgrade) shift; system_upgrade "$@" ;;
   install)       shift; install_pkgs "$@" ;;
   add-repo)      shift; add_repo "$@" ;;
   remove-repo)   shift; remove_repo "$@" ;;
-  *) die "jobs: battery-limit N | clean ITEM... | set-policy JOB=yes|ask ... | system-upgrade | install NAME... | add-repo ID URL FPR KEYFILE | remove-repo ID" ;;
+  *) die "jobs: battery-limit N | clean ITEM... | remove-old ITEM... | set-policy JOB=yes|ask ... | system-upgrade | install NAME... | add-repo ID URL FPR KEYFILE | remove-repo ID" ;;
 esac
