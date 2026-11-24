@@ -371,24 +371,24 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     v.clean_tick.resize(items.len(), false);
     let total: f64 = d.clean.data.as_ref().map_or(0.0, crate::model::Clean::bytes);
     let picked: Vec<&crate::model::CleanItem> = items.iter().zip(&v.clean_tick).filter(|(i, t)| **t && !i.info).map(|(i, _)| i).collect();
-    let picked_bytes: f64 = picked.iter().filter_map(|i| i.bytes).sum();
     let sub = if d.clean.data.is_none() {
         "Looking for what can go ...".to_string()
     } else if items.iter().all(|i| i.info) {
         "All clean: nothing to remove right now.".into()
     } else {
-        format!("About {} can go. Nothing is removed until you press Clean selected.", human(total))
+        format!("About {} can go. Nothing is removed until you press Clean.", human(total))
     };
     let cleaning = d.job_label() == Some("Cleanup");
     let ids: Vec<String> = picked.iter().map(|i| i.id.clone()).collect();
     let n_picked = picked.len();
+    let label = ask::clean_label(&picked);
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
         title_block(ui, "Cleanup", &sub);
         if refresh(ui, "Look again", d.clean.busy(), false) {
             v.read(ReadKind::Care);
         }
         let b = B::new().variant(Variant::Danger).icon(icon::TRASH_2).disabled(n_picked == 0 || (d.job_busy() && !cleaning)).loading(cleaning);
-        if ui.button("Clean selected", b) {
+        if ui.button(&label, b) {
             if ids.iter().any(|i| !safe_arg(i)) {
                 v.toast("An item has an odd id; clean it from a terminal.");
             } else {
@@ -407,8 +407,31 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
         });
         return;
     }
-    search_bar(ui, "clean", &mut v.clean_search, "Search what can go", &CLEAN_SORTS, &mut v.clean_sort);
     let order = clean_order(items, &v.clean_search.text(), v.clean_sort);
+    ui.column(L::new().w(FILL).gap(8.0), |ui| {
+        search_bar(ui, "clean", &mut v.clean_search, "Search what can go", &CLEAN_SORTS, &mut v.clean_sort);
+        if order.is_empty() {
+            return;
+        }
+        // Select all and none act on the rows shown (the search narrows them). What cannot be undone is never
+        // ticked by Select all: that box is always ticked by hand.
+        ui.row(L::new().w(FILL).pad_x(4.0).gap(4.0).align(Align::Center), |ui| {
+            let tip = "Ticks everything shown except what can't be undone";
+            if ui.button("Select all", B::new().variant(Variant::Link).sm().tooltip(tip)) {
+                for &k in &order {
+                    if ask::select_all_ticks(&items[k]) {
+                        v.clean_tick[k] = true;
+                    }
+                }
+            }
+            muted(ui, "·", 12.0);
+            if ui.button("Select none", B::new().variant(Variant::Link).sm()) {
+                for &k in &order {
+                    v.clean_tick[k] = false;
+                }
+            }
+        });
+    });
     if order.is_empty() {
         ui.column(L::new().w(FILL).pad_x(4.0), |ui| {
             ui.text(&format!("Nothing matches \"{}\".", v.clean_search.text().trim()), T::new().color(color::TEXT_SECONDARY));
@@ -428,8 +451,6 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     ui.row(L::new().w(FILL).pad_x(4.0).gap(8.0).align(Align::Center), |ui| {
         ui.icon(icon::LOCK, 12.0, color::TEXT_MUTED);
         muted(ui, "Needs the password: one for all, or none if Preferences says so.", 12.0);
-        ui.spacer();
-        ui.text(&format!("{n_picked} selected, {}", human(picked_bytes)), T::new().size(12.0).color(color::TEXT_SECONDARY).tabular(true));
     });
 }
 
