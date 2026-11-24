@@ -778,10 +778,20 @@ fn status_line(d: &Data, v: &View, p: Page) -> String {
 /// Below this window height the sidebar drops each section's second line, so Backup and the Log button
 /// (or the running job's card) still fit (KDE VM, 18.11.2026: at 760x520 they were cut off).
 const COMPACT_BELOW: f32 = 700.0;
+/// Below this window width the sidebar shows only the sections' icons (their names are tooltips), so the window
+/// still works as half of a 1366 px screen (683 px).
+const NARROW_BELOW: f32 = 800.0;
+/// The smallest window: a half of a 1366 px screen fits with room to spare.
+const MIN_WIDTH: i32 = 640;
 
 /// The sections in the sidebar's order: Battery only on a laptop with a battery.
 fn shown_pages(d: &Data) -> Vec<Page> {
     Page::ALL.into_iter().filter(|p| *p != Page::Battery || d.has_battery).collect()
+}
+
+/// The shortcut that opens a section: Ctrl+1 for the first, Ctrl+0 for the tenth.
+fn page_shortcut(n: usize) -> Option<String> {
+    (n < 10).then(|| format!("Ctrl {}", (n + 1) % 10))
 }
 
 /// The section `step` places away from `now` in `pages`, going round at either end.
@@ -812,16 +822,66 @@ fn page_keys(ui: &Ui, d: &Data, v: &mut View) {
     }
 }
 
-fn nav_row(ui: &Ui, d: &Data, v: &mut View, p: Page, compact: bool) {
+fn nav_row(ui: &Ui, d: &Data, v: &mut View, p: Page, compact: bool, narrow: bool) {
     let sub = status_line(d, v, p);
+    let place = shown_pages(d).iter().position(|q| *q == p).and_then(page_shortcut);
     ui.id_scope(p as usize, |ui| {
-        if ui.list_item(p.title(), Some(p.icon()), if compact { None } else { Some(&sub) }, v.page == p) {
+        // Narrow: the icon alone, its name and state in the tooltip.
+        let title = if narrow { "" } else { p.title() };
+        if ui.list_item(title, Some(p.icon()), if compact || narrow { None } else { Some(&sub) }, v.page == p) {
             v.page = p;
+        }
+        if narrow {
+            let mut tip = String::from(p.title());
+            if !sub.is_empty() {
+                tip = format!("{tip}: {sub}");
+            }
+            if let Some(k) = &place {
+                tip = format!("{tip}  ({k})");
+            }
+            ui.tooltip(&tip);
+        }
+    });
+}
+
+/// The sidebar with only icons, for a narrow window.
+fn sidebar_narrow(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    let compact = ui.viewport().1 < COMPACT_BELOW;
+    let l = L::new().w(px(60.0)).h(FILL).bg(color::SURFACE_MUTED).border(1.0).border_color(edge).radius(20.0).elevation(cui::Elevation::Raised);
+    ui.column(l.pad_x(6.0).pad_top(14.0).pad_bottom(10.0).gap(2.0).align(Align::Center), |ui| {
+        ui.column(L::new().pad_bottom(if compact { 8.0 } else { 14.0 }), |ui| {
+            if let Some(b) = v.bonsai {
+                ui.image(b, px(30.0), px(30.0));
+            }
+        });
+        let pages = shown_pages(d);
+        for (k, p) in pages.iter().enumerate() {
+            if k > 0 && matches!(p, Page::Cleanup | Page::Health) {
+                ui.column(L::new().w(FILL).pad_y(if compact { 3.0 } else { 6.0 }).pad_x(6.0), |ui| ui.separator());
+            }
+            nav_row(ui, d, v, *p, compact, true);
+        }
+        ui.spacer();
+        let tip = match d.job_label() {
+            Some(label) => format!("{label} is running. Show the log"),
+            None if v.log_open => "Hide the log".into(),
+            None => "Show the log".into(),
+        };
+        let busy = d.job_label().is_some();
+        if ui.icon_button(icon::SQUARE_TERMINAL, B::new().variant(Variant::Ghost).tooltip(&tip).shortcut("Ctrl L").loading(busy)) {
+            v.log_open = !v.log_open;
+        }
+        if ui.icon_button(icon::SETTINGS, B::new().variant(Variant::Ghost).tooltip("Preferences").shortcut("Ctrl ,")) {
+            v.prefs_open = true;
         }
     });
 }
 
 fn sidebar(ui: &Ui, d: &Data, v: &mut View) {
+    if ui.viewport().0 < NARROW_BELOW {
+        return sidebar_narrow(ui, d, v);
+    }
     let edge = v.edge;
     let compact = ui.viewport().1 < COMPACT_BELOW;
     let l = L::new().w(px(256.0)).h(FILL).bg(color::SURFACE_MUTED).border(1.0).border_color(edge).radius(20.0).elevation(cui::Elevation::Raised);
@@ -838,18 +898,18 @@ fn sidebar(ui: &Ui, d: &Data, v: &mut View) {
                 v.prefs_open = true;
             }
         });
-        nav_row(ui, d, v, Page::Updates, compact);
-        nav_row(ui, d, v, Page::Apps, compact);
+        nav_row(ui, d, v, Page::Updates, compact, false);
+        nav_row(ui, d, v, Page::Apps, compact, false);
         separator_pad(ui);
         for p in [Page::Cleanup, Page::Storage, Page::Projects, Page::Memory, Page::Startup] {
-            nav_row(ui, d, v, p, compact);
+            nav_row(ui, d, v, p, compact, false);
         }
         if d.has_battery {
-            nav_row(ui, d, v, Page::Battery, compact);
+            nav_row(ui, d, v, Page::Battery, compact, false);
         }
         separator_pad(ui);
-        nav_row(ui, d, v, Page::Health, compact);
-        nav_row(ui, d, v, Page::Backup, compact);
+        nav_row(ui, d, v, Page::Health, compact, false);
+        nav_row(ui, d, v, Page::Backup, compact, false);
         ui.spacer();
         if let Some(label) = d.job_label() {
             pages::glass(ui, edge, L::new().pad(14.0).gap(10.0).w(FILL), |ui| {
@@ -1636,7 +1696,8 @@ fn frame_inner(ui: &Ui, app: &mut App) {
                 ui.scroll("page", cui::FIT, 0.0, |ui| {
                     ui.row(L::new().w(FILL).justify(cui::Justify::Center), |ui| {
                         let top = if own_frame { 6.0 } else { 40.0 };
-                        let l = L::new().w(FILL).max_width(840.0).pad_x(44.0).pad_top(top).pad_bottom(48.0).gap(20.0);
+                        let side = if ui.viewport().0 < NARROW_BELOW { 20.0 } else { 44.0 };
+                        let l = L::new().w(FILL).max_width(840.0).pad_x(side).pad_top(top).pad_bottom(48.0).gap(20.0);
                         ui.column(l, |ui| match v.page {
                             Page::Updates => pages::updates(ui, d, v),
                             Page::Apps => apps::page(ui, d, v),
@@ -1833,7 +1894,7 @@ fn main() {
         title: "Penjing",
         width: 1120,
         height: 760,
-        min_width: 760,
+        min_width: MIN_WIDTH,
         min_height: 560,
         accent: accent_at_start,
         app_id: Some("app.penjing.Penjing"),
@@ -1889,6 +1950,10 @@ mod tests {
         assert_eq!(page_step(&no_battery, Page::Startup, 1), Page::Health);
         // A section that is not shown (Battery, once the battery is gone) goes to the first.
         assert_eq!(page_step(&no_battery, Page::Battery, 1), Page::Updates);
+        assert_eq!(page_shortcut(0).as_deref(), Some("Ctrl 1"));
+        assert_eq!(page_shortcut(8).as_deref(), Some("Ctrl 9"));
+        assert_eq!(page_shortcut(9).as_deref(), Some("Ctrl 0"));
+        assert_eq!(page_shortcut(10), None);
         assert_eq!(Key::DIGITS.len(), 10);
     }
 }
