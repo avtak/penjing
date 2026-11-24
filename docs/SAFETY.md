@@ -33,7 +33,7 @@ asks, and what it never does.
 | `~/.local/state/penjing/` | per-plugin state, downloads in progress, the history, and `reminder.json` (the updates waiting per source: what the last reminder, `penjing check` or the top bar icon's check saw) |
 | the install prefix (`~/.local` by default) | `bin/penjing`, `bin/penjing-cui`, `bin/penjing-tray`, `share/penjing/`, the launcher and icon, and the reminder's two systemd files (below) |
 | `~/.config/systemd/user/timers.target.wants/` | a link to the reminder's timer, only while you have reminders on |
-| `~/.config/autostart/app.penjing.Tray.desktop` | starts the top bar icon at login, only while **Start in the top bar at login** is on; removed when it is switched off, when **Quit** is chosen, and by uninstall |
+| `~/.config/autostart/app.penjing.Tray.desktop` | starts the top bar icon at login, only while **Start in the top bar at login** is on; removed when it is switched off, when **Quit** is chosen, and by `install.sh --uninstall` for the user who runs it. Removing the .deb, .rpm or AUR package cannot reach each user's home: the entry stays, but its `TryExec` makes the desktop skip it once `penjing-tray` is gone, and you can delete it |
 | `$XDG_RUNTIME_DIR/penjing-tray.lock` | held while the top bar icon runs: one icon per user, and the reminder reads it so as not to repeat the icon's count |
 | apps you added | where their manifest says (`~/Applications`, `~/.local/share/<app>`); the previous version is kept beside the new one |
 

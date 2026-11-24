@@ -98,7 +98,8 @@ fn autostart_path() -> Option<PathBuf> {
     Some(config.join("autostart").join(AUTOSTART))
 }
 
-/// A path as one argument of a desktop entry's Exec line: quoted, with ", `, $ and \ escaped.
+/// A path as one argument of a desktop entry's Exec line: quoted, with ", `, $ and \ escaped, and % doubled (a
+/// single % starts a field code).
 pub fn exec_arg(p: &Path) -> String {
     let mut s = String::from("\"");
     for c in p.to_string_lossy().chars() {
@@ -109,13 +110,20 @@ pub fn exec_arg(p: &Path) -> String {
     }
     s.push('"');
     // Within the key's value, a backslash is itself escaped once more.
-    s.replace('\\', "\\\\")
+    s.replace('\\', "\\\\").replace('%', "%%")
 }
 
-/// The login entry for `tray`: hidden from menus, the icon only, which waits a little for the top bar.
+/// A path as a plain string value (TryExec): only the backslash is escaped.
+fn string_value(p: &Path) -> String {
+    p.to_string_lossy().replace('\\', "\\\\")
+}
+
+/// The login entry for `tray`: hidden from menus, the icon only, which waits a little for the top bar. TryExec:
+/// once the program is gone (a package removed), the desktop skips the entry instead of failing at each login.
 pub fn autostart_entry(tray: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Penjing in the top bar\nComment=Shows when updates are waiting\nExec={} --login\nIcon=app.penjing.Penjing\nNoDisplay=true\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=Penjing in the top bar\nComment=Shows when updates are waiting\nTryExec={}\nExec={} --login\nIcon=app.penjing.Penjing\nNoDisplay=true\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        string_value(tray),
         exec_arg(tray)
     )
 }
@@ -152,7 +160,9 @@ mod tests {
         let e = autostart_entry(Path::new("/usr/bin/penjing-tray"));
         assert!(e.contains("\nExec=\"/usr/bin/penjing-tray\" --login\n"), "{e}");
         assert!(e.contains("NoDisplay=true"));
+        assert!(e.contains("\nTryExec=/usr/bin/penjing-tray\n"), "{e}");
         assert_eq!(exec_arg(Path::new("/home/a b/$x")), r#""/home/a b/\\$x""#);
+        assert_eq!(exec_arg(Path::new("/opt/100%/penjing-tray")), r#""/opt/100%%/penjing-tray""#);
     }
 
     #[test]
