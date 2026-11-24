@@ -128,8 +128,9 @@ checks the key against a fingerprint it already has, and asks first. The system'
 
 The apps you have, each with its own icon and where it came from: System package, Flatpak, Snap, AppImage, or
 Added with Penjing. Only apps with a launcher are listed, as in your app menu. The search box finds an app by name,
-package or source. The list beside it sorts by name, size, most used, last used, or newest (installed or updated
-last). How much and when an app was used comes from GNOME; on other desktops those two keep the name order.
+package or source. The list beside it sorts: **Name**, **Biggest first**, **Most used**, **Last used**, or **Newest
+first** (installed or updated last). How much and when an app was used comes from GNOME; on other desktops those
+two keep the name order.
 **Look again** (the arrows) reads the list again.
 
 **Uninstall** opens a question that shows what removing would do, before anything is removed:

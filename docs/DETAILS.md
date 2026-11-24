@@ -1,25 +1,363 @@
 # Penjing in detail
 
-How each part of Penjing works, what it checks and what it leaves alone. The [README](../README.md) is the short version.
+How each part of Penjing works, what it checks and what it leaves alone. The sections follow
+[How to use Penjing](GUIDE.md), which says what you see in the window; this page says what happens underneath. The
+[README](../README.md) is the short version.
 
+## Where it runs
 
-**Where it runs.** The window needs only X11 (on Wayland desktops through XWayland), a C compiler to build, and OpenGL or none (it draws in software then). System packages go through PackageKit on Fedora (dnf), Ubuntu and Debian (apt) and openSUSE (zypper); `test/distros/run.sh` checks and updates in podman containers of the last three, Arch and Fedora (`run.sh fedora`; Snap is tested against a stand-in, as snapd cannot run in a rootless container). Developer tools: pipx, npm and Bun global packages, `cargo install` tools (from crates.io's index; an update builds from source), and Bun itself next to Claude Code and agy (`bun upgrade`; agy's update server lists its releases, so an agy update shows as waiting, while Claude Code and Bun are only updated); npm in a root-owned folder is refused with how to move it into your home. Arch has its own plugin (`plugins/pacman`: `checkupdates` to look, always the whole `pacman -Syu` through the root helper's `system-upgrade` job, which always asks for the password and first refuses an upgrade whose plan would replace an installed package: the plan is read from a private copy of the package lists, by the plugin before the dialog and by the helper before it upgrades), and Snap apps have `plugins/snap` (snapd asks through polkit itself). Flatpak, uv, apps from GitHub, firmware, memory, startup and files work on any systemd Linux; the cleanup (unused packages, package cache, old kernels on Fedora) and the root helper's clean job follow the package manager: dnf, apt, zypper or pacman, verified in the containers. `penjing coverage` finds packages installed from a file on each (`@commandline`, apt's `local`, zypper's orphaned, pacman's foreign).
+The window needs only X11 (on Wayland desktops through XWayland) and OpenGL or none: without OpenGL it draws in
+software. Building needs a C compiler and the X11 headers.
 
-`penjing coverage` names every install no plugin updates (RPMs and Flatpaks from a file, AppImages, `/opt`, `~/.local/bin`) and Python environments left on an old Python; the window shows them under the updates. `penjing scan` (the window: Find sources) looks on GitHub for the source of each: a "same file" match is a release with the very file you have; "same name" only matches the name, so check the repo before you add it. It uses your `gh` login or `GITHUB_TOKEN` for read-only calls, if there is one. Names you update by hand: `[coverage] known` in `~/.config/penjing/config.toml`, or the "Updated by hand" button.
+System packages go through PackageKit on Fedora (dnf), Ubuntu and Debian (apt) and openSUSE (zypper). Arch has its
+own plugin, `plugins/pacman` (see Updates). `test/distros/run.sh` checks and updates in podman containers of Ubuntu,
+Debian, openSUSE, Arch and Fedora (`run.sh fedora`). Snap is tested against a stand-in there, as snapd cannot run in
+a rootless container.
 
-**Care:** `penjing care` shows the power mode and battery charge limit, `penjing set profile power-saver` or `penjing set charge-limit 80` changes them. The system's own charge setting comes first: while UPower's charge threshold is on (GNOME's "Preserve Battery Health"), Penjing shows its limit and refuses to set another, and it names every other tool that sets the limit too (TLP, asusctl, auto-cpufreq, a udev rule, a second start-up service, or a boot unit that no longer agrees with the live limit), since two tools that both set it take turns. and `penjing clean --dry-run` lists what can go (unused packages, package cache, old kernels, logs beyond 200 MB, crash dumps older than 7 days with what keeps crashing, previews, the Trash, unused Flatpak runtimes, the uv cache, installers in Downloads whose app is installed at the same or a newer version by the package's own metadata, installer images (unticked), and the settings and data of Flatpak apps no longer installed (unticked)) before `penjing clean` removes it. Downloads and Flatpak leftovers go to the Trash. The crash dumps item needs the root helper installed again after this change (`sudo helper/install.sh`). `penjing care` also lists memory per app, biggest first, and `penjing stop 'app:Google Chrome'` closes one. `penjing files` finds big and duplicate files in your home folder, and `penjing trash PATH` moves one to the Trash. Leftover git worktrees (agent sessions leave many) are cleanup items too, one per repository and never ticked by default: only those where nothing can be lost (all commits, including the worktree's own history, in the main branch; nothing uncommitted; ignored files only what a build tool made again and marked as its own (cargo's `target`, `node_modules`, a venv, a cache with a `CACHEDIR.TAG`), Flutter's generated `local.properties`, or exact copies of the main checkout's; the folder where git expects it; not locked; no process inside, such as an open Claude Code session), removed for good with git's own `worktree remove` and `branch -d` (never main or master); the rest are named with why they stay. Containers and images (podman, docker on this computer) are cleanup items too: old untagged versions of named images that a registry can give again, and stopped containers with nothing written inside, an image a registry can give again and no volume, ticked; nameless images (a `podman commit` without a name), replaced images built here, other stopped containers (those with anything written inside for good) and tagged images no container uses unticked ("can be pulled again from ..." or "built here"), never volumes or anything running, removed with the tools' own `rm` and `rmi` (exactly what was listed) and checked gone. So are virtual machine disks under home (GNOME Boxes, libvirt, any `*.qcow2`), never ticked, with their real and apparent size and the VM that uses them, moved to the Trash and only while no program has them open or locked, no running VM uses them and no other disk is built on them. Build output in projects untouched for 14 days (`target`, `node_modules`, `.dart_tool`, `.venv`, `__pycache__`: only what git ignores and only what the tool itself wrote, never in a project something runs from or points into, one unticked item per repository naming the command that rebuilds it), tool caches pruned by the tool's own command (`pnpm store prune`, `npm cache verify`; unticked: Gradle versions no project's wrapper names, `pip cache purge`, `go clean -cache`), and what updaters leave (older app backups and replaced Playwright browsers to the Trash, uv Pythons nothing uses) are cleanup items too. Leftovers of AI coding agents too: the working folders (`tmp/`) of finished Claude Code background jobs untouched for 30 days (never ticked: an agent may have written results there), and Claude Code versions older than the three it keeps, both to the Trash; Claude desktop's virtual machine is shown for information only (its disk holds your sessions' work). `penjing checks` (the window's Health section and a card in Backup) looks without changing anything: failed services, disk wear, battery health, start-up time, filesystem errors in this start's log, whether the battery fell while on the charger in the last 24 hours (UPower's history, over D-Bus); and whether a backup tool runs, git repositories with no remote or unpushed commits, and big git-ignored data. It says what it looked at, never that you are safe. `penjing set app:discord.desktop off` keeps an app from starting at login (also your own systemd user services and timers, `job:<unit>`). The window has all of it in its sections (Cleanup, Storage, Memory, Startup, Battery, Health, Backup). To stop the password dialog for the battery limit or the cleanup: `sudo helper/install.sh` once, then the gear button > Preferences > Security. Preferences also holds the style (system, light, dark) and the update sources.
+Flatpak, uv, apps from GitHub, firmware, memory, startup and files work on any Linux with systemd. The cleanup
+(unused packages, the package cache, old kernels on Fedora) and the root helper's clean job follow the package
+manager: dnf, apt, zypper or pacman, checked in the same containers.
 
-**Apps:** `penjing apps` lists the apps a person thinks of as apps: those with a visible launcher (a desktop entry that is not `NoDisplay`) from system packages (the owning package found with `rpm -qf`, `dpkg -S` or `pacman -Qo`), Flatpak (user and system), Snap, AppImages (`~/Applications`, `~/.local/bin`) and the apps Penjing installs (its manifests). Each has an id (`system:firefox`, `flatpak:org.gnome.Calculator`, `penjing:t3code`), a name, its source, its package or app ID, its size where that is cheap to know, and its own icon: the desktop entry's `Icon=` in the icon theme (the current theme, then hicolor; a PNG of 48 to 128 px first), Flatpak's exported icons, Snap's own folder, `/usr/share/pixmaps`, then the AppStream caches dnf, apt and Flatpak keep. The window draws PNG and JPEG, not SVG, so an SVG is used only when `rsvg-convert` (or GdkPixbuf through python3) can make a PNG of it, into `~/.cache/penjing/icons/`; with neither, or no icon, the window draws a plain one. Nothing is downloaded. `penjing uninstall ID --dry-run [--json]` shows what removing an app would do; `penjing uninstall ID [-y] [--keep-leftovers | --leftovers PATH,PATH]` does it. The plan comes from the package manager's own simulation (`dnf remove --assumeno`, `apt-get -s remove`, `zypper remove --dry-run`, `pacman -Rs --print`): the app and the dependencies nothing else uses go together; it is **refused** with the reason when something else installed needs the app, or when anything in it is a package the system needs (the kernel, systemd, PackageKit, the package manager, the desktop shell and login manager, glibc and the like). The app goes through PackageKit with the password dialog (`plugins/system/pkcon_remove.py` drives `pkcon`, or PackageKit 1.4's `pkgcli` where a distribution ships only that (Arch), and answers its one question only when PackageKit's own plan lists nothing beyond what Penjing planned; when PackageKit has not seen an app installed a moment ago, as on openSUSE after a removal of its own, it refreshes PackageKit's lists first), Flatpak through `flatpak uninstall`, a snap through `snap remove` in a terminal Penjing provides, an AppImage or an app Penjing installed to the Trash (the file, its older copies, its link in `~/.local/bin`, its menu entry and icons). A manifest that kept a removed package updated goes to the Trash too, or the next update would install the app again. **Files it leaves behind** are found only by exact names: `~/.config/NAME`, `~/.cache/NAME`, `~/.local/share/NAME`, `~/.local/state/NAME`, `~/.var/app/FLATPAK-ID`, `~/snap/NAME`, where NAME is the package name, the launcher's file name, the Flatpak ID (its last part is offered but not ticked) or the snap's name, and a short list of known apps whose data is elsewhere (Firefox's `~/.mozilla/firefox`, Chrome's `~/.config/google-chrome`, ... in `src/uninstall.rs`). Never a fuzzy match, never a link, never a folder the desktop shares (`autostart`, `fonts`, ...), and never one that another installed app is also named for. Each has its size; only settings, caches and state named exactly like the app are ticked, and its data (a browser profile, mail, messages, a library, a Flatpak's or snap's own folder) is offered unticked. They go to the Trash (`gio trash`), each checked gone, after the app is checked gone. Every uninstall is a line in the history. It is refused to an agent: MCP has only the read tool `list_apps`.
+## Updates
 
-**Setup:** `penjing setup save` records what is installed into `~/.config/penjing/setup.toml` (or a file you name): the system packages you chose (dnf, apt, zypper or pacman; not their dependencies), Flatpak apps and their remotes, Snaps, uv, pipx, npm, Bun and cargo tools, your own app manifests, the GNOME Shell extensions that are on, and extra repositories (dnf repo files, apt sources and PPAs; their URLs only, never credentials). On a new laptop, `penjing setup restore FILE --dry-run` shows what would be installed and what is skipped and why (another distribution's package manager, installed already, not in this machine's repositories); without `--dry-run` it installs (system packages through PackageKit, never sudo; everything else with each tool's own command) and then checks each item really arrived. Extra repositories are only listed: add the ones you want first, since each asks you to trust its key. The window's Backup section has Save snapshot. `test/distros/setup-test.sh` does the round trip in podman (Ubuntu, Fedora, openSUSE).
+### System packages
 
-**History:** every change penjing makes (an update, a cleanup, a setting, a stopped app, a repository, a source set up) is one line in `~/.local/state/penjing/history.jsonl`: when, who asked (the window, the command line, or an agent through `penjing mcp`), the command, how it ended, and what the plugins reported. Reading never writes there. `penjing history` shows it; so does Preferences > History.
+On Fedora, Ubuntu, Debian and openSUSE, PackageKit looks and installs, and the system's password dialog asks. An
+update that cannot be installed yet is shown with the reason. dnf gives that reason for an update held back by a
+missing dependency; apt and zypper do not yet.
 
-**For AI agents (MCP):** `penjing mcp` serves penjing over the Model Context Protocol (stdio), so an agent can read what is waiting, what Cleanup would free, the sources and the history, and ask for changes. Claude Code: `claude mcp add penjing -- penjing mcp`. Reading tools are marked read-only; the change tools (update, clean, set, stop_app, set_source) are not, so the agent's client asks you before each one, and root steps still show the password dialog unless you turned it off. Never offered to an agent, because an agent can be talked into things by what it reads, and refused by the engine itself whenever it is marked as an agent's (`PENJING_CALLER=agent`, which `penjing mcp` sets for every tool; an agent that runs shell commands is not marked and acts as the user): cleanup items that cannot be undone or are never ticked by default (the Trash, worktrees, unused packages, old kernels), updating a source the user switched off or firmware, switching care plugins or the system's own packages, the password setting, repositories, installing tools or apps, restoring a setup, moving files to the Trash, clearing a cache and uninstalling an app. For every caller, a change with no terminal to ask on and no `-y` is refused. Arguments are checked against each tool's schema. Every change an agent makes is in the history as "agent"; a change that never finished (killed, closed) shows as unfinished.
+On Arch, `plugins/pacman` looks with `checkupdates`. It always installs the whole `pacman -Syu`, through the root
+helper's `system-upgrade` job, which always asks for the password. That job first refuses an upgrade whose plan
+would replace an installed package. The plan is read from a private copy of the package lists, by the plugin
+before the dialog and by the helper again before it upgrades.
 
-Plugin contract: `PLUGINS.md`. Plugins: `plugins/<id>/`.
+### Flatpak, Snap and firmware
+
+Flatpak covers user and system installs. Snap apps have `plugins/snap`; snapd asks through polkit itself. Firmware
+comes from fwupd (the Linux Vendor Firmware Service) and has its own button, because a firmware update can need a
+restart. Update all never installs firmware.
+
+### Developer tools
+
+pipx, npm and Bun global packages, and `cargo install` tools (from crates.io's index; an update builds from source).
+Bun itself is updated with `bun upgrade`, next to Claude Code and agy. agy's update server lists its releases, so an
+agy update shows as waiting; Claude Code and Bun are only updated. npm in a root-owned folder is refused, with how
+to move it into your home folder.
+
+### Not updated by anything
+
+`penjing coverage` names every install that no plugin updates: RPMs and Flatpaks installed from a file, AppImages,
+`/opt`, `~/.local/bin`, and Python environments left on an old Python. The window shows them under the updates. It
+finds packages installed from a file on each package manager: dnf's `@commandline`, apt's `local`, zypper's
+orphaned and pacman's foreign packages.
+
+`penjing scan` (the window: Find sources) looks on GitHub for the source of each. A "same file" match is a release
+with the very file you have. "Same name" only matches the name, so check the project before you add it. It uses
+your `gh` login or `GITHUB_TOKEN` for read-only calls, if there is one.
+
+Names you update by hand are not named again: the "Updated by hand" button, or `[coverage] known` in
+`~/.config/penjing/config.toml`.
+
+### Add an app
+
+`penjing add LINK|FILE` finds where an app's new versions come from (a GitHub or download page, a latest-version
+link, an update feed, or a downloaded `.rpm`, `.deb` or AppImage) and drafts its manifest. `--write` saves it and
+installs the file if the app is not installed. Manifests are described in [APPS.md](../APPS.md).
+
+A vendor with an official signed repository (`repos/vendors.toml`) gives a repository draft instead. `--write` adds
+it (`penjing repo add`): the vendor's key is checked against the fingerprint pinned there, and the app then updates
+with System packages.
+
+## Apps
+
+`penjing apps` lists the apps a person thinks of as apps: those with a visible launcher (a desktop entry that is not
+`NoDisplay`). They come from system packages (the owning package found with `rpm -qf`, `dpkg -S` or `pacman -Qo`),
+Flatpak (user and system), Snap, AppImages (`~/Applications`, `~/.local/bin`) and the apps Penjing installs (its
+manifests).
+
+Each has an id (`system:firefox`, `flatpak:org.gnome.Calculator`, `penjing:t3code`), a name, its source, its
+package or app ID, and its size where that is cheap to know. The window sorts them by name, biggest first, most
+used, last used (use comes from GNOME) or newest first.
+
+### Icons
+
+Each app's own icon: the desktop entry's `Icon=` in the icon theme (the current theme, then hicolor; a PNG of 48 to
+128 px first), Flatpak's exported icons, Snap's own folder, `/usr/share/pixmaps`, then the AppStream caches dnf, apt
+and Flatpak keep. Nothing is downloaded.
+
+The window draws PNG and JPEG, not SVG. An SVG is used only when `rsvg-convert` (or GdkPixbuf through python3) can
+make a PNG of it, into `~/.cache/penjing/icons/`. With neither, or no icon, the window draws a plain one.
+
+### Uninstall: the plan
+
+`penjing uninstall ID --dry-run [--json]` shows what removing an app would do, and `penjing uninstall ID [-y]
+[--keep-leftovers | --leftovers PATH,PATH]` does it. The plan comes from the package manager's own simulation
+(`dnf remove --assumeno`, `apt-get -s remove`, `zypper remove --dry-run`, `pacman -Rs --print`): the app, and the
+dependencies that removing it newly leaves unused.
+
+It is refused, with the reason, when something else installed needs the app, or when anything in the plan is a
+package the system needs: the kernel, systemd, PackageKit, the package manager, the desktop shell and login
+manager, glibc and the like.
+
+### Uninstall: how it goes
+
+A system package goes through PackageKit with the password dialog. `plugins/system/pkcon_remove.py` drives `pkcon`,
+or PackageKit 1.4's `pkgcli` where a distribution ships only that (Arch). It answers PackageKit's one question only
+when PackageKit's own plan lists nothing beyond what Penjing planned.
+
+When PackageKit has not seen an app installed a moment ago (as on openSUSE after a zypper install), it refreshes
+PackageKit's lists first. A `pkcon` that keeps waiting after the app is gone by the system's own records is stopped
+once it has been quiet, and the removal is checked as always.
+
+A Flatpak goes through `flatpak uninstall`, a snap through `snap remove` in a terminal Penjing provides. An AppImage
+or an app Penjing installed goes to the Trash: the file, its older copies, its link in `~/.local/bin`, its menu entry
+and icons. A manifest that kept a removed package updated goes to the Trash too, or the next update would install
+the app again.
+
+### Uninstall: files it leaves behind
+
+They are found only by exact names: `~/.config/NAME`, `~/.cache/NAME`, `~/.local/share/NAME`,
+`~/.local/state/NAME`, `~/.var/app/FLATPAK-ID` and `~/snap/NAME`. NAME is the package name, the launcher's file name,
+the Flatpak ID (its last part is offered but not ticked) or the snap's name. A short list of known apps keeps its
+data elsewhere (Firefox's `~/.mozilla/firefox`, Chrome's `~/.config/google-chrome`, and others in
+`src/uninstall.rs`).
+
+Never a fuzzy match, never a link, never a folder the desktop shares (`autostart`, `fonts` ...), and never one that
+another installed app is also named for. Each has its size. Only settings, caches and state named exactly like the
+app are ticked; a settings folder over 5 MB is shown as data. Data (a browser profile, mail, messages, a library, a
+Flatpak's or snap's own folder) is offered unticked.
+
+They go to the Trash (`gio trash`), each checked gone, after the app is checked gone. Every uninstall is a line in
+the history. It is refused to an agent: MCP has only the read tool `list_apps`.
+
+## Cleanup
+
+`penjing clean --dry-run` lists what can go, with sizes, before `penjing clean` removes anything. Each item says
+whether it needs root, whether it is ticked by default, and whether it can be undone. What is yours goes to the
+Trash; what cannot be undone is never ticked by default and is refused to an agent.
+
+### System and packages
+
+Unused packages, the package cache and old kernels (root, through the helper's clean job). System logs beyond
+200 MB, oldest first, and crash dumps older than 7 days, with what keeps crashing: both deleted for good, so never
+ticked by default. Thumbnail previews, the Trash (emptied for good), and Flatpak runtimes nothing uses.
+
+### Downloads and removed apps
+
+Installers in Downloads whose app is installed at the same or a newer version, by the package's own metadata.
+Installer images (unticked). The settings and data of Flatpak apps no longer installed (unticked). All to the
+Trash.
+
+Leftovers of removed apps: their cache, settings and data, only when Penjing can prove the app is gone (its own
+uninstall, or the package manager's removal log), nothing installed has that name, and nothing touched the folder
+for 90 days. Caches are ticked; settings and data are not. Everything goes to the Trash.
+
+Menu entries: an entry whose program is gone (it can hide the system's own), two entries that start the same app,
+and dead links in `~/.local/bin`.
+
+### Leftover git worktrees
+
+Agent sessions leave many. One item per repository, never ticked by default, and only worktrees where nothing can
+be lost: every commit (including the worktree's own history) is in the main branch; nothing is uncommitted; the
+folder is where git expects it; it is not locked; and no process is inside it, such as an open Claude Code session.
+
+Ignored files may only be what a build tool made and marks as its own (cargo's `target`, `node_modules`, a venv, a
+cache with a `CACHEDIR.TAG`), Flutter's generated `local.properties`, or exact copies of the main checkout's.
+Removal is for good, with git's own `worktree remove` and `branch -d` (never main or master). The rest are named
+with why they stay.
+
+### Containers and images
+
+Podman, and docker on this computer. Ticked: old untagged versions of named images that a registry can give again,
+and stopped containers with nothing written inside, an image a registry can give again, and no volume.
+
+Unticked: nameless images (a `podman commit` without a name), replaced images built here, other stopped containers
+(those with anything written inside go for good) and tagged images no container uses ("can be pulled again from
+..." or "built here"). Never volumes or anything running. They are removed with the tools' own `rm` and `rmi`,
+exactly what was listed, and checked gone.
+
+### Virtual machine disks
+
+Disks under your home folder (GNOME Boxes, libvirt, any `*.qcow2`), never ticked, with their real and apparent
+size and the VM that uses them. They go to the Trash, and only while no program has them open or locked, no running
+VM uses them, and no other disk is built on them.
+
+### Build output and tool caches
+
+Build output in projects untouched for 14 days: `target`, `node_modules`, `.dart_tool`, `.venv`, `__pycache__`.
+Only what git ignores and what the tool itself wrote, never in a project something runs from or points into. One
+unticked item per repository, naming the command that rebuilds it.
+
+Tool caches pruned by the tool's own command: `uv cache prune`, `pnpm store prune` and `npm cache verify`. Their
+size shows as "up to", because the tool decides how much goes. Unticked: Gradle versions no project's wrapper names,
+`pip cache purge`, `go clean -cache`.
+
+What updaters leave: older app backups and replaced Playwright browsers (to the Trash), and uv Pythons nothing uses.
+
+### Leftovers of AI coding agents
+
+The working folders (`tmp/`) of finished Claude Code background jobs untouched for 30 days, never ticked, since an
+agent may have written results there. Claude Code versions older than the three it keeps. Both go to the Trash.
+Claude desktop's virtual machine is shown for information only: its disk holds your sessions' work.
+
+## Storage
+
+`penjing files` finds big files (over 100 MB) and copies of the same file in your home folder, leaving hidden
+folders out. `penjing trash PATH...` moves files to the Trash, where they can be restored.
+
+`penjing appdata` shows what hidden folders (app data and caches) hold, per app. `penjing appdata clear ID` moves one
+cache folder to the Trash, for example `.cache/pip`. Only caches can be cleared this way; settings and data go when
+you uninstall the app.
+
+## Projects
+
+`penjing projects` maps the git repositories under your home folder and the environments they use, both ways:
+Python (venvs, `.python-version`), Node (`.nvmrc`), Rust (`rust-toolchain`), Conda (`environment.yml`) and container
+images (compose files). It also follows Jupyter kernels, shebang lines in `~/.local/bin` and your own systemd units.
+
+It reads files only. The only programs it starts are `git` (newest commit, remotes) and `du` under nice (sizes).
+Projects deeper than 4 folders or in hidden folders are not looked at, and the walk stops after 20 seconds.
+
+"No link found" is not the same as unused: a bare `python3` in a script, a conda venv or a shell alias cannot be
+read from a file. So the map offers nothing for deletion.
+
+## Memory
+
+`penjing care` lists memory per app, biggest first. `penjing stop APP` stops one, for example
+`penjing stop 'app:Google Chrome'`. Unsaved work in it may be lost.
+
+## Startup
+
+`penjing care` also lists the apps and background jobs that start when you log in. `penjing set
+app:discord.desktop off` keeps an app from starting; your own systemd user services and timers are `job:<unit>`.
+
+## Battery
+
+`penjing care` shows the power mode and the battery charge limit. `penjing set profile power-saver` and `penjing
+set charge-limit 80` change them. The limit needs root: the helper's job, or the password dialog.
+
+The system's own charge setting comes first. While UPower's charge threshold is on (GNOME's "Preserve Battery
+Health"), Penjing shows its limit and refuses to set another.
+
+Penjing names every other tool that sets the limit too: TLP, asusctl, auto-cpufreq, a udev rule, a second start-up
+service, or a boot unit that no longer agrees with the live limit. Two tools that both set it take turns, and the
+limit is whichever wrote last.
+
+## Health
+
+`penjing checks` looks without changing anything: failed services, disk wear, battery health, start-up time (each
+part and the slowest services), and filesystem errors in this start's log. It also says whether the battery fell
+while on the charger in the last 24 hours, from UPower's history over D-Bus.
+
+It says what it looked at, never that you are safe.
+
+## Backup
+
+### What exists only here
+
+The backup checks (also in `penjing checks`) look for a backup tool that runs, git repositories with no remote or
+with unpushed commits, and big data that git ignores. `~/.config/penjing/backup-ignore` quiets folders and local
+branches you keep only here on purpose, one per line; a check shortened this way says so.
+
+### Setup snapshot
+
+`penjing setup save` records what is installed into `~/.config/penjing/setup.toml` (or a file you name): the system
+packages you chose (dnf, apt, zypper or pacman; not their dependencies), Flatpak apps and their remotes, Snaps, uv,
+pipx, npm, Bun and cargo tools, your own app manifests, the GNOME Shell extensions that are on, and extra
+repositories (dnf repo files, apt sources and PPAs: their addresses only, never credentials).
+
+On a new laptop, `penjing setup restore FILE --dry-run` shows what would be installed, and what is skipped and why
+(another distribution's package manager, installed already, not in this machine's repositories). Without
+`--dry-run` it installs (system packages through PackageKit, never sudo; everything else with each tool's own
+command) and then checks that each item really arrived.
+
+Extra repositories are only listed: add the ones you want first, since each asks you to trust its key. The window's
+Backup section has Save snapshot; restoring stays on the command line. `test/distros/setup-test.sh` does the round
+trip in podman (Ubuntu, Fedora, openSUSE).
+
+## Preferences
+
+Preferences > General holds the style, the colour, text size, update reminders, and the password setting
+(Security). The password setting lets the battery limit and the root cleanups run without the dialog. It needs the
+root helper, installed once with `penjing helper`'s command; changing the setting asks for the password once.
+
+Preferences > Sources switches sources on or off (`penjing enable ID`, `penjing disable ID`). `penjing setup-source
+ID` installs what a source needs (snapd for Snap, say), with the password dialog.
+
+### History
+
+Every change Penjing makes (an update, a cleanup, a setting, a stopped app, a repository, a source set up) is one
+line in `~/.local/state/penjing/history.jsonl`. It records when, who asked (the window, the command line, or an
+agent through `penjing mcp`), the command, how it ended, and what the plugins reported.
+
+Reading never writes there. `penjing history` shows it; so does Preferences > History. A change that never finished
+(killed, closed) shows as unfinished.
+
+## Update reminders
+
+`penjing remind on` turns on a systemd user timer that runs `penjing remind` once a day. It looks at every source
+and, if updates are waiting, sends one desktop notification (`notify-send`, or the freedesktop API through
+`gdbus`). It installs nothing, never asks for a password, and does not write to the history; the switch itself does.
+
+With reminders on, it also asks GitHub's public API once a day for the latest Penjing release, without a token.
+With reminders off, Penjing never makes that call. `penjing remind status` says whether it is on and what it last
+saw.
+
+## The optional root helper
+
+`penjing helper` says whether the root helper is installed and prints the command that installs it. The helper
+runs a fixed list of named jobs with checked arguments, each its own polkit action. What it can do, and what it
+refuses: [SAFETY.md](SAFETY.md).
+
+## For AI agents
+
+`penjing mcp` serves Penjing over the Model Context Protocol (stdio). An agent can read what is waiting, what
+Cleanup would free, the sources and the history, and ask for changes. Claude Code: `claude mcp add penjing --
+penjing mcp`.
+
+Reading tools are marked read-only. The change tools (`update`, `clean`, `set`, `stop_app`, `set_source`) are not,
+so the agent's client asks you before each one, and root steps still show the password dialog unless you turned it
+off. Arguments are checked against each tool's schema. Every change an agent makes is in the history as "agent".
+
+`penjing mcp` marks every call as an agent's (`PENJING_CALLER=agent`), and the engine refuses those calls what an
+agent can be talked into by what it reads. Cleanup items that cannot be undone or are never ticked by default (the
+Trash, worktrees, unused packages, old kernels). Updating a source the user switched off, or firmware. Switching care
+plugins or the system's own packages. The password setting and the reminder switch.
+
+Not offered at all: repositories, installing tools or apps, restoring a setup, moving files to the Trash, clearing
+a cache, and uninstalling an app. An agent that runs shell commands is not marked and acts as the user. What holds
+for every caller: a change with no terminal to ask on and no `-y` is refused. Details: [MCP.md](MCP.md).
+
+## Plugins
+
+Each source or care tool is a folder in `plugins/<id>/`: a `plugin.toml` and a program in any language that prints
+JSON. The contract: [PLUGINS.md](../PLUGINS.md).
 
 ## The window
 
-`ui-cui-rs/` is the window: Rust driving [CUI](https://github.com/yappologistic/CUI), a small C library compiled in (no GTK or Qt). It runs the engine for everything (`penjing check --json`, `plugins --json`, `update`, `enable`, `disable` ...). Install for your user: `ui-cui-rs/tools/install.sh` (builds it, links `~/.local/bin/penjing-cui`, and writes the Penjing launcher, which also opens downloaded .rpm, .deb and .AppImage files). Needs the X11 headers to build (`libX11-devel` / `libx11-dev`). `PENJING_BIN` names the engine binary (default: `penjing` on PATH). Details: `ui-cui-rs/README.md`. The earlier GTK window (`ui/`) was removed on 18.11.2026; it is in git history.
+`ui-cui-rs/` is the window: Rust driving [CUI](https://github.com/yappologistic/CUI), a small C library compiled
+in (no GTK or Qt). It runs the engine for everything (`penjing check --json`, `plugins --json`, `update`, `enable`,
+`disable` ...) and changes nothing itself. `PENJING_BIN` names the engine (default: `penjing` on `PATH`).
 
+`make install` (the root `install.sh`) builds and installs it with the engine, and writes the Penjing launcher,
+which also opens downloaded `.rpm`, `.deb` and AppImage files. Building needs the X11 headers (`libX11-devel` or
+`libx11-dev`). Details: [ui-cui-rs/README.md](../ui-cui-rs/README.md).
+
+### How light it is
+
+The README's numbers were measured on a Fedora 45 laptop on 19.11.2026. The window ran on a private X server (Xvfb,
+1120x760) with a throwaway home folder and a stand-in engine that only prints what an action would do, given the
+real engine's list of 49 apps.
+
+The window was left alone for 25 seconds, then its resident memory was read from `/proc/PID/status` (`VmRSS`). The
+CPU is the change in its user and system time over the next 30 seconds. Three runs each; the memory is the lowest
+to the highest run.
+
+"Software drawing" is `CUI_RENDERER=software`. "Default" is how you start it: the window first tries OpenGL. An Xvfb
+display has no graphics card, so there OpenGL means Mesa's software renderer (llvmpipe), which brings its own
+threads and buffers: that is the 63 to 101 MB. On a laptop with a graphics card the default was not measured.
+
+The first frame was measured the same way on 17.11.2026; [ui-cui-rs/README.md](../ui-cui-rs/README.md) has the
+method and the other numbers. GNOME Software, for comparison, was counted the same way on the same laptop
+(19.11.2026): its package is 13.5 MB (`rpm -q --qf '%{SIZE}' gnome-software`), and its program has 137 entries in
+`ldd`'s list.

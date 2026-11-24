@@ -1,0 +1,53 @@
+# Maintainer: avtak <45354976+avtak@users.noreply.github.com>
+#
+# penjing-bin: the ready-built download from the release page, installed by its own install.sh into /usr, the same
+# tree the .deb and .rpm hold (tools/pkg.sh). Nothing is compiled here.
+# A new version: set pkgver, copy the two values from the release's SHA256SUMS into sha256sums (or run updpkgsums),
+# then `makepkg --printsrcinfo > .SRCINFO`.
+
+pkgname=penjing-bin
+pkgver=0.1.2
+pkgrel=1
+pkgdesc="Update everything on your laptop, and look after it"
+arch=('x86_64')
+url="https://github.com/avtak/penjing"
+license=('GPL-3.0-or-later')
+depends=('glibc' 'gcc-libs' 'libx11' 'python' 'polkit')
+optdepends=(
+  'packagekit: uninstall apps from the Apps section'
+  'python-gobject: app icons in Apps, and the desktop file chooser'
+  'libnotify: notify-send for update reminders'
+  'flatpak: Flatpak updates and cleanup'
+  'fwupd: firmware updates'
+)
+provides=('penjing')
+conflicts=('penjing')
+options=('!strip' '!debug')
+_name="penjing-$pkgver-x86_64-linux"
+source=("$url/releases/download/v$pkgver/$_name.tar.gz"
+        "SHA256SUMS-$pkgver::$url/releases/download/v$pkgver/SHA256SUMS")
+sha256sums=('25baf54713496387417f3cf28c1229c5cd7ebf38d170f22fd7c483bee4117054'
+            'e98f3ab9d7bbf167c6219ef04241e7fb5a9d372945a27c3e53d676766eeef661')
+
+prepare() {
+  # The tarball's line in the release's own SHA256SUMS must match too.
+  grep -F " $_name.tar.gz" "SHA256SUMS-$pkgver" | sha256sum -c -
+}
+
+package() {
+  cd "$_name"
+  ./install.sh --prefix "$pkgdir/usr" >/dev/null
+  # Paths written into files name $pkgdir: make them /usr. Drop the install list (pacman keeps its own) and the
+  # caches the desktop tools wrote there (pacman's hooks make the real ones).
+  sed -i "s#$pkgdir##g" "$pkgdir/usr/share/applications/app.penjing.Penjing.desktop" \
+    "$pkgdir"/usr/lib/systemd/user/penjing-remind.*
+  rm -f "$pkgdir/usr/share/penjing/installed-files" "$pkgdir/usr/share/applications/mimeinfo.cache" \
+    "$pkgdir/usr/share/icons/hicolor/icon-theme.cache"
+  if grep -rlI -- "$pkgdir" "$pkgdir"; then
+    echo "a file still names the package folder" >&2
+    return 1
+  fi
+  install -Dm644 -t "$pkgdir/usr/share/doc/penjing" README.md CHANGELOG.md SECURITY.md TRADEMARKS.md
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE THIRD-PARTY-NOTICES
+  install -Dm644 ui-cui-rs/third_party/cui/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE.CUI"
+}

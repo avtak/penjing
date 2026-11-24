@@ -1,0 +1,72 @@
+name: Works on my distro
+description: Tell us how Penjing went on your system, good or bad. It fills the README's "Tested on" table.
+title: "Works on: "
+labels: [tested-on]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying Penjing. A short report helps even when everything worked.
+        If something broke, the "Something does not work" form is better for one problem.
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and version
+      placeholder: Fedora 45, Ubuntu 24.04, Arch (updated 2026-11-20) ...
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop and session
+      placeholder: GNOME 49 on Wayland, KDE Plasma 6 on X11, Xfce ...
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How you installed Penjing
+      options:
+        - The .rpm
+        - The .deb
+        - The tarball (./install.sh)
+        - From source (make install)
+        - Another way (say below)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Penjing's version
+      description: "`penjing --version`"
+      placeholder: "0.1.2"
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What you tried, and it worked
+      description: Tick only what you tried yourself.
+      options:
+        - label: The window opens and every section shows
+        - label: Checking for updates (Updates, or `penjing check`)
+        - label: Updating system packages
+        - label: Updating Flatpak, Snap or developer tools
+        - label: A cleanup
+        - label: Uninstalling an app
+        - label: The root helper (battery limit, a root cleanup, a repository)
+        - label: The password dialog on this desktop
+        - label: The MCP server with an AI agent
+  - type: textarea
+    id: notes
+    attributes:
+      label: What did not work, or looked wrong
+      description: Anything odd, slow or unclear. Leave it empty if all was well.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `penjing doctor`
+      description: Run `penjing doctor` in a terminal and paste what it prints. It names no user, host or home folder; read it first.
+      render: text
+    validations:
+      required: true
