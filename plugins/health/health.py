@@ -15,7 +15,7 @@ status   {"group", "description", "checks": [{"id", "name", "state": ok|warn|bad
 - fs-errors: filesystem and disk errors in this boot's kernel log.
 Thresholds keep harmless things quiet: a battery at 80% or more, a drive under 80% of its rated writes, a start-up
 under a minute are fine."""
-import glob, json, os, re, subprocess, sys
+import glob, json, os, re, shlex, subprocess, sys
 from datetime import datetime
 
 WEAR_WARN = 80        # % of rated writes used (NVMe percent_used)
@@ -76,9 +76,18 @@ def services():
                 f"scope) failed: {listing(oneoff, 2)}; {'that is' if len(oneoff) == 1 else 'those are'} not a service.")
     if not real:
         return check("services", "Services", "ok", "No service has failed." + note)
-    how = "systemctl status NAME says why" + ("; for yours, systemctl --user status NAME" if usr and usr[0] else "")
     return check("services", "Services", "warn",
-                 f"{len(real)} failed: {listing(real)}. {how}." + note)
+                 f"{len(real)} failed: {listing(real)}. {how_to_see_why((sys_ or ([], []))[0], (usr or ([], []))[0])}" + note)
+
+
+def how_to_see_why(system, yours, n=3):
+    """The command that says why, with the real unit names: one for the system's units, one for yours."""
+    def cmd(scope, units):
+        return f"systemctl {scope}status {' '.join(shlex.quote(u) for u in units[:n])}"
+    cmds = ([cmd("", system)] if system else []) + ([cmd("--user ", yours)] if yours else [])
+    if not cmds:
+        return ""
+    return "To see why, run " + " and ".join(cmds) + "."
 
 
 # ---- disks -------------------------------------------------------------------------------------------------

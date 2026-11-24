@@ -192,7 +192,7 @@ def cmd_checks():
             "group": "Health", "description": "A few read-only checks. Nothing here changes the system.",
             "checks": [
                 {"id": "services", "name": "Services", "state": "warn",
-                 "detail": "1 failed: syncthing.service (yours). systemctl status NAME says why; for yours, systemctl --user status NAME."},
+                 "detail": "1 failed: syncthing.service (yours). To see why, run systemctl --user status syncthing.service."},
                 {"id": "disk-nvme", "name": "Disk NVMe SSD (512 GB)", "state": "ok",
                  "detail": "2% of its rated writes used; spare blocks at 100%; no media errors; 299 hours switched on."},
                 {"id": "battery-bat1", "name": "Battery", "state": "ok", "detail": "Holds 98% of what it held new."},
