@@ -399,7 +399,8 @@ impl CleanItem {
 }
 
 /// What system-clean appends to a row's explanation while the installed root helper has no `remove-old` job.
-const OLD_HELPER_MARK: &str = "Needs the updated root helper first:";
+/// The end of system-clean's `OLD_HELPER` sentence, just before the command (`plugins/system-clean/system-clean.sh`).
+const OLD_HELPER_MARK: &str = "so that it asks for your password:";
 /// The rows cleaned through the helper's `remove-old` job (system-clean's ids).
 const REMOVE_OLD: [&str; 4] = ["autoremove", "old-kernels", "journal", "coredumps"];
 
@@ -1002,7 +1003,7 @@ mod tests {
 
     #[test]
     fn an_old_root_helper_is_named_with_its_command() {
-        let c: Clean = parse(br#"{"items":[{"id":"coredumps","detail":"3 crash dumps. Needs the updated root helper first: sudo /usr/share/penjing/helper/install.sh"},{"id":"trash"}]}"#).unwrap();
+        let c: Clean = parse(br#"{"items":[{"id":"coredumps","detail":"3 crash dumps. The root helper on this computer is from an older Penjing. Install it again before this can be cleaned, so that it asks for your password: sudo /usr/share/penjing/helper/install.sh"},{"id":"trash"}]}"#).unwrap();
         assert_eq!(c.helper_update(None).as_deref(), Some("sudo /usr/share/penjing/helper/install.sh"));
         let old = Helper { installed: true, current: false, command: "sudo /x/install.sh".into() };
         let kernels: Clean = parse(br#"{"items":[{"id":"old-kernels","default":false}]}"#).unwrap();

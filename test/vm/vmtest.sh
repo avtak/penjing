@@ -75,7 +75,7 @@ ssh_vm test -e /var/tmp/penjing-ready || { echo "[$distro] the VM did not get re
 echo "[$distro] the README's steps: build dependencies, Rust, make install"
 git -C "$repo" archive --prefix=penjing-src/ HEAD | ssh_vm tar -x -C '~'
 # The tree as it is now (uncommitted changes included), over the committed one.
-(cd "$repo" && tar --exclude=./target --exclude=./ui-cui-rs/target --exclude=.git -cf - .) | ssh_vm "tar -x -C ~/penjing-src"
+(cd "$repo" && tar --exclude=./target --exclude=./ui-cui-rs/target --exclude=.git --exclude=./.claude -cf - .) | ssh_vm "tar -x -C ~/penjing-src"
 ssh_vm "$deps" > "$run/deps.log" 2>&1 || { echo "[$distro] build dependencies failed (deps.log)"; }
 if [ "$rustup" = 1 ]; then
   ssh_vm "curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal" > "$run/rustup.log" 2>&1 || echo "[$distro] rustup failed (rustup.log)"

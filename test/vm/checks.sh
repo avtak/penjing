@@ -195,7 +195,8 @@ else note German "no de_DE locale in this image"; fi
 # Update reminders: the timer files are installed (never turned on by an install), the quiet check runs without a
 # desktop and without a password, and the switch reports off.
 [ -f ~/.local/share/systemd/user/penjing-remind.timer ] && [ -f ~/.local/share/systemd/user/penjing-remind.service ] && pass "reminder timer files installed" || fail "reminder timer files" "not in ~/.local/share/systemd/user"
-run remind timeout 300 penjing remind && pass "penjing remind runs quietly" || fail "penjing remind" "$(tail -2 ~/checks/remind.log | tr '\n' ';')"
+run remind timeout 300 penjing remind; rc=$?
+[ "$rc" = 0 ] && pass "penjing remind runs quietly" || fail "penjing remind" "exit $rc (124: timed out): $(tail -2 ~/checks/remind.log | tr '\n' ';')"
 penjing remind status --json 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["on"] is False else 1)' && pass "reminders are off until turned on" || fail "reminders status" "$(penjing remind status --json 2>&1 | head -c 200)"
 
 # Uninstall, then purge: nothing of penjing left in the home folder.
