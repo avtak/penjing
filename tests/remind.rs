@@ -61,6 +61,15 @@ impl Lab {
             &d.join("bin/notify-send"),
             &format!("#!/bin/sh\nif [ \"$1\" = --help ]; then echo '  -A, --action=[NAME=]Text'; exit 0; fi\nprintf '%s\\n' \"$*\" >> {}/notify.log\n", d.display()),
         );
+        // gdbus: the notification server's capabilities (buttons); with a file `no-server`, no server answers.
+        write_exec(
+            &d.join("bin/gdbus"),
+            &format!(
+                "#!/bin/sh\necho \"$*\" >> {dir}/gdbus.log\n[ -f {dir}/no-server ] && exit 1\n\
+                 case \"$*\" in *GetCapabilities*) echo \"(['actions', 'body'],)\" ;; esac\n",
+                dir = d.display()
+            ),
+        );
         // systemctl --user: a timer that is loaded; enable/disable flip a file.
         write_exec(
             &d.join("bin/systemctl"),
@@ -92,6 +101,8 @@ impl Lab {
             .env("PATH", path)
             .env("PENJING_PLUGIN_PATH", self.dir.join("plugins"))
             .env_remove("XDG_CONFIG_HOME")
+            // Its own runtime folder: a top bar icon running on this computer must not count as the lab's.
+            .env("XDG_RUNTIME_DIR", &self.dir)
             .env_remove("XDG_STATE_HOME")
             .env_remove("PENJING_CALLER")
             .stdin(Stdio::null())
@@ -133,6 +144,19 @@ fn notifies_once_quietly_and_records_nothing() {
     // Again, at once: the same count is not announced twice.
     lab.penjing(&["remind"]);
     assert_eq!(lab.read("notify.log").lines().count(), 1);
+}
+
+#[test]
+fn with_no_notification_server_nothing_waits_for_a_click() {
+    let lab = Lab::new("noserver");
+    fs::write(lab.dir.join("no-server"), "").unwrap();
+    let start = std::time::Instant::now();
+    let o = lab.penjing(&["remind"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(start.elapsed() < std::time::Duration::from_secs(30), "returned at once, not after the click wait");
+    assert!(lab.read("notify.log").is_empty(), "notify-send is not started without a server");
+    assert!(lab.read("gdbus.log").contains("GetCapabilities"), "{}", lab.read("gdbus.log"));
+    assert_eq!(lab.state()["counts"]["fakeup"], 2, "the count is still kept for the window and the icon");
 }
 
 #[test]

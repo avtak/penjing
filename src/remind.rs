@@ -213,6 +213,47 @@ fn notify_send_has_actions() -> bool {
     Command::new("notify-send").arg("--help").stdin(Stdio::null()).stderr(Stdio::null()).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("--action"))
 }
 
+/// What the desktop's notification server says it can do.
+#[derive(Debug, PartialEq, Eq)]
+enum Server {
+    /// No server answers: nothing can be shown. `notify-send --wait` would then wait for ever for a click that cannot
+    /// come (libnotify, Fedora 45 VM, 24.11.2026: "Failed to show notification", then no exit).
+    Missing,
+    /// It shows notifications but has no buttons (actions): a click cannot be reported, so nothing waits for one.
+    Plain,
+    Actions,
+    /// No gdbus to ask: as before, notify-send decides.
+    Unknown,
+}
+
+/// `gdbus call ... GetCapabilities` prints e.g. `(['actions', 'body', 'persistence'],)`.
+fn caps_have_actions(out: &str) -> bool {
+    out.contains("'actions'")
+}
+
+fn server() -> Server {
+    if !on_path("gdbus") {
+        return Server::Unknown;
+    }
+    let o = Command::new("gdbus")
+        .args(["call", "--session", "--timeout", "5", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"])
+        .args(["--method", "org.freedesktop.Notifications.GetCapabilities"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    match o {
+        Ok(o) if o.status.success() => {
+            if caps_have_actions(&String::from_utf8_lossy(&o.stdout)) {
+                Server::Actions
+            } else {
+                Server::Plain
+            }
+        }
+        Ok(_) => Server::Missing,
+        Err(_) => Server::Unknown,
+    }
+}
+
 /// The arguments for `systemd-run` that start the window as a service of its own, in the user's systemd. A window
 /// started as a child of the reminder service would be ended with it (the service is a oneshot) and would inherit its
 /// `NoNewPrivileges`, which keeps the window from asking for the password through polkit.
@@ -253,8 +294,12 @@ const WAIT_FOR_CLICK: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// Shows the notification. True when the desktop took it.
 fn notify(n: &Note) -> bool {
+    let server = server();
+    if server == Server::Missing {
+        return false;
+    }
     if on_path("notify-send") {
-        let actions = notify_send_has_actions();
+        let actions = server != Server::Plain && notify_send_has_actions();
         let child = Command::new("notify-send").args(notify_args(&n.title, &n.body, actions)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
         let Ok(mut child) = child else { return false };
         if !actions {
@@ -473,6 +518,14 @@ pub fn status(as_json: bool) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_click_is_waited_for_only_when_the_server_has_buttons() {
+        assert!(caps_have_actions("(['actions', 'body', 'body-markup', 'persistence'],)"));
+        assert!(!caps_have_actions("(['body', 'body-markup'],)"));
+        assert!(!caps_have_actions("(['body', 'x-actions-icons'],)"), "only the capability itself counts");
+        assert!(!caps_have_actions(""));
+    }
 
     #[test]
     fn counts_what_a_button_would_install() {

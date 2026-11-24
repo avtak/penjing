@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Update reminders** no longer hang when no notification server answers (a desktop still starting, or none at all):
+  Penjing asks the server first and waits for a click only when it has buttons. Found by the Fedora VM round.
 - **Penjing in the top bar** (off until you choose it): Preferences > General > Top bar, "When the window closes:
   Quit / Keep in the top bar", and "Start in the top bar at login". The icon is a small program of its own,
   `penjing-tray` (about 3 MB of memory; no new libraries), not the window kept hidden. Its menu: Open Penjing (a
