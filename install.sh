@@ -52,8 +52,10 @@ uninstall() {
   fi
   # This user's top bar icon: ended, and its login entry removed when it starts this install's copy.
   if [ -x "$bin/penjing-tray" ]; then "$bin/penjing-tray" --quit >/dev/null 2>&1 || true; fi
+  # The window writes the program's real path (links resolved); an older entry may name it as installed.
   autostart="${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/autostart/app.penjing.Tray.desktop"
-  if [ -f "$autostart" ] && grep -qF "Exec=\"$bin/penjing-tray\"" "$autostart"; then rm -f -- "$autostart"; fi
+  real="$(readlink -f -- "$bin/penjing-tray" 2>/dev/null || true)"; real="${real:-$bin/penjing-tray}"
+  if [ -f "$autostart" ] && grep -qF -e "Exec=\"$bin/penjing-tray\"" -e "Exec=\"$real\"" "$autostart"; then rm -f -- "$autostart"; fi
   if [ -f "$list" ]; then
     while IFS= read -r f; do
       # Only files under this prefix that an install recorded.

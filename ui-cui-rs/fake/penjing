@@ -715,8 +715,13 @@ def main():
         else:
             print("3 updates are waiting. (fake: nothing sent)")
     elif cmd == "helper":
-        out({"installed": False, "current": False, "state": "not installed (optional)",
-             "command": "sudo /usr/share/penjing/helper/install.sh"})
+        # PENJING_FAKE_HELPER=old: an older helper is installed (Cleanup then says to update it).
+        if os.environ.get("PENJING_FAKE_HELPER") == "old":
+            out({"installed": True, "current": False, "state": "installed, but older or different from this version's",
+                 "command": "sudo /usr/share/penjing/helper/install.sh"})
+        else:
+            out({"installed": False, "current": False, "state": "not installed (optional)",
+                 "command": "sudo /usr/share/penjing/helper/install.sh"})
     elif cmd == "check":
         cmd_check()
     elif cmd == "coverage":

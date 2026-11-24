@@ -85,9 +85,16 @@ pub fn clean_label(picked: &[&CleanItem]) -> String {
     }
 }
 
-/// Select all: every item that can be ticked, except what cannot be undone (and information, which has no box).
+/// Select all: the items ticked at first anyway, never what cannot be undone, nor what the plugin leaves unticked
+/// so that you look first (unused packages, old kernels, settings of removed apps), nor information.
 pub fn select_all_ticks(it: &CleanItem) -> bool {
-    !it.info && !it.permanent
+    it.ticked_at_first()
+}
+
+/// A package removal: a system item the plugin leaves unticked (unused packages, old kernels). It is removed by
+/// the package manager, not moved to the Trash, and the package manager can install it again.
+fn package_removal(i: &CleanItem) -> bool {
+    i.root && !i.permanent && i.default == Some(false)
 }
 
 /// Clean selected. `picked` are the ticked items (information rows are never among them).
@@ -100,12 +107,28 @@ pub fn clean(picked: &[&CleanItem]) -> Words {
     let size = if bytes > 0.0 { format!(", {}", human(bytes)) } else { String::new() };
     let shown: Vec<String> = picked.iter().take(3).map(|i| name(i)).collect();
     let more = if n > 3 { format!(" and {} more", n - 3) } else { String::new() };
-    let (undo, action) = if gone.is_empty() {
-        ("Files go to the Trash. Caches are made again when needed.".to_string(), "Clean")
-    } else {
-        let list = gone.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
-        let rest = if gone.len() > 4 { format!(" and {} more", gone.len() - 4) } else { String::new() };
-        (format!("Cannot be undone: {list}{rest}."), if only_trash { "Empty and clean" } else { "Remove and clean" })
+    let listed = |v: &[String]| {
+        let list = v.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
+        let rest = if v.len() > 4 { format!(" and {} more", v.len() - 4) } else { String::new() };
+        format!("{list}{rest}")
+    };
+    // Each line true for what is ticked: what is gone for good, what the package manager removes, the rest.
+    let removed: Vec<String> = picked.iter().filter(|i| package_removal(i)).map(|i| name(i)).collect();
+    let mut undo = vec![];
+    if !gone.is_empty() {
+        undo.push(format!("Cannot be undone: {}.", listed(&gone)));
+    }
+    if !removed.is_empty() {
+        undo.push(format!("Removed, not moved to the Trash: {}. The package manager can install them again.", listed(&removed)));
+    }
+    if picked.iter().any(|i| !i.permanent && !package_removal(i)) {
+        undo.push("Your files go to the Trash. Caches are made again when needed.".into());
+    }
+    let undo = undo.join(" ");
+    let action = match (gone.is_empty(), only_trash) {
+        (true, _) => "Clean",
+        (false, true) => "Empty and clean",
+        (false, false) => "Remove and clean",
     };
     Words {
         title: format!("Clean {}{size}?", plural(n, "item", "items")),
@@ -246,9 +269,9 @@ mod tests {
         let (a, b) = (item("journal", 1e9, true, false), item("trash", 5e8, false, true));
         let w = clean(&[&a, &b]);
         assert_eq!(w.title, "Clean 2 items, 1.4 GB?");
-        assert!(w.final_ && w.undo == "Cannot be undone: trash." && w.action == "Empty and clean", "{w:?}");
+        assert!(w.final_ && w.undo.starts_with("Cannot be undone: trash.") && w.action == "Empty and clean", "{w:?}");
         let w = clean(&[&a]);
-        assert!(!w.final_ && w.undo.starts_with("Files go to the Trash"), "{w:?}");
+        assert!(!w.final_ && w.undo == "Your files go to the Trash. Caches are made again when needed.", "{w:?}");
         assert!(w.asks.contains("password once"));
         let w = clean(&[&b]);
         assert!(w.asks.contains("does not ask"), "{w:?}");
@@ -267,10 +290,28 @@ mod tests {
     #[test]
     fn select_all_leaves_out_what_cannot_be_undone() {
         assert!(select_all_ticks(&item("cache", 1.0, false, false)));
-        let look_first = CleanItem { default: Some(false), ..item("kernels", 1.0, true, false) };
-        assert!(select_all_ticks(&look_first));
+        let look_first = CleanItem { default: Some(false), ..item("old-kernels", 1.0, true, false) };
+        assert!(!select_all_ticks(&look_first), "look first stays the person's to tick");
+        let settings = CleanItem { default: Some(false), ..item("leftover-settings", 1.0, false, false) };
+        assert!(!select_all_ticks(&settings));
         assert!(!select_all_ticks(&item("trash", 1.0, false, true)));
         assert!(!select_all_ticks(&CleanItem { info: true, ..item("big", 1.0, false, false) }));
+    }
+
+    #[test]
+    fn a_package_removal_is_not_said_to_go_to_the_trash() {
+        let kernels = CleanItem { name: "Old kernels".into(), default: Some(false), ..item("old-kernels", 2e8, true, false) };
+        let unused = CleanItem { name: "Unused packages".into(), default: Some(false), ..item("autoremove", 1e8, true, false) };
+        let w = clean(&[&kernels, &unused]);
+        assert_eq!(w.undo, "Removed, not moved to the Trash: Old kernels, Unused packages. The package manager can install them again.");
+        assert!(!w.undo.contains("Your files go to the Trash"), "{w:?}");
+        let cache = item("pkg-cache", 1e8, true, false);
+        let w = clean(&[&kernels, &cache]);
+        assert!(w.undo.contains("Removed, not moved to the Trash: Old kernels.") && w.undo.ends_with("Caches are made again when needed."), "{w:?}");
+        let trash = item("trash", 1e8, false, true);
+        let w = clean(&[&trash, &kernels]);
+        assert!(w.undo.starts_with("Cannot be undone: trash. Removed, not moved to the Trash: Old kernels."), "{w:?}");
+        assert!(!w.undo.contains("Your files"), "{w:?}");
     }
 
     #[test]

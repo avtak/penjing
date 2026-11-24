@@ -171,8 +171,10 @@ History. **Cancel** or Esc changes nothing.
 A list of what can go, each with its size: package caches, unused packages, old kernels, logs, crash dumps, the
 Trash, unused Flatpak runtimes, tool caches, old container images, build output, and more. Safe items are ticked
 at first. The button says what is ticked ("Clean 4 items, 1.1 GB"), and **nothing is removed until you press it**
-and agree to the question. **Select all** ticks every row shown (search narrows them) except what can't be undone,
-which you always tick yourself; **Select none** unticks them.
+and agree to the question. **Select all** ticks the **Safe** rows shown (search narrows them); **Look first** and
+**Can't undo** rows you always tick yourself. **Select none** unticks every row shown. The question says what
+happens to what is ticked: your files go to the Trash, caches are made again, unused packages and old kernels are
+removed by the package manager (which can install them again), and what can't be undone is named.
 
 Each row has one short line, when it last changed, and its state where Penjing knows it: a leftover worktree's
 Claude session ("Session archived" or "Session open"), a background job ("Job finished" or "Job stopped").

@@ -211,6 +211,9 @@ for theme in light dark; do
 done
 text_prefs_shots
 topbar_shots
+# Cleanup while an older root helper is installed: the line with the command that updates it.
+shot cleanup-helper-old-light 3 CUI_THEME=light PENJING_CUI_PAGE=cleanup PENJING_FAKE_HELPER=old
+SIZE=640x560 shot cleanup-helper-old-640-dark 4 CUI_THEME=dark PENJING_CUI_PAGE=cleanup PENJING_FAKE_HELPER=old
 # Apps: the list, the dialogs built from the dry run (the smallest window too), a Persian name, a refusal.
 shot "apps-search-light" 3.5 CUI_THEME=light PENJING_CUI_PAGE=apps
 narrow_shots
