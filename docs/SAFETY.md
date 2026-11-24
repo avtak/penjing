@@ -112,8 +112,8 @@ for no permission. An AI agent has no tool for it.
   the app's and stay. Penjing gives PackageKit exactly the planned names, never "auto-remove". PackageKit then
   shows its own plan, and Penjing's helper answers its question only when that whole plan, read to the end, holds
   nothing beyond Penjing's. Each package on it must be exactly a planned name, by the longest name the system's
-  own records say is installed (planning `gcc` never lets `gcc-13` through). A plan it cannot read, or one with
-  no package read from it, is answered no.
+  own records say is installed (planning `gcc` never lets `gcc-13` through). A plan it cannot read, one with
+  no package read from it, or one with anything but packages between its header and the question, is answered no.
   The plan needs no root: `apt-get -s`, `dnf --assumeno`, `pacman -Rs --print`, and on openSUSE `rpm -e --test`
   (zypper's own dry run needs root). openSUSE therefore removes only the app's package, and its unused
   dependencies stay. Without PackageKit (Arch has none by default) a system package is not removed: Penjing says

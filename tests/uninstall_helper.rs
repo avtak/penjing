@@ -32,7 +32,7 @@ fn fake_pkcon(dir: &Path, header: &str, listed: &[&str]) -> PathBuf {
 }
 
 const INSTALLED: &[&str] = &["foo", "libfoo-common", "libfoo1", "bar", "gnome-shell", "foo-bar", "foobar", "python3",
-    "python3-requests", "gcc", "gcc-13"];
+    "python3-requests", "gcc", "gcc-13", "hello", "systemd", "foo-2"];
 
 fn run(tag: &str, listed: &[&str], allow: &str) -> (i32, String, String) {
     let (code, answer, out, _) = run_with(tag, HEADER, listed, allow, &["foo"]);
@@ -181,4 +181,81 @@ fn a_plan_whose_list_is_not_indented_is_refused() {
     let answer = std::fs::read_to_string(dir.join("answer")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!((o.status.code(), answer.trim()), (Some(3), "n"), "{}", String::from_utf8_lossy(&o.stdout));
+}
+
+/// A stand-in pkcon that prints `plan` byte for byte (after the resolve step), then the question; the answer it got.
+fn run_raw(tag: &str, plan: &str, allow: &str) -> (i32, String, String) {
+    let dir = std::env::temp_dir().join(format!("penjing-pkcon-raw-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let bin = fake_pkcon(&dir, "", &[]);
+    std::fs::write(dir.join("plan"), plan).unwrap();
+    let script = format!(
+        "#!/bin/sh\ncase \"$2\" in resolve) echo \"Installed    hello-2.12-1.fc43.x86_64 (installed:fedora)\"; exit 0;; esac\ncat '{}'\nprintf 'Proceed with changes? [N/y] '\nread a\necho \"$a\" > '{}'\n",
+        dir.join("plan").display(),
+        dir.join("answer").display()
+    );
+    std::fs::write(bin.join("pkcon"), script).unwrap();
+    let py = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/system/pkcon_remove.py");
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    let pkg = allow.split(',').next().unwrap();
+    let o = Command::new("python3").arg("-I").arg(py).args(["--allow", allow, "--", pkg]).env("PATH", path).output().unwrap();
+    let answer = std::fs::read_to_string(dir.join("answer")).unwrap_or_default().trim().to_string();
+    let _ = std::fs::remove_dir_all(&dir);
+    (o.status.code().unwrap_or(-1), answer, String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+const H: &str = "The following packages have to be removed:\n";
+
+#[test]
+fn a_plan_read_in_this_form_is_accepted() {
+    // Progress lines before the header, pkcon's own lines and a blank line inside the list.
+    let plan = format!("Resolving   [=========================]\rTesting changes\n{H} hello-2.12-1.fc43.x86_64\tGreeting\n\nStatus:\tFinished\n");
+    let (code, answer, out) = run_raw("form-ok", &plan, "hello");
+    assert_eq!((code, answer.as_str()), (0, "y"), "{out}");
+}
+
+#[test]
+fn a_package_after_the_list_seemed_to_end_is_refused() {
+    // (a) An unindented line after the packages: once the list silently ended there, and systemd went unread.
+    let plan = format!("{H} hello-2.12-1.fc43.x86_64\tGreeting\nsystemd-257-1.fc43.x86_64\tSystem and service manager\n");
+    let (code, answer, out) = run_raw("after-end", &plan, "hello");
+    assert_eq!((code, answer.as_str()), (3, "n"), "{out}");
+}
+
+#[test]
+fn a_summary_that_reads_like_the_header_is_a_package_line() {
+    // (b) The header counts only as a whole line of its own: a summary saying "have to be removed" is no header.
+    let plan = format!("{H} hello-2.12-1.fc43.x86_64\tGreeting\n systemd-257-1.fc43.x86_64\tThese have to be removed:\n");
+    let (code, answer, out) = run_raw("summary-header", &plan, "hello");
+    assert_eq!((code, answer.as_str()), (3, "n"), "{out}");
+    let plan = " systemd-257-1.fc43.x86_64\tThe following packages have to be removed:\n hello-2.12-1.fc43.x86_64\tGreeting\n";
+    let (code, answer, out) = run_raw("summary-only", plan, "hello");
+    assert_eq!((code, answer.as_str()), (3, "n"), "{out}");
+}
+
+#[test]
+fn a_carriage_return_in_the_list_is_refused() {
+    // (c) Lines split by a lone \r: a terminal shows only what follows it, and systemd hid behind hello.
+    let plan = format!("{H} hello-2.12-1.fc43.x86_64\tGreeting\rsystemd-257-1.fc43.x86_64\n");
+    let (code, answer, out) = run_raw("cr", &plan, "hello");
+    assert_eq!((code, answer.as_str()), (3, "n"), "{out}");
+}
+
+#[test]
+fn text_inside_the_list_is_refused() {
+    // (d) A blank line, a line of text, then more packages: the list is not read past the text, so it is refused.
+    let plan = format!("{H} hello-2.12-1.fc43.x86_64\tGreeting\n\nAnd also:\n systemd-257-1.fc43.x86_64\tSystem\n");
+    let (code, answer, out) = run_raw("text-inside", &plan, "hello");
+    assert_eq!((code, answer.as_str()), (3, "n"), "{out}");
+}
+
+#[test]
+fn a_name_with_a_number_is_its_own_package() {
+    // foo and foo-2 both installed: foo-2-1.fc43 is foo-2 (the longest installed name), so allowing foo refuses it.
+    let plan = format!("{H} foo-2-1.fc43.x86_64\tAnother\n");
+    let (code, answer, out) = run_raw("foo2", &plan, "foo");
+    assert_eq!((code, answer.as_str()), (3, "n"), "{out}");
+    let (code, answer, out) = run_raw("foo2-ok", &plan, "foo-2");
+    assert_eq!((code, answer.as_str()), (0, "y"), "{out}");
 }

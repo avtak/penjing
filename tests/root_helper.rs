@@ -40,6 +40,11 @@ fn what_cannot_be_undone_always_asks_for_the_password() {
     assert!(rule.contains(r#"var free = ["org.penjing.battery-limit","org.penjing.clean"];"#), "{rule}");
     let (ok, out) = helper(&["set-policy", "--print", "remove-old=yes"]);
     assert!(!ok && out.contains("unknown job"), "{out}");
+    // A job name is matched whole: two names with a space between are not one job.
+    for bad in ["battery-limit clean=yes", "clean =yes", "lean=yes", "=yes"] {
+        let (ok, out) = helper(&["set-policy", "--print", bad]);
+        assert!(!ok && out.contains("unknown job"), "{bad}: {out}");
+    }
     // Refused before anything runs: the names are checked first, and these are not the clean job's.
     for item in ["autoremove", "old-kernels", "journal", "coredumps"] {
         let (ok, out) = helper(&["clean", item]);
@@ -100,5 +105,50 @@ fn old_kernels_are_offered_only_with_dnf5() {
     assert!(!with4.iter().any(|i| i == "old-kernels"), "offered with dnf 4: {with4:?}");
     let with5 = system_clean_items(&home, &[("rpm", rpm), ("dnf5", dnf)]);
     assert!(with5.iter().any(|i| i == "old-kernels"), "not offered with dnf5: {with5:?}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// system-clean's dry run (or a clean) with a stand-in journalctl and the helper file it reads set to `helper`.
+fn system_clean_with_helper(home: &Path, helper: &str, args: &[&str]) -> serde_json::Value {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = home.join("fakebin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let j = bin.join("journalctl");
+    std::fs::write(&j, "#!/bin/sh\necho 'Archived and active journals take up 1.2G in the file system.'\n").unwrap();
+    std::fs::set_permissions(&j, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let h = home.join("penjing-root");
+    std::fs::write(&h, helper).unwrap();
+    std::fs::set_permissions(&h, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let o = Command::new(root().join("plugins/system-clean/system-clean.sh"))
+        .args(args)
+        .env("HOME", home)
+        .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()))
+        .env("PENJING_HELPER_FILE", &h)
+        .output()
+        .unwrap();
+    serde_json::from_slice(&o.stdout).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&o.stderr)))
+}
+
+#[test]
+fn an_older_helper_is_named_on_every_item_that_needs_remove_old() {
+    // An older helper has no remove-old job: with "No password" it would remove packages and logs without asking.
+    // The rows say to install it again (detail and status), and a clean refuses them before any root step.
+    let home = std::env::temp_dir().join(format!("penjing-test-oldhelper-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    let old = "#!/bin/bash\ncase \"${1:-}\" in\n  battery-limit) ;;\n  clean)         shift; clean \"$@\" ;;\nesac\n";
+    let v = system_clean_with_helper(&home, old, &["clean", "--dry-run"]);
+    let journal = v["items"].as_array().unwrap().iter().find(|i| i["id"] == "journal").unwrap_or_else(|| panic!("{v}"));
+    assert_eq!(journal["status"], "Update the helper", "{journal}");
+    assert_eq!(journal["status_tone"], "warn", "{journal}");
+    assert!(journal["detail"].as_str().unwrap().contains("Install it again before this can be cleaned"), "{journal}");
+    let v = system_clean_with_helper(&home, old, &["clean", "journal"]);
+    assert_eq!(v["cleaned"].as_array().unwrap().len(), 0, "{v}");
+    assert!(v["failed"][0]["error"].as_str().unwrap().contains("from an older Penjing"), "{v}");
+    // The current helper: no such words on the row. (Only listed: a clean here could reach pkexec.)
+    let new = std::fs::read_to_string(root().join("helper/penjing-root")).unwrap();
+    let v = system_clean_with_helper(&home, &new, &["clean", "--dry-run"]);
+    let journal = v["items"].as_array().unwrap().iter().find(|i| i["id"] == "journal").unwrap();
+    assert!(journal.get("status").is_none() && !journal["detail"].as_str().unwrap().contains("older Penjing"), "{journal}");
     let _ = std::fs::remove_dir_all(&home);
 }
