@@ -229,8 +229,8 @@ fn a_summary_that_reads_like_the_header_is_a_package_line() {
     let plan = format!("{H} hello-2.12-1.fc43.x86_64\tGreeting\n systemd-257-1.fc43.x86_64\tThese have to be removed:\n");
     let (code, answer, out) = run_raw("summary-header", &plan, "hello");
     assert_eq!((code, answer.as_str()), (3, "n"), "{out}");
-    let plan = format!(" systemd-257-1.fc43.x86_64\tThe following packages have to be removed:\n hello-2.12-1.fc43.x86_64\tGreeting\n");
-    let (code, answer, out) = run_raw("summary-only", &plan, "hello");
+    let plan = " systemd-257-1.fc43.x86_64\tThe following packages have to be removed:\n hello-2.12-1.fc43.x86_64\tGreeting\n";
+    let (code, answer, out) = run_raw("summary-only", plan, "hello");
     assert_eq!((code, answer.as_str()), (3, "n"), "{out}");
 }
 
