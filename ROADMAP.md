@@ -21,6 +21,9 @@ Before 0.1 is announced:
 - Packages: a signed Fedora COPR repository with AppStream data (so GNOME Software and Discover list Penjing), the
   AUR (the PKGBUILD is ready in `packaging/aur/`), then openSUSE's Build Service for more distributions.
 - Updates held back by a missing dependency, with the reason, on apt and zypper too (dnf has it).
+- No update check each time the window opens. The first start checks; after that the window shows the last result
+  with "Last checked 2 hours ago" and a Check button, and checks by itself only when the last check (by the window,
+  the top bar icon or the daily reminder) is older than about a day.
 - A longer welcome (`ui-cui-rs/src/welcome.rs`), about five steps: what Penjing promises; how to read it (the
   cleanup tags in their colours: Safe, Look first, Can't undo, Information only; session states; "up to" sizes);
   a short tour, one line per section; your choices (style, reminders, root helper, the top bar on close); before
