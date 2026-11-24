@@ -93,13 +93,24 @@ if n:
     print(f"What crashed in the last 30 days: {top}{more}.")'
 }
 # An older installed helper has no remove-old job (and did those items through clean, which "No password" may cover):
-# until it is installed again, those items say so and are never sent to it.
-helper_has() { [ -x "$HELPER" ] && grep -qE "(^|[|( ])$1\)" "$HELPER" 2>/dev/null; }
+# until it is installed again, those items say so on their row (detail and status) and are never sent to it.
+# PENJING_HELPER_FILE (tests) only changes which file is read for that; the helper run is always $HELPER, and an
+# older one refuses a job it does not know.
+HELPER_FILE="${PENJING_HELPER_FILE:-$HELPER}"
+helper_has() { [ -x "$HELPER_FILE" ] && grep -qE "(^|[|( ])$1\)" "$HELPER_FILE" 2>/dev/null; }
+REMOVE_OLD=" autoremove old-kernels journal coredumps "
+OLD_HELPER=""
+if [ -e "$HELPER_FILE" ] && ! helper_has remove-old; then
+  OLD_HELPER="The root helper on this computer is from an older Penjing. Install it again before this can be cleaned, so that it asks for your password: $INSTALL_CMD"
+fi
 TRASH="$HOME/.local/share/Trash"; THUMBS="$HOME/.cache/thumbnails"
 
 item() {  # id name bytes detail root permanent [default [summary]]: default false = not ticked, cleaned only when named
-  local sum=""; [ -n "${8:-}" ] && sum=",\"summary\":$(s "$8")"
-  echo "{\"id\":$(s "$1"),\"name\":$(s "$2"),\"bytes\":$3,\"detail\":$(s "$4"),\"root\":$5,\"permanent\":$6,\"default\":${7:-true}$sum}"
+  local sum="" detail="$4" old=""; [ -n "${8:-}" ] && sum=",\"summary\":$(s "$8")"
+  if [ -n "$OLD_HELPER" ] && [[ "$REMOVE_OLD" == *" $1 "* ]]; then
+    detail+=" $OLD_HELPER"; old=",\"status\":\"Update the helper\",\"status_tone\":\"warn\""
+  fi
+  echo "{\"id\":$(s "$1"),\"name\":$(s "$2"),\"bytes\":$3,\"detail\":$(s "$detail"),\"root\":$5,\"permanent\":$6,\"default\":${7:-true}$sum$old}"
 }
 # Every Trash folder `gio trash --empty` empties: the home one and each mounted drive's (.Trash-UID, .Trash/UID).
 trash_dirs() {
@@ -129,7 +140,6 @@ dry_run() {
     b="$(printf '%s\n' "${cds[@]}" | awk '{t+=$1} END {print t+0}')"
     local cd="${#cds[@]} crash dump(s) older than $COREDUMP_DAYS days in $COREDUMP_DIR, for debugging crashes; deleted for good. Newer ones stay."
     local why; why="$(crash_summary)"; [ -n "$why" ] && cd+=" $why"
-    [ -e "$HELPER" ] && ! helper_has remove-old && cd+=" Needs the updated root helper first: $INSTALL_CMD"
     rows+=("$(item coredumps "Crash dumps" "$b" "$cd" true true false "Crash dumps older than 7 days")")
   fi
   b="$(bytes_of "$THUMBS")"
@@ -166,8 +176,8 @@ clean() {
   for id in "${want[@]}"; do
     case "$id" in
       autoremove|old-kernels|journal|coredumps)
-                   if [ -e "$HELPER" ] && ! helper_has remove-old; then
-                     failed+=("{\"id\":$(s "$id"),\"error\":$(s "the installed root helper is older and would not ask for the password for this; install it again: $INSTALL_CMD")}")
+                   if [ -n "$OLD_HELPER" ]; then
+                     failed+=("{\"id\":$(s "$id"),\"error\":$(s "$OLD_HELPER")}")
                    else lasting+=("$id"); fi ;;
       pkg-cache|dnf-cache) cache+=(pkg-cache)
                    case "$PM" in dnf5|dnf) "$PM" clean all >/dev/null 2>&1 ;; esac ;;   # also the user's own dnf cache
