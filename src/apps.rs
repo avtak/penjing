@@ -982,24 +982,21 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             sh("flatpak", &["install", "--user", "-y", "--noninteractive", "--reinstall", "--bundle", &file.to_string_lossy()])?;
             let _ = std::fs::remove_file(&file);
             let mut note = format!("{}: now on {}, installed for your user.", m.name, r.tag);
-            // An older system-wide copy would only take space: remove it. Fedora lets an admin do that
-            // without a password (app-uninstall); where it is refused, say so and leave it.
-            if run_text("flatpak", &["info", "--system", id]).is_some() {
-                let gone = Command::new("flatpak")
-                    .args(["uninstall", "--system", "-y", "--noninteractive", id])
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::from(std::io::stderr()))
-                    .status()
-                    .is_ok_and(|s| s.success());
-                note.push_str(&if gone {
-                    " The old system-wide copy is removed; settings are kept.".to_string()
-                } else {
-                    format!(" The old system-wide copy is still there and unused; remove it with: flatpak uninstall --system {id}")
-                });
-            }
+            note.push_str(&system_copy_note(id, run_text("flatpak", &["info", "--system", id]).is_some()));
             Ok(note)
         }
         k => Err(format!("unknown install.kind {k}")),
+    }
+}
+
+/// What to say about a system-wide copy of a bundle that is now installed for the user. It is left where it is:
+/// the system installation belongs to every account on the computer, and an update was not asked to remove anything
+/// (Fedora lets an admin uninstall there without a password, so removing it was silent). The user is told instead.
+fn system_copy_note(id: &str, present: bool) -> String {
+    if present {
+        format!(" An older system-wide copy is still installed and no longer used; it stays, because other accounts may use it. To remove it: flatpak uninstall --system {id}")
+    } else {
+        String::new()
     }
 }
 
@@ -2205,6 +2202,19 @@ pub fn recorded(toml: &str) -> Result<Recorded, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_bundle_update_leaves_the_system_wide_copy_and_says_so() {
+        // The update installs for the user and never removes the system installation's copy: it names the command.
+        let n = system_copy_note("io.example.App", true);
+        assert!(n.contains("stays") && n.contains("flatpak uninstall --system io.example.App"), "{n}");
+        assert_eq!(system_copy_note("io.example.App", false), "");
+        // Nothing in the update path runs an uninstall.
+        let src = include_str!("apps.rs");
+        let start = src.find("\"flatpak-bundle\" => {\n            let r = newest(m)?;").unwrap();
+        let end = start + src[start..].find("k => Err(").unwrap();
+        assert!(!src[start..end].contains("\"uninstall\""), "the bundle update still uninstalls something");
+    }
+
     #[test]
     fn archive_layout_finds_folder_and_program() {
         let rg = "drwxr-xr-x a/a 0 2026-01-01 00:00 ripgrep-15.2.0-x86_64-unknown-linux-musl/\n\
