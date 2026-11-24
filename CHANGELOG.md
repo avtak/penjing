@@ -16,6 +16,18 @@
 - **Docs:** the README puts Install under the screenshots, says how Penjing differs from Topgrade, GNOME Software
   and BleachBit, and names the Apps sorts as the window shows them. `docs/DETAILS.md` follows the guide's sections.
   The roadmap says a Flatpak is not planned, and why.
+- **Safety:** listing cleanups, the projects map and the backup check no longer start programs that a git
+  repository under home names in its own config or hooks (fsmonitor, filters, hooks, gpg).
+- Uninstall answers PackageKit only for packages it planned, by exact name; a plan it cannot read is refused.
+- Startup: switching off an app whose autostart entry is a link no longer changes the file the link points to,
+  such as the app's menu entry.
+- "No password" now covers only the battery limit and the package cache. Removing unused packages, old kernels,
+  logs and crash dumps always asks, and needs the root helper installed again.
+- Old kernels are offered only on systems with dnf5.
+- A Flatpak bundle update leaves an older system-wide copy and tells you how to remove it.
+- A broken menu entry is ticked only when it is certain the program is gone; otherwise it is offered unticked,
+  with the reason.
+- An agent's cleanup is checked against every item with the ID it names.
 
 ## 0.1.2 (test version)
 

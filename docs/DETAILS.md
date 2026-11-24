@@ -15,7 +15,7 @@ Debian, openSUSE, Arch and Fedora (`run.sh fedora`). Snap is tested against a st
 a rootless container.
 
 Flatpak, uv, apps from GitHub, firmware, memory, startup and files work on any Linux with systemd. The cleanup
-(unused packages, the package cache, old kernels on Fedora) and the root helper's clean job follow the package
+(unused packages, the package cache, old kernels with dnf5) and the root helper's clean job follow the package
 manager: dnf, apt, zypper or pacman, checked in the same containers.
 
 ## Updates
@@ -138,7 +138,8 @@ Trash; what cannot be undone is never ticked by default and is refused to an age
 
 ### System and packages
 
-Unused packages, the package cache and old kernels (root, through the helper's clean job). System logs beyond
+Unused packages, the package cache and old kernels (old kernels with dnf5 only). Root, through the helper: clearing the
+cache is its clean job, the rest its remove-old job, which always asks for the password. System logs beyond
 200 MB, oldest first, and crash dumps older than 7 days, with what keeps crashing: both deleted for good, so never
 ticked by default. Thumbnail previews, the Trash (emptied for good), and Flatpak runtimes nothing uses.
 
@@ -278,7 +279,8 @@ trip in podman (Ubuntu, Fedora, openSUSE).
 ## Preferences
 
 Preferences > General holds the style, the colour, text size, update reminders, and the password setting
-(Security). The password setting lets the battery limit and the root cleanups run without the dialog. It needs the
+(Security). The password setting lets the battery limit and clearing the package cache run without the dialog; removing
+unused packages, old kernels, logs and crash dumps always asks. It needs the
 root helper, installed once with `penjing helper`'s command; changing the setting asks for the password once.
 
 Preferences > Sources switches sources on or off (`penjing enable ID`, `penjing disable ID`). `penjing setup-source

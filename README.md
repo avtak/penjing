@@ -123,7 +123,8 @@ Sources can set it up for you.
 Four features need it: the battery charge limit, the cleanup items that need root (package cache, unused packages,
 old kernels, logs, crash dumps), adding a vendor's repository, and upgrades on Arch. Everything else works without
 it (system updates ask through PackageKit's own password dialog). With the helper, each job is its own named action
-in the dialog, and you can choose to allow the battery limit and cleanup without a password:
+in the dialog, and you can choose to allow the battery limit and clearing the package cache without a password (removing
+packages, old kernels, logs and crash dumps always asks):
 
 ```bash
 sudo /usr/share/penjing/helper/install.sh          # installed from a .rpm or .deb
