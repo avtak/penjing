@@ -413,10 +413,10 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
         if order.is_empty() {
             return;
         }
-        // Select all and none act on the rows shown (the search narrows them). What cannot be undone is never
-        // ticked by Select all: that box is always ticked by hand.
+        // Select all and none act on the rows shown (the search narrows them). Select all ticks only the Safe rows:
+        // what cannot be undone and what the plugin leaves for you to look at first are always ticked by hand.
         ui.row(L::new().w(FILL).pad_x(4.0).gap(4.0).align(Align::Center), |ui| {
-            let tip = "Ticks everything shown except what can't be undone";
+            let tip = "Ticks the Safe rows shown. Look first and Can't undo stay for you to tick.";
             if ui.button("Select all", B::new().variant(Variant::Link).sm().tooltip(tip)) {
                 for &k in &order {
                     if ask::select_all_ticks(&items[k]) {

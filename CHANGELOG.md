@@ -14,8 +14,9 @@
   in the sidebar; Alt+Up and Alt+Down the one above or below.
 - **Narrow window:** the window can be 640 pixels wide, so it fits half of a 1366 pixel screen; below 800 pixels the
   sidebar shows only icons. The Apps line no longer breaks inside a phrase ("used 6 / days ago").
-- **Cleanup:** the button says what is ticked ("Clean 4 items, 1.1 GB"); **Select all** (never what can't be
-  undone) and **Select none**.
+- **Cleanup:** the button says what is ticked ("Clean 4 items, 1.1 GB"); **Select all** ticks only the Safe rows
+  (never Look first or Can't undo) and **Select none**. The question no longer says "Files go to the Trash" for
+  unused packages and old kernels: it names them as removed by the package manager, which can install them again.
 - **Updates:** the firmware card and the Update all question say plainly that Update all skips firmware.
 - **Health:** a failed service names the real command that says why (`systemctl --user status syncthing.service`),
   not "systemctl status NAME".
