@@ -2,7 +2,7 @@
 # penjing plugin: what a Linux system piles up (contract: PLUGINS.md, "Care plugins").
 #   autoremove   packages nothing needs any more (dnf, apt, pacman orphans)   root, off by default
 #   pkg-cache    downloaded packages (dnf, apt, zypper; pacman keeps the 2 newest)   root
-#   old-kernels  Fedora: kernels beyond the newest two; dnf keeps the running one   root, off by default
+#   old-kernels  Fedora (dnf5): kernels beyond the newest two; dnf keeps the running one   root, off by default
 #   journal      system logs beyond 200 MB, oldest first         root, permanent, off by default
 #   coredumps    systemd's crash dumps older than 7 days, with what keeps crashing (30 days)   root, permanent, off by default
 #   thumbnails   picture previews; made again when needed
@@ -54,7 +54,9 @@ cache_bytes() {
 # Kernel versions to remove: all but the newest KEEP_KERNELS (by version), never the running one.
 old_kernels() {
   local run; run="$(uname -r)"
-  case "$PM" in dnf5|dnf) ;; *) return 0 ;; esac   # Ubuntu: autoremove; openSUSE: purge-kernels; Arch: one kernel
+  # Ubuntu: autoremove; openSUSE: purge-kernels; Arch: one kernel. dnf 4 is not offered: its remove --oldinstallonly
+  # has no --limit, so the helper could not keep the newest two.
+  case "$PM" in dnf5) ;; *) return 0 ;; esac
   rpm -q kernel-core --qf '%{version}-%{release}.%{arch}\n' 2>/dev/null | sort -V | head -n -"$KEEP_KERNELS" | grep -vxF "$run"
 }
 kernel_bytes() { local v t=0; for v in "$@"; do t=$((t + $(rpm -qa 'kernel*' --qf "%{version}-%{release}.%{arch} %{size}\n" | awk -v v="$v" '$1==v {s+=$2} END {print s+0}'))); done; echo "$t"; }

@@ -104,7 +104,8 @@ run_items() {
       pkg-cache:apt)     apt-get clean ;;
       pkg-cache:zypper)  zypper -n clean -a ;;
       pkg-cache:pacman)  paccache -rk2 ;;   # keeps the two newest versions of each package, to go back to
-      old-kernels:dnf5|old-kernels:dnf) "$m" remove -y --oldinstallonly --limit=$KEEP_KERNELS ;;
+      # dnf5 only: dnf 4's remove --oldinstallonly has no --limit, so it cannot be told to keep the newest two.
+      old-kernels:dnf5)  dnf5 remove -y --oldinstallonly --limit=$KEEP_KERNELS ;;
       journal:*)         journalctl --vacuum-size=$JOURNAL_MAX ;;
       coredumps:*)       coredumps ;;
       *) echo "$id is not done on this system ($m)" >&2; false ;;

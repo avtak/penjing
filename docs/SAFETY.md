@@ -51,7 +51,7 @@ The helper runs only these jobs, each its own polkit action, so the dialog says 
 |---|---|
 | `battery-limit N` | sets the charge limit (20 to 100) in the kernel and a small service that sets it again at boot. Never offered while the system's own setting (UPower's charge threshold, GNOME's "Preserve Battery Health") is on: that one sets the limit itself |
 | `clean ITEM...` | only the package cache: downloaded packages, fetched again when needed |
-| `remove-old ITEM...` | only these items: unused packages, old kernels (newest two and the running one stay), logs beyond 200 MB, crash dumps older than 7 days in systemd's own folder; always asks |
+| `remove-old ITEM...` | only these items: unused packages, old kernels (Fedora with dnf5; the newest two and the running one stay), logs beyond 200 MB, crash dumps older than 7 days in systemd's own folder; always asks |
 | `set-policy` | writes the rule that lets the battery limit and the package cache run without a password, or removes it; changing it always asks |
 | `add-repo` / `remove-repo` | adds or removes a vendor repository from the root-owned vendor list, after checking its key; always asks |
 | `system-upgrade` | Arch only: `pacman -Syu`, after reading its plan and refusing one that would replace a package; always asks |

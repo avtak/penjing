@@ -1,7 +1,8 @@
 //! The root helper's jobs and polkit actions (helper/), and the system-clean plugin that calls them. Nothing here
-//! runs as root or changes the system: the helper is only asked to print a rule or to refuse an item.
+//! runs as root or changes the system: the helper is only asked to print a rule or to refuse an item, and the
+//! plugin only lists, against stand-in package tools.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn root() -> &'static Path {
@@ -46,4 +47,58 @@ fn what_cannot_be_undone_always_asks_for_the_password() {
     }
     let (ok, out) = helper(&["remove-old", "pkg-cache"]);
     assert!(!ok && out.contains("unknown remove-old item"), "{out}");
+}
+
+/// A folder of links to every program on PATH except the package managers, so a test can choose which one exists.
+fn path_without_package_managers(dir: &Path) -> PathBuf {
+    let sys = dir.join("sysbin");
+    std::fs::create_dir_all(&sys).unwrap();
+    let skip = ["dnf", "dnf4", "dnf5", "dnf-3", "yum", "apt-get", "apt", "zypper", "pacman", "rpm", "dpkg-query", "pkcon"];
+    for d in std::env::var("PATH").unwrap_or_default().split(':').filter(|d| !d.is_empty()) {
+        let Ok(rd) = std::fs::read_dir(d) else { continue };
+        for e in rd.flatten() {
+            let n = e.file_name();
+            if skip.iter().any(|s| n == *s) || sys.join(&n).symlink_metadata().is_ok() {
+                continue;
+            }
+            let _ = std::os::unix::fs::symlink(e.path(), sys.join(&n));
+        }
+    }
+    sys
+}
+
+fn system_clean_items(home: &Path, fakes: &[(&str, &str)]) -> Vec<String> {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = home.join("fakebin");
+    let _ = std::fs::remove_dir_all(&bin);
+    std::fs::create_dir_all(&bin).unwrap();
+    for (name, text) in fakes {
+        std::fs::write(bin.join(name), text).unwrap();
+        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let sys = path_without_package_managers(home);
+    let o = Command::new(root().join("plugins/system-clean/system-clean.sh"))
+        .args(["clean", "--dry-run"])
+        .env("HOME", home)
+        .env("PATH", format!("{}:{}", bin.display(), sys.display()))
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    v["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn old_kernels_are_offered_only_with_dnf5() {
+    // dnf 4's remove --oldinstallonly has no --limit: the helper could not keep the newest two, so it is not offered.
+    let home = std::env::temp_dir().join(format!("penjing-test-kernels-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    let rpm = "#!/bin/sh\ncase \"$*\" in\n  *kernel-core*) printf '6.1.1-1.fc40.x86_64\\n6.2.1-1.fc40.x86_64\\n6.3.1-1.fc40.x86_64\\n6.4.1-1.fc40.x86_64\\n' ;;\n  *) printf '6.1.1-1.fc40.x86_64 1000\\n' ;;\nesac\n";
+    let dnf = "#!/bin/sh\nexit 0\n";
+    let with4 = system_clean_items(&home, &[("rpm", rpm), ("dnf", dnf)]);
+    assert!(!with4.iter().any(|i| i == "old-kernels"), "offered with dnf 4: {with4:?}");
+    let with5 = system_clean_items(&home, &[("rpm", rpm), ("dnf5", dnf)]);
+    assert!(with5.iter().any(|i| i == "old-kernels"), "not offered with dnf5: {with5:?}");
+    let _ = std::fs::remove_dir_all(&home);
 }
