@@ -19,8 +19,11 @@ pub const SIGNAL: u8 = 4;
 /// Header flag: the caller wants no reply.
 pub const NO_REPLY_EXPECTED: u8 = 1;
 
-/// The largest message read: far above anything a menu needs, far below what could hurt.
-const MAX_MESSAGE: usize = 1 << 24;
+/// The largest message read: far above anything a menu needs (a GetLayout answer is a few KB), far below what could
+/// hurt. A longer one is skipped unread.
+const MAX_MESSAGE: usize = 1 << 20;
+/// The protocol's own limit: past it the stream cannot be followed.
+const PROTOCOL_MAX: usize = 1 << 27;
 const MAX_DEPTH: usize = 32;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,7 +43,7 @@ pub enum Value {
     Variant(Box<Value>),
     /// The element type's signature, and the elements.
     Array(String, Vec<Value>),
-    /// `ay` kept as bytes (an icon's pixels): written only, reading gives an `Array` of `Byte`.
+    /// `ay`, kept as bytes (an icon's pixels): reading gives this too.
     Bytes(Vec<u8>),
     Struct(Vec<Value>),
     /// One entry of a dictionary (`{kv}`), inside an `Array`.
@@ -300,6 +303,10 @@ fn type_end(sig: &[u8], i: usize, depth: usize) -> io::Result<usize> {
         Some(b'a') => type_end(sig, i + 1, depth + 1),
         Some(&open @ (b'(' | b'{')) => {
             let close = if open == b'(' { b')' } else { b'}' };
+            // An empty struct takes no bytes: an array of them would never end.
+            if sig.get(i + 1) == Some(&close) {
+                return Err(bad("empty struct"));
+            }
             let mut j = i + 1;
             while sig.get(j) != Some(&close) {
                 j = type_end(sig, j, depth + 1)?;
@@ -388,9 +395,17 @@ impl Dec<'_> {
                 let e_end = type_end(sig, e, depth)?;
                 self.align(align_of(*sig.get(e).ok_or_else(|| bad("array without a type"))?))?;
                 let end = self.pos.checked_add(n).filter(|x| *x <= self.b.len()).ok_or_else(|| bad("array past the end"))?;
+                // Bytes stay bytes: one Value per byte would multiply the memory by forty.
+                if sig[e] == b'y' {
+                    return Ok(Value::Bytes(self.take(n)?.to_vec()));
+                }
                 let mut items = vec![];
                 while self.pos < end {
+                    let at = self.pos;
                     items.push(self.value(sig, e, depth + 1)?);
+                    if self.pos == at {
+                        return Err(bad("array element of no size"));
+                    }
                 }
                 if self.pos != end {
                     return Err(bad("array length does not match"));
@@ -469,8 +484,8 @@ fn message_len(b: &[u8]) -> io::Result<Option<usize>> {
         if le { u32::from_le_bytes(a) } else { u32::from_be_bytes(a) }
     };
     let total = (16 + u(12) as usize).next_multiple_of(8) + u(4) as usize;
-    if total > MAX_MESSAGE {
-        return Err(bad("message too long"));
+    if total > PROTOCOL_MAX {
+        return Err(bad("message longer than the protocol allows"));
     }
     Ok(Some(total))
 }
@@ -615,6 +630,8 @@ pub struct Bus {
     buf: Vec<u8>,
     /// Messages read while waiting for a reply, given out by `next` first.
     queued: VecDeque<Msg>,
+    /// Bytes still to drop of a message too long to read.
+    skip: usize,
     /// This connection's unique name (":1.42").
     pub name: String,
 }
@@ -647,7 +664,7 @@ impl Bus {
         }
         s.write_all(b"BEGIN\r\n")?;
         let tx = std::sync::Arc::new(Sender { stream: Mutex::new(s.try_clone()?), serial: AtomicU32::new(1) });
-        let mut bus = Bus { tx, rx: s, buf: vec![], queued: VecDeque::new(), name: String::new() };
+        let mut bus = Bus { tx, rx: s, buf: vec![], queued: VecDeque::new(), skip: 0, name: String::new() };
         let r = bus.call_wait(DBUS, DBUS_PATH, DBUS, "Hello", vec![], Duration::from_secs(10))?;
         bus.name = r.arg(0).and_then(Value::as_str).unwrap_or("").to_string();
         Ok(bus)
@@ -660,12 +677,31 @@ impl Bus {
         }
         let until = Instant::now() + wait;
         loop {
-            if let Some(n) = message_len(&self.buf)?
-                && self.buf.len() >= n
+            if self.skip > 0 {
+                let k = self.skip.min(self.buf.len());
+                self.buf.drain(..k);
+                self.skip -= k;
+            }
+            if self.skip == 0
+                && let Some(n) = message_len(&self.buf)?
             {
-                let m = decode(&self.buf[..n]);
-                self.buf.drain(..n);
-                return m.map(Some);
+                if n > MAX_MESSAGE {
+                    // Too long to be for this icon: dropped as it comes, never held whole.
+                    self.skip = n;
+                    continue;
+                }
+                if self.buf.len() >= n {
+                    let m = decode(&self.buf[..n]);
+                    self.buf.drain(..n);
+                    match m {
+                        Ok(m) => return Ok(Some(m)),
+                        // A message that does not read is skipped; the next one starts right after it.
+                        Err(e) => {
+                            eprintln!("penjing-tray: skipped a message: {e}");
+                            continue;
+                        }
+                    }
+                }
             }
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -753,6 +789,58 @@ mod tests {
         assert_eq!(child.items()[1].get("label").and_then(Value::as_str), Some("Open"));
     }
 
+    /// A message with `sig` and a body of `body` bytes, as a peer could send it.
+    fn raw(sig: &str, body: &[u8]) -> Vec<u8> {
+        let mut m = encode(7, &Out { kind: SIGNAL, path: "/a", interface: "a.b", member: "C", body: vec![Value::Sig(sig.into())], ..Out::default() });
+        // Swap the body for the raw one and say its signature: the header's signature field is the last one.
+        let body_at = m.len() - (sig.len() + 2);
+        m.truncate(body_at);
+        let at = m.windows(5).rposition(|w| w == [8, 1, b'g', 0, 1]).unwrap();
+        m.truncate(at);
+        let mut h = Enc { buf: m };
+        h.put(&Value::Struct(vec![Value::Byte(8), Value::v(Value::Sig(sig.into()))]));
+        let fields_len = (h.buf.len() - 16) as u32;
+        h.buf[12..16].copy_from_slice(&fields_len.to_le_bytes());
+        h.pad(8);
+        h.buf[4..8].copy_from_slice(&(body.len() as u32).to_le_bytes());
+        h.buf.extend(body);
+        h.buf
+    }
+
+    #[test]
+    fn hostile_bodies_end_in_an_error_not_a_hang() {
+        // An array of empty structs, directly and inside a variant: no element takes a byte.
+        assert!(decode(&raw("a()", &[16, 0, 0, 0, 0, 0, 0, 0])).is_err());
+        let mut v = vec![3, b'a', b'(', b')', 0, 16, 0, 0, 0];
+        v.resize(24, 0);
+        assert!(decode(&raw("v", &v)).is_err());
+        // A good message reads with this test's own framing, so the cases above fail for their content.
+        assert_eq!(decode(&raw("u", &[5, 0, 0, 0])).unwrap().body, vec![Value::U32(5)]);
+        // A large byte array is read as bytes, not one value per byte.
+        let mut big = (200_000u32).to_le_bytes().to_vec();
+        big.resize(4 + 200_000, 9);
+        assert!(matches!(&decode(&raw("ay", &big)).unwrap().body[0], Value::Bytes(b) if b.len() == 200_000));
+    }
+
+    #[test]
+    fn the_bus_skips_bad_and_long_messages() {
+        let (mut peer, mine) = UnixStream::pair().unwrap();
+        let tx = std::sync::Arc::new(Sender { stream: Mutex::new(mine.try_clone().unwrap()), serial: AtomicU32::new(1) });
+        let mut bus = Bus { tx, rx: mine, buf: vec![], queued: VecDeque::new(), skip: 0, name: String::new() };
+        let bad = raw("a()", &[16, 0, 0, 0, 0, 0, 0, 0]);
+        let mut long = (2_000_000u32).to_le_bytes().to_vec();
+        long.resize(4 + 2_000_000, 1);
+        let long = raw("ay", &long);
+        let good = raw("u", &[5, 0, 0, 0]);
+        std::thread::spawn(move || {
+            for m in [bad, long, good] {
+                peer.write_all(&m).unwrap();
+            }
+        });
+        let m = bus.next(Duration::from_secs(5)).unwrap().expect("the good message");
+        assert_eq!(m.body, vec![Value::U32(5)]);
+    }
+
     #[test]
     fn bad_messages_are_refused() {
         let bytes = encode(1, &Out { kind: SIGNAL, path: "/a", interface: "a.b", member: "C", body: vec![Value::s("x")], ..Out::default() });
@@ -763,6 +851,6 @@ mod tests {
         assert_eq!(type_end(b"a{sv}i", 0, 0).unwrap(), 5);
         assert_eq!(unescape("/tmp/dbus%2dx"), "/tmp/dbus-x");
         let pix = encode(1, &Out { kind: METHOD_RETURN, reply_to: Some(1), body: vec![Value::Bytes(vec![1, 2, 3])], ..Out::default() });
-        assert_eq!(decode(&pix).unwrap().body, vec![Value::Array("y".into(), vec![Value::Byte(1), Value::Byte(2), Value::Byte(3)])]);
+        assert_eq!(decode(&pix).unwrap().body, vec![Value::Bytes(vec![1, 2, 3])]);
     }
 }
