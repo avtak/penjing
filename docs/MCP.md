@@ -52,7 +52,7 @@ anything marked that way, so a tool cannot be steered into them:
   kernels, containers with data);
 - updating a source you switched off, or firmware;
 - switching care plugins or the system's own packages off;
-- the password setting.
+- the password setting, and turning update reminders on or off.
 
 Not offered at all: adding or removing repositories, installing apps or tools, restoring a setup, moving files to
 the Trash, clearing an app's cache, uninstalling an app (the engine refuses `uninstall` to an agent, also as a dry

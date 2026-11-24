@@ -9,17 +9,17 @@ health, backup check, history, the window, the command line and the MCP server.
 
 Before 0.1 is announced:
 
-- The repository on GitHub, with CI green and the first release published from its draft (the ready-built
-  download, so Rust is not needed to install).
-- Done: a test round in fresh VMs of Fedora, Ubuntu, Debian, openSUSE and Arch (`test/vm/`); `penjing doctor` and
-  an issue form; the release workflow and AppStream data.
+- The repository public on GitHub, with CI green.
+- Done: the release workflow, with ready-built downloads on the Releases page (0.1.1 and 0.1.2 as test versions,
+  so Rust is not needed to install); a test round in fresh VMs of Fedora, Ubuntu, Debian, openSUSE and Arch
+  (`test/vm/`); `penjing doctor` and issue forms; AppStream data.
 
 ## Next
 
 - ARM64 (aarch64) builds: Raspberry Pi 5, Snapdragon laptops, Asahi Linux. Adding an app from GitHub then picks
   the aarch64 file. Marked untested until someone runs it on ARM hardware.
-- Packages: a signed Fedora COPR repository with AppStream data (so GNOME Software and Discover list Penjing), the AUR,
-  then openSUSE's Build Service for more distributions.
+- Packages: a signed Fedora COPR repository with AppStream data (so GNOME Software and Discover list Penjing), the
+  AUR (the PKGBUILD is ready in `packaging/aur/`), then openSUSE's Build Service for more distributions.
 - Updates held back by a missing dependency, with the reason, on apt and zypper too (dnf has it).
 
 ## Later
@@ -28,6 +28,12 @@ Before 0.1 is announced:
 - Screen reader support and native Wayland for the window (with the CUI library).
 - macOS: the engine with a Homebrew source. Windows is further away.
 - Backing up your files, not only the list of what is installed.
+
+## Not planned
+
+- A Flatpak or Flathub version. Penjing drives the host's package managers (PackageKit, pacman, Flatpak, Snap and
+  the developer tools in your home folder) and installs an optional root helper. A Flatpak would have to give up its
+  sandbox to do either.
 
 ## Not verified yet
 
