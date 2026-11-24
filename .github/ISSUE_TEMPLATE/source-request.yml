@@ -1,0 +1,49 @@
+name: New source or plugin request
+description: A place your software comes from that Penjing should update, or a check or cleanup it should offer
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A source is anything with its own updater (a package manager, a tool's self-update, a vendor's feed).
+        A plugin can also be a check or a cleanup. How plugins work: [PLUGINS.md](https://github.com/avtak/penjing/blob/main/PLUGINS.md).
+        A single app from GitHub or a vendor's site usually needs only a manifest, not a plugin: [APPS.md](https://github.com/avtak/penjing/blob/main/APPS.md).
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind
+      options:
+        - A source of updates
+        - A cleanup
+        - A health or backup check
+        - Something else (say below)
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Its name and home page
+      placeholder: "mise, https://mise.jdx.dev"
+    validations:
+      required: true
+  - type: textarea
+    id: commands
+    attributes:
+      label: How you do it by hand today
+      description: |
+        The commands that list what is installed, show what is out of date, and update (or what to clean, and how).
+        Say which need root, and whether a command can show what it would do without doing it.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where it downloads from
+      description: Penjing talks only to where the software itself comes from. Name the hosts if you know them.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Helping
+      options:
+        - label: I could write the plugin, or test one on my system
