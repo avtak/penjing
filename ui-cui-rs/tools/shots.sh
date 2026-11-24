@@ -37,6 +37,8 @@ sleep 0.5
 export DISPLAY=$disp
 unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 export PENJING_BIN=$here/fake/penjing PENJING_FAKE_DELAY=0.3 CUI_RENDERER=software CUI_SCALE=1
+# The top bar icon is a stand-in too: it shows nothing and answers --probe with PENJING_FAKE_TRAY (0: a top bar).
+export PENJING_TRAY_BIN=$here/fake/penjing-tray
 # A throwaway home, so the Backup page shows ~/.config/penjing/setup.toml and nothing personal.
 export HOME=$sandbox/home XDG_CONFIG_HOME=$sandbox/home/.config PENJING_CUI_DISK=/
 mkdir -p "$XDG_CONFIG_HOME/penjing" "$sandbox/bin"
@@ -114,6 +116,17 @@ text_prefs_shots() {
         printf '[window]\nwelcomed=1\n' > "$XDG_CONFIG_HOME/penjing/window.ini"
     done
 }
+# Preferences > General, scrolled to Top bar: kept in the top bar (light), and a desktop without one (dark).
+topbar_shots() {
+    printf '[window]\nwelcomed=1\non_close=tray\n' > "$XDG_CONFIG_HOME/penjing/window.ini"
+    clicked preferences-topbar-light "" 'xdotool mousemove 560 400; sleep 0.3; xdotool click 5 click 5 click 5 click 5; sleep 0.8' CUI_THEME=light PENJING_CUI_PREFS=general
+    printf '[window]\nwelcomed=1\n' > "$XDG_CONFIG_HOME/penjing/window.ini"
+    clicked preferences-topbar-none-dark "" 'xdotool mousemove 560 400; sleep 0.3; xdotool click 5 click 5 click 5 click 5; sleep 0.8' CUI_THEME=dark PENJING_CUI_PREFS=general PENJING_FAKE_TRAY=2
+}
+if [ "${PENJING_SHOTS_ONLY:-}" = topbar ]; then
+    topbar_shots
+    exit 0
+fi
 if [ "${PENJING_SHOTS_ONLY:-}" = prefs ]; then
     text_prefs_shots
     exit 0
@@ -197,6 +210,7 @@ for theme in light dark; do
     shot "preferences-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_PREFS=general
 done
 text_prefs_shots
+topbar_shots
 # Apps: the list, the dialogs built from the dry run (the smallest window too), a Persian name, a refusal.
 shot "apps-search-light" 3.5 CUI_THEME=light PENJING_CUI_PAGE=apps
 narrow_shots

@@ -622,6 +622,16 @@ impl Ui<'_> {
         r
     }
 
+    /// Everything inside is greyed out and takes no input while `disabled`.
+    pub fn disabled<R>(&self, disabled: bool, f: impl FnOnce(&Self) -> R) -> R {
+        // SAFETY: live context; popped below.
+        unsafe { ffi::cui_push_disabled(self.ctx, disabled) };
+        let r = f(self);
+        // SAFETY: pops the state pushed above.
+        unsafe { ffi::cui_pop_disabled(self.ctx) };
+        r
+    }
+
     /// Everything inside gets ids under `i`, for repeated rows.
     pub fn id_scope<R>(&self, i: usize, f: impl FnOnce(&Self) -> R) -> R {
         // SAFETY: live context; popped below.

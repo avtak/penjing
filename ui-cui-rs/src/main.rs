@@ -18,6 +18,7 @@ mod engine;
 mod look;
 mod model;
 mod pages;
+mod tray;
 mod util;
 mod welcome;
 
@@ -249,6 +250,12 @@ pub struct View {
     pub bonsai: Option<Texture>,
     /// Ctrl+F asked for the page's search field.
     pub find: pages::Find,
+    /// When the window closes: keep the icon in the top bar; and start it at login. Whether the desktop can show
+    /// it (asked once, off the UI thread).
+    pub keep_in_tray: bool,
+    pub tray_login: bool,
+    pub tray_avail: tray::Avail,
+    tray_probe: Option<JoinHandle<tray::Avail>>,
     pub clean_tick: Vec<bool>,
     /// Cleanup's search, order (an index of `pages::CLEAN_SORTS`) and the rows opened with More, by id.
     pub clean_search: cui::TextBuf,
@@ -310,6 +317,13 @@ pub struct View {
 }
 
 impl View {
+    /// Shows the section named `name` (as PENJING_CUI_PAGE names them); an unknown name changes nothing.
+    pub fn open_page(&mut self, name: &str) {
+        if let Some(p) = Page::ALL.into_iter().find(|x| x.name() == name) {
+            self.page = p;
+        }
+    }
+
     /// A dialog is open: the page under it takes no shortcut and the title area does not move the window.
     pub fn modal_open(&self) -> bool {
         self.prefs_open || self.confirm_open || self.welcome_open || self.add.open || self.apps.open
@@ -963,6 +977,47 @@ pub fn reminder_switch(ui: &Ui, d: &Data, v: &mut View) {
     });
 }
 
+/// When the window closes: Quit, or Keep in the top bar (Penjing's icon, its own small program), and then whether
+/// the icon starts at login. Greyed out, with the reason, where the desktop shows no such icons.
+fn top_bar_rows(ui: &Ui, v: &mut View) {
+    let why = v.tray_avail.why_not();
+    let note = why.unwrap_or("Keep in the top bar: a small icon shows how many updates are waiting and opens Penjing.");
+    ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+        pages::row_text(ui, "When the window closes", Some(note));
+        let mut i = usize::from(v.keep_in_tray && why.is_none());
+        ui.disabled(why.is_some(), |ui| {
+            if ui.segmented("##on-close", &["Quit", "Keep in the top bar"], None, &mut i, false) {
+                v.keep_in_tray = i == 1;
+                if let Err(e) = look::save_keep_in_tray(v.keep_in_tray) {
+                    v.toast(format!("Could not keep the choice: {e}"));
+                }
+                if v.keep_in_tray {
+                    tray::start();
+                } else {
+                    tray::stop();
+                    if v.tray_login {
+                        v.tray_login = false;
+                        if let Err(e) = tray::set_login(false) {
+                            v.toast(format!("Could not remove the login entry: {e}"));
+                        }
+                    }
+                }
+            }
+        });
+    });
+    if v.keep_in_tray && why.is_none() {
+        ui.column(L::new().w(FILL).pad_left(2.0), |ui| {
+            if ui.checkbox("Start in the top bar at login", &mut v.tray_login, Some("Only the icon starts; the window opens when you click it.")) {
+                let on = v.tray_login;
+                if let Err(e) = tray::set_login(on) {
+                    v.tray_login = !on;
+                    v.toast(format!("Could not change the login entry: {e}"));
+                }
+            }
+        });
+    }
+}
+
 /// The style: light, dark, or as the system says. It applies at once and is kept in window.ini. In Preferences
 /// and in the welcome.
 pub fn style_row(ui: &Ui, v: &mut View, sub: Option<&str>) {
@@ -1066,6 +1121,13 @@ fn prefs_general(ui: &Ui, d: &Data, v: &mut View) {
     ui.column(L::new().w(FILL).gap(10.0), |ui| {
         ui.text("Reminders", T::new().font(Font::MEDIUM).size(15.0));
         reminder_switch(ui, d, v);
+    });
+    ui.gap(8.0);
+    ui.separator();
+    ui.gap(8.0);
+    ui.column(L::new().w(FILL).gap(10.0), |ui| {
+        ui.text("Top bar", T::new().font(Font::MEDIUM).size(15.0));
+        top_bar_rows(ui, v);
     });
     ui.gap(8.0);
     ui.separator();
@@ -1646,14 +1708,28 @@ fn frame_inner(ui: &Ui, app: &mut App) {
     apply_weight(ui, app);
     poll(ui, app);
     poll_system(ui, &mut app.d);
-    // A later start: Files' Open With, or a link. Showing the window is already done by the inbox.
-    for link in app.inbox.as_ref().map(desktop::Inbox::take).unwrap_or_default().into_iter().flatten() {
-        add::open(&mut app.v, Some(&link));
+    // A later start: Files' Open With, a link, or the top bar icon asking for a section. Showing the window is
+    // already done by the inbox.
+    for req in app.inbox.as_ref().map(desktop::Inbox::take).unwrap_or_default() {
+        match req {
+            desktop::Request::Open(link) => add::open(&mut app.v, Some(&link)),
+            desktop::Request::Page(p) => app.v.open_page(&p),
+            desktop::Request::Show => {}
+        }
     }
     if app.v.dark_hint.as_ref().is_some_and(JoinHandle::is_finished)
         && let Some(h) = app.v.dark_hint.take()
     {
         ui.set_theme_mode(if h.join().unwrap_or(false) { ThemeMode::Dark } else { ThemeMode::Light });
+    }
+    if app.v.tray_probe.as_ref().is_some_and(JoinHandle::is_finished)
+        && let Some(h) = app.v.tray_probe.take()
+    {
+        app.v.tray_avail = h.join().unwrap_or(tray::Avail::NoBus);
+        // Kept in the top bar: the icon shows while the window is open too, and stays after it.
+        if app.v.keep_in_tray && app.v.tray_avail == tray::Avail::Yes {
+            tray::start();
+        }
     }
     if !app.d.has_battery && app.v.page == Page::Battery {
         app.v.page = Page::Updates;
@@ -1752,10 +1828,11 @@ fn main() {
 
     let eng = Engine::from_env();
     // `penjing-cui LINK-or-FILE` (Files' Open With gives a file:// URI): a window already open takes it.
-    let arg = std::env::args().nth(1).or_else(|| std::env::var("PENJING_CUI_ADD").ok()).filter(|l| !l.is_empty()).map(|a| desktop::normalize_arg(&a));
-    let inbox = match desktop::claim(eng.bin(), arg.as_deref()) {
+    let arg = std::env::args().nth(1).or_else(|| std::env::var("PENJING_CUI_ADD").ok()).filter(|l| !l.is_empty());
+    let req = desktop::Request::from_arg(arg.as_deref());
+    let inbox = match desktop::claim(eng.bin(), &req) {
         desktop::Start::Handed => {
-            eprintln!("Penjing is open already: it was brought to the front{}.", if arg.is_some() { ", with Add an app" } else { "" });
+            eprintln!("Penjing is open already: it was brought to the front{}.", if matches!(req, desktop::Request::Open(_)) { ", with Add an app" } else { "" });
             return;
         }
         desktop::Start::First(inbox) => Some(inbox),
@@ -1806,6 +1883,10 @@ fn main() {
         clean_tick: vec![],
         clean_search: cui::TextBuf::new(200),
         find: pages::Find::default(),
+        keep_in_tray: look::load_keep_in_tray(),
+        tray_login: tray::login_on(),
+        tray_avail: tray::Avail::Checking,
+        tray_probe: Some(std::thread::spawn(tray::probe)),
         clean_sort: look::load_sort("clean_sort").min(pages::CLEAN_SORTS.len() - 1),
         clean_more: HashSet::new(),
         files_search: cui::TextBuf::new(200),
@@ -1867,7 +1948,7 @@ fn main() {
     }
     // The welcome, once: the first time the window opens (not when a link, a file or a screenshot hook sends it
     // somewhere else). PENJING_CUI_WELCOME=1|2|3 shows that step without remembering, for screenshots.
-    let hooked = arg.is_some()
+    let hooked = req != desktop::Request::Show
         || ["PENJING_CUI_PAGE", "PENJING_CUI_PREFS", "PENJING_CUI_LOOK", "PENJING_CUI_LOG", "PENJING_CUI_ADD", "PENJING_CUI_UNINSTALL"]
             .iter()
             .any(|k| std::env::var_os(k).is_some());
@@ -1878,9 +1959,11 @@ fn main() {
     } else if !hooked && !look::welcomed() {
         welcome::open(&mut v, 0);
     }
-    // `penjing-cui LINK-or-FILE`: straight to Add an app.
-    if let Some(link) = &arg {
-        add::open(&mut v, Some(link));
+    // `penjing-cui LINK-or-FILE`: straight to Add an app; `--page=updates`: that section.
+    match &req {
+        desktop::Request::Open(link) => add::open(&mut v, Some(link)),
+        desktop::Request::Page(p) => v.open_page(p),
+        desktop::Request::Show => {}
     }
 
     cui::os::x11_guard_errors();
@@ -1901,6 +1984,9 @@ fn main() {
     };
     match cui::run(&desc, app, frame) {
         Ok((code, mut app)) => {
+            if app.v.keep_in_tray && app.v.tray_avail == tray::Avail::Yes {
+                tray::start(); // one running already ends at once
+            }
             if let Some(i) = &app.inbox {
                 i.release(); // a start from now on opens a new window
             }

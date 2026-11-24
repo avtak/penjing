@@ -390,6 +390,15 @@ pub fn save_bold(on: bool) -> std::io::Result<()> {
     save_key("bold", if on { "1" } else { "0" })
 }
 
+/// When the window closes: keep Penjing's icon in the top bar (`on_close=tray`), or quit (the default).
+pub fn load_keep_in_tray() -> bool {
+    std::fs::read_to_string(window_ini()).ok().and_then(|t| ini_value(&t, "on_close")).is_some_and(|v| v == "tray")
+}
+
+pub fn save_keep_in_tray(keep: bool) -> std::io::Result<()> {
+    save_key("on_close", if keep { "tray" } else { "quit" })
+}
+
 /// Whether the desktop asks for fewer animations: GNOME's `enable-animations` is off (the portal has no such
 /// setting in the versions in use). Runs one small command, so call it off the UI thread. PENJING_CUI_MOTION=
 /// reduced|full overrides it (screenshots, tests).
