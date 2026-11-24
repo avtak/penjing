@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Releases** carry a build provenance attestation for the tarball, the `.deb` and the `.rpm` once the repository
+  is public: `gh attestation verify FILE --repo avtak/penjing` shows that GitHub's release workflow built it.
+- **CI** checks the crates of both lock files for known security advisories (also once a week on its own), and
+  validates the metainfo and the launcher an install writes. Dependabot proposes updates to the pinned actions and
+  the crates each week.
+- The metainfo has keywords and brand colours, and the launcher has keywords, so app menus and software centres
+  find Penjing by "update", "cleanup" and the like. The metainfo no longer calls 0.1.0 the first public version:
+  it was never published.
+- Issue forms for a "Works on my distro" report and for a new source or plugin. `SECURITY.md` links GitHub's private
+  vulnerability reporting form.
+- An AUR PKGBUILD for `penjing-bin` in `packaging/aur/`, built from the release tarball (not published yet).
+- **Docs:** the README puts Install under the screenshots, says how Penjing differs from Topgrade, GNOME Software
+  and BleachBit, and names the Apps sorts as the window shows them. `docs/DETAILS.md` follows the guide's sections.
+  The roadmap says a Flatpak is not planned, and why.
+
 ## 0.1.2 (test version)
 
 A test version, from what using 0.1.1 showed. What changed since 0.1.1:
