@@ -143,7 +143,7 @@ fn lookup(plugin: &str, id: &str) -> (Option<String>, Option<String>) {
         "flatpak" => (Some(name.to_string()), None),
         "snap" => (None, https(&format!("https://snapcraft.io/{name}"))),
         "uv" | "pipx" => (None, https(&format!("https://pypi.org/project/{name}/"))),
-        "npm" | "bun" => (None, https(&format!("https://www.npmjs.com/package/{name}"))),
+        "npm" | "pnpm" | "bun" => (None, https(&format!("https://www.npmjs.com/package/{name}"))),
         "cargo" => (None, https(&format!("https://crates.io/crates/{name}"))),
         "github-release" => (None, crate::apps::homepage(name)),
         _ => (None, None),

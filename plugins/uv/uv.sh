@@ -10,6 +10,8 @@ s() {   # a JSON string: \ and " escaped, and control characters (tab, newline, 
   printf '"%s"' "$x"
 }
 join() { local IFS=,; echo "$*"; }
+# The waiting period (plugins/update-wait), in days; 0 is off.
+wait_days() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import common_dev; print(common_dev.wait_days())' "$(dirname "$(readlink -f "$0")")/.."; }
 
 case "${1:-}" in
   list)
@@ -21,7 +23,9 @@ case "${1:-}" in
   check)
     # `uv tool list --outdated` only sees a tool whose own version is newer, but `uv tool upgrade`
     # also upgrades its dependencies (browser-use, 16.11.2026). A dry-run upgrade sees both.
-    python3 - "$(uv tool dir)" <<'PY'
+    # The waiting period: the dry run sees what `uv tool upgrade --exclude-newer "N days"` would install. Off, a
+    # tool's own exclude-newer stays, except the duration Penjing left in its receipt (cleared by the update).
+    python3 - "$(uv tool dir)" "$(wait_days)" <<'PY'
 import json, subprocess, sys, tomllib, tempfile
 from pathlib import Path
 
@@ -31,6 +35,7 @@ def req(r):
 
 rows = []
 tools = Path(sys.argv[1])
+days = int(sys.argv[2] or 0)
 # uv installed, but no tool yet: there is no tools folder (fresh home, review 18.11.2026).
 for d in (sorted(tools.iterdir()) if tools.is_dir() else []):
     receipt, py = d / "uv-receipt.toml", d / "bin" / "python"
@@ -42,6 +47,11 @@ for d in (sorted(tools.iterdir()) if tools.is_dir() else []):
     if not reqs or any(k in r for r in reqs for k in ("git", "url", "path", "directory", "editable")):
         continue
     args = ["uv", "pip", "install", "--dry-run", "--upgrade", "-p", str(py), *map(req, reqs)]
+    opts = tool.get("options", {})
+    if days:
+        args += ["--exclude-newer", f"{days} days"]
+    elif opts.get("exclude-newer") and not opts.get("exclude-newer-span"):
+        args += ["--exclude-newer", opts["exclude-newer"]]
     with tempfile.TemporaryDirectory() as t:
         for key, flag in (("constraints", "-c"), ("overrides", "--overrides")):
             if tool.get(key):
@@ -69,8 +79,20 @@ PY
     ;;
   update)
     shift
-    if [ $# -eq 0 ]; then uv tool upgrade --all >&2 || exit 1
-    else uv tool upgrade "$@" >&2 || exit 1; fi
+    days="$(wait_days)"
+    if [ "${days:-0}" -gt 0 ]; then
+      w=(--exclude-newer "$days days")
+      if [ $# -eq 0 ]; then uv tool upgrade --all "${w[@]}" >&2 || exit 1
+      else uv tool upgrade "${w[@]}" "$@" >&2 || exit 1; fi
+    else
+      # Off: a duration Penjing left in a tool's receipt (exclude-newer-span) is cleared; a date the user set stays.
+      dir="$(uv tool dir)"
+      if [ $# -gt 0 ]; then names=("$@"); else mapfile -t names < <(uv tool list 2>/dev/null | grep -v '^-' | cut -d' ' -f1); fi
+      for t in "${names[@]}"; do
+        if grep -qs '^exclude-newer-span' "$dir/$t/uv-receipt.toml"; then uv tool upgrade --exclude-newer false "$t" >&2 || exit 1
+        else uv tool upgrade "$t" >&2 || exit 1; fi
+      done
+    fi
     echo '{"updated":[],"failed":[],"notes":[]}' ;;
   remove)
     shift; [ $# -gt 0 ] || { echo "remove needs a tool name" >&2; exit 1; }

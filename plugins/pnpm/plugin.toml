@@ -1,0 +1,12 @@
+contract = 1
+id = "pnpm"
+name = "pnpm global packages"
+kind = "packages"
+exec = "pnpm.py"
+order = 44
+needs = ["pnpm", "python3"]
+subcommands = ["list", "check", "update", "snapshot", "restore"]
+
+[source]
+# pnpm installs itself (get.pnpm.io) or comes with Node's corepack; distributions rarely package it.
+from = "the npm registry"

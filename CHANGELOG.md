@@ -12,6 +12,14 @@ From a week of daily use: Cleanup should be easy to trust.
   come back at about the same "up to" size and free little again.
 - **npm's cache is now "empty it", unticked, with its real size.** `npm cache verify` was ticked every time and freed
   almost nothing; npm has no prune, so it is like pip's row now.
+- **A waiting period for new versions** (Preferences, Updates: 3 days at first; Off, 1 or 7 days): uv tools and npm,
+  pnpm and Bun global packages get a new version only once it has been out that long, and uv, npm and pnpm make
+  the dependencies wait too. A bad or hijacked release is usually pulled within days. It also stops a tool from
+  showing up every day because a library inside it releases daily. From a study of Topgrade's most-asked features.
+- **pnpm global packages** are a new update source. Penjing finds pnpm's bin folder itself, so `pnpm setup` is not
+  needed first.
+- **Penjing's own commands** (`penjing`, `penjing-cui`, `penjing-tray`) are no longer named as "not updated by
+  anything": its update reminder covers them.
 - **Podman images that free nothing on their own are one row**, "images that share their layers (53)", sized by
   what removing them all frees, instead of dozens of 0 B rows.
 

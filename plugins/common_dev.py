@@ -1,11 +1,100 @@
 """Shared by the pipx, npm, bun and cargo plugins: one place for the JSON contract (PLUGINS.md).
 Each plugin gives `pending()` -> {id: (installed, newest)} and `upgrade(ids)`; this file does the rest,
 including the check afterwards: an id asked for that is still pending failed, whatever the tool said."""
-import json, re, subprocess, sys
+import datetime, json, os, re, shutil, subprocess, sys, time, urllib.parse, urllib.request
 
 
 def run(args, **kw):
     return subprocess.run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL, **kw)
+
+
+# --- The waiting period (plugins/update-wait): new versions are installed only once they are this many days old. --
+DEFAULT_WAIT = 3
+
+
+def WAIT_FILE():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base if os.path.isabs(base) else os.path.join(os.path.expanduser("~"), ".config"),
+                        "penjing", "update-wait")
+
+
+def wait_days():
+    """Days a new version must be out; 0 is off. PENJING_WAIT_DAYS wins (tests), then the setting, then 3."""
+    for raw in (os.environ.get("PENJING_WAIT_DAYS"), _read(WAIT_FILE())):
+        try:
+            if raw is not None and raw.strip() != "":
+                return max(0, min(30, int(raw.strip())))
+        except ValueError:
+            pass
+    return DEFAULT_WAIT
+
+
+def _read(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _vkey(v):
+    """A stable version's sort key, or None for a pre-release or a version that is not x.y.z."""
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", v or "")
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def aged_version(times, current, latest, days, now=None):
+    """The newest stable version, not above `latest` (the registry's latest tag), newer than `current`, published at
+    least `days` days ago; None when there is none. `times`: {version: ISO time} from the npm registry."""
+    now = now if now is not None else time.time()
+    top, have = _vkey(latest), _vkey(current)
+    if top is None:
+        return None
+    best = None
+    for v, t in times.items():
+        k = _vkey(v)
+        if k is None or k > top or (have is not None and k <= have):
+            continue
+        try:
+            at = datetime.datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()
+        except (AttributeError, ValueError):
+            continue
+        if now - at >= days * 86400 and (best is None or k > _vkey(best)):
+            best = v
+    return best
+
+
+def npm_times(name):
+    """{version: publish time} of an npm package, from `npm view` (the user's registry), else registry.npmjs.org."""
+    if shutil.which("npm"):
+        r = run(["npm", "view", name, "time", "--json"], timeout=60)
+        if r.returncode == 0 and r.stdout.strip():
+            try:
+                return json.loads(r.stdout)
+            except ValueError:
+                pass
+    try:
+        url = "https://registry.npmjs.org/" + urllib.parse.quote(name, safe="@")
+        with urllib.request.urlopen(url, timeout=30) as f:
+            return json.loads(f.read()).get("time", {})
+    except (OSError, ValueError):
+        return {}
+
+
+def wait_pending(found, days=None):
+    """{id: (installed, latest)} -> {id: (installed, version to install)}: each package's newest version that has
+    waited long enough. A package whose newer versions are all too new is left out until one is old enough."""
+    days = wait_days() if days is None else days
+    if not days:
+        return dict(found)
+    out = {}
+    for i, (have, latest) in found.items():
+        v = aged_version(npm_times(i), have, latest, days)
+        if v:
+            out[i] = (have, v)
+        else:
+            print(f"{i}: {latest} is newer than {days} days; it is offered once it is that old", file=sys.stderr)
+    return out
 
 
 # A registry name, or npm's @scope/name. Nothing else with a "/": npm and bun read user/repo as GitHub,

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """penjing plugin: global npm packages, `npm install -g` (contract: PLUGINS.md).
 If npm's global folder belongs to root (/usr/local on most distributions), penjing does not run npm as root:
-the update says how to move the folder into your home instead."""
+the update says how to move the folder into your home instead.
+The waiting period (plugins/update-wait): a package is offered at its newest version that is old enough, and npm
+installs it with --min-release-age, so its dependencies wait too."""
 import json, os, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from common_dev import main, run
+from common_dev import main, run, wait_days, wait_pending
 
 
 def installed():
@@ -19,7 +21,13 @@ def pending():
     if r.returncode not in (0, 1):
         raise RuntimeError(r.stderr.strip() or "npm outdated failed")
     data = json.loads(r.stdout or "{}")
-    return {n: (d.get("current"), d.get("latest")) for n, d in data.items() if d.get("latest") and d.get("current") != d.get("latest")}
+    return wait_pending({n: (d.get("current"), d.get("latest")) for n, d in data.items()
+                         if d.get("latest") and d.get("current") != d.get("latest")})
+
+
+def aged_flags():
+    days = wait_days()
+    return [f"--min-release-age={days}"] if days else []
 
 
 def writable():
@@ -59,7 +67,8 @@ def install(ids):
 
 def upgrade(ids):
     writable()
-    r = run(["npm", "install", "-g", *[f"{i}@latest" for i in ids]])
+    want = pending()
+    r = run(["npm", "install", "-g", *aged_flags(), *[f"{i}@{want[i][1]}" for i in ids if i in want]])
     print(r.stdout + r.stderr, file=sys.stderr)
     return []
 

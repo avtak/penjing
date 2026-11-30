@@ -39,7 +39,15 @@ restart. Update all never installs firmware.
 
 ### Developer tools
 
-pipx, npm and Bun global packages, and `cargo install` tools (from crates.io's index; an update builds from source).
+pipx, npm, pnpm and Bun global packages, and `cargo install` tools (from crates.io's index; an update builds from
+source). pnpm's global commands need its bin folder on PATH; Penjing adds it, so `pnpm setup` is not needed.
+
+**The waiting period** (Preferences, Updates; 3 days at first, or Off, 1 or 7 days): a new version of a uv tool or an
+npm, pnpm or Bun global package is installed only once it has been out that long. A bad release is often pulled or
+fixed within days, and a hijacked package is often found in that time. uv waits for the dependencies too
+(`--exclude-newer`, which uv keeps in the tool's receipt; Off clears what Penjing set there), and so do npm
+(`--min-release-age`) and pnpm (`minimum-release-age`). A package whose newer versions are all too new is offered
+once one is old enough. System packages, Flatpaks, firmware and cargo do not wait.
 Bun itself is updated with `bun upgrade`, next to Claude Code and agy. agy's update server lists its releases, so an
 agy update shows as waiting; Claude Code and Bun are only updated. npm in a root-owned folder is refused, with how
 to move it into your home folder.

@@ -195,6 +195,10 @@ fn find_named(dir: &Path, name: &str, depth: u32) -> Vec<PathBuf> {
 fn covered() -> HashSet<String> {
     let cfg = config::load().unwrap_or_default();
     let mut set = HashSet::new();
+    // Penjing's own commands (install.sh lists what it wrote): Penjing's update reminder covers them.
+    if let Some(list) = crate::paths::data_home().and_then(|d| std::fs::read_to_string(d.join("penjing/installed-files")).ok()) {
+        set.extend(list.lines().filter(|l| l.contains("/bin/")).map(String::from));
+    }
     for p in plugin::discover().unwrap_or_default() {
         if cfg.disabled.contains(&p.id) || !p.answers("list") || p.usable().is_err() {
             continue;

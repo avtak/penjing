@@ -2,11 +2,12 @@
 """penjing plugin: global Bun packages, `bun add -g` (contract: PLUGINS.md).
 Bun keeps them in a small project, $BUN_INSTALL/install/global (~/.bun/install/global): `bun outdated` there
 lists them. `bun add -g` pins exact versions, so an update is `bun add -g name@latest`, not `bun update`.
-Bun itself updates in the self-update plugin (`bun upgrade`)."""
+Bun itself updates in the self-update plugin (`bun upgrade`). The waiting period (plugins/update-wait) applies to
+the packages themselves: each is offered at its newest version that is old enough."""
 import json, os, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from common_dev import main, run
+from common_dev import main, run, wait_pending
 
 GLOBAL = Path(os.environ.get("BUN_INSTALL", Path.home() / ".bun")) / "install" / "global"
 
@@ -39,11 +40,12 @@ def pending():
             name = re.sub(r"\s*\(dev\)$", "", cells[0])
             if cells[1] != cells[3]:
                 out[name] = (cells[1], cells[3])
-    return out
+    return wait_pending(out)
 
 
 def upgrade(ids):
-    r = run(["bun", "add", "-g", *[f"{i}@latest" for i in ids]])
+    want = pending()
+    r = run(["bun", "add", "-g", *[f"{i}@{want[i][1]}" for i in ids if i in want]])
     print(r.stdout + r.stderr, file=sys.stderr)
     return []
 

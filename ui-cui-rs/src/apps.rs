@@ -118,7 +118,7 @@ pub fn app_for_update<'a>(apps: Option<&'a Apps>, plugin: &str, id: &str) -> Opt
 /// The plain glyph for an update with no app icon: a terminal for developer tools, a package for the rest.
 pub fn update_glyph(plugin: &str) -> Icon {
     match plugin {
-        "uv" | "pipx" | "npm" | "bun" | "cargo" | "self-update" => icon::SQUARE_TERMINAL,
+        "uv" | "pipx" | "npm" | "pnpm" | "bun" | "cargo" | "self-update" => icon::SQUARE_TERMINAL,
         "fwupd" => icon::ZAP,
         _ => icon::PACKAGE,
     }

@@ -1,0 +1,9 @@
+contract = 1
+id = "update-wait"
+name = "Waiting period for new versions"
+kind = "care"
+exec = "update_wait.py"
+order = 125
+# How many days a new version of a developer package (uv, npm, pnpm, Bun) must be out before Penjing installs it.
+needs = ["python3"]
+subcommands = ["status", "set"]
