@@ -184,12 +184,50 @@ fn info(i: &Item) -> bool {
     !matches!(i.v.get("info"), None | Some(Value::Null) | Some(Value::Bool(false)))
 }
 
+/// How long a prune whose size is unknown (`bytes` null: uv, pnpm) stays unticked after it ran.
+const RECENT: i64 = 7 * 86_400;
+
+/// Where the last prune of each unknown-size row is remembered: `{id: unix time}`.
+fn pruned_file() -> Option<std::path::PathBuf> {
+    Some(crate::paths::state_home()?.join("penjing/pruned.json"))
+}
+
+fn pruned() -> serde_json::Map<String, Value> {
+    pruned_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// A row the tool prunes by itself (size unknown) that was pruned less than a week ago: it would come back with
+/// about the same "up to" size and free little again, so it is shown unticked, with when it ran.
+fn mark_recent(v: &mut Value, pruned: &serde_json::Map<String, Value>, now: i64) {
+    if !v["bytes"].is_null() || v["permanent"] == json!(true) {
+        return;
+    }
+    let Some(at) = v["id"].as_str().and_then(|id| pruned.get(id)).and_then(Value::as_i64) else { return };
+    let days = (now - at) / 86_400;
+    if !(0..RECENT / 86_400).contains(&days) {
+        return;
+    }
+    v["cleaned_at"] = json!(at);
+    v["status"] = json!(match days {
+        0 => "Cleaned today".to_string(),
+        1 => "Cleaned yesterday".to_string(),
+        d => format!("Cleaned {d} days ago"),
+    });
+    v["status_tone"] = json!("info");
+}
+
 fn dry_run(only: Option<&str>) -> Result<Vec<Item>, String> {
     let mut items = vec![];
+    let (was, now) = (pruned(), unix_now());
     for p in active("clean --dry-run", only)? {
         match p.call("clean", &["--dry-run"], false) {
             Ok(v) => {
-                for it in v["items"].as_array().cloned().unwrap_or_default() {
+                for mut it in v["items"].as_array().cloned().unwrap_or_default() {
+                    mark_recent(&mut it, &was, now);
                     items.push(Item { plugin: p.clone(), v: it });
                 }
             }
@@ -249,9 +287,20 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
         // No names: all but what is lost for good (the Trash) or off by default (unused packages, old kernels).
         // Items marked `info` (big, but not safe to offer) are never cleaned.
         .filter(|i| !info(i))
-        .filter(|i| if names.is_empty() { i.v["permanent"] != json!(true) && i.v["default"] != json!(false) } else { names.iter().any(|n| i.v["id"] == json!(n)) })
+        .filter(|i| {
+            if names.is_empty() {
+                i.v["permanent"] != json!(true) && i.v["default"] != json!(false) && i.v["cleaned_at"].is_null()
+            } else {
+                names.iter().any(|n| i.v["id"] == json!(n))
+            }
+        })
         .collect();
     let total: u64 = items.iter().filter(|i| !info(i)).filter_map(|i| i.v["bytes"].as_u64()).sum();
+    let ticked: u64 = items
+        .iter()
+        .filter(|i| !info(i) && i.v["permanent"] != json!(true) && i.v["default"] != json!(false) && i.v["cleaned_at"].is_null())
+        .filter_map(|i| i.v["bytes"].as_u64())
+        .sum();
     if !as_json {
         if items.is_empty() {
             out("Nothing to clean.".into());
@@ -264,7 +313,7 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
                 "  (information only; not cleaned)"
             } else if i.v["permanent"] == json!(true) {
                 "  (can't undo; only when named)"
-            } else if i.v["default"] == json!(false) {
+            } else if i.v["default"] == json!(false) || !i.v["cleaned_at"].is_null() {
                 "  (only when named)"
             } else if i.v["root"] == json!(true) {
                 "  (root)"
@@ -273,7 +322,7 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
             };
             out(format!("{:<18} {:>10}  {}{mark}", i.v["id"].as_str().unwrap_or(""), size, i.v["detail"].as_str().unwrap_or("")));
         }
-        out(format!("About {} in all.", human(total)));
+        out(format!("About {} goes without names; {} more only when named.", human(ticked), human(total - ticked)));
     }
     if dry {
         out("Nothing changed. Clean what is not marked \"only when named\": penjing clean. Name items to choose: penjing clean journal autoremove".into());
@@ -288,6 +337,8 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
         out("-> Nothing cleaned.".into());
         return Ok(true);
     }
+    let before = space();
+    let mut done_unknown: Vec<String> = vec![];
     // One call per plugin, so a plugin can ask for the password once for all its root items.
     let mut ok = true;
     let mut plugins: Vec<&Plugin> = vec![];
@@ -303,6 +354,9 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
                 for c in r["cleaned"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                     out(format!("-> Cleaned: {c}"));
                     crate::history::note(format!("{}: cleaned {c}", p.id));
+                    if chosen.iter().any(|i| i.plugin.id == p.id && i.v["id"] == json!(c) && i.v["bytes"].is_null()) {
+                        done_unknown.push(c.to_string());
+                    }
                 }
                 for f in r["failed"].as_array().into_iter().flatten() {
                     ok = false;
@@ -316,7 +370,81 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
             }
         }
     }
+    remember_pruned(&done_unknown);
+    let line = freed_line(before, space());
+    crate::history::note(format!("penjing: {line}"));
+    out(format!("-> {line}"));
     Ok(ok)
+}
+
+fn remember_pruned(ids: &[String]) {
+    let Some(f) = pruned_file() else { return };
+    if ids.is_empty() {
+        return;
+    }
+    let mut m = pruned();
+    let now = unix_now();
+    m.retain(|_, at| at.as_i64().is_some_and(|t| now - t < RECENT));
+    for id in ids {
+        m.insert(id.clone(), json!(now));
+    }
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = std::fs::write(f, Value::Object(m).to_string());
+}
+
+/// Free space on the disks a cleanup touches (home, `/`, `/var`, each disk once) and what the Trash holds, in bytes.
+/// `sync -f` first, so a copy-on-write disk (btrfs) counts what was freed now and not at its next commit.
+fn space() -> (u64, u64) {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+    let places = [home.as_str(), "/", "/var"];
+    let _ = std::process::Command::new("sync").arg("-f").args(places).stderr(std::process::Stdio::null()).status();
+    let free = std::process::Command::new("df")
+        .args(["-P", "-B1"])
+        .args(places)
+        .stderr(std::process::Stdio::null())
+        .output()
+        .map(|o| disk_free(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or(0);
+    let data = crate::paths::data_home().unwrap_or_else(|| std::path::PathBuf::from(&home).join(".local/share"));
+    (free, tree_size(&data.join("Trash/files"), 0))
+}
+
+/// The free bytes `df -P -B1` lists, each disk (its first column) counted once.
+fn disk_free(df: &str) -> u64 {
+    let mut seen = std::collections::HashSet::new();
+    df.lines()
+        .skip(1)
+        .filter_map(|l| {
+            let c: Vec<&str> = l.split_whitespace().collect();
+            (c.len() >= 6 && seen.insert(c[0].to_string())).then(|| c[3].parse::<u64>().ok()).flatten()
+        })
+        .sum()
+}
+
+/// Bytes the files under `dir` take, links not followed.
+fn tree_size(dir: &std::path::Path, depth: u32) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    rd.flatten()
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() && depth < 64 => tree_size(&e.path(), depth + 1),
+            Ok(m) if m.is_file() => m.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// What a clean freed, as one line: the disk's free space before and after, and what went to the Trash instead.
+fn freed_line(before: (u64, u64), after: (u64, u64)) -> String {
+    const SMALL: u64 = 1 << 20;
+    let freed = after.0.saturating_sub(before.0);
+    let trashed = after.1.saturating_sub(before.1);
+    let mut line = if freed >= SMALL { format!("Freed about {}.", human(freed)) } else { "Freed almost no space.".to_string() };
+    if trashed >= SMALL {
+        line.push_str(&format!(" {} went to the Trash: empty the Trash to free that too.", human(trashed)));
+    }
+    line
 }
 
 /// `penjing stop ID`: stop a running app from a care plugin's list (memory per app). Asks first on a terminal; without one it needs -y.
@@ -494,5 +622,52 @@ mod agent_tests {
         assert!(agent_may_clean(&[&safe, &off], &names).is_err());
         assert!(agent_may_clean(&[&safe], &[]).is_err());
         assert!(agent_may_clean(&[&safe], &["other".to_string()]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_disk_is_counted_once() {
+        let df = "Filesystem 1-blocks Used Available Capacity Mounted on\n\
+                  /dev/a 100 40 60 40% /home\n/dev/a 100 40 60 40% /\n/dev/b 50 10 40 20% /var\n";
+        assert_eq!(disk_free(df), 100);
+        assert_eq!(disk_free(""), 0);
+    }
+
+    #[test]
+    fn the_freed_line_says_what_the_disk_gained_and_what_went_to_the_trash() {
+        let gb = 1u64 << 30;
+        assert_eq!(freed_line((10 * gb, 0), (12 * gb, 0)), "Freed about 2.0 GB.");
+        assert_eq!(freed_line((10 * gb, 0), (10 * gb, 0)), "Freed almost no space.");
+        // Something else wrote meanwhile: never a negative amount.
+        assert_eq!(freed_line((10 * gb, 0), (9 * gb, 0)), "Freed almost no space.");
+        assert_eq!(
+            freed_line((10 * gb, 0), (10 * gb, gb)),
+            "Freed almost no space. 1.0 GB went to the Trash: empty the Trash to free that too."
+        );
+    }
+
+    #[test]
+    fn a_prune_of_unknown_size_is_unticked_for_a_week() {
+        let now = 100 * 86_400;
+        let mut was = serde_json::Map::new();
+        was.insert("uv-cache".into(), json!(now - 2 * 86_400));
+        was.insert("old".into(), json!(now - 8 * 86_400));
+        was.insert("pkg-cache".into(), json!(now));
+        let mut uv = json!({"id": "uv-cache", "bytes": null, "holds": 5});
+        mark_recent(&mut uv, &was, now);
+        assert_eq!(uv["status"], "Cleaned 2 days ago");
+        assert_eq!(uv["cleaned_at"], json!(now - 2 * 86_400));
+        // More than a week ago: offered as before.
+        let mut old = json!({"id": "old", "bytes": null});
+        mark_recent(&mut old, &was, now);
+        assert!(old["cleaned_at"].is_null());
+        // A known size is a real number: shown as it is, ticked as before.
+        let mut pkg = json!({"id": "pkg-cache", "bytes": 1000});
+        mark_recent(&mut pkg, &was, now);
+        assert!(pkg["cleaned_at"].is_null());
     }
 }

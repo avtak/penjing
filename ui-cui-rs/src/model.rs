@@ -386,15 +386,19 @@ pub struct CleanItem {
     pub permanent: bool,
     #[serde(deserialize_with = "ob")]
     pub default: Option<bool>,
+    /// When a prune of unknown size last ran (the engine adds it for a week): shown unticked, as it frees little again.
+    #[serde(deserialize_with = "on")]
+    pub cleaned_at: Option<f64>,
     /// Shown for information only: no checkbox, never cleaned. Fails closed: any `info` not false or null.
     #[serde(deserialize_with = "not_false")]
     pub info: bool,
 }
 
 impl CleanItem {
-    /// Ticked at first: not when it is for good, nor when the plugin says `default: false`, nor information.
+    /// Ticked at first: not when it is for good, nor when the plugin says `default: false`, nor information, nor a
+    /// prune that ran in the last week.
     pub fn ticked_at_first(&self) -> bool {
-        !self.permanent && !self.info && self.default != Some(false)
+        !self.permanent && !self.info && self.default != Some(false) && self.cleaned_at.is_none()
     }
 }
 
@@ -423,6 +427,10 @@ impl Clean {
     /// What can go: the items that are not information only.
     pub fn bytes(&self) -> f64 {
         self.items.iter().filter(|i| !i.info).filter_map(|i| i.bytes).sum()
+    }
+    /// What the rows ticked at first (Safe) free, by their known sizes.
+    pub fn safe_bytes(&self) -> f64 {
+        self.items.iter().filter(|i| i.ticked_at_first()).filter_map(|i| i.bytes).sum()
     }
 }
 

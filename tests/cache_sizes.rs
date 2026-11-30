@@ -1,5 +1,5 @@
-//! The uv, pnpm and npm cache rows: none of these tools can say what a clean frees, so `bytes` stays null and
-//! `holds` carries the cache folder's size. Stub tools on a throwaway home; nothing touches the real home.
+//! The uv and pnpm cache rows: neither tool can say what a clean frees, so `bytes` stays null and `holds` carries
+//! the cache folder's size. npm's row empties the whole cache, so its `bytes` is the folder's size. Stub tools on a throwaway home; nothing touches the real home.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -68,7 +68,7 @@ fn rows(home: &Path, path: &str, cmd: &str) -> Vec<serde_json::Value> {
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
     let its = v["items"].as_array().unwrap().clone();
     for i in &its {
-        assert!(i["bytes"].is_null(), "{i}");
+        assert!(i["bytes"].is_null() || i["id"] == "cache-npm", "{i}");
         let s = i["summary"].as_str().unwrap();
         assert!(!s.is_empty() && s.chars().count() <= 80, "summary: {i}");
     }
@@ -104,16 +104,19 @@ fn uv_missing_tool_or_folder_gives_no_row() {
 }
 
 #[test]
-fn pnpm_and_npm_hold_their_folder_sizes() {
+fn pnpm_holds_and_npm_has_its_folder_size() {
     let home = temp_home("pnpmnpm");
     let path = stubs(&home, &["pnpm", "npm"]);
     fill(&home.join("pnpmstore"), 2_000_000);
     fill(&home.join("npmcache/_cacache"), 5_000_000);
     let its = rows(&home, &path, &format!("python3 {}", plugin("tool-caches", "tool_caches.py").display()));
     let get = |id: &str| its.iter().find(|i| i["id"] == id).unwrap_or_else(|| panic!("no {id}: {its:?}")).clone();
-    let (p, n) = (holds(&get("cache-pnpm")), holds(&get("cache-npm")));
+    let p = holds(&get("cache-pnpm"));
     assert!((2_000_000..2_020_000).contains(&p), "{p}");
+    let npm = get("cache-npm");
+    let n = npm["bytes"].as_u64().unwrap_or_else(|| panic!("npm's size is known: {npm}"));
     assert!((5_000_000..5_020_000).contains(&n), "{n}");
+    assert_eq!(npm["default"], false, "emptying the whole npm cache is never ticked: {npm}");
 }
 
 #[test]

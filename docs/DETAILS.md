@@ -189,9 +189,12 @@ Build output in projects untouched for 14 days: `target`, `node_modules`, `.dart
 Only what git ignores and what the tool itself wrote, never in a project something runs from or points into. One
 unticked item per repository, naming the command that rebuilds it.
 
-Tool caches pruned by the tool's own command: `uv cache prune`, `pnpm store prune` and `npm cache verify`. Their
-size shows as "up to", because the tool decides how much goes. Unticked: Gradle versions no project's wrapper names,
-`pip cache purge`, `go clean -cache`.
+Tool caches pruned by the tool's own command: `uv cache prune` and `pnpm store prune`. Their size shows as "up
+to", because the tool decides how much goes; after a prune they are left unticked for a week, so a cache that frees
+little does not come back ticked each time. Unticked: Gradle versions no project's wrapper names, `pip cache purge`,
+`npm cache clean --force`, `go clean -cache` (npm, pip and Go have no prune, so these empty the whole cache).
+
+After each clean Penjing says how much space it freed, measured on the disk, and how much went to the Trash.
 
 What updaters leave: older app backups and replaced Playwright browsers (to the Trash), and uv Pythons nothing uses.
 

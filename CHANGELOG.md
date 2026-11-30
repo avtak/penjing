@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+From a week of daily use: Cleanup should be easy to trust.
+
+- **Each clean says what it freed**, measured on the disk ("Cleanup done. Freed about 1.2 GB."), and how much went
+  to the Trash instead. The command prints the same line, and the history keeps it.
+- **The line under Cleanup counts only the Safe rows** ("About 840 MB is safe to clean. 37 GB more is yours to look
+  at first."), not one sum of everything listed.
+- **uv and pnpm prunes are left unticked for a week after they ran**, marked "Cleaned 2 days ago": they would
+  come back at about the same "up to" size and free little again.
+- **npm's cache is now "empty it", unticked, with its real size.** `npm cache verify` was ticked every time and freed
+  almost nothing; npm has no prune, so it is like pip's row now.
+- **Podman images that free nothing on their own are one row**, "images that share their layers (53)", sized by
+  what removing them all frees, instead of dozens of 0 B rows.
+
 ## 0.1.3 (test version)
 
 A test version, from two reviews before the first public release. What changed since 0.1.2:

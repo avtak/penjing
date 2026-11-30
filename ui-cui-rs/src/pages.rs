@@ -370,13 +370,14 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     let items = d.clean.data.as_ref().map(|c| c.items.as_slice()).unwrap_or(&[]);
     v.clean_tick.resize(items.len(), false);
     let total: f64 = d.clean.data.as_ref().map_or(0.0, crate::model::Clean::bytes);
+    let safe: f64 = d.clean.data.as_ref().map_or(0.0, crate::model::Clean::safe_bytes);
     let picked: Vec<&crate::model::CleanItem> = items.iter().zip(&v.clean_tick).filter(|(i, t)| **t && !i.info).map(|(i, _)| i).collect();
     let sub = if d.clean.data.is_none() {
         "Looking for what can go ...".to_string()
     } else if items.iter().all(|i| i.info) {
         "All clean: nothing to remove right now.".into()
     } else {
-        format!("About {} can go. Nothing is removed until you press Clean.", human(total))
+        clean_sub(safe, total)
     };
     let cleaning = d.job_label() == Some("Cleanup");
     let ids: Vec<String> = picked.iter().map(|i| i.id.clone()).collect();
@@ -470,6 +471,14 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
         ui.icon(icon::LOCK, 12.0, color::TEXT_MUTED);
         muted(ui, "Needs the password: one for all, or none if Preferences says so.", 12.0);
     });
+}
+
+/// The line under the title: what the Safe rows free, and how much more waits for a look, never one sum of both.
+pub fn clean_sub(safe: f64, total: f64) -> String {
+    let rest = (total - safe).max(0.0);
+    let more = if rest >= 1e6 { format!(" {} more is yours to look at first.", human(rest)) } else { String::new() };
+    let lead = if safe >= 1e6 { format!("About {} is safe to clean.", human(safe)) } else { "Nothing safe to clean right now.".into() };
+    format!("{lead}{more} Nothing is removed until you press Clean.")
 }
 
 /// What a row is, in one coloured word: blue shown only, red cannot be undone, green ticked and comes back by itself
@@ -1291,6 +1300,27 @@ pub fn shell_quote(p: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::shell_quote;
+
+    #[test]
+    fn the_cleanup_line_never_adds_safe_and_look_first_together() {
+        let gb = 1024.0 * 1024.0 * 1024.0;
+        let s = super::clean_sub(0.84 * gb, 38.4 * gb);
+        assert!(s.starts_with("About ") && s.contains("is safe to clean."), "{s}");
+        assert!(s.contains("37.6 GB more is yours to look at first"), "{s}");
+        assert!(!s.contains("38.4"), "{s}");
+        assert_eq!(super::clean_sub(0.0, 0.0), "Nothing safe to clean right now. Nothing is removed until you press Clean.");
+    }
+
+    #[test]
+    fn a_recent_prune_is_not_ticked_and_not_counted_as_safe() {
+        let c: crate::model::Clean = serde_json::from_str(
+            r#"{"items":[{"id":"uv-cache","bytes":null,"holds":300},{"id":"pkg","bytes":100},{"id":"pnpm","bytes":50,"cleaned_at":5}]}"#,
+        )
+        .unwrap();
+        let ticks: Vec<bool> = c.items.iter().map(crate::model::CleanItem::ticked_at_first).collect();
+        assert_eq!(ticks, [true, true, false]);
+        assert_eq!(c.safe_bytes(), 100.0);
+    }
 
     #[test]
     fn each_row_gets_the_colour_of_what_it_is() {

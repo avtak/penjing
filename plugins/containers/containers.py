@@ -26,6 +26,8 @@ Items:
 - tagged images no container refers to and no image is built on, one item each, unticked: "can be pulled again from
   <registry>", or, built here (localhost/), "rebuilding may be slow" and marked for good. `rmi` by name, each name
   checked to still point at the image, never --force.
+  Those that free nothing alone (every layer shared with another image) are one item, "images that share their
+  layers", sized by what removing them all frees; cleaning it measures again and removes each as above.
 Never volumes, never `system prune`. `clean` judges everything again right before acting (without the slow sizes),
 and checks afterwards with `image exists` / `container exists`: an item counts as cleaned only when what it named is
 gone; a tool that cannot say is a failure, not a success.
@@ -443,7 +445,31 @@ def survey(tool, sizes=True):
             "root": False, "permanent": built, "default": False,
             "summary": ("Image built here; no container uses it" if built else "Image no container uses; pull it again"),
             **({"modified": ts} if (ts := when_unix(img.get("Created"))) else {}),
-            "_kind": "image", "_iid": iid, "_tags": tags}
+            "_kind": "image", "_iid": iid, "_tags": tags, "_mine": mine, "_built": built, "_created": img.get("Created")}
+
+    # Images that free nothing on their own (every layer is shared with another image) are one row, not dozens of 0 B
+    # rows: removed together they free the layers only they share.
+    alone = [k for k, it in items.items() if it["_kind"] == "image" and it["_mine"] == 0]
+    if len(alone) > 1:
+        members = [items.pop(k) for k in alone]
+        together = frees([m["_iid"] for m in members])
+        built = any(m["_built"] for m in members)
+        names = [m["_tags"][0] for m in members]
+        shown = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+        newest = max((ts for m in members if (ts := when_unix(m["_created"]))), default=None)
+        frees_text = (f"Removed together they free about {human(together)}." if together
+                      else "Removed together they free little: other images still use their layers.")
+        items[f"{t}-shared-images"] = {
+            "id": f"{t}-shared-images", "name": f"{T} images that share their layers ({len(members)})",
+            "bytes": together,
+            "detail": (f"{shown}. No container uses them, and each frees nothing alone: its layers are shared with other "
+                       f"images. {frees_text} "
+                       + ("Some were built on this computer: no registry can give them back. " if built else "")
+                       + f"`{t} rmi` removes each name; an image goes with its last."),
+            "root": False, "permanent": built, "default": False,
+            "summary": "Unused images that free nothing one by one",
+            **({"modified": newest} if newest else {}),
+            "_kind": "shared", "_members": members}
     for it in items.values():
         it["_children"] = children
     return items
@@ -466,7 +492,7 @@ def public(item):
 def dry_run():
     items = []
     for _tool, found in everything():
-        kinds = {"untagged": 0, "container": 1, "image": 2}
+        kinds = {"untagged": 0, "container": 1, "shared": 2, "image": 3}
         items += [public(i) for i in sorted(found.values(), key=lambda i: kinds[i["_kind"]])]
     return {"items": items}
 
@@ -512,6 +538,11 @@ def act(tool, item):
         if left:
             return (errors[-1] + "; " if errors else "") + f"{len(left)} of {n} are still there"
         return None
+    if item["_kind"] == "shared":
+        errors = [f"{m['_tags'][0]}: {e}" for m in item["_members"] if (e := act(tool, m))]
+        n = len(item["_members"])
+        print(f"-> {t} rmi: {n - len(errors)} of {n} images that share their layers removed", file=sys.stderr)
+        return "; ".join(errors) if errors else None
     iid = item["_iid"]
     names = []
     for tag in item["_tags"]:
@@ -535,11 +566,13 @@ def act(tool, item):
 
 
 def clean(ids):
-    found = everything(sizes=False)  # judged again: something may have changed since the dry run
+    # Judged again: something may have changed since the dry run. Without sizes it is faster, but which images free
+    # nothing alone needs them, so a clean of that row measures again.
+    found = everything(sizes=any(i.endswith("-shared-images") for i in ids))
     current = {iid: (tool, item) for tool, items in found for iid, item in items.items()}
     if not ids:  # what the engine cleans without names: the ticked items, nothing lost for good
         ids = [i for i, (_t, it) in current.items() if it["default"] and not it["permanent"]]
-    order = {"untagged": 0, "container": 1, "image": 2}
+    order = {"untagged": 0, "container": 1, "image": 2, "shared": 3}
     cleaned, failed = [], []
     for iid in sorted(ids, key=lambda i: order.get(current[i][1]["_kind"], 3) if i in current else 9):
         if iid not in current:

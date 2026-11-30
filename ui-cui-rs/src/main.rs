@@ -529,9 +529,15 @@ fn poll(ui: &Ui, app: &mut App) {
         let ok = t.ok();
         let note = d.job_note.take();
         log_line(v, ui, if ok { LogLevel::Info } else { LogLevel::Error }, if ok { "=== done" } else { "=== failed" });
+        // A cleanup ends with what it freed, measured on the disk ("-> Freed about 1.2 GB."): that is the toast.
+        let freed = (label == "Cleanup")
+            .then(|| String::from_utf8_lossy(&t.stdout()).lines().rev().find_map(|l| l.strip_prefix("-> Freed").map(|r| format!("Freed{r}"))))
+            .flatten();
         if ok && let Some(n) = note {
             log_line(v, ui, LogLevel::Info, &n);
             ui.toast(&n, None, Tone::Success);
+        } else if let Some(f) = freed {
+            ui.toast(&format!("Cleanup {}. {f}", if ok { "done" } else { "partly failed (see the log)" }), None, if ok { Tone::Success } else { Tone::Danger });
         } else if ok {
             ui.toast(&format!("{label}: done"), None, Tone::Success);
         } else {

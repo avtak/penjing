@@ -81,6 +81,14 @@ pub fn config_home() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
 }
 
+/// `$XDG_DATA_HOME` when it is an absolute path, else `~/.local/share`: where the Trash is.
+pub fn data_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+}
+
 /// `$XDG_STATE_HOME` when it is an absolute path, else `~/.local/state`: the history and the reminders' memory.
 pub fn state_home() -> Option<PathBuf> {
     std::env::var_os("XDG_STATE_HOME")

@@ -2,12 +2,12 @@
 """Caches of developer tools, pruned by the tool's own command so what projects still use stays. Only tools that are
 installed, and never while that tool runs. Sizes are measured before and after.
 - pnpm: `pnpm store prune` removes packages no project of yours references (pnpm keeps the list in its store).
-- npm: `npm cache verify` checks the cache and removes data no entry points to; npm has no prune.
 - Gradle (unticked): version folders older than the newest Gradle a project's wrapper names, named by none, not
   the version of a gradle command or an sdkman install, and not used in the last 30 days (their folders and the
   daemon's logs): `~/.gradle/caches/<version>` and `~/.gradle/wrapper/dists/gradle-<version>-*`. The search for
   wrappers starts at home and follows linked folders (not into the system's own); the shared dependency caches stay.
-- pip: `pip cache purge` (unticked: pip has no prune, so it empties the whole cache).
+- pip: `pip cache purge` and npm: `npm cache clean --force` (unticked: neither has a prune, so each empties the whole
+  cache; `npm cache verify` frees almost nothing, so it is not offered).
 - Go: `go clean -cache` (unticked: the build cache goes whole; the module cache stays).
 Gradle's folders are deleted, not moved to the Trash, so that item is marked permanent (a project that needs one
 downloads it again, online); the rest is what the tools' commands remove, fetched or built again when needed.
@@ -41,7 +41,7 @@ def item(iid, name, bytes_, detail, default=True, permanent=False, summary=None,
 
 # One plain line each for the caches (no date: a cache has no age worth showing).
 SUMMARIES = {"cache-pnpm": "Packages no project uses; pnpm downloads them again",
-             "cache-npm": "npm's download cache, tidied; npm fetches again if needed",
+             "cache-npm": "Downloaded npm packages; npm fetches them again",
              "cache-pip": "Downloaded and built Python packages; pip makes them again",
              "cache-go": "Go's build cache; the next build compiles again, slower once"}
 
@@ -88,11 +88,11 @@ SIMPLE = {
                                 "no project of yours references (pnpm keeps the list of projects in the store); how much "
                                 "that is shows after. Installed projects keep working; a removed package is downloaded "
                                 "again when a project needs it."),
-    "cache-npm": (npm_cache, ("npm", "npx"), ["npm", "cache", "verify"], "npm cache: check and tidy", True,
-                  lambda p, b: f"npm's cache ({tilde(p)}) holds {human(b)}. `npm cache verify` checks every entry and "
-                               "removes data no entry points to any more and broken entries. It keeps every package "
-                               "it lists, so it usually frees little: npm has no command that removes only what no "
-                               "project uses (`npm cache clean --force` empties it all)."),
+    "cache-npm": (npm_cache, ("npm", "npx"), ["npm", "cache", "clean", "--force"], "npm cache: empty it", False,
+                  lambda p, b: f"npm's download cache ({tilde(p)}): {human(b)}. npm has no command that removes only "
+                               "what no project uses, so `npm cache clean --force` empties it all, and npm downloads a "
+                               "package again the next time a project installs it. Not ticked: the next installs are "
+                               "slower, and need the network."),
     "cache-pip": (pip_cache, ("pip", "pip3"), None, "pip cache: empty it", False,
                   lambda p, b: f"pip's cache ({tilde(p)}): downloaded and built wheels. pip has no prune, so "
                                "`pip cache purge` empties it all, and pip downloads or builds a package again the "
@@ -113,9 +113,9 @@ def simple_items():
         b = size(path)
         if not b:
             continue
-        # pnpm and npm have no dry run and decide themselves how much goes, so `bytes` stays unknown; `holds` is
-        # the folder's size, the most a clean can free (the window shows "up to ...").
-        exact = iid in ("cache-pip", "cache-go")
+        # pnpm has no dry run and decides itself how much goes, so `bytes` stays unknown; `holds` is the folder's
+        # size, the most a clean can free (the window shows "up to ..."). The others empty the whole folder.
+        exact = iid != "cache-pnpm"
         summary = SUMMARIES.get(iid)
         items.append(item(iid, name, b if exact else None, detail(path, b), default, summary=summary,
                           holds=None if exact else b))
@@ -137,7 +137,7 @@ def clean_simple(iid, procs):
     after = size(path) if os.path.isdir(path) else 0
     if r.returncode != 0:
         return (r.stderr.strip() or r.stdout.strip() or f"{' '.join(cmd[-3:])} failed").splitlines()[-1]
-    if iid in ("cache-pip", "cache-go") and before and after is not None and after >= before:
+    if iid != "cache-pnpm" and before and after is not None and after >= before:
         return f"still {human(after)} after {' '.join(cmd[-3:])}"
     shown = "pip cache purge" if iid == "cache-pip" else " ".join(cmd)
     print(f"-> {shown}: {tilde(path)} {human(before)} -> {human(after)}", file=sys.stderr)
