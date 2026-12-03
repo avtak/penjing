@@ -121,6 +121,18 @@ pub struct CheckResult {
     /// Updates that cannot be installed yet, and why (dnf: a dependency no repository has yet).
     #[serde(deserialize_with = "v")]
     pub held: Vec<Held>,
+    /// Items whose newest version could not be looked up (a feed that moved or did not answer): never "up to date".
+    #[serde(deserialize_with = "v")]
+    pub errors: Vec<CheckError>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct CheckError {
+    #[serde(deserialize_with = "s")]
+    pub name: String,
+    #[serde(deserialize_with = "s")]
+    pub error: String,
 }
 
 #[derive(Deserialize, Default, Debug, Clone)]

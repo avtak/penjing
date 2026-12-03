@@ -458,9 +458,13 @@ fn print_result(sub: &str, v: &Value) {
             let s = |k: &str| h[k].as_str().unwrap_or("?").to_string();
             say!("  {:<52} {} -> {}  (can't be installed yet: {})", s("name"), s("installed"), s("available"), s("reason"));
         }
+        for e in v["errors"].as_array().into_iter().flatten() {
+            say!("  {:<52} couldn't check: {}", e["name"].as_str().unwrap_or("?"), e["error"].as_str().unwrap_or("?"));
+        }
     };
+    let errors = v["errors"].as_array().is_some_and(|e| !e.is_empty());
     if rows.is_empty() {
-        say!("{}", if sub == "list" { "Nothing installed." } else { "Up to date." });
+        say!("{}", if sub == "list" { "Nothing installed." } else if errors { "Nothing to update that could be checked." } else { "Up to date." });
         held(v);
         return;
     }

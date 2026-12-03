@@ -12,6 +12,12 @@ From a week of daily use: Cleanup should be easy to trust.
   come back at about the same "up to" size and free little again.
 - **npm's cache is now "empty it", unticked, with its real size.** `npm cache verify` was ticked every time and freed
   almost nothing; npm has no prune, so it is like pip's row now.
+- **Claude Desktop updates again.** Anthropic's apt repository stopped publishing `InRelease` and now has only
+  `Release` with its signature in `Release.gpg`. Penjing could not read it and said "Up to date" for two weeks
+  (6.28899.6 while 18.19841.1 was out). It now takes either form, as apt does, still checked against the pinned
+  key; adding a vendor's apt repository does the same.
+- **A feed that cannot be read is said**: "Couldn't check Claude Desktop" on the source's card, with the address
+  and whether the server answered, instead of "Up to date".
 - **A waiting period for new versions** (Preferences, Updates: 3 days at first; Off, 1 or 7 days): uv tools and npm,
   pnpm and Bun global packages get a new version only once it has been out that long, and uv, npm and pnpm make
   the dependencies wait too. A bad or hijacked release is usually pulled within days. It also stops a tool from

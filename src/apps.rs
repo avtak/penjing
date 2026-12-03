@@ -455,7 +455,8 @@ fn page_links(html: &str, pat: &str, page: &str) -> Vec<(String, String)> {
 }
 
 /// An apt repository, checked the whole chain down: the key has the published fingerprint, it signed
-/// InRelease, InRelease holds the hash of Packages, and Packages holds the hash of the .deb.
+/// InRelease (or Release, with its signature in Release.gpg, as apt also accepts), Release holds the hash of
+/// Packages, and Packages holds the hash of the .deb.
 fn newest_apt(m: &Manifest) -> Result<Release, String> {
     let s = &m.source;
     let repo = s.feed.as_deref().ok_or("no source.feed")?.trim_end_matches('/');
@@ -493,16 +494,25 @@ fn newest_apt(m: &Manifest) -> Result<Release, String> {
             return Err(format!("signing key fingerprint is {fpr:?}, expected {want_fpr}. Stopping."));
         }
         gpg(&gnupg, &["--batch", "--quiet", "--yes", "--dearmor", "-o", &w("key.gpg"), &w("key.asc")])?;
-        sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("InRelease"), &format!("{repo}/dists/{dist}/InRelease")])?;
-        let st = Command::new("gpgv")
-            .args(["--keyring", &w("key.gpg"), "--output", &w("Release"), &w("InRelease")])
-            .env("GNUPGHOME", &gnupg)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map_err(|e| format!("gpgv: {e}"))?;
+        // InRelease is Release with the signature inside. A repository may publish only Release and Release.gpg
+        // (Claude Desktop's since 12.2026); apt takes either. Only a missing InRelease falls back: one that is there
+        // and fails its signature stops.
+        let inline = sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("InRelease"), &format!("{repo}/dists/{dist}/InRelease")]).is_ok();
+        let mut gpgv = Command::new("gpgv");
+        gpgv.args(["--keyring", &w("key.gpg")]).env("GNUPGHOME", &gnupg).stdout(Stdio::null()).stderr(Stdio::null());
+        if inline {
+            gpgv.args(["--output", &w("Release"), &w("InRelease")]);
+        } else {
+            sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("Release"), &format!("{repo}/dists/{dist}/Release")])
+                .map_err(|_| format!("the repository has neither InRelease nor Release at {repo}/dists/{dist}/"))?;
+            sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("Release.gpg"), &format!("{repo}/dists/{dist}/Release.gpg")])
+                .map_err(|_| "the repository's Release has no signature (Release.gpg). Stopping.".to_string())?;
+            gpgv.args([&w("Release.gpg"), &w("Release")]);
+        }
+        let st = gpgv.status().map_err(|e| format!("gpgv: {e}"))?;
         if !st.success() {
-            return Err("InRelease signature did not verify. Stopping.".into());
+            let f = if inline { "InRelease" } else { "Release" };
+            return Err(format!("{f} is not signed by the pinned key. Stopping."));
         }
         let release = std::fs::read_to_string(w("Release")).map_err(|e| e.to_string())?;
         let index = format!("main/binary-{arch}/Packages");
@@ -520,7 +530,7 @@ fn newest_apt(m: &Manifest) -> Result<Release, String> {
                 }
             }
         }
-        let pk_sha = pk_sha.ok_or("no SHA256 for the Packages index in InRelease")?;
+        let pk_sha = pk_sha.ok_or("no SHA256 for the Packages index in Release")?;
         sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("Packages"), &format!("{repo}/dists/{dist}/{index}")])?;
         if !verify(&work.join("Packages"), &Hash::Sha256Hex(pk_sha))? {
             return Err("Packages index hash mismatch. Stopping.".into());
@@ -558,7 +568,28 @@ fn gpg(home: &Path, args: &[&str]) -> Result<(), String> {
 
 fn sh_quiet(prog: &str, args: &[&str]) -> Result<(), String> {
     let st = cmd(prog).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().map_err(|e| format!("{prog}: {e}"))?;
-    st.success().then_some(()).ok_or_else(|| format!("{prog} {} exited with {st}", args.join(" ")))
+    if st.success() {
+        return Ok(());
+    }
+    // A download in plain words: which address, and whether the server answered.
+    if prog == "curl"
+        && let Some(url) = args.iter().rev().find(|a| a.starts_with("https://") || a.starts_with("http://"))
+    {
+        return Err(format!("could not download {url}: {}", curl_why(st.code())));
+    }
+    Err(format!("{prog} {} exited with {st}", args.join(" ")))
+}
+
+/// curl's exit code in plain words.
+fn curl_why(code: Option<i32>) -> &'static str {
+    match code {
+        Some(22) => "the server answered with an error; the file may have moved",
+        Some(5 | 6) => "the name could not be looked up; check the connection",
+        Some(7) => "no connection to the server",
+        Some(28) => "the server did not answer in time",
+        Some(35 | 51 | 58 | 60) => "the secure connection failed",
+        _ => "the download failed",
+    }
 }
 
 /// The version in an Electron app.asar: a 16-byte header, a JSON index, then the files.
@@ -1298,14 +1329,19 @@ pub fn main(args: &[String]) -> i32 {
         }).collect::<Vec<_>>()}),
         "check" => {
             let mut rows = vec![];
+            let mut errors = vec![];
             for m in &ms {
                 match check_one(m) {
                     Ok(Some(r)) => rows.push(r),
                     Ok(None) => {}
-                    Err(e) => eprintln!("github-release: {}: {e}", m.id),
+                    Err(e) => {
+                        eprintln!("github-release: {}: {e}", m.id);
+                        errors.push(json!({"id": m.id, "name": m.name, "error": e}));
+                    }
                 }
             }
-            json!({"updates": rows})
+            // A feed that cannot be read is said, never shown as up to date (Claude Desktop, 12.2026).
+            json!({"updates": rows, "errors": errors})
         }
         "running" => json!({"running": ids.first().and_then(|i| pick(i)).is_some_and(running)}),
         "update" => {

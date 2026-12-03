@@ -576,8 +576,13 @@ fn check_before(d: &Def, work: &Path) -> Result<PathBuf, String> {
     // The metadata as the package manager will see it, signed with exactly those keys.
     let (data, sig) = if d.pm == "apt" {
         let base = d.url.trim_end_matches('/');
-        let u = if d.components.is_empty() { format!("{base}/{}InRelease", d.suite) } else { format!("{base}/dists/{}/InRelease", d.suite) };
-        (u, None)
+        let dir = if d.components.is_empty() { format!("{base}/{}", d.suite) } else { format!("{base}/dists/{}/", d.suite) };
+        // InRelease, or Release with Release.gpg when there is no InRelease (apt takes either).
+        if fetch(&format!("{dir}InRelease"), &work.join("probe")).is_ok() {
+            (format!("{dir}InRelease"), None)
+        } else {
+            (format!("{dir}Release"), Some(format!("{dir}Release.gpg")))
+        }
     } else {
         let rel = system().map(|s| s.releasever).unwrap_or_default();
         let base = d.url.replace("$basearch", &d.machine).replace("$releasever", &rel);

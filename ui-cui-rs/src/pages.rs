@@ -165,7 +165,8 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
     for (pi, p) in check.plugins.iter().enumerate() {
         let ups = &p.result.updates;
         let held = &p.result.held;
-        if ups.is_empty() && held.is_empty() && p.error.is_none() {
+        let errs = &p.result.errors;
+        if ups.is_empty() && held.is_empty() && errs.is_empty() && p.error.is_none() {
             continue;
         }
         ui.id_scope(pi, |ui| {
@@ -182,6 +183,14 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
                 });
                 if let Some(e) = &p.error {
                     ui.column(L::new().w(FILL).pad_x(20.0).pad_y(8.0), |ui| ui.alert("The check failed", e, Tone::Danger));
+                }
+                // An item that could not be looked up: said, so it is never taken for up to date.
+                for (k, e) in errs.iter().enumerate() {
+                    ui.id_scope(900 + k, |ui| {
+                        ui.column(L::new().w(FILL).pad_x(20.0).pad_y(6.0), |ui| {
+                            ui.alert(&format!("Couldn't check {}", e.name), &e.error, Tone::Warning);
+                        });
+                    });
                 }
                 for (k, u) in ups.iter().enumerate() {
                     ui.id_scope(k, |ui| {
@@ -257,7 +266,7 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
 
     // Everything else is up to date: one quiet card with a tick per source.
     let quiet: Vec<&str> =
-        check.plugins.iter().filter(|p| p.result.updates.is_empty() && p.result.held.is_empty() && p.error.is_none()).map(|p| p.title()).collect();
+        check.plugins.iter().filter(|p| p.result.updates.is_empty() && p.result.held.is_empty() && p.result.errors.is_empty() && p.error.is_none()).map(|p| p.title()).collect();
     if !quiet.is_empty() {
         glass(ui, edge, L::new().pad(20.0).gap(12.0).w(FILL), |ui| {
             ui.row(L::new().gap(8.0).align(Align::Center), |ui| {
