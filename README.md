@@ -249,8 +249,8 @@ entries in `ldd`'s list (checked 19.11.2026).
 | Arch | headless VM | Install, a full upgrade through the root helper (one that would replace a package is refused), adding an app from an archive, MCP, uninstall with PackageKit 1.4's `pkgcli` |
 | Ubuntu 24.04 | KDE Plasma 5.27 (X11) | The window, and system updates through KDE's password dialog |
 
-The `.rpm` was installed, run and removed on Fedora 45 and openSUSE Tumbleweed, the `.deb` on Ubuntu 24.04, and
-the tarball on Fedora 45 and Ubuntu 24.04. The VM round is in [`test/vm/`](test/vm/): anyone with KVM can run it. Not verified yet: the root helper's password
+The `.rpm` was installed, run and removed on Fedora 45 and openSUSE Tumbleweed, the `.deb` on Debian 12, Debian 13
+and Ubuntu 24.04, and the tarball on Fedora 45 and Ubuntu 24.04. The VM round is in [`test/vm/`](test/vm/): anyone with KVM can run it. Not verified yet: the root helper's password
 dialog on desktops other than GNOME, a real firmware update, the window on HiDPI screens. If you run Penjing
 somewhere else, an issue saying how it went helps.
 
