@@ -735,6 +735,7 @@ fn status_line(d: &Data, v: &View, p: Page) -> String {
             Some(a) => format!("{} installed", a.apps.len()),
         },
         Page::Cleanup => match &d.clean.data {
+            None if !d.clean.busy() && !d.clean.err.is_empty() => "Could not look".into(),
             None => "Looking ...".into(),
             Some(c) => {
                 // Only what is safe to clean, as the page says; rows to look at are no promise of space.
@@ -757,7 +758,7 @@ fn status_line(d: &Data, v: &View, p: Page) -> String {
         }
         Page::Projects => match &d.projects.data {
             Some(p) => format!("{} projects", p.projects.len()),
-            None => String::new(),
+            None => "Folders and tools".into(),
         },
         Page::Memory => match memory_from_plugin(d) {
             Some((u, t, unit)) => format!("{u:.1} of {t:.0} {unit}"),
@@ -855,7 +856,7 @@ fn nav_row(ui: &Ui, d: &Data, v: &mut View, p: Page, compact: bool, narrow: bool
     ui.id_scope(p as usize, |ui| {
         // Narrow: the icon alone, its name and state in the tooltip.
         let title = if narrow { "" } else { p.title() };
-        if ui.list_item(title, Some(p.icon()), if compact || narrow { None } else { Some(&sub) }, v.page == p) {
+        if ui.list_item(title, Some(p.icon()), if compact || narrow || sub.is_empty() { None } else { Some(&sub) }, v.page == p) {
             v.page = p;
         }
         if narrow {
@@ -939,14 +940,12 @@ fn sidebar(ui: &Ui, d: &Data, v: &mut View) {
         nav_row(ui, d, v, Page::Backup, compact, false);
         ui.spacer();
         if let Some(label) = d.job_label() {
-            pages::glass(ui, edge, L::new().pad(14.0).gap(10.0).w(FILL), |ui| {
-                ui.row(L::new().gap(10.0).align(Align::Center), |ui| {
-                    ui.spinner(16.0, cui::SpinnerStyle::Comet, Some(color::ACCENT));
-                    ui.text(label, T::new().font(Font::MEDIUM).nowrap(true));
-                });
-                ui.progress(0.0, 3.0, Tone::Neutral, true, false);
-                if !v.log_open && ui.button("Show the log", B::new().variant(Variant::Link).sm()) {
-                    v.log_open = true;
+            // One row, as tall as the Log button it stands in for, so the sidebar never grows past the window.
+            ui.row(L::new().w(FILL).h(px(32.0)).pad_left(12.0).pad_right(4.0).gap(8.0).align(Align::Center), |ui| {
+                ui.spinner(14.0, cui::SpinnerStyle::Comet, Some(color::ACCENT));
+                ui.column(L::new().w(FILL), |ui| ui.text(&util::clip_middle(label, 20), T::new().size(13.0).font(Font::MEDIUM).nowrap(true)));
+                if ui.button(if v.log_open { "Hide log" } else { "Log" }, B::new().variant(Variant::Link).sm()) {
+                    v.log_open = !v.log_open;
                 }
             });
         } else {
@@ -1473,7 +1472,8 @@ fn preferences(ui: &Ui, d: &Data, v: &mut View) {
         ui.gap(6.0);
         // 420 px tall, less in a short window (at 760x560 a 420 px list ran past the dialog's bottom edge).
         let h = (ui.viewport().1 - 230.0).clamp(280.0, 420.0);
-        ui.scroll("prefs-scroll", px(h), 4.0, |ui| match v.prefs_tab {
+        let fade = Some(ui.token_color(cui::Token::SurfaceRaised));
+        ui.scroll_fade("prefs-scroll", px(h), 4.0, fade, |ui| match v.prefs_tab {
             0 => prefs_general(ui, d, v),
             1 => prefs_sources(ui, d, v),
             2 => prefs_history(ui, d, v),
@@ -1553,7 +1553,7 @@ fn log_panel(ui: &Ui, d: &Data, v: &mut View) {
             let what = if d.eng.bin() == "penjing" {
                 "What penjing prints, live.".to_string()
             } else {
-                format!("What {} prints, live (PENJING_BIN).", util::base_name(d.eng.bin()))
+                format!("What {} prints, live.", util::base_name(d.eng.bin()))
             };
             ui.text(&what, T::new().size(12.0).color(color::TEXT_MUTED).nowrap(true));
             ui.spacer();
@@ -1573,10 +1573,10 @@ fn log_panel(ui: &Ui, d: &Data, v: &mut View) {
 // The window's own frame (CUI's client-side frame on X11): no title bar from GNOME, rounded corners
 // ------------------------------------------------------------------------------------------------------------
 
-/// Corner radius of the window, in points; the same in CUI's shape and in the edge drawn along it.
 /// Between the window's edge and the sidebar. The two corners share one centre, so the line between them is as wide
 /// in the curve as along the sides: the outer radius is the inner one plus the gap.
 const FRAME_GAP: f32 = 10.0;
+/// Corner radius of the window, in points; the same in CUI's shape and in the edge drawn along it.
 const FRAME_RADIUS: f32 = pages::CARD_RADIUS + FRAME_GAP;
 /// How far down from the window's top a press on empty space moves the window.
 const TITLE_HEIGHT: f32 = 52.0;

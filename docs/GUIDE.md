@@ -21,9 +21,9 @@ Everything in the window is also a command: see [From the command line](#from-th
 The first time the window opens, a welcome shows in three short steps. It is shown once. Esc or the close button
 counts as seen.
 
-1. **Welcome to Penjing.** What it does, and its four promises: it shows you what it will do first, it never
-   removes your work, it uses root only through the system's password dialog, and every change is written to
-   History.
+1. **Welcome to Penjing.** What it does, and its four promises: it shows you what it will do first, your
+   files go to the Trash and what can't be undone is marked in red, it asks for your password only in the system's
+   own dialog, and every change is written to History.
 2. **Your choices.** The style (light, dark, or as the system says) and the colour (eight to choose from; both
    apply at once), the update reminder
    (off until you turn it on), and the optional root helper: what it adds, whether it is installed here, and if

@@ -608,7 +608,14 @@ impl Ui<'_> {
 
     /// `cui_scroll(ui, .id = id, ...) { f }`
     pub fn scroll<R>(&self, id: &str, height: Size, gap: f32, f: impl FnOnce(&Self) -> R) -> R {
+        self.scroll_fade(id, height, gap, None, f)
+    }
+
+    /// As `scroll`; with a colour, the content fades into it at an edge with more to scroll.
+    pub fn scroll_fade<R>(&self, id: &str, height: Size, gap: f32, fade: Option<Color>, f: impl FnOnce(&Self) -> R) -> R {
         let o = ffi::cui_scroll_opts {
+            fade_edges: fade.is_some(),
+            fade_color: fade.unwrap_or_default(),
             id: self.s(id),
             height: height.0,
             gap,
@@ -775,14 +782,32 @@ impl Ui<'_> {
     }
 
     pub fn badge(&self, text: &str, icon: Option<Icon>, size: ControlSize, tone: Tone) {
-        // In dark mode a coloured badge is filled: its light tint, mixed into Penjing's see-through dark surfaces,
-        // left the words the colour of their background (23.11.2026). Neutral ones keep the quiet look.
-        let solid = tone != Tone::Neutral && self.theme_mode() == ThemeMode::Dark;
+        // CUI's own tint disappears on Penjing's see-through dark surfaces, and a filled badge is the loudest thing on
+        // the page. So in dark mode: the tone as a thin veil, and light words in the same tone.
+        if self.theme_mode() == ThemeMode::Dark
+            && let Some(hex) = match tone {
+                Tone::Success => Some(0x55d69f),
+                Tone::Danger => Some(0xf2716c),
+                Tone::Warning => Some(0xf2bd68),
+                Tone::Info => Some(0x7cc4f5),
+                _ => None,
+            }
+        {
+            let c = rgb(hex);
+            let ink = mix(c, rgb(0xffffff), 0.35);
+            let (h, pad) = if size == ControlSize::Sm { (20.0, 7.0) } else { (24.0, 9.0) };
+            self.row(L::new().h(px(h)).pad_x(pad).gap(4.0).radius(6.0).bg(alpha_of(c, 0.20)).align(Align::Center), |ui| {
+                if let Some(i) = icon {
+                    ui.icon(i, 12.0, ink);
+                }
+                ui.text(text, T::new().size(12.0).font(Font::MEDIUM).color(ink).nowrap(true));
+            });
+            return;
+        }
         let o = ffi::cui_badge_opts {
             icon: icon_ptr(icon),
             size: size.raw(),
             tone: tone.raw(),
-            solid,
             ..Default::default()
         };
         let t = self.s(text);

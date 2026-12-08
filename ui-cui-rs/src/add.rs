@@ -250,7 +250,7 @@ fn save_it(v: &mut View) {
 
 /// A vendor's official repository: who, where, which key, what gets installed.
 fn repo_card(ui: &Ui, r: &RepoDraft, edge: Color) {
-    crate::pages::glass(ui, edge, L::new().w(FILL).pad(18.0).gap(10.0), |ui| {
+    crate::pages::inset(ui, edge, L::new().w(FILL).pad(18.0).gap(10.0), |ui| {
         ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
             ui.icon(icon::LOCK, 18.0, color::ACCENT);
             ui.text(&r.name, T::new().font(Font::MEDIUM).size(17.0));

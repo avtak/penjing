@@ -10,8 +10,9 @@ use crate::cui::{Accent, Color, Painter, Rect, ThemeMode, Token, Ui, mix, rgb, r
 use crate::util::config_dir;
 use std::path::{Path, PathBuf};
 
-/// Penjing's own green: the default accent, and the colour every tint below is measured from.
-pub const GREEN: u32 = 0x26a269;
+/// Penjing's own green: the default accent, and the colour every tint below is measured from. Dark enough for white
+/// text on a button (4.6:1).
+pub const GREEN: u32 = 0x1a8553;
 
 /// The accent as swatches draw it (light and dark): CUI's own accent colours, with Penjing's green for green.
 pub fn swatch(a: Accent, dark: bool) -> u32 {
@@ -124,7 +125,7 @@ pub fn apply(ui: &Ui, accent: Accent) -> (Color, Tint) {
         // Penjing's green as the accent.
         let g = rgb(GREEN);
         ui.set_token(Token::Accent, g);
-        ui.set_token(Token::AccentStrong, if dark { rgb(0x2ec27e) } else { rgb(0x1a7f4e) });
+        ui.set_token(Token::AccentStrong, if dark { rgb(0x2ec27e) } else { rgb(0x126640) });
         ui.set_token(Token::AccentSubtle, crate::cui::alpha_of(g, if dark { 0.22 } else { 0.12 }));
         ui.set_token(Token::AccentForeground, rgb(0xffffff));
         ui.set_token(Token::ControlOn, g);
@@ -139,18 +140,18 @@ pub fn apply(ui: &Ui, accent: Accent) -> (Color, Tint) {
         ui.set_token(Token::Background, rgb(t(0xeef4f1)));
         ui.set_token(Token::Surface, rgba(0xffffff, 0.60));
         ui.set_token(Token::SurfaceMuted, rgba(0xffffff, 0.42));
-        ui.set_token(Token::SurfaceRaised, rgba(t(0xfbfdfc), 0.97));
+        ui.set_token(Token::SurfaceRaised, rgb(t(0xfbfdfc)));
         ui.set_token(Token::Border, rgba(t(0x1d3a2c), 0.10));
         ui.set_token(Token::BorderSubtle, rgba(t(0x1d3a2c), 0.07));
         ui.set_token(Token::TextSecondary, rgb(t(0x4a5650)));
-        ui.set_token(Token::TextMuted, rgb(t(0x6c7872)));
+        ui.set_token(Token::TextMuted, rgb(t(0x59655f)));
         edge = rgba(0xffffff, 0.85);
         ui.set_raised_shadow([(10.0, 30.0, 0.0, 0.07), (1.0, 3.0, 0.0, 0.04)]);
     } else {
         ui.set_token(Token::Background, rgb(t(0x0e1513)));
         ui.set_token(Token::Surface, rgba(0xffffff, 0.065));
         ui.set_token(Token::SurfaceMuted, rgba(0xffffff, 0.045));
-        ui.set_token(Token::SurfaceRaised, rgba(t(0x1c2422), 0.97));
+        ui.set_token(Token::SurfaceRaised, rgb(t(0x1c2422)));
         ui.set_token(Token::Border, rgba(0xffffff, 0.10));
         ui.set_token(Token::BorderSubtle, rgba(0xffffff, 0.07));
         ui.set_token(Token::TextSecondary, rgb(t(0xb4c0ba)));
@@ -177,7 +178,7 @@ pub fn paint_backdrop(p: &Painter, r: Rect, b: &Backdrop) {
     let accent = ((b.accent.r as u32) << 16) | ((b.accent.g as u32) << 8) | b.accent.b as u32;
     // x, y, w, h (fractions of the window), colour, alpha in light, alpha in dark
     let glows: [(f32, f32, f32, f32, u32, f32, f32); 5] = [
-        (-0.10, -0.15, 0.55, 0.65, accent, 0.42, 0.50),                    // the accent, behind the sidebar
+        (-0.10, -0.15, 0.55, 0.65, accent, 0.34, 0.40),                    // the accent, behind the sidebar
         (0.62, -0.20, 0.50, 0.55, b.tint.c(0x2ec2b4), 0.30, 0.26),         // its neighbour, top right
         (0.55, 0.60, 0.55, 0.60, 0xffa37a, 0.26, 0.00),                    // peach, bottom right (light)
         (0.55, 0.60, 0.55, 0.60, 0x5b46d6, 0.00, 0.34),                    // indigo, bottom right (dark)

@@ -14,8 +14,8 @@ pub const NO_WARRANTY: &str = "Penjing changes your system. It shows you each ch
 /// What Penjing promises, one line each.
 pub const PROMISES: [&str; 4] = [
     "It shows you what it will do first.",
-    "It never removes your work. Files go to the Trash.",
-    "It uses root only through the system's password dialog.",
+    "Your files go to the Trash. What can't be undone is marked in red.",
+    "It asks for your password only in the system's own dialog.",
     "Every change is written to History, in Preferences.",
 ];
 

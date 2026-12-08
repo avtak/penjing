@@ -178,7 +178,7 @@ impl Check {
     /// Updates waiting (not counting sources with their own button, nor unsure ones), and whether a source
     /// failed.
     pub fn pending(&self) -> (usize, bool) {
-        let failed = self.plugins.iter().any(|p| p.error.is_some());
+        let failed = self.plugins.iter().any(|p| p.error.is_some() || !p.result.errors.is_empty());
         let n = self.plugins.iter().filter(|p| !p.manual).flat_map(|p| &p.result.updates).filter(|u| !u.unsure).count();
         (n, failed)
     }

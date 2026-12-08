@@ -363,7 +363,7 @@ fn plan_body(ui: &Ui, v: &mut View, p: &Plan, edge: Color) {
     ui.column(L::new().w(FILL).gap(14.0), |ui| {
         ui.column(L::new().w(FILL).gap(6.0), |ui| {
             ui.text("The app and anything removed with it", T::new().font(Font::MEDIUM));
-            glass(ui, edge, L::new().w(FILL).pad(12.0).gap(6.0), |ui| {
+            crate::pages::inset(ui, edge, L::new().w(FILL).pad(12.0).gap(6.0), |ui| {
                 for i in &p.removes {
                     ui.row(L::new().w(FILL).gap(8.0).align(Align::Center), |ui| {
                         ui.text(&i.name, T::new().size(13.5).nowrap(true));

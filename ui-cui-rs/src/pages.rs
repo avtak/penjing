@@ -27,6 +27,11 @@ pub fn secondary(ui: &Ui, s: &str) {
     ui.text(s, T::new().size(12.5).color(color::TEXT_SECONDARY));
 }
 
+/// A panel inside a dialog: a smaller corner than the dialog's own, so the two curves do not fight.
+pub fn inset<R>(ui: &Ui, edge: Color, l: L, f: impl FnOnce(&Ui) -> R) -> R {
+    ui.column(l.bg(color::SURFACE_MUTED).border(1.0).border_color(edge).radius(12.0), f)
+}
+
 fn muted(ui: &Ui, s: &str, size: f32) {
     ui.text(s, T::new().size(size).color(color::TEXT_MUTED));
 }
@@ -109,7 +114,7 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
     let (n, failed) = d.check.data.as_ref().map_or((0, false), |c| c.pending());
     let mut sub = match &d.check.data {
         None if d.check.busy() => "Checking every source ...".to_string(),
-        None => d.check.err.clone(),
+        None => "Penjing could not check.".into(),
         Some(_) if n == 0 && failed => "Up to date, but a source could not be checked.".into(),
         Some(_) if n == 0 => "Everything is up to date.".into(),
         Some(_) if n == 1 => "1 update is waiting.".into(),
@@ -372,7 +377,11 @@ pub fn clean_order(items: &[crate::model::CleanItem], q: &str, sort: usize) -> V
         2 => idx.sort_by(|a, b| items[*a].modified.unwrap_or(f64::MAX).total_cmp(&items[*b].modified.unwrap_or(f64::MAX))),
         3 => idx.sort_by(|a, b| items[*b].modified.unwrap_or(-1.0).total_cmp(&items[*a].modified.unwrap_or(-1.0))),
         4 => idx.sort_by_key(name),
-        _ => {}
+        // As they come, but what is safe first, then what to look at, what cannot be undone, and information.
+        _ => idx.sort_by_key(|&k| {
+            let i = &items[k];
+            if i.info { 3 } else if i.permanent { 2 } else { u8::from(i.default == Some(false)) }
+        }),
     }
     idx
 }
@@ -384,7 +393,10 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     let total: f64 = d.clean.data.as_ref().map_or(0.0, crate::model::Clean::bytes);
     let safe: f64 = d.clean.data.as_ref().map_or(0.0, crate::model::Clean::safe_bytes);
     let picked: Vec<&crate::model::CleanItem> = items.iter().zip(&v.clean_tick).filter(|(i, t)| **t && !i.info).map(|(i, _)| i).collect();
-    let sub = if d.clean.data.is_none() {
+    let failed = d.clean.data.is_none() && !d.clean.busy() && !d.clean.err.is_empty();
+    let sub = if failed {
+        "Penjing could not look. Try again with the round arrow.".to_string()
+    } else if d.clean.data.is_none() {
         "Looking for what can go ...".to_string()
     } else if items.iter().all(|i| i.info) {
         "All clean: nothing to remove right now.".into()
@@ -395,12 +407,20 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     let ids: Vec<String> = picked.iter().map(|i| i.id.clone()).collect();
     let n_picked = picked.len();
     let label = ask::clean_label(&picked);
-    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+    let for_good = picked.iter().any(|i| i.permanent);
+    // In a narrow window the buttons go under the title: beside it the text had room for three words a line.
+    let narrow = ui.viewport().0 < crate::NARROW_BELOW;
+    if narrow {
         title_block(ui, "Cleanup", &sub);
+    }
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        if !narrow {
+            title_block(ui, "Cleanup", &sub);
+        }
         if refresh(ui, "Look again", d.clean.busy(), false) {
             v.read(ReadKind::Care);
         }
-        let b = B::new().variant(Variant::Danger).icon(icon::TRASH_2).disabled(n_picked == 0 || (d.job_busy() && !cleaning)).loading(cleaning);
+        let b = B::new().variant(if for_good { Variant::Danger } else { Variant::Primary }).icon(icon::TRASH_2).disabled(n_picked == 0 || (d.job_busy() && !cleaning)).loading(cleaning);
         if ui.button(&label, b) {
             if ids.iter().any(|i| !safe_arg(i)) {
                 v.toast("An item has an odd id; clean it from a terminal.");
@@ -410,6 +430,10 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
             }
         }
     });
+    if failed {
+        ui.alert("Could not look", &d.clean.err, Tone::Danger);
+        return;
+    }
     if d.clean.data.is_none() {
         skeletons(ui, edge, 4, |k| if k % 2 == 1 { 60.0 } else { 85.0 });
         return;
@@ -618,15 +642,18 @@ fn clean_row(ui: &Ui, v: &mut View, items: &[crate::model::CleanItem], k: usize)
         ui.row(L::new().gap(10.0).align(Align::Center).pad_top(1.0), |ui| {
             let (word, glyph, tone) = verdict(it);
             ui.badge(word, glyph, ControlSize::Sm, tone);
-            if it.root {
-                ui.icon(icon::LOCK, 13.0, color::TEXT_MUTED);
-            }
+            // The lock and the size keep their place, so the badges end on one line down the page.
+            ui.column(L::new().w(px(13.0)), |ui| {
+                if it.root {
+                    ui.icon(icon::LOCK, 13.0, color::TEXT_MUTED);
+                }
+            });
             let size = match (it.bytes, it.holds) {
                 (Some(b), _) => human(b),
                 (None, Some(h)) => format!("up to {}", human(h)),
                 _ => "size unknown".into(),
             };
-            size_text(ui, &size);
+            ui.row(L::new().w(px(88.0)).justify(crate::cui::Justify::End), |ui| size_text(ui, &size));
         });
     });
 }
@@ -1125,7 +1152,7 @@ pub fn battery(ui: &Ui, d: &Data, v: &mut View) {
     if let Some(p) = prof
         && !p.options.is_empty()
     {
-        glass(ui, edge, L::new().w(FILL).pad(22.0).gap(16.0), |ui| {
+        glass(ui, edge, L::new().w(FILL).pad(20.0).gap(16.0), |ui| {
             card_title(ui, "Power mode", &p.note);
             let names: Vec<&str> = p.options.iter().map(|o| power_label(o)).collect();
             let icons: Vec<Icon> = p
@@ -1154,7 +1181,7 @@ pub fn battery(ui: &Ui, d: &Data, v: &mut View) {
         let (min, max, step) = (l.min.unwrap_or(0.0) as f32, l.max.unwrap_or(100.0) as f32, l.step.unwrap_or(1.0) as f32);
         let busy = d.act_running(Act::Set, Some("charge-limit"));
         let warnings = care.and_then(|c| c.result("battery")).map(|r| r.warnings.as_slice()).unwrap_or(&[]);
-        glass(ui, edge, L::new().w(FILL).pad(22.0).gap(16.0), |ui| {
+        glass(ui, edge, L::new().w(FILL).pad(20.0).gap(16.0), |ui| {
             ui.row(L::new().w(FILL).gap(16.0).align(Align::Start), |ui| {
                 card_title(ui, "Charge limit", &l.note);
                 let shown = if l.locked.is_empty() { v.charge } else { l.value_num().unwrap_or(0.0) as f32 };
@@ -1271,7 +1298,7 @@ pub fn backup(ui: &Ui, d: &Data, v: &mut View) {
         title_block(ui, "Backup", "Record what is installed in one file, to set up a new laptop the same way.");
     });
     let shown = tilde(&d.backup_path, &home_dir());
-    glass(ui, edge, L::new().w(FILL).pad(22.0).gap(18.0), |ui| {
+    glass(ui, edge, L::new().w(FILL).pad(20.0).gap(18.0), |ui| {
         ui.row(L::new().w(FILL).gap(16.0).align(Align::Center), |ui| {
             let l = L::new().w(px(44.0)).h(px(44.0)).radius(12.0).bg(color::ACCENT_SUBTLE).align(Align::Center).justify(Justify::Center);
             ui.boxed(Dir::Stack, l, |ui| ui.icon(icon::ARCHIVE, 20.0, color::ACCENT));
@@ -1311,7 +1338,7 @@ pub fn backup(ui: &Ui, d: &Data, v: &mut View) {
         }
     });
     checks_card(ui, d, edge, "backup-check", false);
-    glass(ui, edge, L::new().w(FILL).pad(22.0).gap(12.0), |ui| {
+    glass(ui, edge, L::new().w(FILL).pad(20.0).gap(12.0), |ui| {
         card_title(ui, "Restore on a new laptop", "Restoring stays on the command line. Look at what it would do first, then run it without --dry-run.");
         ui.gap(2.0);
         let quoted = shell_quote(&shown);

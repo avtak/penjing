@@ -6,6 +6,11 @@
   You lose, and Get it back. Where Penjing cannot know, it says so. The technical text is one click further.
 - **The sidebar's Cleanup line** counts only what is safe to clean, as the page does.
 - **The window's corners** follow the sidebar's: both curves share one centre.
+- **A calmer, clearer window**, from a design review: Safe rows come first in Cleanup, and its button is red only when
+  something goes for good; quieter badges in dark mode; darker small text and green, easier to read; sizes and badges
+  line up; dialogs no longer show the page through; a running job fits in the sidebar.
+- **A failed look at Cleanup says so**; the page stayed on "Looking ..." for good. Updates no longer says "Everything
+  is up to date" when one app could not be checked.
 
 ## 0.1.4 (test version)
 

@@ -122,7 +122,8 @@ pub fn clean(picked: &[&CleanItem]) -> Words {
         undo.push(format!("Removed, not moved to the Trash: {}. The package manager can install them again.", listed(&removed)));
     }
     if picked.iter().any(|i| !i.permanent && !package_removal(i)) {
-        undo.push("Your files go to the Trash. Caches are made again when needed.".into());
+        let what = if undo.is_empty() { "Your files go" } else { "Everything else goes" };
+        undo.push(format!("{what} to the Trash. Caches are made again when needed."));
     }
     let undo = undo.join(" ");
     let action = match (gone.is_empty(), only_trash) {
