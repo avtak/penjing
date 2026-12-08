@@ -1,17 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.4 (test version)
 
-From a week of daily use: Cleanup should be easy to trust.
+A test version, from two weeks of daily use: updates that were missed, and a Cleanup that is easy to trust. What
+changed since 0.1.3:
 
-- **Each clean says what it freed**, measured on the disk ("Cleanup done. Freed about 1.2 GB."), and how much went
-  to the Trash instead. The command prints the same line, and the history keeps it.
-- **The line under Cleanup counts only the Safe rows** ("About 840 MB is safe to clean. 37 GB more is yours to look
-  at first."), not one sum of everything listed.
-- **uv and pnpm prunes are left unticked for a week after they ran**, marked "Cleaned 2 days ago": they would
-  come back at about the same "up to" size and free little again.
-- **npm's cache is now "empty it", unticked, with its real size.** `npm cache verify` was ticked every time and freed
-  almost nothing; npm has no prune, so it is like pip's row now.
 - **"Bug fix" system updates are listed and installed** (Fedora, openSUSE). PackageKit names that kind with two
   words, and Penjing read the second word as the package: such updates were missing, or shown as "can't be
   installed yet", and with nothing else waiting Update all did not install them.
@@ -24,10 +17,18 @@ From a week of daily use: Cleanup should be easy to trust.
   key; adding a vendor's apt repository does the same.
 - **A feed that cannot be read is said**: "Couldn't check Claude Desktop" on the source's card, with the address
   and whether the server answered, instead of "Up to date".
+- **Each clean says what it freed**, measured on the disk ("Cleanup done. Freed about 1.2 GB."), and how much went
+  to the Trash instead. The command prints the same line, and the history keeps it.
+- **The line under Cleanup counts only the Safe rows** ("About 840 MB is safe to clean. 37 GB more is yours to look
+  at first."), not one sum of everything listed.
+- **uv and pnpm prunes are left unticked for a week after they ran**, marked "Cleaned 2 days ago": they would
+  come back at about the same "up to" size and free little again.
+- **npm's cache is now "empty it", unticked, with its real size.** `npm cache verify` was ticked every time and freed
+  almost nothing; npm has no prune, so it is like pip's row now.
 - **A waiting period for new versions** (Preferences, Updates: 3 days at first; Off, 1 or 7 days): uv tools and npm,
   pnpm and Bun global packages get a new version only once it has been out that long, and uv, npm and pnpm make
-  the dependencies wait too. A bad or hijacked release is usually pulled within days. It also stops a tool from
-  showing up every day because a library inside it releases daily. From a study of Topgrade's most-asked features.
+  the dependencies wait too. A bad or hijacked release is usually pulled within days. From a study of
+  Topgrade's most-asked features.
 - **pnpm global packages** are a new update source. Penjing finds pnpm's bin folder itself, so `pnpm setup` is not
   needed first.
 - **Penjing's own commands** (`penjing`, `penjing-cui`, `penjing-tray`) are no longer named as "not updated by

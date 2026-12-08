@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.4" date="2026-12-08" type="development">
+      <description>
+        <p>A test version: "Bug fix" system updates, Claude Code and Claude Desktop are found again, a source that cannot be checked says so, each cleanup says what it freed, new versions of developer packages wait three days, and pnpm is a new source.</p>
+      </description>
+    </release>
     <release version="0.1.3" date="2026-11-24" type="development">
       <description>
         <p>A test version: safer cleanup and uninstall checks, a password always asked before removing packages, kernels, logs or crash dumps, an optional top bar icon, keyboard shortcuts, a narrower window, and clearer cleanup choices.</p>

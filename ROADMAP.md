@@ -10,7 +10,7 @@ health, backup check, history, the window, the command line and the MCP server.
 Before 0.1 is announced:
 
 - The repository public on GitHub, with CI green.
-- Done: the release workflow, with ready-built downloads on the Releases page (0.1.1 to 0.1.3 as test versions,
+- Done: the release workflow, with ready-built downloads on the Releases page (0.1.1 to 0.1.4 as test versions,
   so Rust is not needed to install); a test round in fresh VMs of Fedora, Ubuntu, Debian, openSUSE and Arch
   (`test/vm/`); `penjing doctor` and issue forms; AppStream data.
 
