@@ -210,6 +210,30 @@ impl Plugin {
         if !out.status.success() {
             return Err(format!("`{sub}` exited with {}", out.status));
         }
-        serde_json::from_slice(&out.stdout).map_err(|e| format!("`{sub}` did not print valid JSON: {e}"))
+        let mut v = serde_json::from_slice(&out.stdout).map_err(|e| format!("`{sub}` did not print valid JSON: {e}"))?;
+        no_controls(&mut v);
+        Ok(v)
+    }
+}
+
+/// File, folder and image names reach the terminal through a plugin's answer: an escape code in one could redraw the
+/// list above a question. Line breaks and tabs stay (checks use them).
+fn no_controls(v: &mut Value) {
+    match v {
+        Value::String(s) if s.chars().any(|c| c.is_control() && c != '\n' && c != '\t') => s.retain(|c| !c.is_control() || c == '\n' || c == '\t'),
+        Value::Array(a) => a.iter_mut().for_each(no_controls),
+        Value::Object(o) => o.values_mut().for_each(no_controls),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod control_tests {
+    #[test]
+    fn escape_codes_in_names_are_dropped() {
+        let mut v = serde_json::json!({"items": [{"name": "a\u{1b}[2Jb\u{7}", "detail": "x\ny\tz"}]});
+        super::no_controls(&mut v);
+        assert_eq!(v["items"][0]["name"], "a[2Jb");
+        assert_eq!(v["items"][0]["detail"], "x\ny\tz");
     }
 }

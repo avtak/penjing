@@ -11,6 +11,15 @@
   line up; dialogs no longer show the page through; a running job fits in the sidebar.
 - **A failed look at Cleanup says so**; the page stayed on "Looking ..." for good. Updates no longer says "Everything
   is up to date" when one app could not be checked.
+- From a safety audit before the public release:
+  - **Every source says when it could not look**: Flatpak, uv, pipx, npm, pnpm, cargo and firmware answered "up to
+    date" without a connection.
+  - A podman image built here under a registry's name is no longer called a download.
+  - An AI agent can no longer switch the waiting period off.
+  - Control characters in file and image names never reach the terminal.
+  - The uv cache is not ticked when uv links projects into it; advice on old app backups says only what is known.
+  - The packages ask for `curl`, `gpg` and `gio`, and for the glibc they are built with. `penjing doctor` hides the
+    user name too.
 
 ## 0.1.4 (test version)
 

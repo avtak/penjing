@@ -54,7 +54,10 @@ def pending():
     r = pnpm("outdated", "-g", "--format", "json")   # exit 1 when something is outdated
     if r.returncode not in (0, 1):
         raise RuntimeError((r.stderr.strip() or "pnpm outdated -g failed").splitlines()[-1])
-    data = json.loads(r.stdout or "{}") or {}
+    try:
+        data = json.loads(r.stdout or "{}") or {}
+    except ValueError:
+        raise RuntimeError("pnpm could not look: " + (r.stderr.strip() or r.stdout.strip() or "no answer").splitlines()[-1]) from None
     return wait_pending({n: (d.get("current"), d.get("latest")) for n, d in data.items()
                          if d.get("latest") and d.get("current") != d.get("latest")})
 

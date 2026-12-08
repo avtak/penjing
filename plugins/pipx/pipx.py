@@ -5,7 +5,7 @@ Check: a dry-run upgrade of each tool's main package inside its own environment,
 import json, os, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from common_dev import main, run
+from common_dev import main, run, unknown
 
 
 def commands():
@@ -38,7 +38,7 @@ def pending():
         r = run([str(py), "-m", "pip", "install", "--dry-run", "--quiet", "--upgrade", "--upgrade-strategy", "only-if-needed",
                  "--report", "-", pkg], env={**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1"})
         if r.returncode != 0:
-            print(f"pipx: {name}: {r.stderr.strip()[-300:]}", file=sys.stderr)
+            unknown(name, r.stderr)
             continue
         for i in json.loads(r.stdout or "{}").get("install", []):
             md = i.get("metadata", {})

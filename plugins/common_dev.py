@@ -37,6 +37,16 @@ def _read(path):
         return None
 
 
+# What the last pending() could not look up: {id: why}. `check` lists it under "errors".
+ERRORS = {}
+
+
+def unknown(i, why):
+    why = " ".join(str(why).split())[-200:] or "its newest version could not be read"
+    ERRORS[i] = why
+    print(f"{i}: {why}", file=sys.stderr)
+
+
 def _vkey(v):
     """A stable version's sort key, or None for a pre-release or a version that is not x.y.z."""
     m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", v or "")
@@ -89,7 +99,11 @@ def wait_pending(found, days=None):
         return dict(found)
     out = {}
     for i, (have, latest) in found.items():
-        v = aged_version(npm_times(i), have, latest, days)
+        times = npm_times(i)
+        if not times:
+            unknown(i, "the npm registry did not say when its versions came out")
+            continue
+        v = aged_version(times, have, latest, days)
         if v:
             out[i] = (have, v)
         else:
@@ -98,7 +112,7 @@ def wait_pending(found, days=None):
 
 
 # A registry name, or npm's @scope/name. Nothing else with a "/": npm and bun read user/repo as GitHub,
-# pipx reads it as a path (Fable review, 17.11.2026).
+# pipx reads it as a path.
 NAME = re.compile(r"^(@[a-z0-9][a-z0-9._-]*/)?[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
@@ -114,16 +128,20 @@ def main(name, installed, pending, upgrade, covers=None, snapshot=None, install=
             cov = covers() if covers else {}
             print(json.dumps({"items": [{"id": i, "name": i, "version": v, "covers": cov.get(i, [])} for i, v in sorted(installed().items())]}))
         elif sub == "check":
-            print(json.dumps({"updates": [{"id": i, "name": i, "installed": h, "available": n} for i, (h, n) in sorted(pending().items())]}))
+            print(json.dumps({"updates": [{"id": i, "name": i, "installed": h, "available": n} for i, (h, n) in sorted(pending().items())],
+                              "errors": [{"id": i, "name": i, "error": e} for i, e in sorted(ERRORS.items())]}))
         elif sub == "update":
             before = pending()
             want = sys.argv[2:] or list(before)
             go = [i for i in want if i in before]
             failed = [{"id": i, "error": "no update is waiting for it"} for i in want if i not in before]
             notes = upgrade(go) if go else []
+            ERRORS.clear()
             after = pending()
+            lost = [i for i in go if i in ERRORS]
+            failed += [{"id": i, "error": f"could not be checked after the update: {ERRORS[i]}"} for i in lost]
             failed += [{"id": i, "error": "still waiting after the update; see the log"} for i in go if i in after]
-            print(json.dumps({"updated": [i for i in go if i not in after], "failed": failed, "notes": notes or []}))
+            print(json.dumps({"updated": [i for i in go if i not in after and i not in lost], "failed": failed, "notes": notes or []}))
         elif sub == "snapshot" and snapshot:
             print(json.dumps({"items": sorted(snapshot())}))
         elif sub == "restore" and install:

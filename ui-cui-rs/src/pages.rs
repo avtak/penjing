@@ -193,7 +193,14 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
                     ui.column(L::new().w(FILL).pad_x(20.0).pad_y(8.0), |ui| ui.alert("The check failed", e, Tone::Danger));
                 }
                 // An item that could not be looked up: said, so it is never taken for up to date.
-                for (k, e) in errs.iter().enumerate() {
+                // Many at once is one cause, most often no connection: one note, not a wall of them.
+                if errs.len() > 3 {
+                    let names: Vec<&str> = errs.iter().map(|e| e.name.as_str()).collect();
+                    ui.column(L::new().w(FILL).pad_x(20.0).pad_y(6.0), |ui| {
+                        ui.alert(&format!("Couldn't check {} apps", errs.len()), &format!("{}. Is this computer online?", names.join(", ")), Tone::Warning);
+                    });
+                }
+                for (k, e) in errs.iter().enumerate().filter(|_| errs.len() <= 3) {
                     ui.id_scope(900 + k, |ui| {
                         ui.column(L::new().w(FILL).pad_x(20.0).pad_y(6.0), |ui| {
                             ui.alert(&format!("Couldn't check {}", e.name), &e.error, Tone::Warning);

@@ -27,8 +27,8 @@ def status():
     days = wait_days()
     opts = list(OPTIONS) if label(days) in OPTIONS else [*OPTIONS, label(days)]
     note = ("New versions of uv tools and of npm, pnpm and Bun global packages are installed only once they are "
-            "this old; uv, npm and pnpm hold back what they depend on too. System packages, Flatpaks and firmware "
-            "do not wait.")
+            "this old; uv, npm and pnpm hold back what they depend on too. Everything else does not "
+            "wait: system packages, Flatpaks, firmware, pipx, cargo, GitHub apps, Claude Code, Bun itself.")
     return {"group": "Updates", "description": "A bad release is often pulled or fixed within days; waiting skips it.",
             "settings": [{"id": "wait", "name": "Wait before installing new versions", "value": label(days),
                           "options": opts, "note": note}]}

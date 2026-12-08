@@ -302,6 +302,11 @@ def built_here(img):
     if img is None:
         return True
     names = tags_of(img) + real_names(img)
+    # podman and buildah label what they build, and give it one digest under its name, pushed or not. A pulled image
+    # has two (the list's and its own). One that cannot be told apart counts as built here: nothing lost by that.
+    labels = img.get("Labels") or (img.get("Config") or {}).get("Labels") or {}
+    if "io.buildah.version" in labels and len(img.get("RepoDigests") or []) < 2:
+        return True
     return not names or any(x.startswith("localhost/") for x in names) or not img.get("RepoDigests")
 
 
@@ -387,8 +392,8 @@ def survey(tool, sizes=True):
                            f"No container uses them. {size}{how}"),
                 "root": False, "permanent": False, "default": not tool.shared,
                 "summary": "Older versions of images that a newer build replaced", **mod,
-                "advice": "Clean it. You have newer versions.", "from": f"Older versions of {base_names(names)}.",
-                "lose": "Only the old versions. The newer ones stay.", "back": "Download them again, if they are still offered.",
+                "advice": "Clean it. Nothing uses them.", "from": f"Older versions of {base_names(names)}.",
+                "lose": "Only old versions that nothing uses.", "back": "Download them again, if they are still offered.",
                 "_kind": "untagged", "_group": "old"}
         elif kind == "local":
             shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
@@ -400,9 +405,9 @@ def survey(tool, sizes=True):
                            f"build steps only they use. No container uses them. No registry can give them again, and "
                            f"rebuilding the old version may not be possible. {size}{how}"),
                 "root": False, "permanent": True, "default": False,
-                "summary": "Older versions of images built on this computer", **mod,
+                "summary": "Older versions of images, most built on this computer", **mod,
                 "advice": "Fine to remove, unless you need an old version again (for a paper, for example).",
-                "from": f"Older versions of {base_names(names)}, built on this computer.",
+                "from": f"Older versions of {base_names(names)}, built here or downloaded long ago.",
                 "lose": "Only the old versions. The newer ones and your project folders stay.", "back": "Maybe by building the old code again.",
                 "_kind": "untagged", "_group": "local"}
         else:
@@ -509,7 +514,8 @@ def survey(tool, sizes=True):
             "root": False, "permanent": built, "default": False,
             "summary": ("Built on this computer; nothing uses it now" if built else "Downloaded; nothing uses it now"),
             "advice": ("Keep it if the project is not finished, or a paper depends on it." if built else
-                       "Fine to remove. The next use downloads it again."),
+                       "Fine to remove. The next use downloads it again." if all(x.startswith("docker.io/library/") for x in tags) else
+                       "Fine to remove, unless you built it yourself and never uploaded it."),
             "from": ((f"Probably your project {guess} (it has the same name)." if (guess := project_of(tags)) else
                       "Built on this computer. Penjing can't tell by which project.") if built else f"Downloaded from {', '.join(regs)}."),
             "lose": ("A ready-made system, and anything changed only inside it. Your project folder stays." if built else "Only the download."),

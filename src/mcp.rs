@@ -165,8 +165,9 @@ fn command_for(name: &str, a: &Value) -> Result<Vec<String>, String> {
         }
         "set" => {
             let (s, v) = (string(a, "setting")?, string(a, "value")?);
-            if s == "password" {
-                return Err("the password setting is the user's to change, in Penjing's Preferences".into());
+            // The password, and the waiting period that keeps a bad release away.
+            if s == "password" || s == "wait" {
+                return Err(format!("the {s} setting is the user's to change, in Penjing's Preferences"));
             }
             vec!["set".into(), plain(&s)?.into(), plain(&v)?.into()]
         }
@@ -305,6 +306,7 @@ mod tests {
     #[test]
     fn checks_refuse_what_an_agent_may_not_do() {
         assert!(command_for("set", &json!({"setting": "password", "value": "No password"})).is_err());
+        assert!(command_for("set", &json!({"setting": "wait", "value": "Off"})).is_err(), "the waiting period is the user's");
         assert!(command_for("set", &json!({"setting": "--rm", "value": "x"})).is_err());
         assert!(command_for("update", &json!({"items": ["firefox"]})).is_err(), "items without a source");
         assert!(command_for("update", &json!({"source": "system", "items": ["-y"]})).is_err());

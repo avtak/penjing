@@ -283,7 +283,7 @@ fn run(a: Args) -> Result<bool, String> {
         "care" => care::status(a.json),
         "checks" => care::checks(a.plugin.as_deref(), a.json),
         "set" => match a.rest.as_slice() {
-            [s, _] if history::agent() && s == "password" => Err("the password setting is the user's to change".into()),
+            [s, _] if history::agent() && (s == "password" || s == "wait") => Err(format!("the {s} setting is the user's to change")),
             [s, v] => care::set(s, v),
             _ => Err("set needs a setting and a value: penjing set profile balanced".into()),
         },

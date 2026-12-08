@@ -161,3 +161,19 @@ fn uv_checks_and_upgrades_with_exclude_newer() {
     assert!(!l.contains("pip|install|--dry-run|-p") || !l.contains("--exclude-newer|2026"), "the old duration is not used in the check: {l}");
     assert!(l.contains("tool|upgrade|--exclude-newer|false|httpie|"), "{l}");
 }
+
+#[test]
+fn without_a_connection_a_source_says_so_and_claims_no_update() {
+    let h = home("offline");
+    // npm's own answer without a network: exit 1 and an error object.
+    stub(&h, "npm", "echo '{\"error\":{\"code\":\"ENOTFOUND\",\"summary\":\"request to the registry failed\"}}'; exit 1");
+    let (ok, _, err) = run(&h, &format!("python3 {} check", plugins().join("npm/npm.py").display()), Some("3"));
+    assert!(!ok && err.contains("npm could not look"), "{err}");
+    // cargo: the index cannot be read.
+    stub(&h, "cargo", "echo 'ripgrep v14.0.0:'");
+    stub(&h, "curl", "exit 6");
+    let cargo = plugins().join("cargo/cargo.py");
+    let (ok, out, _) = run(&h, &format!("python3 {} check", cargo.display()), Some("3"));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(ok && v["updates"] == serde_json::json!([]) && v["errors"][0]["id"] == "ripgrep", "{out}");
+}

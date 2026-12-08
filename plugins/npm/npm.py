@@ -21,6 +21,9 @@ def pending():
     if r.returncode not in (0, 1):
         raise RuntimeError(r.stderr.strip() or "npm outdated failed")
     data = json.loads(r.stdout or "{}")
+    err = data.get("error")
+    if isinstance(err, dict) and ("code" in err or "summary" in err):  # no network, a registry that refuses
+        raise RuntimeError("npm could not look: " + str(err.get("summary") or err.get("code")))
     return wait_pending({n: (d.get("current"), d.get("latest")) for n, d in data.items()
                          if d.get("latest") and d.get("current") != d.get("latest")})
 

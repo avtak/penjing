@@ -2201,7 +2201,7 @@ fn plain(s: &str) -> bool {
 }
 
 /// Read a manifest from a snapshot. Runs nothing it names: a snapshot may come from another machine, and
-/// its dry run is how the user looks at it (Fable review, 17.11.2026).
+/// its dry run is how the user looks at it.
 pub fn recorded(toml: &str) -> Result<Recorded, String> {
     let m: Manifest = toml::from_str(toml).map_err(|e| format!("the manifest has a mistake: {e}"))?;
     if m.id.is_empty() || m.id.contains(['/', '.', ' ', '\\']) || m.id.starts_with('-') {

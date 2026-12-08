@@ -87,3 +87,19 @@ fn claude_code_is_listed_and_only_what_is_listed_updates() {
     assert_eq!(check()["errors"].as_array().unwrap().len(), 2);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn a_podman_build_under_a_registry_name_is_not_a_download() {
+    let code = "import sys; sys.path.insert(0, sys.argv[1]); import containers as c\n\
+                d = ['ghcr.io/me/app@sha256:1']\n\
+                img = {'RepoTags': ['ghcr.io/me/app:latest'], 'RepoDigests': d, 'Labels': {'io.buildah.version': '1.43'}}\n\
+                assert c.built_here(img)\n\
+                assert not c.built_here({**img, 'RepoDigests': d + ['ghcr.io/me/app@sha256:2']})\n\
+                assert not c.built_here({**img, 'Labels': None})";
+    let o = Command::new("python3")
+        .args(["-B", "-c", code])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/containers"))
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+}

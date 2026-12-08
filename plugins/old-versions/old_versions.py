@@ -368,7 +368,8 @@ def dry_run():
         items.append({"id": backup_id(p), "name": f"Old {app} {ver} ({tilde(p)})", "bytes": size(p), "detail": detail,
                       "root": False, "permanent": False, "default": True,
                       "summary": short(f"Backup of {app} from before an update; the new one has run since"),
-                      "advice": "Clean it. You have used the newer version since.",
+                      "advice": ("Clean it. You have used the newer version since." if why.startswith("the current version has run")
+                                 else "Clean it, if the app still opens."),
                       "from": f"Penjing kept it when it updated {app} on {day(made)}.",
                       "lose": "Only this old version of the app. Your files and settings stay.",
                       "back": "From the Trash, until it is emptied.",

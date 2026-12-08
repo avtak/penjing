@@ -6,7 +6,7 @@ An update builds from source (`cargo install --locked`), which can take minutes 
 import json, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from common_dev import main, run
+from common_dev import main, run, unknown
 
 
 def crates():
@@ -45,6 +45,9 @@ def pending():
         if not registry:
             continue
         new = newest(name)
+        if new is None:
+            unknown(name, "crates.io could not be read")
+            continue
         if new and key(new) > key(have):
             out[name] = (have, new)
     return out

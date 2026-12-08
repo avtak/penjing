@@ -42,8 +42,8 @@ deb="$work/deb"; cp -a "$root" "$deb"; mkdir -p "$deb/DEBIAN"
   echo "Version: $ver"
   echo "Architecture: $(dpkg --print-architecture)"
   echo "Maintainer: avtak <45354976+avtak@users.noreply.github.com>"
-  echo "Depends: python3, packagekit, packagekit-tools, pkexec, libx11-6, libc6 (>= 2.35)"
-  echo "Recommends: python3-gi, libnotify-bin"
+  echo "Depends: python3 (>= 3.11), packagekit, packagekit-tools, pkexec, curl, gpg, gpgv, libglib2.0-bin, libx11-6, libc6 (>= 2.36)"
+  echo "Recommends: jq, python3-gi, libnotify-bin"
   echo "Suggests: gnome-shell-extension-appindicator"
   echo "Section: admin"
   echo "Priority: optional"
@@ -73,6 +73,10 @@ URL: https://github.com/avtak/penjing
 Requires: python3
 Requires: /usr/bin/pkcon
 Requires: /usr/bin/pkexec
+Requires: /usr/bin/curl
+Requires: /usr/bin/gpg
+Requires: /usr/bin/gio
+Recommends: /usr/bin/jq
 Recommends: python3-gobject
 Recommends: /usr/bin/notify-send
 Suggests: gnome-shell-extension-appindicator

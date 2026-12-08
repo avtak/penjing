@@ -133,6 +133,10 @@ fn report() -> String {
         && home.len() > 1
     {
         r = r.replace(&home, "~");
+        // And the user's name on its own (an error line may say it), as a whole word.
+        if let Some(user) = home.rsplit('/').next().filter(|u| u.len() > 2 && *u != "root" && *u != "penjing") {
+            r = r.split_inclusive(|c: char| !c.is_alphanumeric()).map(|w| if w.trim_end_matches(|c: char| !c.is_alphanumeric()) == user { w.replace(user, "USER") } else { w.into() }).collect();
+        }
     }
     r
 }

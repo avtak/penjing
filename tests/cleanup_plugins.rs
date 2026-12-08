@@ -86,7 +86,7 @@ fn build_output_offers_only_ignored_output_of_quiet_unused_projects() {
         big target/release; touch target/CACHEDIR.TAG; mkdir -p "$HOME/.local/bin"; ln -s "$HOME/dev/linked/target/release/x" "$HOME/.local/bin/x"
         repo tracked; echo '[package]' > Cargo.toml; echo target/ > .gitignore; mkdir target; echo keep > target/notes; git add -A; git add -f target/notes; old
         big target; touch target/CACHEDIR.TAG
-        # Not the tool's output: criterion's baselines in target, an app's var/ folder in a venv (Fable, 18.11.2026).
+        # Not the tool's output: criterion's baselines in target, an app's var/ folder in a venv.
         repo bench; echo '[package]' > Cargo.toml; echo target/ > .gitignore; old
         mkdir -p target/criterion/x target/debug/deps; big target/debug/deps; touch target/CACHEDIR.TAG target/criterion/x/estimates.json
         find target -exec touch -h -d "$OLD" {} +

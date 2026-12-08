@@ -298,7 +298,7 @@ Trash. Compaction (`qemu-img convert`) is not offered: not tested.
 where, what points where, mount points from `/proc/self/mountinfo`, sizes, `gio trash`, JSON with undecodable file
 names made safe). Each judges again right before acting, and an item's ID is made from exactly what it removes, so a
 list that changed since the dry run removes nothing. Nothing that has a mount point at or below it is removed (a bind
-mount on the same disk is invisible to `du -x` and `rm --one-file-system`; Fable's review, 18.11.2026).
+mount on the same disk is invisible to `du -x` and `rm --one-file-system`).
 `plugins/build-output`: generated folders in git repositories under home (main checkouts, 4 deep): `target` (Cargo.toml,
 CACHEDIR.TAG), `node_modules` (package.json and a lockfile), `.dart_tool` and Flutter's `build` (pubspec.yaml), `.venv`/`venv`
 (pyvenv.cfg; a lockfile, or pyproject.toml or requirements*.txt with a note that versions may differ) and `__pycache__`.

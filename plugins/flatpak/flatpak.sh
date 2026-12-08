@@ -28,7 +28,10 @@ case "${1:-}" in
       # installed" for GNOME Platform 51, which three apps use; 18.11.2026).
       have["$id//$br"]="${ver:-$br}"; count[$id]=$(( ${count[$id]:-0} + 1 ))
     done < <(flatpak list --columns=application,branch,version)
-    rows=()
+    rows=(); errors=""; log="$(mktemp)"
+    waiting="$(flatpak remote-ls --updates --columns=application,name,branch,version 2>"$log")" \
+      || errors="{\"id\":\"flatpak\",\"name\":\"Flatpak\",\"error\":$(s "$(tail -n1 "$log" | cut -c1-200)")}"
+    cat "$log" >&2; rm -f "$log"
     while IFS=$'\t' read -r id name br ver; do
       [ -n "$id" ] || continue
       inst="${have[$id//$br]:-}"
@@ -38,8 +41,8 @@ case "${1:-}" in
       # The branch in the name only when more than one is installed; in the id always (flatpak update NAME//BRANCH).
       label="$name"; [ "${count[$id]:-0}" -gt 1 ] && label="$name ($br)"
       rows+=("{\"id\":$(s "$id//$br"),\"name\":$(s "$label"),\"installed\":$inst,\"available\":$(s "$want")}")
-    done < <(flatpak remote-ls --updates --columns=application,name,branch,version) || exit 1
-    echo "{\"updates\":[$(join "${rows[@]}")]}" ;;
+    done <<<"$waiting"
+    echo "{\"updates\":[$(join "${rows[@]}")],\"errors\":[$errors]}" ;;
   update)
     shift
     # -y answers flatpak's questions; no --noninteractive, which would also forbid polkit's password dialog

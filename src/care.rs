@@ -320,7 +320,7 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
             } else {
                 ""
             };
-            out(format!("{:<18} {:>10}  {}{mark}", i.v["id"].as_str().unwrap_or(""), size, i.v["detail"].as_str().unwrap_or("")));
+            out(format!("{:<18} {:>10}  {}{mark}", i.v["id"].as_str().unwrap_or(""), size, i.v["detail"].as_str().unwrap_or("").replace('\n', " ")));
             // What is yours to decide gets the plain lines too.
             if i.v["permanent"] == json!(true) || i.v["default"] == json!(false) {
                 for (label, key) in [("Advice", "advice"), ("From", "from"), ("You lose", "lose"), ("Get it back", "back")] {

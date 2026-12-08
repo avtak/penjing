@@ -12,13 +12,14 @@ pkgdesc="Update everything on your laptop, and look after it"
 arch=('x86_64')
 url="https://github.com/avtak/penjing"
 license=('GPL-3.0-or-later')
-depends=('glibc' 'gcc-libs' 'libx11' 'python' 'polkit')
+depends=('glibc' 'gcc-libs' 'libx11' 'python' 'polkit' 'curl' 'gnupg' 'glib2')
 optdepends=(
   'packagekit: uninstall apps from the Apps section'
   'python-gobject: app icons in Apps, and the desktop file chooser'
   'libnotify: notify-send for update reminders'
   'flatpak: Flatpak updates and cleanup'
-  'fwupd: firmware updates'
+  'fwupd: firmware updates (with jq)'
+  'jq: firmware updates'
   'gnome-shell-extension-appindicator: the top bar icon on GNOME'
 )
 provides=('penjing')

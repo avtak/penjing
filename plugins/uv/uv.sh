@@ -33,7 +33,7 @@ def req(r):
     extras = f"[{','.join(r['extras'])}]" if r.get("extras") else ""
     return f"{r['name']}{extras}{r.get('specifier', '')}"
 
-rows = []
+rows, errors = [], []
 tools = Path(sys.argv[1])
 days = int(sys.argv[2] or 0)
 # uv installed, but no tool yet: there is no tools folder (fresh home, review 18.11.2026).
@@ -61,6 +61,8 @@ for d in (sorted(tools.iterdir()) if tools.is_dir() else []):
         out = subprocess.run(args, capture_output=True, text=True)
     if out.returncode != 0:
         print(out.stderr.strip(), file=sys.stderr)
+        errors.append({"id": reqs[0]["name"], "name": reqs[0]["name"],
+                       "error": "uv could not look: " + " ".join(out.stderr.split())[:200]})
         continue
     old = dict(l.strip()[2:].split("==", 1) for l in out.stderr.splitlines() if l.startswith(" - ") and "==" in l)
     new = dict(l.strip()[2:].split("==", 1) for l in out.stderr.splitlines() if l.startswith(" + ") and "==" in l)
@@ -74,7 +76,7 @@ for d in (sorted(tools.iterdir()) if tools.is_dir() else []):
     n = f"{len(deps)} {'dependency' if len(deps) == 1 else 'dependencies'}"
     want = new[main] + (f" and {n}" if deps else "") if main in new else f"{have or 'same'}, {n} newer"
     rows.append({"id": main, "name": main, "installed": have, "available": want})
-print(json.dumps({"updates": rows}))
+print(json.dumps({"updates": rows, "errors": errors}))
 PY
     ;;
   update)
@@ -105,7 +107,11 @@ PY
       dir="$(timeout 10 uv cache dir 2>/dev/null)"
       b="$([ -d "$dir" ] && timeout 120 nice -n 19 du -sbx -- "$dir" 2>/dev/null | cut -f1)"
       [ "${b:-0}" -gt 0 ] || { echo '{"items":[]}'; exit 0; }
-      echo "{\"items\":[{\"id\":\"uv-cache\",\"name\":\"uv cache\",\"bytes\":null,\"holds\":$b,\"detail\":$(s "The cache is $(numfmt --to=iec --suffix=B "$b"); pruning drops what can be downloaded again and keeps what was built here."),\"root\":false,\"permanent\":false,\"summary\":$(s "Downloaded Python packages; uv fetches them again if needed"),\"advice\":\"Clean it.\",\"from\":\"uv, a Python tool, kept them on this computer.\",\"lose\":\"Only downloads. Your projects and tools stay.\",\"back\":\"uv downloads them again when needed.\"}]}"
+      tick=true; advice="Clean it."; lose="Only downloads. Your projects and tools stay."
+      if [ "${UV_LINK_MODE:-}" = symlink ] || grep -qsE '^ *link-mode *= *"symlink"' "${XDG_CONFIG_HOME:-$HOME/.config}/uv/uv.toml" /etc/uv/uv.toml; then
+        tick=false; advice="Keep it: uv is set to link your projects into this folder."; lose="Your Python projects and tools may stop working."
+      fi
+      echo "{\"items\":[{\"id\":\"uv-cache\",\"default\":$tick,\"name\":\"uv cache\",\"bytes\":null,\"holds\":$b,\"detail\":$(s "The cache is $(numfmt --to=iec --suffix=B "$b"); pruning drops what can be downloaded again and keeps what was built here."),\"root\":false,\"permanent\":false,\"summary\":$(s "Downloaded Python packages; uv fetches them again if needed"),\"advice\":$(s "$advice"),\"from\":\"uv, a Python tool, kept them on this computer.\",\"lose\":$(s "$lose"),\"back\":\"uv downloads them again when needed.\"}]}"
     else
       # --ci keeps wheels built locally and drops ones that can be downloaded again.
       uv cache prune --ci >&2 || { echo '{"cleaned":[],"failed":[{"id":"uv-cache","error":"uv cache prune failed"}]}'; exit 0; }

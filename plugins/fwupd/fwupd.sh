@@ -8,9 +8,10 @@ case "${1:-}" in
       | jq -c '{items: [.Devices[] | select(.Version != null)
                 | {id: .DeviceId, name: .Name, version: .Version}]}' ;;
   check)
-    fwupdmgr refresh >/dev/null 2>&1 || true   # "already up to date" exits non-zero; harmless
+    fwupdmgr refresh >/dev/null 2>&1; rc=$?   # 2: already up to date
+    errors='[]'; [ "$rc" = 0 ] || [ "$rc" = 2 ] || errors='[{"id":"lvfs","name":"firmware","error":"the list of new firmware could not be refreshed"}]'
     out="$(fwupdmgr get-updates --json 2>/dev/null)"
-    jq -c '{updates: [(.Devices // [])[] | select((.Releases // []) | length > 0)
+    jq -c --argjson errors "$errors" '{errors: $errors, updates: [(.Devices // [])[] | select((.Releases // []) | length > 0)
             | {id: .DeviceId, name: .Name, installed: .Version, available: .Releases[0].Version}]}' <<<"$out" ;;
   update)
     shift
