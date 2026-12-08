@@ -44,7 +44,8 @@ PENJING_BIN=target/release/penjing ui-cui-rs/target/release/penjing-cui
 the README's install steps as a new user, then runs `test/vm/checks.sh`: updates, cleanup, the root helper, adding
 an app, MCP, German and English, uninstall. It needs qemu and KVM, and never touches your own system. Never run
 `checks.sh` on your own computer: it updates, cleans and uninstalls. On a laptop with a small charger,
-`PENJING_VM_CPUS=2` gives the VM two cores instead of four, which uses less power.
+`PENJING_VM_CPUS=2` gives the VM two cores instead of four, which uses less power. Without room for a VM, run the
+same round on GitHub's machines: Actions, VM round, Run workflow (in your fork too).
 
 ## What every change keeps true
 

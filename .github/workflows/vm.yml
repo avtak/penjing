@@ -1,0 +1,94 @@
+# The VM round (test/vm/) and the packages in fresh containers, on GitHub's machines, for when a laptop has no room for
+# it. Only by hand: Actions -> VM round -> Run workflow, or `gh workflow run vm.yml -f distro=debian -f packages=false`.
+# It only reads the repository and publishes nothing. Each job has a time limit, so a stuck one stops by itself.
+name: VM round
+on:
+  workflow_dispatch:
+    inputs:
+      distro:
+        description: "Which distribution's VM"
+        type: choice
+        options: [all, none, ubuntu, debian, fedora, opensuse, arch]
+        default: all
+      packages:
+        description: "Also build the .deb and .rpm and install them in fresh containers"
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  vm:
+    if: inputs.distro != 'none'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ${{ fromJSON(inputs.distro == 'all' && '["ubuntu","debian","fedora","opensuse","arch"]' || format('["{0}"]', inputs.distro)) }}
+    env:
+      DISTRO: ${{ matrix.distro }}
+      PENJING_VM_DIR: ${{ github.workspace }}/../penjing-vm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: qemu and KVM
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils
+          sudo chmod 666 /dev/kvm
+          nproc; free -m; df -h "$GITHUB_WORKSPACE"
+      - name: The distribution's image
+        run: test/vm/fetch.sh "$DISTRO"
+      - name: The round
+        run: |
+          PENJING_VM_CPUS="$(nproc)" test/vm/vmtest.sh "$DISTRO" | tee "$RUNNER_TEMP/round.txt"
+          echo "$(grep -c '^PASS' "$RUNNER_TEMP/round.txt") pass, $(grep -c '^FAIL' "$RUNNER_TEMP/round.txt") fail"
+          grep -q '^PASS purge' "$RUNNER_TEMP/round.txt" && ! grep '^FAIL' "$RUNNER_TEMP/round.txt"
+      - name: The logs, when something failed
+        if: failure()
+        run: tail -n 25 "$PENJING_VM_DIR/run-$DISTRO"/*.log "$PENJING_VM_DIR/run-$DISTRO"/checks/*.log || true
+  build:
+    if: inputs.packages
+    runs-on: ubuntu-24.04
+    container: debian:12
+    timeout-minutes: 30
+    steps:
+      # As release.yml's "dist" job.
+      - name: Build dependencies
+        run: apt-get update -q && apt-get install -y -q git build-essential libx11-dev curl ca-certificates python3 libglib2.0-bin rpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: make build
+      - run: tools/dist.sh
+      - run: tools/pkg.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: dist/*
+          retention-days: 3
+          if-no-files-found: error
+  install:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:24.04", "fedora:45", "opensuse/tumbleweed"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: packages
+          path: dist
+      - run: docker run --rm -v "$PWD:/src:ro" "$IMAGE" bash /src/test/distros/pkgtest.sh /src/dist
+        env:
+          IMAGE: ${{ matrix.image }}

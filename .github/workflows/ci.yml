@@ -1,6 +1,6 @@
 # Build and test both crates (stable and the minimum Rust in Cargo.toml), clippy, shellcheck, Python syntax, the
 # app's metadata and launcher, and known security advisories for the crates both lock files name.
-# The distribution matrix runs in VMs on a maintainer's machine (test/vm/), not here: it needs KVM and real systemd.
+# The distribution matrix runs in VMs (test/vm/), not on every push: on a maintainer's machine, or by hand with vm.yml.
 # Once a week it runs again on its own, because a new advisory can appear without any change here.
 name: CI
 on:
