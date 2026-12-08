@@ -29,13 +29,17 @@ fi
 
 # Updates from PackageKit's list, for RPM systems (dnf, zypper): "<kind>  name-version-release.arch (repo)".
 rpm_updates() {
-  local out rc rows=() pkg name new have
+  local out rc rows=() words w name new have
   out="$(pkcon -p get-updates </dev/null)"; rc=$?
   [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || { echo "$out" >&2; return 1; }
-  # The kind is one word (Normal, Security, Enhancement); a tab or spaces follow it, by PackageKit version.
-  while read -r _ pkg _; do
-    [[ "$pkg" =~ ^(.+)-([^-]+-[^-]+)\.([^.]+)$ ]] || continue
-    name="${BASH_REMATCH[1]}"; new="${BASH_REMATCH[2]}"
+  # The kind is one word or two (Normal, Security, "Bug fix"), then a tab or spaces, by PackageKit version. So the
+  # package is the line's first word shaped like one. Taking the second word lost every "Bug fix" (08.12.2026).
+  while read -ra words; do
+    name=""
+    for w in "${words[@]}"; do
+      [[ "$w" =~ ^(.+)-([^-]+-[^-]+)\.([^.]+)$ ]] && { name="${BASH_REMATCH[1]}"; new="${BASH_REMATCH[2]}"; break; }
+    done
+    [ -n "$name" ] || continue
     have="$(rpm -q --qf '%{evr}\n' "$name" 2>/dev/null | tail -n1)"
     [ -n "$have" ] && have="$(s "$have")" || have=null
     rows+=("{\"id\":$(s "$name"),\"name\":$(s "$name"),\"installed\":$have,\"available\":$(s "$new")}")

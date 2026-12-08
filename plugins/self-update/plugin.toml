@@ -5,8 +5,7 @@ kind = "packages"
 exec = "self-update.sh"
 order = 30
 needs = ["awk", "curl", "python3"]
-# check: only agy can say "an update exists" without installing it (its update server lists releases). Claude
-# Code and Bun are updated by Update all, never shown as waiting (23.11.2026).
+# check reads each tool's newest version from where its own updater gets it, without installing (self-update.sh).
 subcommands = ["list", "check", "update"]
 
 [source]

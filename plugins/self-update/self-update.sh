@@ -13,11 +13,27 @@ s() {   # a JSON string: \ and " escaped, and control characters (tab, newline, 
 }
 join() { local IFS=,; echo "$*"; }
 ver() { "$1" --version 2>/dev/null | head -n1 | awk '{print $1}'; }
-# The newest version a tool's own updater would install, or nothing. Only agy says it without installing: its
-# update server lists its releases, newest first (the list its own updater reads; 23.11.2026). Claude Code and Bun
-# have no such list that matches what their updater installs, so they are not checked, only updated.
+# The newest version a tool's own updater would install, read without installing it; nothing when it cannot be
+# read; "-" when a package manager owns the tool, so its own source updates it.
+# agy: its update server lists its releases, newest first. Claude Code: the version file of its channel (`latest`,
+# or `stable` by autoUpdatesChannel in its settings). Bun: GitHub's latest release, which `bun upgrade` installs.
 newest() {
+  case "$(readlink -f "$(command -v "$1")")" in /usr/*|/opt/*|/nix/*|/snap/*|*/lib/node_modules/*) echo "-"; return ;; esac
   case "$1" in
+    claude)
+      local ch; ch="$(python3 -c 'import json, os, sys
+for f in ("/etc/claude-code/managed-settings.json", os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "settings.json")):
+    try:
+        c = json.load(open(f)).get("autoUpdatesChannel")
+    except (OSError, ValueError, AttributeError):
+        continue
+    if c:
+        print(c); sys.exit()
+print("latest")' 2>/dev/null)"
+      case "$ch" in latest|stable) ;; *) return ;; esac
+      curl -fsS -m 15 --max-filesize 1000 "https://downloads.claude.ai/claude-code-releases/$ch" 2>/dev/null | grep -xE '[0-9]+(\.[0-9]+)+' ;;
+    bun) curl -fsS -m 15 -o /dev/null -w '%{redirect_url}' https://github.com/oven-sh/bun/releases/latest 2>/dev/null |
+      sed -nE 's#^https://github\.com/oven-sh/bun/releases/tag/bun-v([0-9]+(\.[0-9]+)+)$#\1#p' ;;
     agy) curl -fsS -m 15 "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/releases" 2>/dev/null |
       python3 -c 'import json,re,sys
 v = str(json.load(sys.stdin)[0]["version"])
@@ -37,15 +53,19 @@ case "${1:-}" in
     done
     echo "{\"items\":[$(join "${rows[@]}")]}" ;;
   check)
-    rows=()
+    rows=(); errors=()
     for t in "${TOOLS[@]}"; do
       cmd="${t%%|*}"; rest="${t#*|}"; label="${rest%%|*}"
       command -v "$cmd" >/dev/null || continue
       have="$(ver "$cmd")"; want="$(newest "$cmd")"
-      [ -n "$have" ] && [ -n "$want" ] && newer "$want" "$have" || continue
+      [ "$want" = "-" ] && continue
+      if [ -z "$have" ] || [ -z "$want" ]; then
+        errors+=("{\"id\":$(s "$cmd"),\"name\":$(s "$label"),\"error\":\"its newest version could not be read\"}"); continue
+      fi
+      newer "$want" "$have" || continue
       rows+=("{\"id\":$(s "$cmd"),\"name\":$(s "$label"),\"installed\":$(s "$have"),\"available\":$(s "$want")}")
     done
-    echo "{\"updates\":[$(join "${rows[@]}")]}" ;;
+    echo "{\"updates\":[$(join "${rows[@]}")],\"errors\":[$(join "${errors[@]}")]}" ;;
   update)
     shift
     done_=(); failed=(); notes=()
@@ -54,11 +74,18 @@ case "${1:-}" in
       [ $# -gt 0 ] && [[ " $* " != *" $cmd "* ]] && continue
       command -v "$cmd" >/dev/null || continue
       before="$(ver "$cmd")"
+      # No names: only what the check lists, so nothing updates that was not shown (Claude Code, 08.12.2026).
+      if [ $# -eq 0 ]; then
+        want="$(newest "$cmd")"
+        [ -n "$want" ] && [ "$want" != "-" ] && newer "$want" "$before" || continue
+      fi
       if "$cmd" "$sub" </dev/null >&2; then
         after="$(ver "$cmd")"
         if [ "$before" != "$after" ]; then
-          done_+=("{\"id\":$(s "$cmd"),\"from\":$(s "$before"),\"to\":$(s "$after")}")
+          done_+=("$(s "$cmd")")
           notes+=("$(s "$label: $before -> $after. Restart it if it is open.")")
+        else
+          notes+=("$(s "$label: its updater left it at $before.")")
         fi
       else
         failed+=("{\"id\":$(s "$cmd"),\"error\":$(s "$cmd $sub failed")}")

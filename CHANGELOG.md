@@ -12,6 +12,12 @@ From a week of daily use: Cleanup should be easy to trust.
   come back at about the same "up to" size and free little again.
 - **npm's cache is now "empty it", unticked, with its real size.** `npm cache verify` was ticked every time and freed
   almost nothing; npm has no prune, so it is like pip's row now.
+- **"Bug fix" system updates are listed and installed** (Fedora, openSUSE). PackageKit names that kind with two
+  words, and Penjing read the second word as the package: such updates were missing, or shown as "can't be
+  installed yet", and with nothing else waiting Update all did not install them.
+- **Claude Code and Bun updates are listed.** Before, they were updated unseen, and only when agy had an update
+  too. Now each is listed when its own updater has a newer version, and only what is listed is updated.
+- **serde_json 1.0.157**, for RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (a crafted reply could crash Penjing).
 - **Claude Desktop updates again.** Anthropic's apt repository stopped publishing `InRelease` and now has only
   `Release` with its signature in `Release.gpg`. Penjing could not read it and said "Up to date" for two weeks
   (6.28899.6 while 18.19841.1 was out). It now takes either form, as apt does, still checked against the pinned
