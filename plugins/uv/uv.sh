@@ -105,7 +105,7 @@ PY
       dir="$(timeout 10 uv cache dir 2>/dev/null)"
       b="$([ -d "$dir" ] && timeout 120 nice -n 19 du -sbx -- "$dir" 2>/dev/null | cut -f1)"
       [ "${b:-0}" -gt 0 ] || { echo '{"items":[]}'; exit 0; }
-      echo "{\"items\":[{\"id\":\"uv-cache\",\"name\":\"uv cache\",\"bytes\":null,\"holds\":$b,\"detail\":$(s "The cache is $(numfmt --to=iec --suffix=B "$b"); pruning drops what can be downloaded again and keeps what was built here."),\"root\":false,\"permanent\":false,\"summary\":$(s "Downloaded Python packages; uv fetches them again if needed")}]}"
+      echo "{\"items\":[{\"id\":\"uv-cache\",\"name\":\"uv cache\",\"bytes\":null,\"holds\":$b,\"detail\":$(s "The cache is $(numfmt --to=iec --suffix=B "$b"); pruning drops what can be downloaded again and keeps what was built here."),\"root\":false,\"permanent\":false,\"summary\":$(s "Downloaded Python packages; uv fetches them again if needed"),\"advice\":\"Clean it.\",\"from\":\"uv, a Python tool, kept them on this computer.\",\"lose\":\"Only downloads. Your projects and tools stay.\",\"back\":\"uv downloads them again when needed.\"}]}"
     else
       # --ci keeps wheels built locally and drops ones that can be downloaded again.
       uv cache prune --ci >&2 || { echo '{"cleaned":[],"failed":[{"id":"uv-cache","error":"uv cache prune failed"}]}'; exit 0; }

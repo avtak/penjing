@@ -110,6 +110,10 @@ def dry_run():
         items.append({"id": iid, "name": f"Leftovers of {app}", "bytes": b, "detail": detail,
                       "root": False, "permanent": False, "default": False,
                       "summary": "Settings and data of a Flatpak app that is no longer installed",
+                      "advice": "Fine to remove if you don't plan to use this app again.",
+                      "from": f"{app}, an app that is no longer installed.",
+                      "lose": "What the app saved for you: settings, and maybe files or logins.",
+                      "back": "From the Trash, until it is emptied.",
                       "modified": changed(path, st)})
     return {"items": items}
 

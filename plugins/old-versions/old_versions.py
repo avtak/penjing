@@ -368,6 +368,10 @@ def dry_run():
         items.append({"id": backup_id(p), "name": f"Old {app} {ver} ({tilde(p)})", "bytes": size(p), "detail": detail,
                       "root": False, "permanent": False, "default": True,
                       "summary": short(f"Backup of {app} from before an update; the new one has run since"),
+                      "advice": "Clean it. You have used the newer version since.",
+                      "from": f"Penjing kept it when it updated {app} on {day(made)}.",
+                      "lose": "Only this old version of the app. Your files and settings stay.",
+                      "back": "From the Trash, until it is emptied.",
                       "modified": int(made)})
     pw = playwright(procs) if can_trash else None
     if pw and pw[1]:
@@ -381,6 +385,10 @@ def dry_run():
                       "bytes": sum(size(p) or 0 for p, _n, _r in pgo), "detail": detail, "root": False,
                       "permanent": False, "default": True,
                       "summary": "Playwright browsers that a newer revision replaced",
+                      "advice": "Clean it. Newer ones are installed.",
+                      "from": "Playwright, a tool that tests websites. These are not your own browsers.",
+                      "lose": "Only old test browsers.",
+                      "back": "From the Trash, or: npx playwright install",
                       "modified": int(max(newest_mtime(p, 0) for p, _n, _r in pgo))})
     ugo, ukeep = uv_pythons(procs)
     for key, version, folder in ugo:
@@ -394,7 +402,11 @@ def dry_run():
             detail += " Kept: " + "; ".join(f"{k} ({w})" for k, w in ukeep) + "."
         items.append({"id": uv_id(key), "name": f"uv Python {version}", "bytes": size(folder), "detail": detail,
                       "root": False, "permanent": True, "default": False,
-                      "summary": "Python that nothing on this computer uses; uv installs it again",
+                      "summary": "A Python version that no project Penjing found uses",
+                      "advice": "Fine to remove. If something misses it, install it again.",
+                      "from": "uv, the Python tool, downloaded it.",
+                      "lose": "Only this Python version. Your projects stay.",
+                      "back": f"Run: uv python install {version}",
                       "modified": int(newest_mtime(folder, 0))})
     return {"items": items}
 

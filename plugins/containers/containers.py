@@ -249,6 +249,49 @@ def real_names(img):
     return [n for n in img.get("NamesHistory") or [] if not re.search(r"(^|/)[0-9a-f]{64}-tmp(:[^/]*)?$", n)]
 
 
+HOME = os.path.expanduser("~")
+
+
+def tilde(p):
+    return "~" + p[len(HOME):] if p == HOME or p.startswith(HOME + "/") else p
+
+
+def base_names(tags):
+    """Image names as a person says them: localhost/uniagent:6961fae and :f9685e9 are both "uniagent"."""
+    n = list(dict.fromkeys(x.rsplit("/", 1)[-1].split(":", 1)[0] for x in tags))
+    return ", ".join(n[:3]) + (f" and {len(n) - 3} more" if len(n) > 3 else "")
+
+
+def own_folders(c, labels):
+    """The folders under home a container was made from or could reach: the nearest Penjing gets to "your project"."""
+    made = labels.get("com.docker.compose.project.working_dir") or labels.get("devcontainer.local_folder")
+    paths = [made] if made else [m.get("Source") or "" for m in c.get("Mounts") or [] if (m.get("Type") or "").lower() == "bind"]
+    return list(dict.fromkeys(tilde(p) for p in paths if p.startswith(HOME + "/")))
+
+
+_projects = None
+
+
+def project_of(tags):
+    """A git project under home (3 folders deep) with the same name as an image: a guess, and said as one."""
+    global _projects
+    if _projects is None:
+        _projects = {}
+        for root, dirs, _files in os.walk(HOME):
+            if os.path.exists(os.path.join(root, ".git")) and root != HOME:
+                _projects.setdefault(os.path.basename(root).lower(), root)
+                dirs[:] = []
+            elif root[len(HOME):].count(os.sep) >= 2:
+                dirs[:] = []
+            else:
+                dirs[:] = [d for d in dirs if not d.startswith(".") and d != "node_modules"]
+    for x in tags:
+        hit = _projects.get(x.rsplit("/", 1)[-1].split(":", 1)[0].lower())
+        if hit:
+            return tilde(hit)
+    return None
+
+
 def tags_of(img):
     return [x for x in img.get("RepoTags") or [] if not x.endswith("<none>:<none>") and x != "<none>"]
 
@@ -344,6 +387,8 @@ def survey(tool, sizes=True):
                            f"No container uses them. {size}{how}"),
                 "root": False, "permanent": False, "default": not tool.shared,
                 "summary": "Older versions of images that a newer build replaced", **mod,
+                "advice": "Clean it. You have newer versions.", "from": f"Older versions of {base_names(names)}.",
+                "lose": "Only the old versions. The newer ones stay.", "back": "Download them again, if they are still offered.",
                 "_kind": "untagged", "_group": "old"}
         elif kind == "local":
             shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
@@ -355,7 +400,10 @@ def survey(tool, sizes=True):
                            f"build steps only they use. No container uses them. No registry can give them again, and "
                            f"rebuilding the old version may not be possible. {size}{how}"),
                 "root": False, "permanent": True, "default": False,
-                "summary": "Replaced images built here; no registry can give them back", **mod,
+                "summary": "Older versions of images built on this computer", **mod,
+                "advice": "Fine to remove, unless you need an old version again (for a paper, for example).",
+                "from": f"Older versions of {base_names(names)}, built on this computer.",
+                "lose": "Only the old versions. The newer ones and your project folders stay.", "back": "Maybe by building the old code again.",
                 "_kind": "untagged", "_group": "local"}
         else:
             items[f"{t}-unnamed"] = {
@@ -365,6 +413,8 @@ def survey(tool, sizes=True):
                            f"state. No container uses them. {size}{how}"),
                 "root": False, "permanent": True, "default": False,
                 "summary": "Images that never had a name, such as build steps", **mod,
+                "advice": "Leave it, unless you know what they are.", "from": "Built or loaded on this computer. Penjing can't tell by which project.",
+                "lose": "Penjing can't tell. Often only build steps, but one may be a saved container.", "back": "Maybe not possible.",
                 "_kind": "untagged", "_group": "unnamed"}
         items[{"old": f"{t}-untagged", "local": f"{t}-replaced-local", "unnamed": f"{t}-unnamed"}[kind]]["_ids"] = ids_
 
@@ -405,6 +455,8 @@ def survey(tool, sizes=True):
             extra += f" Part of the compose project {compose}: `compose up` makes it again, without what was written."
         if part:
             extra += f" It is {part}: remove it with that tool instead."
+        mine_ = own_folders(c, labels)
+        where_ = ", ".join(mine_[:2]) + (" and more" if len(mine_) > 2 else "")
         tick = untouched and pullable and not volumes and not unit and not compose and not part and not tool.shared
         iid = f"{t}-container-{cid[:12]}" + ("" if tick else "-chosen")
         items[iid] = {
@@ -414,8 +466,20 @@ def survey(tool, sizes=True):
             "detail": (f"{what}, from {image}. {written}{extra} Its image stays. "
                        f"`{t} rm` removes it for good, and refuses if it runs by then."),
             "root": False, "permanent": not (untouched and pullable), "default": tick,
-            "summary": ("Created but never started; no container to lose" if state in ("created", "configured")
-                        else "Stopped container, its image stays"),
+            "summary": ("A small Linux system that was never started" if state in ("created", "configured")
+                        else "A small Linux system for running or testing software, now stopped"),
+            "advice": (f"Keep it, or remove it with the tool that made it: it is {part}." if part else
+                       f"Keep it: the service {unit} uses it." if unit else
+                       "Clean it. Nothing was saved inside." if tick else
+                       "Fine to remove if you have finished with that work." if mine_ or compose else
+                       "Leave it, unless you know what it was for."),
+            "from": (f"It worked with your folder {where_}." if mine_ else f"The compose project {compose}." if compose else
+                     f"The image {image}. Penjing can't tell which project made it."),
+            "lose": ("Nothing: nothing was saved inside it." if untouched else
+                     "What was installed or saved inside it" + (f" ({human(rw)})." if isinstance(rw, int) else "."))
+                    + (f" Your files in {where_} stay." if mine_ else ""),
+            "back": ("Start a new one from its image, which stays." +
+                     ("" if untouched else " What was saved inside does not come back.")),
             **({"modified": ts} if (ts := when_unix((c.get("State") or {}).get("FinishedAt")) or when_unix(c.get("Created"))) else {}),
             "_kind": "container", "_cid": cid}
 
@@ -443,7 +507,15 @@ def survey(tool, sizes=True):
             "detail": (f"{names}, made {when or 'at an unknown time'}. No container uses it. {where} {freed} "
                        f"`{t} rmi` removes each name; the image goes with the last."),
             "root": False, "permanent": built, "default": False,
-            "summary": ("Image built here; no container uses it" if built else "Image no container uses; pull it again"),
+            "summary": ("Built on this computer; nothing uses it now" if built else "Downloaded; nothing uses it now"),
+            "advice": ("Keep it if the project is not finished, or a paper depends on it." if built else
+                       "Fine to remove. The next use downloads it again."),
+            "from": ((f"Probably your project {guess} (it has the same name)." if (guess := project_of(tags)) else
+                      "Built on this computer. Penjing can't tell by which project.") if built else f"Downloaded from {', '.join(regs)}."),
+            "lose": ("A ready-made system, and anything changed only inside it. Your project folder stays." if built else "Only the download."),
+            "back": (("Build it again from the project, which may give a newer result." +
+                      (f" {', '.join(regs)} may have a copy." if regs else "")) if built else
+                     "Download it again, if this version is still offered."),
             **({"modified": ts} if (ts := when_unix(img.get("Created"))) else {}),
             "_kind": "image", "_iid": iid, "_tags": tags, "_mine": mine, "_built": built, "_created": img.get("Created")}
 
@@ -468,6 +540,10 @@ def survey(tool, sizes=True):
                        + f"`{t} rmi` removes each name; an image goes with its last."),
             "root": False, "permanent": built, "default": False,
             "summary": "Unused images that free nothing one by one",
+            "advice": "Leave them." if not together else "Keep them if a project or paper still needs them.",
+            "from": base_names([x for m in members for x in m["_tags"]]) + ".",
+            "lose": f"{len(members)} ready-made systems, and anything changed only inside them. Your project folders stay.",
+            "back": "Some were built here and may not come back the same." if built else "Download them again, if they are still offered.",
             **({"modified": newest} if newest else {}),
             "_kind": "shared", "_members": members}
     for it in items.values():

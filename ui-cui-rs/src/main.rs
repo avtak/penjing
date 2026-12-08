@@ -737,8 +737,15 @@ fn status_line(d: &Data, v: &View, p: Page) -> String {
         Page::Cleanup => match &d.clean.data {
             None => "Looking ...".into(),
             Some(c) => {
-                let t = c.bytes();
-                if t > 0.0 { format!("{} can go", human(t)) } else { "All clean".into() }
+                // Only what is safe to clean, as the page says; rows to look at are no promise of space.
+                let t = c.safe_bytes();
+                if t >= 1e6 {
+                    format!("{} safe to clean", human(t))
+                } else if c.bytes() > 0.0 {
+                    "Some to look at".into()
+                } else {
+                    "All clean".into()
+                }
             }
         },
         Page::Storage => {
@@ -868,7 +875,7 @@ fn nav_row(ui: &Ui, d: &Data, v: &mut View, p: Page, compact: bool, narrow: bool
 fn sidebar_narrow(ui: &Ui, d: &Data, v: &mut View) {
     let edge = v.edge;
     let compact = ui.viewport().1 < COMPACT_BELOW;
-    let l = L::new().w(px(60.0)).h(FILL).bg(color::SURFACE_MUTED).border(1.0).border_color(edge).radius(20.0).elevation(cui::Elevation::Raised);
+    let l = L::new().w(px(60.0)).h(FILL).bg(color::SURFACE_MUTED).border(1.0).border_color(edge).radius(pages::CARD_RADIUS).elevation(cui::Elevation::Raised);
     ui.column(l.pad_x(6.0).pad_top(14.0).pad_bottom(10.0).gap(2.0).align(Align::Center), |ui| {
         ui.column(L::new().pad_bottom(if compact { 8.0 } else { 14.0 }), |ui| {
             if let Some(b) = v.bonsai {
@@ -904,7 +911,7 @@ fn sidebar(ui: &Ui, d: &Data, v: &mut View) {
     }
     let edge = v.edge;
     let compact = ui.viewport().1 < COMPACT_BELOW;
-    let l = L::new().w(px(256.0)).h(FILL).bg(color::SURFACE_MUTED).border(1.0).border_color(edge).radius(20.0).elevation(cui::Elevation::Raised);
+    let l = L::new().w(px(256.0)).h(FILL).bg(color::SURFACE_MUTED).border(1.0).border_color(edge).radius(pages::CARD_RADIUS).elevation(cui::Elevation::Raised);
     ui.column(l.pad_x(12.0).pad_top(16.0).pad_bottom(12.0).gap(2.0), |ui| {
         ui.row(L::new().w(FILL).gap(10.0).pad_left(6.0).pad_bottom(18.0).align(Align::Center), |ui| {
             if let Some(b) = v.bonsai {
@@ -1538,7 +1545,7 @@ fn confirmation(ui: &Ui, v: &mut View) {
 
 fn log_panel(ui: &Ui, d: &Data, v: &mut View) {
     let edge = v.edge;
-    let l = L::new().w(FILL).pad_x(18.0).pad_top(10.0).pad_bottom(12.0).gap(8.0).bg(color::SURFACE).border(1.0).border_color(edge).radius(18.0);
+    let l = L::new().w(FILL).pad_x(18.0).pad_top(10.0).pad_bottom(12.0).gap(8.0).bg(color::SURFACE).border(1.0).border_color(edge).radius(pages::CARD_RADIUS);
     ui.column(l.elevation(cui::Elevation::Raised), |ui| {
         ui.row(L::new().w(FILL).gap(8.0).align(Align::Center), |ui| {
             ui.icon(icon::SQUARE_TERMINAL, 14.0, color::TEXT_SECONDARY);
@@ -1567,7 +1574,10 @@ fn log_panel(ui: &Ui, d: &Data, v: &mut View) {
 // ------------------------------------------------------------------------------------------------------------
 
 /// Corner radius of the window, in points; the same in CUI's shape and in the edge drawn along it.
-const FRAME_RADIUS: f32 = 14.0;
+/// Between the window's edge and the sidebar. The two corners share one centre, so the line between them is as wide
+/// in the curve as along the sides: the outer radius is the inner one plus the gap.
+const FRAME_GAP: f32 = 10.0;
+const FRAME_RADIUS: f32 = pages::CARD_RADIUS + FRAME_GAP;
 /// How far down from the window's top a press on empty space moves the window.
 const TITLE_HEIGHT: f32 = 52.0;
 
@@ -1769,7 +1779,7 @@ fn frame_inner(ui: &Ui, app: &mut App) {
         // The backdrop is under everything else: the mouse is on it exactly when it is on empty space.
         let b = look::Backdrop { dark, tint, accent: ui.token_color(cui::Token::Accent) };
         backdrop = ui.canvas("backdrop", FILL, FILL, b, look::paint_backdrop);
-        ui.row(L::new().w(FILL).h(FILL).align(Align::Stretch).pad(10.0), |ui| {
+        ui.row(L::new().w(FILL).h(FILL).align(Align::Stretch).pad(FRAME_GAP), |ui| {
             sidebar(ui, d, v);
             ui.column(L::new().w(FILL).h(FILL).gap(if own_frame { 0.0 } else { 10.0 }), |ui| {
                 if own_frame {

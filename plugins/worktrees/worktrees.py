@@ -335,7 +335,11 @@ def dry_run():
             kept = "; ".join(f"{os.path.basename(k[1]['path'].rstrip('/'))} ({k[2]})" for k in others[:3])
             detail += f" Kept in this repository: {kept}{' and more' if len(others) > 3 else ''}."
         item = {"id": iid, "name": f"Worktree {os.path.basename(w['path'].rstrip('/'))} in {repo.replace(HOME, '~', 1)}", "bytes": size(w["path"]),
-                "summary": f"A worktree whose work is all in {ref}", "root": False, "permanent": True, "default": False}
+                "summary": f"A second copy of your project; its work is all in {ref}", "root": False, "permanent": True, "default": False,
+                "advice": "Fine to remove once you have finished that task.",
+                "from": f"Your project {repo.replace(HOME, '~', 1)}. An AI agent or you made this copy to work in.",
+                "lose": f"Only the copy. All its saved work is in {ref}, and nothing in it is unsaved.",
+                "back": f"The work is in {ref}. The folder itself does not come back."}
         times = [t for t in (newest_change(w["path"]),) if t]
         mine = sess.get(os.path.realpath(w["path"]))
         if mine:

@@ -416,6 +416,12 @@ def dry_run():
                                 f"for {QUIET_DAYS} days. {tail}",
                       "root": False, "permanent": False, "default": p["kind"] == "cache",
                       "summary": cc.short(summ), "modified": p["newest"],
+                      "advice": ("Clean it." if p["kind"] == "cache" else
+                                 f"Fine to remove if you don't plan to use {label} again."),
+                      "from": f"{label}, an app that is no longer installed.",
+                      "lose": ("Only temporary files." if p["kind"] == "cache" else
+                               f"What {label} saved for you: settings, and maybe files or logins."),
+                      "back": "From the Trash, until it is emptied.",
                       "status": "App removed", "status_tone": "ok"})
     total = sum(b for b, _, _ in unknown)
     if total > INFO_MIN:
@@ -425,6 +431,10 @@ def dry_run():
                                 "whose app Penjing cannot prove is gone. Biggest: " +
                                 "; ".join(f"{cc.tilde(p)} ({cc.human(b)})" for b, _, p in top) + ". Shown for information only.",
                       "root": False, "permanent": False, "info": True,
+                      "advice": "Leave these, unless you know the app and it is gone.",
+                      "from": "Apps Penjing doesn't know.",
+                      "lose": "Penjing can't tell.",
+                      "back": "Nothing is removed: Penjing only shows them.",
                       "summary": cc.short(f"{len(unknown)} folders whose app Penjing cannot name, {cc.human(total)} in all")})
     return {"items": items}
 

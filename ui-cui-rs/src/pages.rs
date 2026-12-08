@@ -9,15 +9,18 @@ use crate::{Act, Cmd, Confirm, Data, ReadKind, View, add, argv, ask, memory_from
 
 // ---- building blocks ----------------------------------------------------------------------------------------
 
+/// The corner of every card, the sidebar and the log.
+pub const CARD_RADIUS: f32 = 18.0;
+
 /// A glass surface without padding, for lists whose rows carry their own (a CUI card treats pad 0 as 24).
 pub fn panel<R>(ui: &Ui, edge: Color, f: impl FnOnce(&Ui) -> R) -> R {
-    let l = L::new().w(FILL).bg(color::SURFACE).border(1.0).border_color(edge).radius(18.0).elevation(Elevation::Raised);
+    let l = L::new().w(FILL).bg(color::SURFACE).border(1.0).border_color(edge).radius(CARD_RADIUS).elevation(Elevation::Raised);
     ui.column(l, f)
 }
 
 /// A glass surface with padding, in place of a CUI card (which rests on a plain hairline).
 pub fn glass<R>(ui: &Ui, edge: Color, l: L, f: impl FnOnce(&Ui) -> R) -> R {
-    ui.column(l.bg(color::SURFACE).border(1.0).border_color(edge).radius(18.0).elevation(Elevation::Raised), f)
+    ui.column(l.bg(color::SURFACE).border(1.0).border_color(edge).radius(CARD_RADIUS).elevation(Elevation::Raised), f)
 }
 
 pub fn secondary(ui: &Ui, s: &str) {
@@ -547,7 +550,9 @@ fn clean_row(ui: &Ui, v: &mut View, items: &[crate::model::CleanItem], k: usize)
     // Paths in names and explanations give up their middle, so no row is wider than the window.
     let name = clip_words(if it.name.is_empty() { &it.id } else { &it.name }, 30);
     let short_full = if it.summary.is_empty() { first_sentence(&it.detail) } else { it.summary.as_str() };
-    let more = short_full.trim() != it.detail.trim() && !it.detail.is_empty();
+    let plain = [("Advice", &it.advice), ("From", &it.origin), ("You lose", &it.lose), ("Get it back", &it.back)];
+    let has_plain = plain.iter().any(|(_, t)| !t.is_empty());
+    let more = has_plain || (short_full.trim() != it.detail.trim() && !it.detail.is_empty());
     let short = clip_words(short_full, 34);
     let (name, short) = (name.as_str(), short.as_str());
     let open = v.clean_more.contains(&it.id);
@@ -585,8 +590,29 @@ fn clean_row(ui: &Ui, v: &mut View, items: &[crate::model::CleanItem], k: usize)
                     }
                 }
             });
+            // Plain words first. How it works (paths, commands) is one more click, and all there is for a plugin
+            // that gives no plain lines.
             if open {
-                ui.column(L::new().w(FILL).pad_left(28.0), |ui| muted(ui, &clip_words(&it.detail, 48), 12.5));
+                ui.column(L::new().w(FILL).pad_left(28.0).pad_top(2.0).gap(5.0), |ui| {
+                    for (label, text) in plain.iter().filter(|(_, t)| !t.is_empty()) {
+                        ui.row(L::new().w(FILL).gap(10.0).align(Align::Start), |ui| {
+                            ui.column(L::new().w(px(84.0)), |ui| ui.text(label, T::new().size(12.5).color(color::TEXT_MUTED)));
+                            ui.column(L::new().w(FILL), |ui| ui.text(&clip_words(text, 44), T::new().size(12.5).color(color::TEXT_SECONDARY)));
+                        });
+                    }
+                    let tech = format!("{}#tech", it.id);
+                    let shown = v.clean_more.contains(&tech);
+                    if has_plain && !it.detail.is_empty() && ui.button(if shown { "Hide technical details" } else { "Technical details" }, B::new().variant(Variant::Link).sm()) {
+                        if shown {
+                            v.clean_more.remove(&tech);
+                        } else {
+                            v.clean_more.insert(tech);
+                        }
+                    }
+                    if shown || !has_plain {
+                        muted(ui, &clip_words(&it.detail, 48), 12.5);
+                    }
+                });
             }
         });
         ui.row(L::new().gap(10.0).align(Align::Center).pad_top(1.0), |ui| {

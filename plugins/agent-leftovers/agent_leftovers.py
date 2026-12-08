@@ -300,6 +300,10 @@ def vm_item():
                       "Information only.",
             "root": False, "permanent": False, "default": False, "info": True,
             "summary": "The Linux machine Claude desktop runs Cowork sessions in",
+            "advice": "Keep it. Penjing does not clean this.",
+            "from": "The Claude desktop app.",
+            "lose": "Cowork, and maybe files from your Cowork sessions.",
+            "back": "Penjing can't tell whether Claude would make all of it again.",
             "modified": int(newest_change(bundle))}
 
 
@@ -328,10 +332,20 @@ def dry_run():
                   f"{day(when)}: {inside}. {envs}{'n' if envs else 'N'}otes, results and documents may be the "
                   f"only copy, so look first. Its record (state.json, timeline) and its conversation stay. The folder "
                   f"goes to the Trash as \"tmp\"; restore it from there into the job's folder.{later}")
+        try:
+            st = json.load(open(os.path.join(job, "state.json")))
+        except (OSError, ValueError):
+            st = {}
+        cwd = st.get("cwd") if isinstance(st.get("cwd"), str) else ""
+        began = parse_time(st["createdAt"]) if isinstance(st.get("createdAt"), str) else None
         # Not ticked: what an agent wrote there can be work.
         items.append({"id": iid, "name": f"Claude Code job {title}: working files", "bytes": disk_bytes(tmp),
                       "detail": detail, "root": False, "permanent": False, "default": False,
-                      "summary": "Working files of a finished background job", "modified": int(when),
+                      "summary": "Drafts and test files Claude made while it worked", "modified": int(when),
+                      "advice": "Check first. Ask Claude whether your project already has everything in this folder.",
+                      "from": "A Claude Code job" + (f" in {tilde(cwd)}" if cwd else "") + (f", started on {day(began)}" if began else "") + ".",
+                      "lose": f"{inside[:1].upper()}{inside[1:]}. Penjing can't tell whether your project has a copy.",
+                      "back": "From the Trash, until it is emptied" + (f" (files go by themselves after {auto} days)." if auto else "."),
                       "status": "Job finished" if state == "done" else "Job stopped",
                       "status_tone": "ok" if state == "done" else "warn"})
     for iid, (path, v, current) in sorted(versions().items(), key=lambda kv: version_key(kv[1][1])):
@@ -343,6 +357,10 @@ def dry_run():
                                 f"asked. To the Trash.",
                       "root": False, "permanent": False,
                       "summary": "Old Claude Code version, which it downloads again if asked",
+                      "advice": "Clean it. Claude Code would remove it by itself soon.",
+                      "from": f"Claude Code's own updates. You run {current} now.",
+                      "lose": "Only this old version of the program. Your chats and settings stay.",
+                      "back": f"From the Trash, or: claude install {v}",
                       "modified": int(os.lstat(path).st_mtime)})
     vm = vm_item()
     if vm:

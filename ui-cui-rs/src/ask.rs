@@ -130,9 +130,11 @@ pub fn clean(picked: &[&CleanItem]) -> Words {
         (false, true) => "Empty and clean",
         (false, false) => "Remove and clean",
     };
+    // One item: what is lost, in its own words.
+    let lose = if n == 1 && !picked[0].lose.is_empty() { format!(" You lose: {}", picked[0].lose) } else { String::new() };
     Words {
         title: format!("Clean {}{size}?", plural(n, "item", "items")),
-        happens: format!("Penjing removes {}{more} now.", shown.join(", ")),
+        happens: format!("Penjing removes {}{more} now.{lose}", shown.join(", ")),
         asks: if picked.iter().any(|i| i.root) { password(true).into() } else { "It does not ask for a password.".into() },
         undo,
         final_: !gone.is_empty(),

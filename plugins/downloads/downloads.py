@@ -393,6 +393,10 @@ def dry_run():
                                      "Moved to the Trash, so you can restore them."),
                       "root": False, "permanent": False, "default": True,
                       "summary": "Installer files for apps you have installed already",
+                      "advice": "Clean it. The apps are installed already.",
+                      "from": f"Your downloads, {folder.replace(HOME, '~', 1)}.",
+                      "lose": "Only the installer files. The apps stay.",
+                      "back": "From the Trash, or download them again.",
                       "modified": int(max(st.st_mtime for _p, st, _w in go))})
     for iid, (p, st) in sorted(isos.items(), key=lambda kv: kv[1][0]):
         items.append({"id": iid, "name": safe(f"Installer image {os.path.basename(p)}"), "bytes": st.st_size,
@@ -400,6 +404,10 @@ def dry_run():
                                      "keep it if you still need it. Moved to the Trash."),
                       "root": False, "permanent": False, "default": False,
                       "summary": "A disc image, usually an installer you may not need",
+                      "advice": "Fine to remove if you have finished installing from it.",
+                      "from": f"Your downloads, {folder.replace(HOME, '~', 1)}.",
+                      "lose": "This one file. Systems installed from it stay.",
+                      "back": "From the Trash, or download it again.",
                       "modified": int(st.st_mtime)})
     return {"items": items}
 

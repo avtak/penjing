@@ -36,7 +36,22 @@ def item(iid, name, bytes_, detail, default=True, permanent=False, summary=None,
         out["summary"] = summary
     if modified:
         out["modified"] = int(modified)
+    out.update(PLAIN.get("cache-gradle" if "gradle" in iid else iid, {}))
     return out
+
+
+def plain(tool, advice, lose, back):
+    return {"advice": advice, "from": f"{tool} kept it on this computer.", "lose": lose, "back": back}
+
+
+PLAIN = {
+    "cache-pnpm": plain("pnpm, a JavaScript tool,", "Clean it.", "Only downloads no project uses. Your projects stay.", "pnpm downloads them again when needed."),
+    "cache-npm": plain("npm, a JavaScript tool,", "Fine to remove. The next install is slower.", "Only downloads. Your projects stay.", "npm downloads them again when needed."),
+    "cache-pip": plain("pip, a Python tool,", "Fine to remove. The next install is slower.", "Only downloads. Your projects stay.", "pip downloads or builds them again when needed."),
+    "cache-go": plain("Go, a programming language,", "Fine to remove. The next build is slower.", "Only build files. Your code stays.", "Go makes them again at the next build."),
+    "cache-gradle": plain("Gradle, a tool that builds Android and Java apps,", "Fine to remove. The next build may be slower.",
+                          "Only old versions of the tool. Your projects stay.", "Gradle downloads a version again when a project needs it."),
+}
 
 
 # One plain line each for the caches (no date: a cache has no age worth showing).

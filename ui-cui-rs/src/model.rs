@@ -398,6 +398,15 @@ pub struct CleanItem {
     pub permanent: bool,
     #[serde(deserialize_with = "ob")]
     pub default: Option<bool>,
+    /// The four plain lines under More: what Penjing would do, where it comes from, what is lost, how to get it back.
+    #[serde(deserialize_with = "s")]
+    pub advice: String,
+    #[serde(rename = "from", deserialize_with = "s")]
+    pub origin: String,
+    #[serde(deserialize_with = "s")]
+    pub lose: String,
+    #[serde(deserialize_with = "s")]
+    pub back: String,
     /// When a prune of unknown size last ran (the engine adds it for a week): shown unticked, as it frees little again.
     #[serde(deserialize_with = "on")]
     pub cleaned_at: Option<f64>,

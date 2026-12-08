@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Cleanup in plain words.** More on a row now says four things: Advice, From (the project or app it belongs to),
+  You lose, and Get it back. Where Penjing cannot know, it says so. The technical text is one click further.
+- **The sidebar's Cleanup line** counts only what is safe to clean, as the page does.
+- **The window's corners** follow the sidebar's: both curves share one centre.
+
 ## 0.1.4 (test version)
 
 A test version, from two weeks of daily use: updates that were missed, and a Cleanup that is easy to trust. What

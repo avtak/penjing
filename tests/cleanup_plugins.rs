@@ -44,6 +44,9 @@ fn check_fields(its: &[serde_json::Value]) {
     for i in its {
         let sum = i["summary"].as_str().unwrap_or_else(|| panic!("no summary: {i}"));
         assert!(!sum.is_empty() && sum.chars().count() <= 80, "summary too long ({}): {i}", sum.chars().count());
+        for k in ["advice", "from", "lose", "back"] {
+            assert!(i[k].as_str().is_some_and(|x| !x.is_empty() && x.chars().count() <= 260), "no plain line `{k}`: {i}");
+        }
         if let Some(st) = i.get("status") {
             assert!(st.as_str().is_some_and(|x| x.chars().count() <= 24), "{i}");
         }

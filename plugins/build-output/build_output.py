@@ -364,9 +364,15 @@ def dry_run():
                   "made by hand inside an installed package goes with them.")
         if kept:
             detail += " Kept here: " + "; ".join(f"{r} ({w})" for r, w in kept[:4]) + ("" if len(kept) <= 4 else " and more") + "."
+        cmds = list(dict.fromkeys(c for _rel, c, _caution in folders if not c.startswith("made again")))
         items.append({"id": iid, "name": f"Build output in {tilde(repo)}", "bytes": total, "detail": detail,
                       "root": False, "permanent": True, "default": False,
                       "summary": short(", ".join(dict.fromkeys(os.path.basename(f[0]) for f in folders)) + ", made again by the build tool"),
+                      "advice": "Fine to remove if you are not working on this project now.",
+                      "from": f"Your project {tilde(repo)}, not changed since {day(changed)}.",
+                      "lose": "Files a tool made from your code. Your code stays.",
+                      "back": ("Build the project again: " + ", ".join(cmds[:3]) + "." if cmds
+                               else "It comes back by itself when the project runs."),
                       "modified": int(changed)})
     if keep:
         print("build-output: kept: " + "; ".join(f"{tilde(r)} ({w})" for r, w in keep), file=sys.stderr)

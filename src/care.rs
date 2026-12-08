@@ -321,6 +321,14 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
                 ""
             };
             out(format!("{:<18} {:>10}  {}{mark}", i.v["id"].as_str().unwrap_or(""), size, i.v["detail"].as_str().unwrap_or("")));
+            // What is yours to decide gets the plain lines too.
+            if i.v["permanent"] == json!(true) || i.v["default"] == json!(false) {
+                for (label, key) in [("Advice", "advice"), ("From", "from"), ("You lose", "lose"), ("Get it back", "back")] {
+                    if let Some(t) = i.v[key].as_str().filter(|t| !t.is_empty()) {
+                        out(format!("{:<31}{label}: {t}", ""));
+                    }
+                }
+            }
         }
         out(format!("About {} goes without names; {} more only when named.", human(ticked), human(total - ticked)));
     }

@@ -181,8 +181,27 @@ CLEAN = [
      "summary": "A worktree whose work is all in origin/main", "modified": NOW - 9 * 86400, "status": "Session archived", "status_tone": "ok",
      "detail": "A worktree of ~/projects/web on a detached HEAD. All its work is in origin/main, nothing is uncommitted, and its ignored files are made again by build tools. git removes the folder for good (not to the Trash). Claude desktop session \"Fix the login form\", last active on 14.11.2026.",
      "root": False, "permanent": True, "plugin": "worktrees"},
+    {"id": "podman-container-d3500c1fa901-chosen", "name": "Stopped podman container shop-test", "bytes": int(1.1 * GB), "default": False,
+     "summary": "A small Linux system for running or testing software, now stopped", "modified": NOW - 21 * 86400,
+     "detail": "Stopped 21 days ago, from localhost/shop-test:latest. 1.1 GB written inside it (installed packages, changed files) go with it, for good. Its image stays. `podman rm` removes it for good, and refuses if it runs by then.",
+     "advice": "Fine to remove if you have finished with that work.", "from": "It worked with your folder ~/projects/shop.",
+     "lose": "What was installed or saved inside it (1.1 GB). Your files in ~/projects/shop stay.",
+     "back": "Start a new one from its image, which stays. What was saved inside does not come back.",
+     "root": False, "permanent": True, "plugin": "containers"},
     {"id": "uv-cache", "summary": "Downloaded Python packages; uv fetches them again", "name": "uv cache", "bytes": None, "detail": "The cache is 145 MB; pruning drops what can be downloaded again and keeps what was built here.", "root": False, "permanent": False, "plugin": "uv"},
 ]
+PLAIN = {  # the four plain lines (PLUGINS.md), as the real plugins give them
+    "trash": ("Open the Trash and look before you empty it.", "Files you or Penjing moved to the Trash.", "Everything in the Trash.", "Not possible."),
+    "pkg-cache": ("Clean it.", "Your system's updates.", "Only downloads. Your programs stay.", "Downloaded again when needed."),
+    "flatpak-unused": ("Clean it.", "Flatpak apps you removed or updated.", "Only parts no app uses. Your apps and files stay.", "Flatpak downloads them again when an app needs them."),
+    "old-kernels": ("Keep them, unless you need the space.", "Your system's updates.", "An older version of the system's core, to start from if a new one fails.", "Your package manager can install it again, while it is still offered."),
+    "claude-job-1b0397b1": ("Check first. Ask Claude whether your project already has everything in this folder.", "A Claude Code job in ~/projects/web, started on 26 September 2026.", "1 Python environment, 11 notebooks, 501 documents, 11 scripts, 7 logs, 308 other files. Penjing can't tell whether your project has a copy.", "From the Trash, until it is emptied (files go by themselves after 30 days)."),
+    "worktree-web-a1b2c3": ("Fine to remove once you have finished that task.", "Your project ~/projects/web. An AI agent or you made this copy to work in.", "Only the copy. All its saved work is in origin/main, and nothing in it is unsaved.", "The work is in origin/main. The folder itself does not come back."),
+    "uv-cache": ("Clean it.", "uv, a Python tool, kept them on this computer.", "Only downloads. Your projects and tools stay.", "uv downloads them again when needed."),
+}
+for _c in CLEAN:
+    if _c["id"] in PLAIN:
+        _c.update(zip(("advice", "from", "lose", "back"), PLAIN[_c["id"]]))
 
 
 def cmd_checks():

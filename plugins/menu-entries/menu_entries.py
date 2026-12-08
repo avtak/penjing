@@ -236,7 +236,11 @@ def item(iid, name, path, detail, default, summary, status, tone):
     st = stat_of(path)
     return {"id": iid, "name": name, "bytes": st.st_size if st else None, "detail": detail, "root": False, "permanent": False,
             "default": default, "summary": short(summary), "modified": int(st.st_mtime) if st else None,
-            "status": status[:24], "status_tone": tone}
+            "status": status[:24], "status_tone": tone,
+            "advice": "Clean it." if default else "Fine to remove if you don't use it to start the app.",
+            "from": f"{tilde(path)}, " + ("a shortcut to a command." if iid.startswith("menu-link:") else "an entry in your app menu or startup list."),
+            "lose": "Only this shortcut. No app and no file of yours.",
+            "back": "From the Trash, until it is emptied."}
 
 
 def title(keys, fname):

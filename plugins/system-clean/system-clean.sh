@@ -105,12 +105,27 @@ if [ -e "$HELPER_FILE" ] && ! helper_has remove-old; then
 fi
 TRASH="$HOME/.local/share/Trash"; THUMBS="$HOME/.cache/thumbnails"
 
+# The four plain lines of a row (PLUGINS.md): the advice, where it comes from, what you lose, how to get it back.
+plain() {
+  local a f l b
+  case "$1" in
+    autoremove) a="Read the list of names first. Leave it if you use one of them."; f="Programs that other programs needed once."; l="These programs. None of your files."; b="Install one again by its name." ;;
+    pkg-cache) a="Clean it."; f="Your system's updates."; l="Only downloads. Your programs stay."; b="Downloaded again when needed." ;;
+    old-kernels) a="Keep them, unless you need the space."; f="Your system's updates."; l="An older version of the system's core, to start from if a new one fails."; b="Your package manager can install it again, while it is still offered." ;;
+    journal) a="Keep them, unless you need the space."; f="Your system writes down what happens."; l="Old notes that help to find out why something broke. None of your files."; b="Not possible." ;;
+    coredumps) a="Fine to remove, unless you are looking into a crash."; f="Programs that crashed more than $COREDUMP_DAYS days ago."; l="Only what helps a developer find the bug. None of your files."; b="Not possible." ;;
+    thumbnails) a="Clean it."; f="Your file manager."; l="Only small previews. Your pictures stay."; b="Made again when you open a folder." ;;
+    trash) a="Open the Trash and look before you empty it."; f="Files you or Penjing moved to the Trash."; l="Everything in the Trash."; b="Not possible." ;;
+    *) return ;;
+  esac
+  echo ",\"advice\":$(s "$a"),\"from\":$(s "$f"),\"lose\":$(s "$l"),\"back\":$(s "$b")"
+}
 item() {  # id name bytes detail root permanent [default [summary]]: default false = not ticked, cleaned only when named
   local sum="" detail="$4" old=""; [ -n "${8:-}" ] && sum=",\"summary\":$(s "$8")"
   if [ -n "$OLD_HELPER" ] && [[ "$REMOVE_OLD" == *" $1 "* ]]; then
     detail+=" $OLD_HELPER"; old=",\"status\":\"Update the helper\",\"status_tone\":\"warn\""
   fi
-  echo "{\"id\":$(s "$1"),\"name\":$(s "$2"),\"bytes\":$3,\"detail\":$(s "$detail"),\"root\":$5,\"permanent\":$6,\"default\":${7:-true}$sum$old}"
+  echo "{\"id\":$(s "$1"),\"name\":$(s "$2"),\"bytes\":$3,\"detail\":$(s "$detail"),\"root\":$5,\"permanent\":$6,\"default\":${7:-true}$sum$old$(plain "$1")}"
 }
 # Every Trash folder `gio trash --empty` empties: the home one and each mounted drive's (.Trash-UID, .Trash/UID).
 trash_dirs() {

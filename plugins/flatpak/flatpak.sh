@@ -56,7 +56,7 @@ case "${1:-}" in
       refs="$(echo n | flatpak uninstall --unused 2>/dev/null | sed -n 's/^ *[0-9]\+\. \+\([^ ]\+\) \+\([^ ]\+\).*/\1 \2/p')"
       if [ -z "$refs" ]; then echo '{"items":[]}'; exit 0; fi
       n="$(wc -l <<<"$refs")"
-      echo "{\"items\":[{\"id\":\"unused-runtimes\",\"name\":\"Unused Flatpak runtimes\",\"bytes\":null,\"detail\":$(s "$n runtime(s) no installed app uses: $(awk '{print $1}' <<<"$refs" | head -n 4 | tr '\n' ' ')"),\"root\":false,\"permanent\":false,\"summary\":\"Runtimes that no installed app needs; Flatpak fetches one again if asked\"}]}"
+      echo "{\"items\":[{\"id\":\"unused-runtimes\",\"name\":\"Unused Flatpak runtimes\",\"bytes\":null,\"detail\":$(s "$n runtime(s) no installed app uses: $(awk '{print $1}' <<<"$refs" | head -n 4 | tr '\n' ' ')"),\"root\":false,\"permanent\":false,\"summary\":\"Runtimes that no installed app needs; Flatpak fetches one again if asked\",\"advice\":\"Clean it.\",\"from\":\"Flatpak apps you removed or updated.\",\"lose\":\"Only parts no app uses. Your apps and files stay.\",\"back\":\"Flatpak downloads them again when an app needs them.\"}]}"
     else
       flatpak uninstall --unused -y >&2 || { echo '{"cleaned":[],"failed":[{"id":"unused-runtimes","error":"flatpak uninstall --unused failed"}]}'; exit 0; }
       echo '{"cleaned":["unused-runtimes"],"failed":[]}'

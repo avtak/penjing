@@ -395,6 +395,12 @@ def dry_run():
             "root": False, "permanent": False, "default": False,
             "summary": ("A virtual machine's disk file; a VM still uses it" if users
                         else "A virtual machine disk that no VM uses; goes to the Trash"),
+            "advice": ("Keep it while you use that virtual machine." if users else
+                       "Leave it, unless you know which virtual machine it was for."),
+            "from": (f"The virtual machine {users[0][0]}." if users else
+                     f"The folder {tilde(os.path.dirname(p))}. Penjing can't tell what made it."),
+            "lose": "Everything saved inside that virtual machine.",
+            "back": "From the Trash, until it is emptied.",
             "modified": int(st.st_mtime)})
     return {"items": items}
 
