@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+The first public version. What changed since the last test version, 0.1.4:
 
 - **Cleanup in plain words.** More on a row now says four things: Advice, From (the project or app it belongs to),
   You lose, and Get it back. Where Penjing cannot know, it says so. The technical text is one click further.

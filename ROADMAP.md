@@ -2,20 +2,16 @@
 
 Where Penjing is going. Open an issue if something here matters to you, or if something is missing.
 
-## 0.1 (now): a preview, Linux only
+## 0.2 (now): the first public version, Linux only
 
 Everything in the [README](README.md): updates from every source, cleanup, storage, memory, startup, battery,
-health, backup check, history, the window, the command line and the MCP server.
-
-Before 0.1 is announced:
-
-- The repository public on GitHub, with CI green.
-- Done: the release workflow, with ready-built downloads on the Releases page (0.1.1 to 0.1.4 as test versions,
-  so Rust is not needed to install); a test round in fresh VMs of Fedora, Ubuntu, Debian, openSUSE and Arch
-  (`test/vm/`); `penjing doctor` and issue forms; AppStream data.
+health, backup check, history, the window, the command line and the MCP server. The 0.1 versions before it were test
+versions.
 
 ## Next
 
+- Penjing updates itself: through the package repositories below, and for the tarball from its own signed release.
+- Smooth window corners on every wallpaper (today the window's outline is cut pixel by pixel).
 - ARM64 (aarch64) builds: Raspberry Pi 5, Snapdragon laptops, Asahi Linux. Adding an app from GitHub then picks
   the aarch64 file. Marked untested until someone runs it on ARM hardware.
 - Packages: a signed Fedora COPR repository with AppStream data (so GNOME Software and Discover list Penjing), the

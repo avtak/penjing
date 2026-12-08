@@ -169,7 +169,7 @@ if [ "${PENJING_SHOTS_ONLY:-}" = lists ]; then
     done
     narrow_shots
     SIZE=760x560 shot "projects-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=projects
-    clicked confirm-clean-light 760x560 'xdotool mousemove 117 271 click 1; sleep 0.5; xdotool mousemove 640 93 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
+    clicked confirm-clean-light 760x560 'xdotool mousemove 330 238 click 1; sleep 0.4; xdotool type 312; sleep 0.6; xdotool mousemove 126 336 click 1; sleep 0.5; xdotool mousemove 232 183 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
     exit 0
 fi
 if [ "${PENJING_SHOTS_ONLY:-}" = battery ]; then
@@ -201,6 +201,7 @@ if [ "${PENJING_SHOTS_ONLY:-}" = welcome ]; then
     exit 0
 fi
 
+if [ "${PENJING_SHOTS_ONLY:-}" != clicks ]; then   # clicks: only the clicked-through pictures below
 battery_shots
 for theme in light dark; do
     for page in updates apps cleanup projects memory startup battery health backup; do
@@ -234,6 +235,7 @@ shot "add-repo-light" 3 CUI_THEME=light PENJING_CUI_ADD=https://anydesk.com/en/d
 shot "add-repo-dark" 3 CUI_THEME=dark PENJING_CUI_ADD=https://anydesk.com/en/downloads/linux
 shot "add-repo-file-light" 3 CUI_THEME=light PENJING_CUI_ADD=/home/user/Downloads/anydesk_8.1.0-1_x86_64.rpm
 shot "add-repo-file-dark" 3 CUI_THEME=dark PENJING_CUI_ADD=/home/user/Downloads/anydesk_8.1.0-1_x86_64.rpm
+fi
 
 # Clicks, as a person would (coordinates for the 1120x760 window at scale 1): Update all (the question, then
 # the live log), then the confirmations for Stop and for emptying the Trash.
@@ -247,7 +249,7 @@ xdotool mousemove 710 477 click 1                   # ... and goes on
 sleep 1.3
 import -display "$disp" -window root "$out/update-running-light.png"; echo "$out/update-running-light.png"
 sleep 3
-xdotool mousemove 90 362 click 1                    # Memory
+xdotool mousemove 90 423 click 1                    # Memory
 sleep 1
 xdotool mousemove 1017 ${STOP_Y:-325} click 1       # Stop on the first app
 sleep 1
@@ -256,9 +258,10 @@ xdotool key Escape
 sleep 0.6
 xdotool mousemove 90 247 click 1                    # Cleanup
 sleep 0.8
-xdotool mousemove ${TRASH_X:-340} ${TRASH_Y:-255} click 1   # tick the Trash
+xdotool mousemove 600 175 click 1; sleep 0.4; xdotool type 312; sleep 0.6   # the search leaves only the Trash
+xdotool mousemove ${TRASH_X:-340} ${TRASH_Y:-272} click 1   # tick the Trash
 sleep 0.4
-xdotool mousemove ${CLEAN_X:-985} 83 click 1        # Clean selected
+xdotool mousemove ${CLEAN_X:-975} 93 click 1        # Clean
 sleep 1
 import -display "$disp" -window root "$out/confirm-trash-light.png"; echo "$out/confirm-trash-light.png"
 kill "$pid" 2>/dev/null || true
@@ -268,7 +271,7 @@ wait "$pid" 2>/dev/null || true
 # ticked (for good), a source's Set up over Preferences, and the charge limit.
 clicked confirm-update-light 760x560 'xdotool mousemove 662 82 click 1' CUI_THEME=light
 clicked confirm-update-one-light 760x560 'xdotool mousemove 677 212 click 1' CUI_THEME=light
-clicked confirm-clean-light 760x560 'xdotool mousemove 117 271 click 1; sleep 0.5; xdotool mousemove 640 93 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
+clicked confirm-clean-light 760x560 'xdotool mousemove 330 238 click 1; sleep 0.4; xdotool type 312; sleep 0.6; xdotool mousemove 126 336 click 1; sleep 0.5; xdotool mousemove 232 183 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
 clicked confirm-setup-light 760x560 'xdotool mousemove 606 337 click 1' CUI_THEME=light PENJING_CUI_PREFS=sources
 clicked confirm-battery-light 760x560 'xdotool mousemove 498 430 click 1; sleep 0.3; xdotool key Left Left Left Left Left; sleep 0.5; xdotool mousemove 677 420 click 1' CUI_THEME=light PENJING_CUI_PAGE=battery
 
@@ -286,10 +289,10 @@ sleep 4
 win=$(xdotool search --name Penjing | head -1)
 xdotool windowsize "$win" 760 560 windowmove "$win" 0 0
 sleep 1.2
-xdotool mousemove 586 447 click 1                   # Remove
+xdotool mousemove 593 468 click 1                   # Remove
 sleep 2.2
 import -display "$disp" -window root -crop 760x560+0+0 +repage "$out/uninstall-running-light.png"; echo "$out/uninstall-running-light.png"
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
 
-welcome_shots
+[ "${PENJING_SHOTS_ONLY:-}" = clicks ] || welcome_shots
