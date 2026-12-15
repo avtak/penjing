@@ -65,7 +65,7 @@ if [ -n "${PENJING_VIDEO_WORK:-}" ]; then
 else
     work=$(mktemp -d "${TMPDIR:-/tmp}/penjing-video-XXXX")
 fi
-xvfb= app= ff= WIN= REC= T0=
+xvfb='' app='' ff='' WIN='' REC='' T0=''
 cleanup() {
     [ -n "$app" ] && kill "$app" 2>/dev/null || true
     [ -n "$ff" ] && kill "$ff" 2>/dev/null || true
@@ -136,7 +136,8 @@ record() {
     local name=$1 secs=$2 acts=$3; shift 3
     want "$name" || return 0
     rm -f "$work/clicks-$name.txt"
-    local size="$(px 1120)x$(px 760)" input=$DISP len
+    local size input=$DISP len
+    size="$(px 1120)x$(px 760)"
     if [ -n "${REGION:-}" ]; then
         size=${REGION%%+*}
         local offs=${REGION#*+}
@@ -230,7 +231,7 @@ a_prefs() {
 a_updates()       { sleep 7; }
 a_updateall()     { sleep 3; ck 997 83; sleep 1.5; ck 710 477; sleep 0.15; ck 1076 505; sleep 7.5; }
 a_cleanup()       { sleep 4.2; ck 376 318; sleep 5; }
-a_cleanup2()      { sleep 1.5; xdotool mousemove --window "$WIN" "$(px 600)" "$(px 500)"; local i; for i in 1 2 3 4; do xdotool click --window "$WIN" 5; sleep 0.6; done; sleep 2; }
+a_cleanup2()      { sleep 1.5; xdotool mousemove --window "$WIN" "$(px 600)" "$(px 500)"; local _; for _ in 1 2 3 4; do xdotool click --window "$WIN" 5; sleep 0.6; done; sleep 2; }
 a_cleanupconfirm(){ sleep 1.5; ck 975 93; sleep 3.5; ck 648 497; sleep 1; }
 a_apps()          { sleep 2; xdotool mousemove --window "$WIN" "$(px 600)" "$(px 500)"; xdotool click --window "$WIN" 5; sleep 1.2; xdotool click --window "$WIN" 5; sleep 3.5; }
 a_appssearch()    { sleep 1; ck 600 155; sleep 0.4; xdotool type --window "$WIN" --delay 150 fire; sleep 3; }
