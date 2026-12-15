@@ -51,18 +51,22 @@ if run helper sudo "$HOME/.local/share/penjing/helper/install.sh" --yes; then
   if [ "$sys" = pacman ]; then
     # First, a plan that would remove a package: a repository of our own where "baz" replaces "bar". Penjing must
     # read pacman's plan, refuse and change nothing (pacman -Syu --noconfirm would swap the two without asking).
+    # "pjkeep" gets a new version too, so an update is waiting even when the image itself is up to date: a replacement
+    # alone is not listed as an update, and Penjing would then not upgrade at all.
     arch_replace_test() {
       local d=$HOME/archtest r=/srv/penjtest n v extra
       rm -rf "$d"; mkdir -p "$d"
-      for nv in "bar 1.0" "baz 1.0 replaces=(bar)"; do
+      for nv in "bar 1.0" "pjkeep 1.0" "pjkeep 1.1" "baz 1.0 replaces=(bar)"; do
         set -- $nv; n=$1; v=$2; extra=${3:-}
         mkdir -p "$d/$n"; printf 'pkgname=%s\npkgver=%s\npkgrel=1\npkgdesc=test\narch=(any)\nlicense=(MIT)\noptions=(!debug !strip)\n%s\npackage() { install -d "$pkgdir/usr/share/%s"; }\n' "$n" "$v" "$extra" "$n" > "$d/$n/PKGBUILD"
         (cd "$d/$n" && PKGDEST=$d makepkg -f --nodeps) >/dev/null 2>&1 || return 1
       done
-      sudo mkdir -p $r && sudo cp "$d"/bar-1.0-1-any.pkg.tar.zst $r/ && (cd $r && sudo repo-add penjtest.db.tar.gz bar-1.0-1-any.pkg.tar.zst) >/dev/null 2>&1 || return 1
+      sudo mkdir -p $r && sudo cp "$d"/bar-1.0-1-any.pkg.tar.zst "$d"/pjkeep-1.0-1-any.pkg.tar.zst $r/ \
+        && (cd $r && sudo repo-add penjtest.db.tar.gz bar-1.0-1-any.pkg.tar.zst pjkeep-1.0-1-any.pkg.tar.zst) >/dev/null 2>&1 || return 1
       printf '\n[penjtest]\nSigLevel = Never\nServer = file://%s\n' $r | sudo tee -a /etc/pacman.conf >/dev/null
-      sudo pacman -Sy --noconfirm >/dev/null 2>&1 && sudo pacman -S --noconfirm bar >/dev/null 2>&1 || return 1
-      sudo cp "$d"/baz-1.0-1-any.pkg.tar.zst $r/ && (cd $r && sudo repo-add penjtest.db.tar.gz baz-1.0-1-any.pkg.tar.zst) >/dev/null 2>&1 || return 1
+      sudo pacman -Sy --noconfirm >/dev/null 2>&1 && sudo pacman -S --noconfirm bar pjkeep >/dev/null 2>&1 || return 1
+      sudo cp "$d"/baz-1.0-1-any.pkg.tar.zst "$d"/pjkeep-1.1-1-any.pkg.tar.zst $r/ \
+        && (cd $r && sudo repo-add penjtest.db.tar.gz baz-1.0-1-any.pkg.tar.zst pjkeep-1.1-1-any.pkg.tar.zst) >/dev/null 2>&1 || return 1
       run update-replace penjing update -p pacman -y
       if grep -q 'would remove packages' ~/checks/update-replace.log && pacman -Q bar >/dev/null 2>&1 && ! pacman -Q baz >/dev/null 2>&1; then pass "pacman: an upgrade that would replace a package is refused, nothing changed"
       else fail "pacman: replacing upgrade refused" "$(tail -3 ~/checks/update-replace.log | tr '\n' ';')"; fi
@@ -74,7 +78,7 @@ if run helper sudo "$HOME/.local/share/penjing/helper/install.sh" --yes; then
     arch_replace_test || fail "pacman: replacing upgrade refused" "the test repository could not be made"
     # Clean up: our repository and packages go again, so the real upgrade below sees only the system's own plan.
     sudo sed -i '/^\[penjtest\]/,$d' /etc/pacman.conf; sudo rm -rf /srv/penjtest "$HOME/archtest"
-    sudo pacman -Rns --noconfirm bar >/dev/null 2>&1; sudo pacman -Sy --noconfirm >/dev/null 2>&1
+    sudo pacman -Rns --noconfirm bar pjkeep >/dev/null 2>&1; sudo pacman -Sy --noconfirm >/dev/null 2>&1
     run update-all penjing update -p pacman -y
     if grep -q '^!!\|"failed": *\[{' ~/checks/update-all.log; then fail "pacman: full upgrade through the helper" "$(grep -m2 '^!!\|error' ~/checks/update-all.log | tr '\n' ';')"
     else pass "pacman: full upgrade through the helper ($(penjing check -p pacman --json 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["plugins"][0]["result"]["updates"]))' 2>/dev/null) left)"; fi

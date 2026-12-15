@@ -28,6 +28,8 @@ jobs:
     env:
       DISTRO: ${{ matrix.distro }}
       PENJING_VM_DIR: ${{ github.workspace }}/../penjing-vm
+      # GitHub's API allows few anonymous calls from GitHub's own machines; this run's read-only token, for "add".
+      PENJING_VM_GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

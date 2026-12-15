@@ -83,7 +83,9 @@ fi
 ssh_vm 'export PATH=$HOME/.cargo/bin:$PATH; cd ~/penjing-src && make install' > "$run/install.log" 2>&1 \
   && echo "[$distro] make install: done" || { echo "[$distro] make install FAILED"; tail -15 "$run/install.log"; exit 1; }
 echo "[$distro] checks"
-ssh_vm 'bash ~/penjing-src/test/vm/checks.sh' | tee "$run/result.txt"
+# PENJING_VM_GITHUB_TOKEN (vm.yml: the run's own read-only token): GitHub's API allows few anonymous calls from a
+# shared address, and "add" reads it. Handed over on stdin, never on a command line.
+printf '%s\n' "${PENJING_VM_GITHUB_TOKEN:-}" | ssh_vm 'read -r t; [ -n "$t" ] && export GITHUB_TOKEN="$t"; bash ~/penjing-src/test/vm/checks.sh </dev/null' | tee "$run/result.txt"
 ssh_vm 'tar -C ~ -cf - checks' | tar -x -C "$run" 2>/dev/null || true
 if [ "$keep" = --keep ]; then
   echo "[$distro] kept: ssh -i $key -p $port tester@127.0.0.1   (stop: kill \$(cat $run/vm.pid))"
