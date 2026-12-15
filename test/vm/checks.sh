@@ -94,6 +94,16 @@ if grep -q '"toml"' ~/checks/add-draft.log && ! grep -q '"error"' ~/checks/add-d
   else fail "add: saved and installed" "$(tail -2 ~/checks/add-write.log | tr '\n' ';')"; fi
 else fail "add: draft" "$(head -c 300 ~/checks/add-draft.log)"; fi
 
+# Agent suggestions: an agent puts an app on the list, may not install it; the user does, exactly as shown.
+if PENJING_CALLER=agent penjing suggest https://github.com/sharkdp/fd --json >~/checks/suggest.log 2>&1; then
+  sid="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["suggested"]["id"])' ~/checks/suggest.log 2>/dev/null)"
+  [ -n "$sid" ] && pass "suggest: an agent adds an app to the list" || fail "suggest" "$(head -c 300 ~/checks/suggest.log)"
+  PENJING_CALLER=agent penjing suggestions accept "$sid" -y >/dev/null 2>&1 && fail "suggest: install refused to an agent" "an agent installed it" || pass "suggest: install refused to an agent"
+  PENJING_CALLER=agent penjing suggest http://192.168.1.1/x >/dev/null 2>&1 && fail "suggest: local link refused" "it was accepted" || pass "suggest: local link refused"
+  if run suggest-accept penjing suggestions accept "$sid" -y && command -v fd >/dev/null; then pass "suggest: the user installs it"
+  else fail "suggest: the user installs it" "$(tail -3 ~/checks/suggest-accept.log | tr '\n' ';')"; fi
+else fail "suggest" "$(tail -2 ~/checks/suggest.log | tr '\n' ';')"; fi
+
 run setup-save penjing setup save && pass "setup save" || fail "setup save" "$(tail -2 ~/checks/setup-save.log | tr '\n' ';')"
 run setup-restore penjing setup restore ~/.config/penjing/setup.toml --dry-run && pass "setup restore --dry-run" || fail "setup restore --dry-run" "$(tail -2 ~/checks/setup-restore.log | tr '\n' ';')"
 
@@ -182,7 +192,7 @@ PY
 else note projects "git is not installed here"; fi
 
 n="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | penjing mcp 2>/dev/null | python3 -c 'import json,sys; ls=[json.loads(l) for l in sys.stdin]; print(len(ls[-1]["result"]["tools"]))' 2>/dev/null)"
-[ "$n" = 19 ] && pass "mcp (19 tools)" || fail mcp "tools: ${n:-none}"
+[ "$n" = 20 ] && pass "mcp (20 tools)" || fail mcp "tools: ${n:-none}"
 
 run history penjing history
 grep -qE "done +penjing (update|clean|add|setup|uninstall)" ~/checks/history.log && pass "history records changes" || fail history "$(head -3 ~/checks/history.log | tr '\n' ';')"
