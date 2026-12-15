@@ -198,7 +198,14 @@ a_montage() {
     ck 672 567 cancel; sleep 1.0            # Cancel
     ck 90 613 health; sleep 2.5             # Health
 }
-a_bonsai() { sleep 4; }                      # the welcome's bonsai grows (about 3.5 s)
+a_bonsai() { sleep 4; }
+# An app an agent suggested: the card above Apps, Install, the question, yes.
+a_suggest() {
+    sleep 1.6
+    ck 1006 371 install; sleep 1.8
+    ck 723 477 yes; sleep 0.15
+    ck 1076 505 closelog; sleep 3.5         # the live log opens by itself: close it
+}                      # the welcome's bonsai grows (about 3.5 s)
 # Preferences, quickly through: colour, style, reminders, the settings below, Sources, History, About.
 a_prefs() {
     sleep 1.0
@@ -227,8 +234,9 @@ a_apps()          { sleep 2; xdotool mousemove --window "$WIN" "$(px 600)" "$(px
 a_appssearch()    { sleep 1; ck 600 155; sleep 0.4; xdotool type --window "$WIN" --delay 150 fire; sleep 3; }
 a_wait()          { sleep 7; }
 
-SCALE=1.4 record montage 24 a_montage PENJING_CUI_PAGE=updates
+SCALE=1.4 record montage 24 a_montage PENJING_CUI_PAGE=updates PENJING_FAKE_SUGGESTIONS=0
 SCALE=1.4 record prefs 22 a_prefs PENJING_CUI_PAGE=updates
+SCALE=1.4 record suggest 12 a_suggest PENJING_CUI_PAGE=apps
 # The bonsai card of the welcome at CUI_SCALE 2: 600x632 px at (1352, 400).
 SCALE=2 REGION=600x632+1352+400 record bonsai 5 a_bonsai PENJING_CUI_WELCOME=1
 
@@ -237,9 +245,9 @@ record updateall      13  a_updateall      PENJING_CUI_PAGE=updates
 record cleanup        9   a_cleanup        PENJING_CUI_PAGE=cleanup
 record cleanup2       7   a_cleanup2       PENJING_CUI_PAGE=cleanup
 record cleanupconfirm 6   a_cleanupconfirm PENJING_CUI_PAGE=cleanup
-record apps           7   a_apps           PENJING_CUI_PAGE=apps
-record appssearch     5   a_appssearch     PENJING_CUI_PAGE=apps
-record uninstall      8   a_wait           PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=system:firefox
+record apps           7   a_apps           PENJING_CUI_PAGE=apps PENJING_FAKE_SUGGESTIONS=0
+record appssearch     5   a_appssearch     PENJING_CUI_PAGE=apps PENJING_FAKE_SUGGESTIONS=0
+record uninstall      8   a_wait           PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=system:firefox PENJING_FAKE_SUGGESTIONS=0
 record health         8   a_wait           PENJING_CUI_PAGE=health
 record battery        7   a_wait           PENJING_CUI_PAGE=battery
 record memory         7   a_wait           PENJING_CUI_PAGE=memory
@@ -264,7 +272,23 @@ fi
 nice -n 19 python3 -I "$here/tools/video.py" "$work" "$remotion" remotion
 avail=$(awk '/MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
 [ "$avail" -ge 3000 ] || { echo "only ${avail} MB of RAM available; the render needs 3000 MB" >&2; exit 1; }
-(cd "$remotion" && nice -n 19 npx remotion render src/index.ts Launch "$out/penjing-0.2.0.mp4" --concurrency=2 --crf=20 --log=error)
+# One browser tab, a small frame cache, and the render first in line if memory runs out (its own process group, so
+# the watchdog stops all of it below 1500 MB available; nothing else is touched).
+( echo 1000 > /proc/self/oom_score_adj; cd "$remotion"
+  exec setsid nice -n 19 npx remotion render src/index.ts Launch "$out/penjing-0.2.0.mp4" --concurrency=1 --crf=20 \
+      --offthreadvideo-cache-size-in-bytes=536870912 --log=error ) &
+rp=$!
+while kill -0 "$rp" 2>/dev/null; do
+    avail=$(awk '/MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
+    if [ "$avail" -lt 1500 ]; then
+        echo "only ${avail} MB of RAM available: the render is stopped" >&2
+        kill -TERM -- "-$rp" 2>/dev/null || kill "$rp"
+        wait "$rp" 2>/dev/null
+        exit 1
+    fi
+    sleep 2
+done
+wait "$rp"
 # The README's loop: 12 s of the app montage.
 ffmpeg -loglevel error -y -ss 6.4 -t 12 -i "$out/penjing-0.2.0.mp4" -vf \
     'fps=12,scale=720:-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle' \

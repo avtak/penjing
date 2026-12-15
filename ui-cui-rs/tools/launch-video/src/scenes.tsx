@@ -200,8 +200,10 @@ export const Light: React.FC = () => {
             {s.label ? <>
               <div style={{position: 'absolute', left: 40, top: 130, fontFamily: FONT.display, fontSize: 120, color: C.ink, letterSpacing: -3}}>
                 {shown}{s.unit}</div>
-              <div style={{position: 'absolute', left: 42, top: 266, fontFamily: FONT.body, fontSize: 27, color: C.muted}}>{s.note}</div>
-            </> : <div style={{position: 'absolute', left: 40, top: 140, fontFamily: FONT.display, fontSize: 56, color: C.ink, lineHeight: '72px'}}>
+              <div style={{position: 'absolute', left: 42, top: 268, fontFamily: FONT.body, fontSize: 25, color: C.muted,
+                whiteSpace: 'nowrap'}}>{s.note}</div>
+            </> : <div style={{position: 'absolute', left: 40, top: 140, fontFamily: FONT.display, fontSize: 50, color: C.ink, lineHeight: '68px',
+              whiteSpace: 'nowrap'}}>
               No Electron.<br />No browser engine.</div>}
           </Card>
         );
@@ -371,7 +373,7 @@ export const SuggestChat: React.FC = () => (
 const SG = DATA.takes.suggest;
 export const suggestSegs: [number, number, number][] = (() => {
   const c = (k: string) => SG.clicks[k as keyof typeof SG.clicks][0];
-  return [[c('install') - 2.0, c('yes') + 0.2, 1], [c('yes') + 0.2, c('yes') + 2.6, 1.5]];
+  return [[c('install') - 2.0, c('yes') - 0.05, 1], [c('closelog') + 0.5, c('closelog') + 3.0, 1.5]];
 })();
 export const SuggestTake: React.FC = () => (
   <Take take={SG} segs={suggestSegs} tiltIn order={['install', 'yes']}

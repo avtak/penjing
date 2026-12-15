@@ -1093,8 +1093,10 @@ def export_remotion(dst):
     import shutil
     pub = os.path.join(dst, 'public')
     os.makedirs(os.path.join(pub, 'fonts'), exist_ok=True)
-    for name in ('montage', 'prefs', 'suggest', 'bonsai'):
-        shutil.copyfile(os.path.join(WORK, f'raw-{name}.mp4'), os.path.join(pub, f'{name}.mp4'))
+    for name in ('montage', 'prefs', 'suggest', 'bonsai'):       # a keyframe every half second: light to read
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', os.path.join(WORK, f'raw-{name}.mp4'), '-an',
+                        '-c:v', 'libx264', '-preset', 'fast', '-crf', '14', '-g', '15', '-pix_fmt', 'yuv420p',
+                        os.path.join(pub, f'{name}.mp4')], check=True)
     for name, path in FONTS.items():
         shutil.copyfile(path, os.path.join(pub, 'fonts', f'{name}.ttf'))
     first = Reader(os.path.join(WORK, 'raw-bonsai.mp4'), 600, 632)

@@ -203,13 +203,16 @@ export const Take: React.FC<{take: TakeData; segs: Seg[]; order: string[]; cam: 
       <AbsoluteFill style={{perspective: 2000}}>
         <div style={{position: 'absolute', left: sx(0), top: sy(0), width: WW, height: WH, transformOrigin: '0 0',
           scale: String(z), rotate: `y ${-16 * tilt}deg`, translate: `${180 * tilt}px 0px`, opacity: 1 - 0.6 * tilt,
-          borderRadius: 22, overflow: 'hidden', boxShadow: '0 30px 70px rgba(18,40,30,0.22), 0 4px 12px rgba(18,40,30,0.08)'}}>
+          borderRadius: 22, boxShadow: '0 30px 70px rgba(18,40,30,0.22), 0 4px 12px rgba(18,40,30,0.08)'}}>
+          {/* The clip is on an element that is not turned, so it holds in 3D: the window's corners never show. */}
+          <div style={{position: 'absolute', inset: 0, overflow: 'hidden', borderRadius: 22, clipPath: 'inset(0 round 22px)'}}>
           {segs.map(([a, b, sp], i) => (
             <Sequence key={i} from={sec(tl.outAt[i])} durationInFrames={Math.max(1, sec((b - a) / sp) + (i === segs.length - 1 ? sec(2) : 0))} layout="none">
               <OffthreadVideo src={staticFile(take.file)} trimBefore={Math.max(0, sec(a))} playbackRate={sp} muted
                 style={{position: 'absolute', left: -take.inset, top: -take.inset, width: take.sw, height: take.sh}} />
             </Sequence>
           ))}
+          </div>
         </div>
       </AbsoluteFill>
       {clicks.map((c) => <Ripple key={c.k} x={sx(c.x)} y={sy(c.y)} p={(t - c.t) / 0.5} />)}
