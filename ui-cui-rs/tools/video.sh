@@ -219,8 +219,8 @@ a_prefs() {
     ck 752 282 light; sleep 0.9
     ck 798 546 remind; sleep 1.0
     xdotool mousemove --window "$WIN" "$(px 560)" "$(px 450)"
-    local i; for i in 1 2 3 4 5 6; do xdotool click --window "$WIN" 5; sleep 0.25; done; sleep 1.0
-    for i in 1 2 3 4 5 6; do xdotool click --window "$WIN" 5; sleep 0.25; done; sleep 1.0
+    local _; for _ in 1 2 3 4 5 6; do xdotool click --window "$WIN" 5; sleep 0.25; done; sleep 1.0
+    for _ in 1 2 3 4 5 6; do xdotool click --window "$WIN" 5; sleep 0.25; done; sleep 1.0
     ck 496 174 sources; sleep 1.2
     ck 798 511 uvoff; sleep 1.4
     ck 622 174 history; sleep 1.5
