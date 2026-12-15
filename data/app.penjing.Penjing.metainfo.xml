@@ -75,7 +75,7 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.2.0" date="2026-12-08" type="stable">
+    <release version="0.2.0" date="2026-12-15" type="stable">
       <description>
         <p>The first public version. Cleanup explains every row in plain words: what to do, where it comes from, what you lose and how to get it back. Sources say when they could not be checked, and the window is calmer and easier to read.</p>
       </description>
