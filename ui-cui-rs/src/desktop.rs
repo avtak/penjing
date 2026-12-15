@@ -585,7 +585,10 @@ mod tests {
         inbox.release();
         assert!(!sock.exists());
         // A socket left behind by a crash is taken over; the old window's release leaves the new socket alone.
-        drop(UnixListener::bind(&sock).unwrap());
+        // The leftover is a socket file that never listened. A closed UnixListener would not do: a child another
+        // test is starting at that moment holds a copy of its descriptor until it execs, so the connect below
+        // reaches it, gets no answer, and the start goes Alone.
+        drop(std::os::unix::net::UnixDatagram::bind(&sock).unwrap());
         let Start::First(second) = claim_at(sock.clone(), &Request::Show) else { panic!("the stale socket was not taken over") };
         inbox.release();
         assert!(sock.exists());
