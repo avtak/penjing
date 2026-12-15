@@ -65,8 +65,10 @@ fn public_v6(v: Ipv6Addr) -> bool {
 /// user. Err says why not, in plain words.
 pub fn https_host(link: &str) -> Result<String, String> {
     let rest = link.strip_prefix("https://").ok_or("Only https:// links are accepted.")?;
-    if link.len() > 2048 || link.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err("That is not a link penjing accepts (too long, or it has spaces).".into());
+    // Printable ASCII only: no letters that look like others, no direction marks, nothing a manifest would have to
+    // escape. A link with other letters is written with %-escapes, as a browser's address bar copies it.
+    if link.len() > 2048 || !link.bytes().all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\') {
+        return Err("That is not a link penjing accepts: too long, or it has spaces, quotes or letters beyond plain ASCII.".into());
     }
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     if authority.contains('@') {
@@ -258,6 +260,10 @@ mod tests {
             "https://example.com:8443/",
             "https://user:pw@example.com/",
             "https://example.com/a b",
+            "https://example.com/a\"b",
+            "https://example.com/a\\b",
+            "https://example.com/\u{202e}gpj.exe",
+            "https://example.com/caf\u{e9}",
             "https://bücher.example/",
             "https://intranet/",
         ] {

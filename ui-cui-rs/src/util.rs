@@ -124,9 +124,29 @@ pub fn safe_arg(s: &str) -> bool {
     !s.is_empty() && !s.starts_with('-') && !s.contains('\0')
 }
 
+/// Text from outside (an agent's link, a page's names) as it is drawn: no control characters, and none of the
+/// invisible or direction-changing ones (Unicode's Cf) that make text read as something else.
+pub fn visible(s: &str) -> String {
+    s.chars()
+        .filter(|c| {
+            !matches!(*c as u32,
+                0xAD | 0x600..=0x605 | 0x61C | 0x6DD | 0x70F | 0x890..=0x891 | 0x8E2 | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E
+                | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0x110BD | 0x110CD | 0x13430..=0x1343F
+                | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0001 | 0xE0020..=0xE007F)
+        })
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outside_text_is_drawn_as_it_reads() {
+        assert_eq!(visible("Fire\u{202e}xof\u{200b}\n"), "Firexof ");
+        assert_eq!(visible("یادداشت"), "یادداشت", "Persian letters stay");
+    }
 
     #[test]
     fn human_units() {

@@ -146,7 +146,11 @@ yours, in Apps. Penjing reads that link itself, and while it does, every connect
 in Penjing (a small proxy inside the process that resolves each name and connects only to a public address on port
 443): a redirect, a second host or a name that points into your network is refused. So an agent cannot use a link
 to make Penjing reach this computer, your router or anything else on your local network. The window shows the link,
-the source and its publisher as Penjing found them, never the agent's own words. See [MCP.md](MCP.md).
+the source and its publisher as Penjing found them, never the agent's own words, and without invisible or
+direction-changing characters. A suggestion never installs a system package as administrator, never gives the app
+a command name that exists already, and Install acts on the manifest exactly as the card was made. The app's file
+is downloaded at Install and checked like any app's; after that, its update checks go to its source directly, not
+through the address check. See [MCP.md](MCP.md).
 
 **What this does not cover.** The mark is set by the caller. An agent with a shell can run `penjing` without it and
 is then the same as you to the engine. For that case Penjing keeps one rule: with no terminal to ask on and no `-y`,

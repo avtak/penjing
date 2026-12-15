@@ -255,10 +255,11 @@ pub(crate) fn cmd(prog: &str) -> Command {
     if prog == "curl" {
         if let Some(p) = GUARD.get() {
             // -q first: no ~/.curlrc, which could name another proxy or none. An empty --noproxy overrides
-            // NO_PROXY, which would let a matching host go around the check.
-            c.args(["-q", "--proxy", p, "--noproxy", ""]).env_remove("NO_PROXY").env_remove("no_proxy");
+            // NO_PROXY, which would let a matching host go around the check. A page or feed over 5 MB is not one.
+            c.args(["-q", "--proxy", p, "--noproxy", "", "--max-filesize", "5M"]).env_remove("NO_PROXY").env_remove("no_proxy");
         }
-        c.args(["--proto", "=https", "--proto-redir", "=https"]);
+        // -g: a link is one address. Without it, curl reads [1-1000] or {a,b} in a link as many addresses.
+        c.args(["-g", "--proto", "=https", "--proto-redir", "=https"]);
     }
     c
 }
@@ -1481,6 +1482,10 @@ pub struct Origin {
     /// calls itself.
     pub owner: String,
     pub owner_link: String,
+    /// install.kind: appimage, tar, rpm, deb ...
+    pub kind: String,
+    /// The command it would get in ~/.local/bin.
+    pub link: Option<String>,
 }
 
 /// Where the manifest's updates come from. None for a manifest with no source to check (`manual`, `updater`).
@@ -1489,7 +1494,7 @@ pub fn origin(toml: &str) -> Option<Origin> {
     let s = &m.source;
     if let Some(g) = &s.github {
         let owner = g.split('/').next().filter(|o| !o.is_empty())?.to_string();
-        return Some(Origin { name: m.name, source: format!("GitHub releases of {g}"), owner_link: format!("https://github.com/{owner}"), owner: format!("{owner} on GitHub") });
+        return Some(Origin { name: m.name, source: format!("GitHub releases of {g}"), owner_link: format!("https://github.com/{owner}"), owner: format!("{owner} on GitHub"), kind: m.install.kind, link: m.install.link });
     }
     let host = crate::netguard::https_host(s.feed.as_deref()?).ok()?;
     let what = match s.format.as_deref() {
@@ -1500,7 +1505,7 @@ pub fn origin(toml: &str) -> Option<Origin> {
         Some("json") => "the version list on",
         _ => return None,
     };
-    Some(Origin { name: m.name, source: format!("{what} {host}"), owner_link: format!("https://{host}"), owner: host })
+    Some(Origin { name: m.name, source: format!("{what} {host}"), owner_link: format!("https://{host}"), owner: host, kind: m.install.kind, link: m.install.link })
 }
 
 pub fn manifest_path(id: &str) -> PathBuf {
@@ -1517,10 +1522,21 @@ pub fn add(link: &str) -> Result<Draft, String> {
     }
     let mut notes = vec![];
     let toml = add_link(link, &mut notes)?;
+    written_ok(&toml)?;
     if toml.contains("FILL IN") {
         notes.push("This is an archive (.tar.gz): fill in the two FILL IN lines, the folder inside it and the program to start. Or ask an agent once.".into());
     }
     Ok(draft(toml, notes, None))
+}
+
+/// A manifest drafted from a link holds text from web pages and feeds (file names, versions). None of it may need
+/// escaping: no backslash, no control character but the line ends, and the whole must read as a manifest. So a
+/// name with a quote or a line break cannot write a line of its own.
+fn written_ok(toml: &str) -> Result<(), String> {
+    if toml.contains('\\') || toml.chars().any(|c| c.is_control() && c != '\n') {
+        return Err("The page or feed names its file with characters penjing does not write into a manifest.".into());
+    }
+    toml::from_str::<Manifest>(toml).map(|_| ()).map_err(|e| format!("The draft does not read as a manifest ({e}). The page or feed names its file in a way penjing cannot use."))
 }
 
 fn draft(toml: String, mut notes: Vec<String>, file: Option<String>) -> Draft {
@@ -1763,13 +1779,15 @@ fn add_file(path: &Path) -> Result<Draft, String> {
 fn gh_api(url: &str) -> Option<String> {
     use std::io::Write;
     static TOKEN: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    let token = TOKEN.get_or_init(|| {
+    // A link an agent chose (GUARD) is read without the user's token: a private repository's files must not reach
+    // the agent.
+    let token = if GUARD.get().is_some() { &None } else { TOKEN.get_or_init(|| {
         std::env::var("GITHUB_TOKEN")
             .or_else(|_| std::env::var("GH_TOKEN"))
             .ok()
             .or_else(|| run_text("gh", &["auth", "token"]).map(|s| s.trim().to_string()))
             .filter(|s| !s.is_empty() && !s.contains(char::is_whitespace))
-    });
+    }) };
     let mut cmd = cmd("curl");
     cmd.args(["-fsS", "-m", "30", "-H", "Accept: application/vnd.github+json", "-H", "@-", url]);
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
@@ -2009,7 +2027,13 @@ fn pick_asset(names: &[String], name: Option<&str>, ext: Option<&str>) -> Option
     if let Some(n) = find(&|n| n.to_lowercase().contains("linux") && !n.rsplit('/').next().unwrap_or(n).contains('.')) {
         return Some((n, "binary"));
     }
-    // The system's own package format only: a .deb is no use on Fedora, an .rpm none on Ubuntu.
+    // The system's own package format only: a .deb is no use on Fedora, an .rpm none on Ubuntu. Not for a
+    // suggestion (GUARD): a system package installs as administrator, so the archive is taken where there is one,
+    // and an app with only a package is refused there (suggest.rs).
+    let tar = find(&|n| n.ends_with(".tar.gz") || n.ends_with(".tar.xz"));
+    if GUARD.get().is_some() && tar.is_some() {
+        return tar.map(|n| (n, "tar"));
+    }
     if apt_system() {
         if let Some(n) = find(&|n| n.ends_with(".deb")) {
             return Some((n, "deb"));
@@ -2017,7 +2041,7 @@ fn pick_asset(names: &[String], name: Option<&str>, ext: Option<&str>) -> Option
     } else if let Some(n) = find(&|n| n.ends_with(".rpm")) {
         return Some((n, "rpm"));
     }
-    find(&|n| n.ends_with(".tar.gz") || n.ends_with(".tar.xz")).map(|n| (n, "tar"))
+    tar.map(|n| (n, "tar"))
 }
 
 /// The part of a file name after its version, so the manifest matches every release:
@@ -2121,7 +2145,9 @@ fn inspect_archive(url: &str, size: u64, id: &str, ver: &str) -> Result<(String,
     if !url.starts_with("https://") {
         return Err("No download link to look inside the archive.".into());
     }
-    if size > INSPECT_MAX {
+    // For a suggestion (GUARD), an archive is looked into only up to 50 MB: the download goes to the temp folder.
+    let max = if GUARD.get().is_some() { 50 << 20 } else { INSPECT_MAX };
+    if size > max {
         return Err(format!("The archive is {} MB, too big to look inside for a draft.", size >> 20));
     }
     let dir = std::env::temp_dir().join(format!("penjing-add-{}", std::process::id()));
@@ -2130,7 +2156,7 @@ fn inspect_archive(url: &str, size: u64, id: &str, ver: &str) -> Result<(String,
     let file = dir.join("archive");
     let f = file.to_string_lossy().to_string();
     eprintln!("Looking inside the archive ...");
-    let got = cmd("curl").args(["-fsSL", "-m", "300", "--max-filesize", &INSPECT_MAX.to_string(), "-o", &f, url]).status().is_ok_and(|s| s.success());
+    let got = cmd("curl").args(["-fsSL", "-m", "300", "--max-filesize", &max.to_string(), "-o", &f, url]).status().is_ok_and(|s| s.success());
     let list = if got { run_text("tar", &["-tvf", &f]) } else { None };
     let _ = std::fs::remove_dir_all(&dir);
     archive_layout(&list.ok_or("Could not download or list the archive.")?, id, ver)
@@ -2554,6 +2580,15 @@ mod tests {
         let html = r#"<a href="/files/app_1.2.0_amd64.rpm">old</a> <a href='https://cdn.x.org/files/app_1.10.0_amd64.rpm'>new</a>"#;
         let got = page_links(html, "app_{version}_amd64.rpm", "https://x.org/download");
         assert_eq!(got, vec![("https://x.org/files/app_1.2.0_amd64.rpm".into(), "1.2.0".into()), ("https://cdn.x.org/files/app_1.10.0_amd64.rpm".into(), "1.10.0".into())]);
+    }
+
+    #[test]
+    fn a_draft_needs_no_escaping() {
+        let ok = "id = \"a\"\nname = \"A\"\n[source]\ngithub = \"o/a\"\n[install]\nkind = \"appimage\"\n";
+        assert!(written_ok(ok).is_ok());
+        assert!(written_ok(&ok.replace("name = \"A\"", "name = \"A\\\"\"")).is_err(), "a backslash");
+        assert!(written_ok(&format!("# from x\r{ok}")).is_err(), "a control character");
+        assert!(written_ok("id = \"a\"\nname = \"A\" updater = \"sh\"\n").is_err(), "two keys on a line");
     }
 
     #[test]

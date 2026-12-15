@@ -17,8 +17,9 @@
 //! with a shell runs penjing unmarked, as the user (docs/MCP.md says so).
 
 use serde_json::{Value, json};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 const PROTOCOL: &str = "2025-06-18";
 /// Versions this server speaks; a client asking for another gets PROTOCOL and decides.
@@ -101,16 +102,54 @@ fn string(v: &Value, key: &str) -> Result<String, String> {
     v.get(key).and_then(Value::as_str).map(str::to_string).ok_or(format!("{key} is required"))
 }
 
+/// How long a tool may run before it is stopped, so a stuck call cannot hang the MCP server. None for the changes
+/// (update, clean, stop, a setting): stopping one halfway, while a package manager works, could leave the system
+/// worse than either finishing or never starting.
+fn limit(name: &str) -> Option<Duration> {
+    match name {
+        "suggest_app" => Some(Duration::from_secs(200)), // the engine stops itself after 180 s
+        "update" | "clean" | "set" | "stop_app" | "set_source" => None,
+        _ => Some(Duration::from_secs(600)), // reading: big_files and app_data may take minutes
+    }
+}
+
 /// Runs this penjing with `args` as the agent; (exit ok, stdout, stderr).
-fn penjing(args: &[String]) -> Result<(bool, String, String), String> {
+fn penjing(args: &[String], limit: Option<Duration>) -> Result<(bool, String, String), String> {
     let exe = crate::paths::self_exe().ok_or("cannot find the penjing program: reinstall it, then restart this MCP server")?;
-    let o = Command::new(exe)
-        .args(args)
-        .env("PENJING_CALLER", "agent")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot run penjing: {e}"))?;
-    Ok((o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned()))
+    let mut c = Command::new(exe);
+    c.args(args).env("PENJING_CALLER", "agent");
+    run_limited(c, limit)
+}
+
+/// Runs `c` with no stdin and its output read; past `limit` it is killed and the answer says so.
+fn run_limited(mut c: Command, limit: Option<Duration>) -> Result<(bool, String, String), String> {
+    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("cannot run penjing: {e}"))?;
+    let read = |p: Option<Box<dyn Read + Send>>| std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(mut p) = p {
+            let _ = p.read_to_end(&mut b);
+        }
+        b
+    });
+    let out = read(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let err = read(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let start = Instant::now();
+    let status = loop {
+        if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
+            break st;
+        }
+        if let Some(l) = limit
+            && start.elapsed() > l
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            // The readers are left: a program it started may still hold the output open.
+            return Err(format!("penjing did not answer within {} seconds, so this call was stopped. Nothing else was changed by stopping it.", l.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let text = |t: std::thread::JoinHandle<Vec<u8>>| String::from_utf8_lossy(&t.join().unwrap_or_default()).into_owned();
+    Ok((status.success(), text(out), text(err)))
 }
 
 fn args_of(a: &[&str]) -> Vec<String> {
@@ -158,7 +197,7 @@ fn command_for(name: &str, a: &Value) -> Result<Vec<String>, String> {
                 return Err("name the items to clean (ids from list_cleanup)".into());
             }
             // What each item is now: a permanent one (the Trash, a worktree) is the user's to do, in the window.
-            let (ok, out, err) = penjing(&args_of(&["clean", "--dry-run", "--json"]))?;
+            let (ok, out, err) = penjing(&args_of(&["clean", "--dry-run", "--json"]), limit("list_cleanup"))?;
             let list: Value = serde_json::from_str(&out).map_err(|_| format!("could not read the cleanup list: {}", err.trim()))?;
             let all = list["items"].as_array().cloned().unwrap_or_default();
             // The same rule the engine enforces (care.rs): only items that can be had again and are ticked by default.
@@ -231,7 +270,7 @@ fn check_args(t: &Tool, a: &Value) -> Result<(), String> {
 
 fn call(name: &str, a: &Value) -> Value {
     let checked = tools().into_iter().find(|t| t.name == name).ok_or(format!("no tool named {name}")).and_then(|t| check_args(&t, a));
-    let result = checked.and_then(|()| command_for(name, a)).and_then(|c| penjing(&c));
+    let result = checked.and_then(|()| command_for(name, a)).and_then(|c| penjing(&c, limit(name)));
     match result {
         Ok((ok, out, err)) => {
             let mut text = out.trim().to_string();
@@ -353,6 +392,19 @@ mod tests {
         assert!(check_args(&upd, &json!({"plugin": "flatpak"})).is_err(), "an unknown key is refused, not ignored");
         assert!(check_args(&upd, &json!({"source": 5})).is_err());
         assert!(check_args(&upd, &json!({"source": "flatpak", "items": ["a"]})).is_ok());
+    }
+
+    #[test]
+    fn a_stuck_call_is_stopped() {
+        let mut c = Command::new("sleep");
+        c.arg("30");
+        let t = Instant::now();
+        let e = run_limited(c, Some(Duration::from_millis(300))).unwrap_err();
+        assert!(e.contains("did not answer") && t.elapsed() < Duration::from_secs(5), "{e}");
+        let mut c = Command::new("echo");
+        c.arg("hi");
+        assert_eq!(run_limited(c, Some(Duration::from_secs(10))).unwrap().1.trim(), "hi");
+        assert!(limit("update").is_none() && limit("suggest_app").is_some() && limit("list_apps").is_some());
     }
 
     #[test]

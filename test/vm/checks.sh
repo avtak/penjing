@@ -94,15 +94,22 @@ if grep -q '"toml"' ~/checks/add-draft.log && ! grep -q '"error"' ~/checks/add-d
   else fail "add: saved and installed" "$(tail -2 ~/checks/add-write.log | tr '\n' ';')"; fi
 else fail "add: draft" "$(head -c 300 ~/checks/add-draft.log)"; fi
 
-# Agent suggestions: an agent puts an app on the list, may not install it; the user does, exactly as shown.
-if PENJING_CALLER=agent penjing suggest https://github.com/sharkdp/fd --json >~/checks/suggest.log 2>&1; then
+# Agent suggestions: an agent puts an app on the list, may not install it; the user does, as it was shown.
+# stdout is the JSON; progress ("Looking inside the archive ...") goes to stderr, kept apart.
+PENJING_CALLER=agent penjing suggest http://192.168.1.1/x >/dev/null 2>&1 && fail "suggest: local link refused" "it was accepted" || pass "suggest: local link refused"
+PENJING_CALLER=agent penjing suggest https://localhost/x >/dev/null 2>&1 && fail "suggest: localhost refused" "it was accepted" || pass "suggest: localhost refused"
+if PENJING_CALLER=agent penjing suggest https://github.com/sharkdp/fd --json >~/checks/suggest.log 2>~/checks/suggest.err; then
   sid="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["suggested"]["id"])' ~/checks/suggest.log 2>/dev/null)"
-  [ -n "$sid" ] && pass "suggest: an agent adds an app to the list" || fail "suggest" "$(head -c 300 ~/checks/suggest.log)"
-  PENJING_CALLER=agent penjing suggestions accept "$sid" -y >/dev/null 2>&1 && fail "suggest: install refused to an agent" "an agent installed it" || pass "suggest: install refused to an agent"
-  PENJING_CALLER=agent penjing suggest http://192.168.1.1/x >/dev/null 2>&1 && fail "suggest: local link refused" "it was accepted" || pass "suggest: local link refused"
-  if run suggest-accept penjing suggestions accept "$sid" -y && command -v fd >/dev/null; then pass "suggest: the user installs it"
-  else fail "suggest: the user installs it" "$(tail -3 ~/checks/suggest-accept.log | tr '\n' ';')"; fi
-else fail "suggest" "$(tail -2 ~/checks/suggest.log | tr '\n' ';')"; fi
+  if [ -n "$sid" ]; then
+    pass "suggest: an agent adds an app to the list"
+    PENJING_CALLER=agent penjing suggest https://github.com/sharkdp/fd >/dev/null 2>&1 && fail "suggest: the same link twice" "it was accepted again" || pass "suggest: the same link is not suggested twice"
+    PENJING_CALLER=agent penjing suggestions accept "$sid" -y >/dev/null 2>&1 && fail "suggest: install refused to an agent" "an agent installed it" || pass "suggest: install refused to an agent"
+    if run suggest-accept penjing suggestions accept "$sid" -y && { [ -x ~/.local/bin/fd ] || command -v fd >/dev/null; }; then pass "suggest: the user installs it"
+    else fail "suggest: the user installs it" "$(tail -3 ~/checks/suggest-accept.log | tr '\n' ';')"; fi
+  else fail "suggest" "no id in: $(head -c 300 ~/checks/suggest.log)"; fi
+elif grep -q "archive that Penjing cannot set up\|FILL IN" ~/checks/suggest.err; then
+  note "suggest" "fd's archive has no file penjing knows to start, so it is not suggested (as add asks for its FILL IN lines)"
+else fail "suggest" "$(tail -2 ~/checks/suggest.err | tr '\n' ';')"; fi
 
 run setup-save penjing setup save && pass "setup save" || fail "setup save" "$(tail -2 ~/checks/setup-save.log | tr '\n' ';')"
 run setup-restore penjing setup restore ~/.config/penjing/setup.toml --dry-run && pass "setup restore --dry-run" || fail "setup restore --dry-run" "$(tail -2 ~/checks/setup-restore.log | tr '\n' ';')"

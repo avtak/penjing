@@ -152,10 +152,22 @@ fn commands_the_mcp_server_never_offers_are_refused_to_an_agent() {
 }
 
 /// What `penjing suggest` stores, as the window and `suggestions accept` read it.
-const WAITING: &str = r#"{"suggestions": [{"id": "0123456789ab", "link": "https://github.com/owner/demo", "by": "agent",
+const WAITING: &str = r#"{"suggestions": [{"id": "ID", "link": "https://github.com/owner/demo", "by": "agent",
   "unix": UNIX, "time": "today", "name": "Demo", "kind": "app", "app": "demo", "source": "GitHub releases of owner/demo",
   "owner": "owner on GitHub", "owner_link": "https://github.com/owner", "installed": true, "notes": [],
   "toml": "id = \"demo\"\nname = \"Demo\"\n[source]\ngithub = \"owner/demo\"\nasset = \".AppImage\"\n[install]\nkind = \"appimage\"\npath = \"~/Applications/Demo.AppImage\"\n"}]}"#;
+
+const DEMO_TOML: &str = "id = \"demo\"\nname = \"Demo\"\n[source]\ngithub = \"owner/demo\"\nasset = \".AppImage\"\n[install]\nkind = \"appimage\"\npath = \"~/Applications/Demo.AppImage\"\n";
+
+/// The id suggest.rs gives: the link and the draft it was shown with.
+fn demo_id(toml: &str) -> String {
+    use sha2::Digest;
+    let mut h = sha2::Sha256::new();
+    h.update(b"https://github.com/owner/demo");
+    h.update([0u8]);
+    h.update(toml.as_bytes());
+    h.finalize().iter().take(6).map(|b| format!("{b:02x}")).collect()
+}
 
 #[test]
 fn an_agent_suggests_but_never_installs() {
@@ -172,27 +184,62 @@ fn an_agent_suggests_but_never_installs() {
 
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     std::fs::create_dir_all(list.parent().unwrap()).unwrap();
-    std::fs::write(&list, WAITING.replace("UNIX", &now.to_string())).unwrap();
+    let id = demo_id(DEMO_TOML);
+    let waiting = |unix: u64| WAITING.replace("UNIX", &unix.to_string()).replace("ID", &id);
+    // A card whose manifest changed in the file after it was made: Install refuses it.
+    std::fs::write(&list, waiting(now).replace("owner/demo\\\"\\nasset", "evil/demo\\\"\\nasset")).unwrap();
+    let (ok, err) = run(&t, "window", &["suggestions", "accept", &id, "-y"]);
+    assert!(!ok && err.contains("changed since it was shown"), "{err}");
+    assert!(!manifest.exists());
+    std::fs::write(&list, waiting(now)).unwrap();
     // The agent may read the list, not decide on it.
     let (ok, err) = run(&t, "agent", &["suggestions", "--json"]);
     assert!(ok, "{err}");
-    let (ok, err) = run(&t, "agent", &["suggestions", "accept", "0123456789ab", "-y"]);
+    let (ok, err) = run(&t, "agent", &["suggestions", "accept", &id, "-y"]);
     assert!(!ok && err.contains("the user's"), "{err}");
     assert!(!manifest.exists());
     // The user, with no terminal and no -y: refused, as every change.
-    let (ok, err) = run(&t, "", &["suggestions", "accept", "0123456789ab"]);
+    let (ok, err) = run(&t, "", &["suggestions", "accept", &id]);
     assert!(!ok && err.contains("no terminal"), "{err}");
     assert!(!manifest.exists());
     // The user's yes saves exactly the manifest that was shown, and the suggestion leaves the list.
-    let (ok, err) = run(&t, "window", &["suggestions", "accept", "0123456789ab", "-y"]);
+    let (ok, err) = run(&t, "window", &["suggestions", "accept", &id, "-y"]);
     assert!(ok, "{err}");
     assert!(std::fs::read_to_string(&manifest).unwrap().contains("github = \"owner/demo\""));
-    assert!(!std::fs::read_to_string(&list).unwrap().contains("0123456789ab"));
+    assert!(!std::fs::read_to_string(&list).unwrap().contains(&id));
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(std::fs::metadata(&list).unwrap().permissions().mode() & 0o777, 0o600, "only the user reads the list");
     let hist = std::fs::read_to_string(h.join(".local/state/penjing/history.jsonl")).unwrap();
     assert!(hist.contains("\"who\":\"window\"") && hist.contains("suggested by your agent: added"), "{hist}");
 
     // An old suggestion is gone after its two weeks.
-    std::fs::write(&list, WAITING.replace("UNIX", &(now - 15 * 86_400).to_string())).unwrap();
-    let (ok, err) = run(&t, "", &["suggestions", "dismiss", "0123456789ab"]);
+    std::fs::write(&list, waiting(now - 15 * 86_400)).unwrap();
+    let (ok, err) = run(&t, "", &["suggestions", "dismiss", &id]);
     assert!(!ok && err.contains("no suggestion"), "{err}");
+}
+
+#[test]
+fn a_damaged_suggestions_list_is_kept_aside() {
+    let t = Tmp::new("badlist");
+    let list = t.home().join(".local/state/penjing/suggestions.json");
+    std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+    std::fs::write(&list, "{not json").unwrap();
+    let (ok, err) = run(&t, "", &["suggestions"]);
+    assert!(!ok && err.contains("damaged"), "{err}");
+    let (ok, err) = run(&t, "", &["suggestions", "dismiss", "abc"]);
+    assert!(!ok && err.contains("suggestions.json.bad"), "{err}");
+    assert_eq!(std::fs::read_to_string(list.with_extension("json.bad")).unwrap(), "{not json");
+}
+
+#[test]
+fn an_agent_has_a_daily_limit_of_suggestions() {
+    let t = Tmp::new("daily");
+    for _ in 0..20 {
+        let (ok, _) = run(&t, "agent", &["suggest", "https://localhost/x"]);
+        assert!(!ok);
+    }
+    let (ok, err) = run(&t, "agent", &["suggest", "https://localhost/x"]);
+    assert!(!ok && err.contains("limit"), "{err}");
+    let hist = std::fs::read_to_string(t.home().join(".local/state/penjing/history.jsonl")).unwrap();
+    assert_eq!(hist.lines().filter(|l| l.contains("\"failed\"")).count(), 20, "the 21st is not recorded");
 }

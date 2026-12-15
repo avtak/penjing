@@ -191,6 +191,11 @@ fn main() -> ExitCode {
     } else {
         None
     };
+    // An agent's suggestions are capped per day before they are recorded, so they cannot fill the history.
+    if args.cmd == "suggest" && history::agent() && suggest::too_many_today() {
+        eprintln!("penjing: your agent made {} suggestions in the last 24 hours, which is the limit. Try again tomorrow.", suggest::MAX_PER_DAY);
+        return ExitCode::from(2);
+    }
     // A change goes into the history (history.rs): the command line as typed, and how it ended.
     let records = history::changes(&args.cmd, &args.rest, args.dry_run, args.known.is_some(), args.rest.iter().any(|x| x == "--write") || args.yes)
         && !args.rest.iter().any(|x| x == "-h" || x == "--help");

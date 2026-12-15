@@ -7,8 +7,14 @@
   would come from, and shows it in Apps as "Suggested by your agent", with the link, the source and who publishes
   it. Install asks you first; Dismiss takes it off the list. The agent installs nothing, and cannot press Install or
   Dismiss. Penjing reads an agent's link only from public web addresses over https, also after a redirect, so a link
-  cannot reach this computer or your local network. At most 10 suggestions wait, each for 14 days. The history
-  records the suggestion and your decision.
+  cannot reach this computer or your local network, and without your GitHub login. Only apps that install into
+  your home folder are suggested: one that comes only as a system package (.rpm, .deb) is yours to add with +, and
+  a suggested app never takes a command name that exists already (`sudo`). A card cannot change under you: the same
+  link is not suggested twice, and Install refuses a suggestion that changed since it was shown. At most 10
+  suggestions wait, each for 14 days; an agent may try 20 a day. The history records the suggestion and your
+  decision.
+- **A stuck MCP call is stopped** with an error (reading tools after 10 minutes), instead of hanging the server.
+- **A link is one address:** curl no longer reads `[1-100]` or `{a,b}` in a link as many.
 
 ## 0.2.0
 

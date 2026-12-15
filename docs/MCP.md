@@ -51,19 +51,35 @@ Changing (marked as changes, so the client asks you before each call):
 An agent that finds an app online can suggest it with `suggest_app` and its link: a GitHub page or a download page.
 The link is all it gives: no name, no description. Penjing then:
 
-1. accepts only `https://` with a public web address: no `localhost`, no number address, no port, no user name, no
-   names such as `.local`, `.lan` or `.internal`, and the name must not lead to a local address;
+1. accepts only `https://` with a public web address, in plain ASCII: no `localhost`, no number address, no port,
+   no user name, no names such as `.local`, `.lan` or `.internal`, and the name must not lead to a local address;
 2. reads the link as `penjing add LINK` does, through an address check in Penjing itself: every connection, also
    after a redirect or to a feed the page names, goes only to a public address on port 443. So a link an agent was
-   given cannot make Penjing reach this computer or your local network;
-3. keeps what it found on a short list (`~/.local/state/penjing/suggestions.json`, at most 10, each for 14 days).
-   A full list refuses a new one, so an agent cannot push yours out.
+   given cannot make Penjing reach this computer or your local network. It reads without your GitHub login, takes
+   no page or feed over 5 MB, looks into an archive only up to 50 MB, and stops after 3 minutes;
+3. suggests only what installs into your home folder (an AppImage, a program, an archive). An app that comes only
+   as a system package (`.rpm`, `.deb`), which would be installed as administrator and may be unsigned, is refused:
+   you can add it yourself with the **+** in Apps. The app gets no command in `~/.local/bin` whose name is a command
+   already (`sudo`, `git`, anything on your PATH);
+4. keeps what it found on a short list (`~/.local/state/penjing/suggestions.json`, readable only by you, at most
+   10, each for 14 days). A full list refuses a new one, and a link already waiting is refused, not replaced, so an
+   agent can neither push yours out nor change a card while you look at it. An agent may try 20 suggestions a day.
 
 Penjing's Apps shows each one as "Suggested by your agent": the link, where updates would come from and who
 publishes it, as the source names them (a GitHub account, a web address), and a line that Penjing has not checked
-who made it. **Install** asks you first, then saves exactly what was shown and installs it
-(`penjing suggestions accept ID -y`); **Dismiss** takes it off the list. Both are yours: the engine refuses them to an
-agent. The suggestion and your decision are in the history. On the command line: `penjing suggestions`.
+who made it. **Install** asks you first, then saves the manifest exactly as it was when the card was made (a card
+whose suggestion changed since is refused: look again) and installs the app (`penjing suggestions accept ID -y`).
+The app's file is downloaded then, as for any app you add, and checked by the manifest's rules: against the
+checksum its source publishes, where it publishes one. **Dismiss** takes it off the list. Both are yours: the
+engine refuses them to an agent. The suggestion and your decision are in the history. On the command line:
+`penjing suggestions`.
+
+After Install, the app is like any other you added: Penjing checks its source for updates directly, not through
+the address check, which is only for the agent's link.
+
+A tool call that takes too long is stopped with an error, so a stuck call cannot hang the server: `suggest_app`
+after about 3 minutes, a reading tool after 10. Changes (`update`, `clean`, `set`, `stop_app`, `set_source`) are
+never stopped halfway, since that could leave the system worse.
 
 ## What an agent may not do
 

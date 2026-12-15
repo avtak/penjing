@@ -9,7 +9,7 @@
 use crate::cui::{Align, B, Color, FILL, Font, Icon, Justify, L, T, Texture, Tone, Ui, Variant, color, icon, pct, px};
 use crate::model::{AppRow, Apps, Plan, Suggestion};
 use crate::pages::{glass, panel};
-use crate::util::{ago, found, human, safe_arg};
+use crate::util::{ago, found, human, safe_arg, visible};
 use crate::{Act, Confirm, Data, ReadKind, View, argv, ask};
 use std::collections::HashMap;
 
@@ -284,16 +284,19 @@ fn suggestion(ui: &Ui, d: &Data, v: &mut View, s: &Suggestion) {
         ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
             icon_or(ui, &mut v.apps, None, 40.0, icon::SPARKLES);
             ui.column(L::new().w(FILL).gap(3.0), |ui| {
-                ui.text(&s.name, T::new().font(Font::MEDIUM).size(17.0));
+                ui.text(&visible(&s.name), T::new().font(Font::MEDIUM).size(17.0));
                 ui.text(&format!("{} {}", by_whom(&s.by), ago(s.unix)), T::new().size(12.5).color(color::TEXT_SECONDARY));
             });
             if s.kind == "repository" {
                 ui.badge("Official signed repository", Some(icon::CIRCLE_CHECK), crate::cui::ControlSize::Sm, Tone::Neutral);
             }
         });
-        crate::add::field(ui, "Link", &s.link, false);
-        crate::add::field(ui, "Updates from", &s.source, false);
-        crate::add::field(ui, "Published by", &s.owner, false);
+        crate::add::field(ui, "Link", &visible(&s.link), false);
+        crate::add::field(ui, "Updates from", &visible(&s.source), false);
+        crate::add::field(ui, "Published by", &visible(&s.owner), false);
+        for n in &s.notes {
+            ui.text(&visible(n), T::new().size(12.5).color(color::TEXT_SECONDARY));
+        }
         let warn = if s.kind == "repository" {
             "Penjing knows this vendor and checks its signing key. Install it only if you want this app."
         } else {
@@ -315,7 +318,8 @@ fn suggestion(ui: &Ui, d: &Data, v: &mut View, s: &Suggestion) {
             }
             let label = if s.installed { "Keep it updated" } else { "Install" };
             if ui.button(label, B::new().sm().variant(Variant::Primary).icon(icon::DOWNLOAD).disabled(busy)) && safe_arg(&s.id) {
-                v.ask(Confirm::Suggested { id: s.id.clone(), name: s.name.clone() }, ask::suggested(&s.name, &s.source, &s.owner, s.installed, s.kind == "repository"));
+                let (name, source, owner) = (visible(&s.name), visible(&s.source), visible(&s.owner));
+                v.ask(Confirm::Suggested { id: s.id.clone(), name: name.clone() }, ask::suggested(&name, &source, &owner, s.installed, s.kind == "repository"));
             }
         });
     });

@@ -665,7 +665,8 @@ def cmd_apps(rest):
 SUGGESTIONS = [
     {"id": "553e1cc54ebc", "link": "https://github.com/pingdotgg/t3code", "by": "agent", "unix": NOW - 2 * 3600,
      "time": "today", "name": "T3 Code", "kind": "app", "app": "t3code", "source": "GitHub releases of pingdotgg/t3code",
-     "owner": "pingdotgg on GitHub", "owner_link": "https://github.com/pingdotgg", "installed": False, "notes": []},
+     "owner": "pingdotgg on GitHub", "owner_link": "https://github.com/pingdotgg", "installed": False,
+     "notes": ["\"t3code\" is a command on this computer already, so the app gets no command of that name. Start it from the app menu."]},
     {"id": "9f1b7e20c4d1", "link": "https://anydesk.com/en/downloads/linux", "by": "agent", "unix": NOW - 3 * DAY,
      "time": "3 days ago", "name": "AnyDesk", "kind": "repository", "app": "anydesk",
      "source": "AnyDesk's official signed repository, https://rpm.anydesk.com/fedora/x86_64/",
