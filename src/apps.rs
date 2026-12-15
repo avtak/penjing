@@ -618,8 +618,7 @@ fn newest_github(m: &Manifest) -> Result<Release, String> {
     let repo = m.source.github.as_deref().ok_or("no source.github")?;
     let suffix = m.source.asset.as_deref().ok_or("no source.asset")?;
     let url = format!("https://api.github.com/repos/{repo}/releases?per_page=50");
-    let body = gh_api(&url)
-        .ok_or_else(|| format!("could not read {url}"))?;
+    let body = gh_api(&url).ok_or_else(|| gh_failed(&url))?;
     let releases: Vec<Value> = serde_json::from_str(&body).map_err(|e| format!("{url}: {e}"))?;
     let mut best: Option<Release> = None;
     for r in &releases {
@@ -1729,7 +1728,7 @@ fn gh_api(url: &str) -> Option<String> {
     });
     let mut cmd = cmd("curl");
     cmd.args(["-fsS", "-m", "30", "-H", "Accept: application/vnd.github+json", "-H", "@-", url]);
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
     if let Some(mut w) = child.stdin.take() {
         let _ = match token {
             Some(t) => writeln!(w, "Authorization: Bearer {t}"),
@@ -1737,7 +1736,27 @@ fn gh_api(url: &str) -> Option<String> {
         };
     }
     let o = child.wait_with_output().ok()?;
+    if !o.status.success() {
+        // curl -f says "The requested URL returned error: 403" (or 429) when GitHub's hourly limit is used up.
+        let e = String::from_utf8_lossy(&o.stderr);
+        if e.contains("error: 403") || e.contains("error: 429") {
+            GH_LIMITED.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+static GH_LIMITED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Why a GitHub call failed, in words a person can act on.
+fn gh_failed(url: &str) -> String {
+    if GH_LIMITED.load(std::sync::atomic::Ordering::Relaxed) {
+        "GitHub refused for now: without a login it allows 60 checks an hour from one internet address. Try again \
+         later, or log in once with the GitHub CLI (gh auth login) to raise the limit"
+            .to_string()
+    } else {
+        format!("could not read {url}")
+    }
 }
 
 /// Where `find_source` found an app, and how sure it is.
@@ -1969,7 +1988,7 @@ fn stable_suffix(name: &str, tag: &str) -> String {
 
 fn add_github(repo: &str, want: Option<(&str, &str)>) -> Result<String, String> {
     let url = format!("https://api.github.com/repos/{repo}/releases?per_page=20");
-    let body = gh_api(&url).ok_or_else(|| format!("could not read {url}"))?;
+    let body = gh_api(&url).ok_or_else(|| gh_failed(&url))?;
     let releases: Vec<Value> = serde_json::from_str(&body).map_err(|e| format!("{url}: {e}"))?;
     let stable = releases.iter().find(|r| r["draft"] != json!(true) && r["prerelease"] != json!(true));
     let (rel, pre) = match stable {

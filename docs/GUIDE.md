@@ -428,3 +428,7 @@ makes is in History as "agent". See [For AI agents](../README.md#for-ai-agents-m
 
 Run `penjing doctor` and paste the result into an issue: [github.com/avtak/penjing/issues](https://github.com/avtak/penjing/issues).
 It names no user, host or home folder; read it first, because its last lines quote error messages.
+
+**"GitHub refused for now"**: without a login, GitHub allows 60 checks an hour from one internet address, and each
+app from GitHub takes one. Wait an hour, or log in once with the [GitHub CLI](https://cli.github.com) (`gh auth
+login`): Penjing then uses that login, for reading only, and the limit is 5,000 an hour.

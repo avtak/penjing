@@ -35,6 +35,8 @@ The first public version. What changed since the last test version, 0.1.4:
   - On Arch, "Unused packages" lists everything `pacman -Rns` would remove, not only the orphans.
   - Cleanup does not search network shares and other disks mounted in your home folder.
   - An AI agent can switch a source off, but only you can switch it back on.
+  - When GitHub's hourly limit for checks without a login is used up, Penjing says so and how to raise it
+    (`gh auth login`), instead of "could not read".
 
 ## 0.1.4 (test version)
 
