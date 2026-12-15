@@ -15,14 +15,14 @@
 #   checks/                        the safety probe's icon screenshots (Updates, Apps)
 #
 # Needs: Xvfb, xdotool, ImageMagick (import, compare), ffmpeg with drawtext and zoompan, python3 with Pillow and
-# pycairo. Fedora:
+# pycairo, and Node.js with npm for Remotion (installed once in the Remotion folder, see the end). Fedora:
 #   sudo dnf install xorg-x11-server-Xvfb xdotool ImageMagick ffmpeg python3-pillow python3-cairo
 # The window is built with cargo (under nice) if it is not built yet. Refuses to run below 3000 MB free RAM.
 # Env: PENJING_VIDEO_KEEP=1 keeps the recordings in the work folder (then `python3 tools/video.py WORK OUT` composes
 # again without recording); PENJING_VIDEO_CHECK_ONLY=1 stops after the safety probe and the icon screenshots;
 # PENJING_VIDEO_ICONS=drawn uses the fake engine's drawn stand-ins instead of this computer's app icons;
 # PENJING_VIDEO_WORK=DIR records into DIR and keeps it; PENJING_VIDEO_TAKES="montage prefs" records only those takes;
-# PENJING_VIDEO_NOCOMPOSE=1 records and stops.
+# PENJING_VIDEO_NOCOMPOSE=1 records and stops; PENJING_VIDEO_REMOTION=DIR is the Remotion folder (OUT_DIR/remotion).
 set -euo pipefail
 # The user's own display is never used: remember it only to refuse it, then unset it for the whole script.
 user_display=${DISPLAY:-}
@@ -249,5 +249,25 @@ xvfb=
 
 # ---- the composition (no display from here) ------------------------------------------------------------------------
 [ -z "${PENJING_VIDEO_NOCOMPOSE:-}" ] || { echo "recorded into $work"; exit 0; }
-TRIM=$TRIM nice -n 19 python3 -I "$here/tools/video.py" "$work" "$out"
+TRIM=$TRIM nice -n 19 python3 -I "$here/tools/video.py" "$work" "$out" sections
+
+# The launch video: Remotion (tools/launch-video), in its own folder outside the repo, with npm there only.
+remotion=${PENJING_VIDEO_REMOTION:-$out/remotion}
+mkdir -p "$remotion/src"
+cp "$here/tools/launch-video/package.json" "$remotion/"
+cp "$here"/tools/launch-video/src/* "$remotion/src/"
+if [ ! -d "$remotion/node_modules/remotion" ]; then
+    echo "Remotion is not installed in $remotion. Once (npm, about 260 MB, and a 100 MB headless browser):" >&2
+    echo "  cd $remotion && npm install && npx remotion browser ensure" >&2
+    exit 1
+fi
+nice -n 19 python3 -I "$here/tools/video.py" "$work" "$remotion" remotion
+avail=$(awk '/MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
+[ "$avail" -ge 3000 ] || { echo "only ${avail} MB of RAM available; the render needs 3000 MB" >&2; exit 1; }
+(cd "$remotion" && nice -n 19 npx remotion render src/index.ts Launch "$out/penjing-0.2.0.mp4" --concurrency=2 --crf=20 --log=error)
+# The README's loop: 12 s of the app montage.
+ffmpeg -loglevel error -y -ss 6.4 -t 12 -i "$out/penjing-0.2.0.mp4" -vf \
+    'fps=12,scale=720:-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle' \
+    -loop 0 "$out/penjing-0.2.0-preview.gif"
+ls -la "$out"
 echo "done: $out"

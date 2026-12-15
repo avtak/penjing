@@ -1,0 +1,15 @@
+{
+  "name": "penjing-launch-video",
+  "private": true,
+  "type": "module",
+  "description": "Penjing's launch video in Remotion. tools/video.sh copies this into its own folder outside the repo, runs npm there, adds the recordings and data.ts (tools/video.py), and renders.",
+  "dependencies": {
+    "@remotion/cli": "4.0.550",
+    "@remotion/fonts": "4.0.550",
+    "@remotion/media": "4.0.550",
+    "@remotion/transitions": "4.0.550",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.550"
+  }
+}

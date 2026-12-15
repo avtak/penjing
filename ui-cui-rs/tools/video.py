@@ -728,7 +728,7 @@ def launch():
                 im = im.copy()
                 d = ImageDraw.Draw(im)
                 k = out_cubic(prog(t, a + 0.1, a + 0.95))
-                v = value * k if value else 100 * (1 - k)
+                v = value * k                                  # 0% shows as it is: no counting through other values
                 d.text((m + 40, m + 236), fmt.format(v), font=F('geist_medium', 120), fill=INK, anchor='ls')
                 d.text((m + 42, m + 290), note, font=fit_font(note, 'inter_regular', 27, CWD - 80), fill=MUTED,
                        anchor='ls')
@@ -738,7 +738,7 @@ def launch():
 
     # K: what is different, next to a software centre. The README's figures, same laptop, 19.11.2026.
     comp_rows = [('Installed size', [('GNOME Software', 13.5, '{:.1f} MB'), ('Penjing', 5.4, '{:.1f} MB')]),
-                 ('Libraries the program loads (ldd)', [('GNOME Software', 137, '{:.0f}'), ('Penjing', 8, '{:.0f}')])]
+                 ("Libraries in ldd's list", [('GNOME Software', 137, '{:.0f}'), ('Penjing (the window)', 8, '{:.0f}')])]
 
     def scene_k(t, dy=0):
         fr = frame_bg()
@@ -755,13 +755,13 @@ def launch():
             for j, (who, v, fmt) in enumerate(bars):
                 yy = y + 70 + j * 95
                 k = out_cubic(prog(t, 0.55 + 0.9 * r + 0.12 * j, 1.35 + 0.9 * r + 0.12 * j))
-                put(fr, text_sprite(who, 'geist_medium', 40, INK if who == 'Penjing' else MUTED), 260, yy + 32,
+                put(fr, text_sprite(who, 'geist_medium', 40, INK if who.startswith('Penjing') else MUTED), 260, yy + 32,
                     alpha=p, anchor='lm')
-                length = 1000 * v / top * k
-                col = GREEN if who == 'Penjing' else (196, 207, 201)
+                length = 960 * v / top * k
+                col = GREEN if who.startswith('Penjing') else (196, 207, 201)
                 if length > 2:
-                    d.rounded_rectangle((640, yy + 8, 640 + length, yy + 56), radius=24, fill=col)
-                put(fr, text_sprite(fmt.format(v * k), 'geist_medium', 44, INK), 660 + length, yy + 32, alpha=p,
+                    d.rounded_rectangle((730, yy + 8, 730 + length, yy + 56), radius=24, fill=col)
+                put(fr, text_sprite(fmt.format(v * k), 'geist_medium', 44, INK), 750 + length, yy + 32, alpha=p,
                     anchor='lm')
             y += 300
         q = prog(t, 2.6, 3.0)
@@ -927,8 +927,8 @@ def launch():
            ('C', main_take.render, main_take.length + 0.3, ('zoom', 0.5)),
            ('P', prefs_take.render, prefs_take.length + 0.3, ('push', 0.45)),
            ('T', scene_t, T_TYPED + 1.3, ('push', 0.45)),
-           ('D', scene_d, 5.6, ('fade_up', 0.4)),
-           ('K', scene_k, 3.8, ('push', 0.45)),
+           ('D', scene_d, 6.0, ('fade_up', 0.4)),            # every number holds its final value for 1.2 s or more
+           ('K', scene_k, 4.4, ('push', 0.45)),
            ('L', scene_l, 2.6, ('fade_up', 0.4)),
            ('E', scene_e, 3.8, ('push', 0.45)),
            ('F', scene_f, 6.8, ('wipe', 0.55, (W / 2, H / 2))),
@@ -1087,8 +1087,43 @@ def sections():
         concat([comp[n] for n in names], os.path.join(OUT, f'penjing-section-{sec}.mp4'))
 
 
-if ONLY in ('all', 'launch'):
+def export_remotion(dst):
+    """The Remotion project's inputs (tools/launch-video): the takes, the window's fonts, and src/data.ts with the
+    logged clicks (on the recordings' clocks), the icons, the terminal output and where the bonsai starts."""
+    import shutil
+    pub = os.path.join(dst, 'public')
+    os.makedirs(os.path.join(pub, 'fonts'), exist_ok=True)
+    for name in ('montage', 'prefs', 'suggest', 'bonsai'):
+        shutil.copyfile(os.path.join(WORK, f'raw-{name}.mp4'), os.path.join(pub, f'{name}.mp4'))
+    for name, path in FONTS.items():
+        shutil.copyfile(path, os.path.join(pub, 'fonts', f'{name}.ttf'))
+    first = Reader(os.path.join(WORK, 'raw-bonsai.mp4'), 600, 632)
+    n = 0
+    while True:                                   # the first frame with the window on it
+        im = first.get(n)
+        if im is None or max(hi for _, hi in im.getextrema()) > 60:
+            break
+        n += 1
+    first.p.kill()
+    takes = {}
+    for name, scale in (('montage', 1.4), ('prefs', 1.4), ('suggest', 1.4)):
+        takes[name] = {'file': f'{name}.mp4', 'sw': round(1120 * scale), 'sh': round(760 * scale),
+                       'inset': round(20 * scale / 1.2),
+                       'clicks': {k: [round(v, 3) for v in xy] for k, xy in read_clicks(name).items()}}
+    suggestion = fake_json('suggestions', '--json')['suggestions'][0]      # the one the window lists first
+    data = {'takes': takes, 'icons': ICON, 'terminal': [list(l) for l in terminal_lines()], 'bonsaiStart': n / FPS,
+            'suggestion': {k: suggestion[k] for k in ('name', 'link', 'source', 'owner')}}
+    with open(os.path.join(dst, 'src', 'data.ts'), 'w', encoding='utf-8') as f:
+        f.write('// Written by tools/video.py: the recordings\' click logs, the icons, the fake engine\'s terminal output.\n')
+        f.write('export const DATA = ' + json.dumps(data, ensure_ascii=False, indent=1) + ' as const;\n')
+    print(f'remotion inputs: {dst}')
+
+
+if ONLY == 'pillow':
     launch()
+if ONLY == 'remotion':
+    export_remotion(OUT)
+    sys.exit(0)
 if ONLY in ('all', 'sections'):
     sections()
 for f in sorted(os.listdir(OUT)):
