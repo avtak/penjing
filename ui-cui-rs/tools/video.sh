@@ -6,23 +6,24 @@
 #   ui-cui-rs/tools/video.sh [OUT_DIR]          default: ~/Videos/penjing-launch
 #
 # Writes into OUT_DIR:
-#   penjing-0.2.0.mp4              the launch video, 1920x1080, H.264, no sound (about 45 s)
-#   penjing-0.2.0-preview.gif      a 12 s loop of the app montage, for the top of the README
+#   penjing-VERSION.mp4            the launch video, 1920x1080, H.264, no sound (about 75 s)
+#   penjing-VERSION-preview.gif    a 12 s loop of the app montage, for the top of the README (under 8 MB)
 #   penjing-section-updates.mp4    the section clips for the welcome tour's Watch buttons (20 to 40 s, no sound)
 #   penjing-section-cleanup.mp4
 #   penjing-section-apps.mp4
 #   penjing-section-health.mp4
 #   checks/                        the safety probe's icon screenshots (Updates, Apps)
 #
-# Needs: Xvfb, xdotool, ImageMagick (import, compare), ffmpeg with drawtext and zoompan, python3 with Pillow and
-# pycairo, and Node.js with npm for Remotion (installed once in the Remotion folder, see the end). Fedora:
-#   sudo dnf install xorg-x11-server-Xvfb xdotool ImageMagick ffmpeg python3-pillow python3-cairo
+# Needs: Xvfb, xdotool, ImageMagick (import, compare), ffmpeg with drawtext and zoompan, python3 with Pillow, and
+# Node.js with npm for Remotion (installed once in the Remotion folder, see the end). Fedora:
+#   sudo dnf install xorg-x11-server-Xvfb xdotool ImageMagick ffmpeg python3-pillow nodejs
 # The window is built with cargo (under nice) if it is not built yet. Refuses to run below 3000 MB free RAM.
 # Env: PENJING_VIDEO_KEEP=1 keeps the recordings in the work folder (then `python3 tools/video.py WORK OUT` composes
 # again without recording); PENJING_VIDEO_CHECK_ONLY=1 stops after the safety probe and the icon screenshots;
 # PENJING_VIDEO_ICONS=drawn uses the fake engine's drawn stand-ins instead of this computer's app icons;
 # PENJING_VIDEO_WORK=DIR records into DIR and keeps it; PENJING_VIDEO_TAKES="montage prefs" records only those takes;
-# PENJING_VIDEO_NOCOMPOSE=1 records and stops; PENJING_VIDEO_REMOTION=DIR is the Remotion folder (OUT_DIR/remotion).
+# PENJING_VIDEO_NOCOMPOSE=1 records and stops; PENJING_VIDEO_REMOTION=DIR is the Remotion folder (OUT_DIR/remotion);
+# PENJING_VIDEO_VERSION is the release on the end card and in the file names (0.3.0).
 set -euo pipefail
 # The user's own display is never used: remember it only to refuse it, then unset it for the whole script.
 user_display=${DISPLAY:-}
@@ -32,6 +33,7 @@ unset DISPLAY WAYLAND_DISPLAY
 here=$(cd "$(dirname "$0")/.." && pwd)
 bin=$here/target/release/penjing-cui
 out=${1:-$HOME/Videos/penjing-launch}
+VERSION=${PENJING_VIDEO_VERSION:-0.3.0}   # the release the video is for: the end card and the file names
 SCALE=1.2               # CUI_SCALE of a recording (the window is 1120x760 logical); a recording can set its own
 XW=2240 XH=1520         # the private screen: the window at CUI_SCALE 2 fits
 TRIM=0.5                # seconds the composition cuts from the start of a section recording (the window is not up)
@@ -43,8 +45,8 @@ for t in Xvfb xdotool import compare ffmpeg ffprobe python3; do
         exit 1
     }
 done
-python3 -c 'import PIL, cairo' 2>/dev/null || {
-    echo "missing: Pillow or pycairo. Install (Fedora): sudo dnf install python3-pillow python3-cairo" >&2; exit 1; }
+python3 -c 'import PIL' 2>/dev/null || {
+    echo "missing: Pillow. Install (Fedora): sudo dnf install python3-pillow" >&2; exit 1; }
 avail=$(awk '/MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
 [ "$avail" -ge 3000 ] || { echo "only ${avail} MB of RAM available; this needs 3000 MB" >&2; exit 1; }
 if [ ! -x "$bin" ]; then
@@ -269,13 +271,13 @@ if [ ! -d "$remotion/node_modules/remotion" ]; then
     echo "  cd $remotion && npm install && npx remotion browser ensure" >&2
     exit 1
 fi
-nice -n 19 python3 -I "$here/tools/video.py" "$work" "$remotion" remotion
+VERSION=$VERSION nice -n 19 python3 -I "$here/tools/video.py" "$work" "$remotion" remotion
 avail=$(awk '/MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
 [ "$avail" -ge 3000 ] || { echo "only ${avail} MB of RAM available; the render needs 3000 MB" >&2; exit 1; }
 # One browser tab, a small frame cache, and the render first in line if memory runs out (its own process group, so
 # the watchdog stops all of it below 1500 MB available; nothing else is touched).
 ( echo 1000 > /proc/self/oom_score_adj; cd "$remotion"
-  exec setsid nice -n 19 npx remotion render src/index.ts Launch "$out/penjing-0.2.0.mp4" --concurrency=1 --crf=20 \
+  exec setsid nice -n 19 npx remotion render src/index.ts Launch "$out/penjing-$VERSION.mp4" --concurrency=1 --crf=20 \
       --offthreadvideo-cache-size-in-bytes=536870912 --log=error ) &
 rp=$!
 while kill -0 "$rp" 2>/dev/null; do
@@ -290,8 +292,8 @@ while kill -0 "$rp" 2>/dev/null; do
 done
 wait "$rp"
 # The README's loop: 12 s of the app montage.
-ffmpeg -loglevel error -y -ss 6.4 -t 12 -i "$out/penjing-0.2.0.mp4" -vf \
+ffmpeg -loglevel error -y -ss 6.4 -t 12 -i "$out/penjing-$VERSION.mp4" -vf \
     'fps=12,scale=720:-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle' \
-    -loop 0 "$out/penjing-0.2.0-preview.gif"
+    -loop 0 "$out/penjing-$VERSION-preview.gif"
 ls -la "$out"
 echo "done: $out"

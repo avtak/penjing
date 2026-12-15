@@ -402,7 +402,7 @@ export const End: React.FC = () => {
         {rows.map(([text, style], i) => {
           const q = outCubic(prog(t, 0.45 + 0.15 * i, 0.85 + 0.15 * i));
           return <div key={i} style={{...style, opacity: q, translate: `${(1 - q) * 50}px 0px`, display: 'flex', alignItems: 'baseline'}}>
-            {text}{i === 0 ? <span style={{fontSize: 80, color: C.green, marginLeft: 18, letterSpacing: -1}}>0.2.0</span> : null}</div>;
+            {text}{i === 0 ? <span style={{fontSize: 80, color: C.green, marginLeft: 18, letterSpacing: -1}}>{DATA.version}</span> : null}</div>;
         })}
       </div>
     </Background>

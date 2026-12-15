@@ -7,7 +7,7 @@ import {slide} from '@remotion/transitions/slide';
 import {wipe} from '@remotion/transitions/wipe';
 import {clockWipe} from '@remotion/transitions/clock-wipe';
 import {fade} from '@remotion/transitions/fade';
-import {FPS, H, W, Timeline, fontsReady, inOut, sec} from './lib';
+import {C, FPS, H, W, Timeline, fontsReady, inOut, sec} from './lib';
 import {Agent, B_CLICK, B_CLICK_AT, Careful, Different, End, HowItUpdates, Kinetic, Light, Montage, Opening, Prefs,
   SuggestChat, SuggestTake, Terminal, montageSegs, prefsSegs, suggestSegs, termLines} from './scenes';
 
@@ -26,7 +26,7 @@ const ZoomThrough: React.FC<TransitionPresentationComponentProps<Record<string, 
   presentationProgress}) => {
   const p = presentationProgress;
   return presentationDirection === 'exiting'
-    ? <AbsoluteFill style={{scale: String(1 + 0.9 * p), opacity: 1 - p}}>{children}</AbsoluteFill>
+    ? <AbsoluteFill style={{scale: String(1 + 0.9 * p)}}>{children}</AbsoluteFill>
     : <AbsoluteFill style={{scale: String(0.86 + 0.14 * p), opacity: p}}>{children}</AbsoluteFill>;
 };
 const zoomThrough = (): TransitionPresentation<Record<string, never>> => ({component: ZoomThrough, props: {}});
@@ -60,12 +60,15 @@ export const Launch: React.FC = () => {
     fontsReady.then(() => continueRender(handle)).catch((e) => cancelRender(e));
   }, [handle, continueRender, cancelRender]);
   return (
+    // The app's light background under everything: nothing behind a transition is ever black.
+    <AbsoluteFill style={{background: C.bg}}>
     <TransitionSeries>
       {SCENES.flatMap((s, i) => [
         <TransitionSeries.Sequence key={`s${i}`} name={s.name} durationInFrames={sec(s.dur)}>{s.el}</TransitionSeries.Sequence>,
         ...(s.next ? [<TransitionSeries.Transition key={`t${i}`} presentation={s.next.p} timing={t(s.next.s)} />] : []),
       ])}
     </TransitionSeries>
+    </AbsoluteFill>
   );
 };
 export {FPS};
