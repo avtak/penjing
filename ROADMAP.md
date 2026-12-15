@@ -2,11 +2,11 @@
 
 Where Penjing is going. Open an issue if something here matters to you, or if something is missing.
 
-## 0.2 (now): the first public version, Linux only
+## 0.3 (now): Linux only
 
 Everything in the [README](README.md): updates from every source, cleanup, storage, memory, startup, battery,
-health, backup check, history, the window, the command line and the MCP server. The 0.1 versions before it were test
-versions.
+health, backup check, history, the window, the command line and the MCP server, and apps your AI agent suggests for
+you to install. 0.2 was the first public version; the 0.1 versions before it were test versions.
 
 ## Next
 

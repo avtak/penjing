@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - **Your AI agent can suggest an app; you decide.** An agent that found an app online gives Penjing its link
   (MCP's new `suggest_app`, or `penjing suggest LINK`). Penjing looks at the link itself, works out where updates
