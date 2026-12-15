@@ -41,9 +41,11 @@ def main(args):
         sys.stdout.buffer.write(data)
         sys.stdout.flush()
         buf = (buf + data)[-400:]
-        # Remembered once seen: a long plan cannot push the header out of a window.
-        tail = (tail + data)[-200:]
-        refused = refused or any(r in tail for r in REFUSED)
+        # Remembered once seen: a long plan cannot push the header out of a window. The whole read is searched
+        # first; only then is a short tail kept, for a header split across two reads (review, 15.12.2026).
+        seen = tail + data
+        refused = refused or any(r in seen for r in REFUSED)
+        tail = seen[-200:]
         if b"[N/y]" in buf:
             low = buf.lower()
             yes = PROCEED in buf or (allow_untrusted and any(u in low for u in UNTRUSTED))

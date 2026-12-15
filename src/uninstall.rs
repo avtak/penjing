@@ -369,8 +369,12 @@ pub fn named(app: &App) -> Vec<Leftover> {
 /// is offered as Data, unticked.
 const SETTINGS_CAP: u64 = 5 * 1024 * 1024;
 
-fn settings_or_data(mut l: Leftover, bytes: u64) -> Leftover {
-    if l.label == "Settings" && bytes > SETTINGS_CAP {
+fn settings_or_data(mut l: Leftover, bytes: u64, git: bool) -> Leftover {
+    if git {
+        // A config kept in git (Neovim, Emacs, fish): it may hold commits that exist nowhere else.
+        l.label = "Data";
+        l.why = "it holds a git repository: your own work may be in it";
+    } else if l.label == "Settings" && bytes > SETTINGS_CAP {
         l.label = "Data";
         l.why = "named exactly like the app, but too big to be only settings: it may hold your data (profile, messages)";
     }
@@ -388,7 +392,7 @@ pub fn leftovers(app: &App, others: &[App], home: &Path) -> Vec<(Leftover, u64)>
             let md = std::fs::symlink_metadata(&p).ok()?;
             (!md.file_type().is_symlink() && (md.is_dir() || md.is_file())).then(|| {
                 let b = installed::tree_bytes(&p);
-                (settings_or_data(l, b), b)
+                (settings_or_data(l, b, md.is_dir() && p.join(".git").exists()), b)
             })
         })
         .collect()

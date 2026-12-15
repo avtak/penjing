@@ -132,7 +132,9 @@ fn commands_the_mcp_server_never_offers_are_refused_to_an_agent() {
         vec!["save-app"],
         vec!["add", "https://example.invalid/x", "--write"],
         vec!["add", "https://example.invalid/x", "-y"],
-        vec!["uninstall", "system:cowsay", "--dry-run"],
+        vec!["uninstall", "system:cowsay", "-y"],
+        vec!["uninstall", "system:cowsay"],
+        vec!["enable", "flatpak"],
         vec!["set", "password", "x"],
     ] {
         let (ok, err) = run(&t, "agent", &args);
@@ -141,5 +143,8 @@ fn commands_the_mcp_server_never_offers_are_refused_to_an_agent() {
     assert!(f.is_file());
     // A dry run of a restore only reads: not refused for being an agent's.
     let (_, err) = run(&t, "agent", &["setup", "restore", file, "--dry-run"]);
+    assert!(!err.contains("the user's"), "{err}");
+    // Nor the plan of an uninstall (MCP's uninstall_preview).
+    let (_, err) = run(&t, "agent", &["uninstall", "system:cowsay", "--dry-run"]);
     assert!(!err.contains("the user's"), "{err}");
 }

@@ -87,5 +87,13 @@ pub fn add_known(name: &str) -> Result<(), String> {
 fn save(c: &Config) -> Result<(), String> {
     let p = path()?;
     std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
-    std::fs::write(&p, toml::to_string(c).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", p.display()))
+    // Written beside it, then renamed over it: a full disk leaves the old file, never an empty one (an empty file
+    // reads as the defaults, which would switch every source back on).
+    let tmp = p.with_extension("toml.tmp");
+    std::fs::write(&tmp, toml::to_string(c).map_err(|e| e.to_string())?)
+        .and_then(|()| std::fs::rename(&tmp, &p))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            format!("{}: {e}", p.display())
+        })
 }

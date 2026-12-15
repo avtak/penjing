@@ -284,9 +284,15 @@ def scan():
         path = os.path.join(LOCAL_BIN, n)
         if os.path.islink(path) and not os.path.exists(path):
             iid = f"menu-link:{n}"
-            items[iid] = item(iid, short(f"Command link {n}", 60), path,
-                              f"{tilde(path)} points to {os.readlink(path)}, which is gone. Moved to the Trash.", True,
-                              "A command link whose target is gone", "Link dead", "ok")
+            target = os.path.join(LOCAL_BIN, os.readlink(path))
+            # A target on a disk that is not mounted now is not gone: the same doubt as a menu entry's program.
+            why = doubt(os.path.normpath(target))
+            detail = f"{tilde(path)} points to {os.readlink(path)}, which is gone. Moved to the Trash."
+            if why:
+                detail += f" Not ticked: {why}."
+            items[iid] = item(iid, short(f"Command link {n}", 60), path, detail, why is None,
+                              "A command link whose target is gone", "Link dead" if why is None else "Target not found",
+                              "ok" if why is None else "warn")
     return items
 
 

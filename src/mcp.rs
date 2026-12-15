@@ -47,6 +47,11 @@ fn tools() -> Vec<Tool> {
         Tool { name: "app_data", description: "What hidden folders (app data and caches) hold, per app.", input: no_args, read_only: true, destructive: false },
         Tool { name: "projects", description: "The user's projects and the environments each uses (Python, Node, Rust, Conda, container images), and what uses each environment. Reads files only; no link found is not the same as unused.", input: no_args, read_only: true, destructive: false },
         Tool { name: "list_apps", description: "The apps installed here that have a launcher (system packages, Flatpak, Snap, AppImages, apps penjing installs): id, name, source, package or app ID, size, icon file. Reading only: uninstalling is the user's, in Penjing's Apps.", input: no_args, read_only: true, destructive: false },
+        Tool { name: "health_checks", description: "Read-only checks: failed services, disk wear, battery health, boot time, filesystem errors (health); backup tools, and what exists on this computer only (backup).", input: no_args, read_only: true, destructive: false },
+        Tool { name: "uninstall_preview", description: "What removing an app would take with it (id from list_apps): the packages, and the files it leaves behind. Or why it is refused. Reading only: uninstalling is the user's, in Penjing's Apps.",
+            input: || json!({"type": "object", "properties": {"id": {"type": "string", "description": "an app id from list_apps, e.g. system:btop"}}, "required": ["id"], "additionalProperties": false}),
+            read_only: true, destructive: false },
+        Tool { name: "doctor", description: "What a bug report needs: system, desktop, tools, sources, recent failures. Names no user, host or home folder.", input: no_args, read_only: true, destructive: false },
         Tool { name: "history", description: "The last changes penjing made: when, who asked (window, command line, agent), the command, how it ended.",
             input: || json!({"type": "object", "properties": {"count": {"type": "integer", "minimum": 1, "maximum": 500, "description": "how many, newest first (default 50)"}}, "additionalProperties": false}),
             read_only: true, destructive: false },
@@ -65,7 +70,7 @@ fn tools() -> Vec<Tool> {
         Tool { name: "stop_app", description: "Stop a running app from the memory list (id from care_status, e.g. app:Google Chrome). Unsaved work in it is lost.",
             input: || json!({"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "additionalProperties": false}),
             read_only: false, destructive: true },
-        Tool { name: "set_source", description: "Switch an update source on or off (id from list_sources). A source that is off is never checked or updated. Not care plugins, not the system's own packages.",
+        Tool { name: "set_source", description: "Switch an update source off (id from list_sources). A source that is off is never checked or updated. Switching one back on is the user's, in Penjing's Preferences. Not care plugins, not the system's own packages.",
             input: || json!({"type": "object", "properties": {"id": {"type": "string"}, "on": {"type": "boolean"}}, "required": ["id", "on"], "additionalProperties": false}),
             read_only: false, destructive: false },
     ]
@@ -120,6 +125,9 @@ fn command_for(name: &str, a: &Value) -> Result<Vec<String>, String> {
         "app_data" => args_of(&["appdata", "--json"]),
         "projects" => args_of(&["projects", "--json"]),
         "list_apps" => args_of(&["apps", "--json"]),
+        "health_checks" => args_of(&["checks", "--json"]),
+        "uninstall_preview" => vec!["uninstall".into(), plain(&string(a, "id")?)?.into(), "--dry-run".into(), "--json".into()],
+        "doctor" => args_of(&["doctor"]),
         "history" => {
             let n = a.get("count").and_then(Value::as_u64).unwrap_or(50).clamp(1, 500);
             vec!["history".into(), n.to_string(), "--json".into()]
@@ -315,6 +323,10 @@ mod tests {
         assert_eq!(command_for("set", &json!({"setting": "profile", "value": "power-saver"})).unwrap(), args_of(&["set", "profile", "power-saver"]));
         assert_eq!(command_for("set_source", &json!({"id": "snap", "on": false})).unwrap(), args_of(&["disable", "snap"]));
         assert_eq!(command_for("history", &json!({"count": 9999})).unwrap(), args_of(&["history", "500", "--json"]));
+        // The uninstall tool only ever asks for the plan.
+        assert_eq!(command_for("uninstall_preview", &json!({"id": "system:btop"})).unwrap(), args_of(&["uninstall", "system:btop", "--dry-run", "--json"]));
+        assert!(command_for("uninstall_preview", &json!({"id": "-y"})).is_err());
+        assert!(command_for("uninstall_preview", &json!({})).is_err());
         let upd = tools().into_iter().find(|t| t.name == "update").unwrap();
         assert!(check_args(&upd, &json!({"plugin": "flatpak"})).is_err(), "an unknown key is refused, not ignored");
         assert!(check_args(&upd, &json!({"source": 5})).is_err());

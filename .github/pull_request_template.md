@@ -11,6 +11,6 @@
 
 - [ ] CI is green (build, tests, clippy, shellcheck)
 - [ ] Docs updated: README, `CHANGELOG.md`, and `docs/MCP.md` or `docs/SAFETY.md` where they apply
-- [ ] The rules in [CONTRIBUTING.md](../CONTRIBUTING.md) hold: show before doing, never remove the user's work, root only through the helper's named jobs, check afterwards, plain English in the interface
+- [ ] The rules in [CONTRIBUTING.md](https://github.com/avtak/penjing/blob/main/CONTRIBUTING.md) hold: show before doing, never remove the user's work, root only through the helper's named jobs, check afterwards, plain English in the interface
 - [ ] No new network destination and no telemetry
 - [ ] The agent refusals in the engine are not weakened (`history::agent()`, `src/main.rs`, `src/mcp.rs`)

@@ -127,7 +127,8 @@ for no permission. An AI agent has no tool for it.
   another installed app is also named for. Only settings, caches and state named exactly like the app are ticked; its data (profiles, mail, messages) is offered unticked, and so is a `~/.config/NAME` over 5 MB (an app's whole profile can sit there). They go to the Trash,
   where they can be restored.
 - **Checked afterwards:** the package is looked for again, the files are looked for again. A failure is said, not hidden.
-- **Never an agent:** the engine refuses `uninstall` to an agent, also as a dry run. MCP can only list apps.
+- **Never an agent:** the engine refuses `uninstall` to an agent. MCP can list apps and show an uninstall's plan
+  (its dry run), nothing more.
 
 Nothing else is removed: no other package, no hidden folder that merely looks similar, nothing outside the home folder
 except through the package manager's own plan.

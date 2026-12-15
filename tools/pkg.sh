@@ -70,7 +70,7 @@ Release: 1
 Summary: $summary
 License: GPL-3.0-or-later
 URL: https://github.com/avtak/penjing
-Requires: python3
+Requires: python3 >= 3.11
 Requires: /usr/bin/pkcon
 Requires: /usr/bin/pkexec
 Requires: /usr/bin/curl

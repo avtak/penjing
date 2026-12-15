@@ -34,7 +34,11 @@ unneeded() {
     dnf5|dnf) "$PM" -q repoquery --unneeded --installed --disablerepo='*' --qf $'%{name} %{size}\n' 2>/dev/null ;;
     apt) LANG=C apt-get -s autoremove 2>/dev/null | awk '/^Remv / {print $2}' \
            | while read -r n; do echo "$n $(( $(dpkg-query -W -f '${Installed-Size}' "$n" 2>/dev/null || echo 0) * 1024 ))"; done ;;
-    pacman) local o; o="$(pacman -Qdtq 2>/dev/null)"; [ -n "$o" ] || return 0
+    pacman) local o all; o="$(pacman -Qdtq 2>/dev/null)"; [ -n "$o" ] || return 0
+            # What the helper's `pacman -Rns` really takes: the orphans and the dependencies only they need, from
+            # pacman's own dry run (no root for --print). The orphans alone if the dry run says nothing.
+            # shellcheck disable=SC2086
+            all="$(pacman -Rsp --print-format '%n' $o 2>/dev/null)"; [ -n "$all" ] && o="$all"
             # shellcheck disable=SC2086
             LANG=C pacman -Qi $o | awk -F': ' '/^Name/ {n=$2} /^Installed Size/ {split($2,a," "); m=(a[2]=="KiB")?1024:(a[2]=="MiB")?1048576:(a[2]=="GiB")?1073741824:1; printf "%s %d\n", n, a[1]*m}' ;;
   esac
@@ -141,7 +145,7 @@ dry_run() {
   local rows=() n b
   n="$(unneeded | wc -l)"; b="$(unneeded | awk '{t+=$2} END {print t+0}')"
   # Not ticked by default, and every name shown: dnf's idea of "unneeded" can include something you use.
-  local what="nothing needs any more, by ${PM}'s count"; [ "$PM" = pacman ] && what="installed as dependencies that nothing needs any more (orphans)"
+  local what="nothing needs any more, by ${PM}'s count"; [ "$PM" = pacman ] && what="installed as dependencies that nothing needs any more (orphans), with the dependencies only they need; their settings in /etc go too"
   [ "$n" -gt 0 ] && rows+=("$(item autoremove "Unused packages" "$b" "$n package(s) $what. Read the list before you tick it: $(unneeded | awk '{print $1}' | paste -sd, - | sed 's/,/, /g')." true false false "Packages that nothing needs any more")")
   b="$(cache_bytes)"
   local cdetail="Downloaded packages; fetched again when needed."; [ "$PM" = pacman ] && cdetail="Old downloaded packages; the two newest versions of each stay, to go back to."

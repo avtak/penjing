@@ -131,7 +131,9 @@ ok = (p["refused"] is None and any(i["name"] == "btop" and i["role"] == "app" fo
       and all(l["default"] for l in p["leftovers"]))
 sys.exit(0 if ok else 1)
 PY
-  PENJING_CALLER=agent penjing uninstall system:btop --dry-run >/dev/null 2>&1 && fail "uninstall: refused to an agent" "an agent was allowed to uninstall" || pass "uninstall: refused to an agent"
+  PENJING_CALLER=agent penjing uninstall system:btop -y >/dev/null 2>&1; pkg_here() { command -v btop >/dev/null; }
+  pkg_here && pass "uninstall: refused to an agent" || fail "uninstall: refused to an agent" "an agent removed btop"
+  PENJING_CALLER=agent penjing uninstall system:btop --dry-run --json 2>/dev/null | grep -q '"removes"' && pass "uninstall: an agent may read the plan" || fail "uninstall plan for an agent" "no plan"
   run uninstall-btop penjing uninstall system:btop -y
   pkg_present() { if command -v rpm >/dev/null; then rpm -q "$1" >/dev/null 2>&1; elif command -v dpkg-query >/dev/null; then dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; else pacman -Q "$1" >/dev/null 2>&1; fi; }
   pkg_present btop && fail "uninstall" "btop is still installed: $(tail -4 ~/checks/uninstall-btop.log | tr '\n' ';')" || pass "uninstall: btop is gone"
@@ -176,7 +178,7 @@ PY
 else note projects "git is not installed here"; fi
 
 n="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | penjing mcp 2>/dev/null | python3 -c 'import json,sys; ls=[json.loads(l) for l in sys.stdin]; print(len(ls[-1]["result"]["tools"]))' 2>/dev/null)"
-[ "$n" = 16 ] && pass "mcp (16 tools)" || fail mcp "tools: ${n:-none}"
+[ "$n" = 19 ] && pass "mcp (19 tools)" || fail mcp "tools: ${n:-none}"
 
 run history penjing history
 grep -qE "done +penjing (update|clean|add|setup|uninstall)" ~/checks/history.log && pass "history records changes" || fail history "$(head -3 ~/checks/history.log | tr '\n' ';')"

@@ -24,8 +24,7 @@ versions.
   cleanup tags in their colours: Safe, Look first, Can't undo, Information only; session states; "up to" sizes);
   a short tour, one line per section; your choices (style, reminders, root helper, the top bar on close); before
   you start. Each section in the tour gets a Watch button for a short clip (20 to 40 s, no sound), opened in the
-  desktop's video player and shown only when the file exists, so the clips recorded with the launch video drop in
-  without a code change.
+  desktop's video player and shown only when the file exists.
 
 ## Later
 

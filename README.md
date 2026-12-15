@@ -86,8 +86,8 @@ Download it, and `SHA256SUMS` if you want to check it first: `sha256sum -c --ign
 The packages install system-wide in `/usr`, with **Penjing** in your apps menu, and remove cleanly with
 `sudo dnf remove penjing` or `sudo apt remove penjing`. The tarball installs for you alone; keep its folder, since
 `make uninstall` runs from it. Use one way at a time: a copy in `~/.local` comes first and hides a package.
-The packages are not signed yet (that comes with the Fedora COPR repository), so check `SHA256SUMS`. Releases made
-once the repository is public also carry a build provenance attestation, which shows that GitHub's release workflow built the file
+The packages are not signed yet (that comes with the Fedora COPR repository), so check `SHA256SUMS`. Releases from
+0.2.0 on also carry a build provenance attestation, which shows that GitHub's release workflow built the file
 from this repository. With the [GitHub CLI](https://cli.github.com):
 `gh attestation verify penjing_<version>_amd64.deb --repo avtak/penjing` (or the `.rpm` or tarball you downloaded).
 
@@ -164,6 +164,9 @@ whether the work on the laptop exists anywhere else.
 
 ## What it does
 
+Prefer the terminal? Every section is also a command: `penjing check`, `penjing update`, `penjing clean --dry-run`,
+`penjing apps` and the rest ([Using it](#using-it)).
+
 | Section | What you get |
 |---|---|
 | **Updates** | Every source in one list: system packages (dnf, apt, zypper through PackageKit, or pacman), Flatpak, Snap, uv, pipx, npm, pnpm, Bun, cargo, apps from GitHub releases and vendor feeds, firmware (fwupd). One button updates everything; open apps are left alone. New versions of uv, npm, pnpm and Bun packages wait three days first (Preferences changes that). Updates that cannot be installed yet are shown with the reason. **+** adds an app from a link or a downloaded `.rpm`, `.deb`, AppImage or `.tar.gz` (an archive when its GitHub release has that very file), puts an app with a window in your app menu, and adds a vendor's official signed repository where one exists (Chrome, VS Code, AnyDesk, Brave, Docker and more, with pinned signing keys). |
@@ -196,7 +199,8 @@ Everything in the window is also a command (`penjing --help`), and AI agents can
   (through PackageKit, or pacman on Arch), Flathub and the other Flatpak remotes you use, the Snap Store (through snapd),
   PyPI (uv, pipx), the npm registry (npm, pnpm and Bun packages), crates.io (cargo tools), the Linux Vendor Firmware Service
   (LVFS, through fwupd), GitHub for apps you added from it, the vendors' own update feeds and tool updaters (Claude Code,
-  Bun, Antigravity), and the vendors whose repositories you add. One more call exists, and only if you turn on **update reminders**: once a day
+  Bun, Antigravity), and the vendors whose repositories you add. **Find sources** (`penjing scan`) sends the names of
+  programs installed from a file to GitHub's search, with your `gh` login if you have one, and only when you ask. One more call exists, and only if you turn on **update reminders**: once a day
   it asks GitHub's public API for the latest Penjing release (no token, nothing about you), so it can tell you a
   newer Penjing is out. With reminders off, it never makes that call.
 - **Free software** under the GPL-3.0: anyone can use, change and share it, and every copy, changed or not, stays
@@ -222,7 +226,7 @@ action would do, and the real engine's list of 49 apps:
 
 | | Penjing |
 |---|---|
-| Download | 1.4 MB (`.deb`) to 1.9 MB (`.rpm`) |
+| Download | about 2 MB (`.deb`) to 3 MB (`.rpm` or tarball) |
 | Installed | about 5.4 MB: the command (3.3 MB), the window (1.6 MB), plugins, data and licence texts (0.6 MB) |
 | Libraries it needs | the window: the C library, X11 and what X11 needs, 8 in `ldd`'s list; the command: 4 |
 | Memory, window open, software drawing | 14 to 15 MB on Updates; 21 MB on Apps, with the 49 apps and their icons |
@@ -300,7 +304,8 @@ penjing --help                # everything
 ## For AI agents (MCP)
 
 Penjing is an [MCP](https://modelcontextprotocol.io) server, so an AI agent such as Claude Code can see what is
-waiting, what Cleanup would free, the sources and the history, and ask for changes for you:
+waiting, what Cleanup would free, the health and backup checks, what removing an app would take with it, the sources
+and the history, and ask for changes for you:
 
 ```bash
 claude mcp add --scope user penjing -- penjing mcp

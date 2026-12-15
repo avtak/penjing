@@ -30,6 +30,9 @@ Reading (marked read-only; a client may run them without asking):
 | `app_data` | what hidden folders hold, per app |
 | `projects` | the projects and the environments each uses, and what uses each environment (read from files) |
 | `list_apps` | the apps installed here that have a launcher: id, name, source, package or app ID, size, icon file. Reading only |
+| `health_checks` | failed services, disk wear, battery health, boot time, filesystem errors; backup tools, and what exists on this computer only |
+| `uninstall_preview` | what removing an app would take with it, and the files it leaves behind, or why it is refused. Only the plan: uninstalling stays yours |
+| `doctor` | what a bug report needs (names no user, host or home folder) |
 | `history` | the last changes Penjing made |
 
 Changing (marked as changes, so the client asks you before each call):
@@ -40,7 +43,7 @@ Changing (marked as changes, so the client asks you before each call):
 | `clean` | cleans the named Cleanup items |
 | `set` | changes a care setting (power mode, charge limit, an app or job at startup). The charge limit is refused while the system's own battery setting is on |
 | `stop_app` | stops an app from the memory list |
-| `set_source` | switches an update source on or off |
+| `set_source` | switches an update source off (back on is yours, in Preferences) |
 
 ## What an agent may not do
 
@@ -51,12 +54,12 @@ anything marked that way, so a tool cannot be steered into them:
 - cleanup items that cannot be undone or are not ticked by default (the Trash, worktrees, unused packages, old
   kernels, containers with data);
 - updating a source you switched off, or firmware;
-- switching care plugins or the system's own packages off;
+- switching care plugins or the system's own packages off, and switching any source back on;
 - the password setting, and turning update reminders on or off.
 
 Not offered at all: adding or removing repositories, installing apps or tools, restoring a setup, moving files to
-the Trash, clearing an app's cache, uninstalling an app (the engine refuses `uninstall` to an agent, also as a dry
-run). Those stay in the window and the command line, where you see exactly what happens.
+the Trash, clearing an app's cache, uninstalling an app (the engine refuses `uninstall` to an agent; only its dry run, the
+plan, is allowed). Those stay in the window and the command line, where you see exactly what happens.
 
 **The MCP server is the gate, not the engine alone.** The mark is an environment value that the caller sets, so an
 agent that can run shell commands can run `penjing` without it, and then it acts as you, like anything you could

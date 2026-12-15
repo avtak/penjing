@@ -94,7 +94,7 @@ Usage:
                                       changes the agent's client asks you about first; never permanent
                                       cleanups, repositories, installs or the password setting.
                                       (An agent with a shell acts as you: keep its shell prompts on.)
-                                      Claude Code: claude mcp add penjing -- penjing mcp
+                                      Claude Code: claude mcp add --scope user penjing -- penjing mcp
   penjing remind                      check quietly and, if updates are waiting, send one desktop
                                       notification. Never asks for a password, never changes anything.
                                       A daily timer runs it when reminders are on
@@ -170,6 +170,19 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // One change at a time: two updates at once would share the staging folder (apps.rs), and two package jobs
+    // would wait on each other's lock. The lock goes when this process ends.
+    let _one = if matches!(args.cmd.as_str(), "update" | "clean" | "uninstall") && !args.dry_run {
+        match one_at_a_time() {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("penjing: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    } else {
+        None
+    };
     // A change goes into the history (history.rs): the command line as typed, and how it ended.
     let records = history::changes(&args.cmd, &args.rest, args.dry_run, args.known.is_some(), args.rest.iter().any(|x| x == "--write") || args.yes)
         && !args.rest.iter().any(|x| x == "-h" || x == "--help");
@@ -191,6 +204,23 @@ fn main() -> ExitCode {
             eprintln!("penjing: {e}");
             ExitCode::from(2)
         }
+    }
+}
+
+/// Holds `penjing/busy.lock` in the state folder while a change runs. None when the lock cannot be made at all (a
+/// read-only home): the change then runs as it did before the lock existed.
+fn one_at_a_time() -> Result<Option<std::fs::File>, String> {
+    let Some(dir) = paths::state_home().map(|s| s.join("penjing")) else { return Ok(None) };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return Ok(None);
+    }
+    let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("busy.lock")) else { return Ok(None) };
+    match f.try_lock() {
+        Ok(()) => Ok(Some(f)),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            Err("Penjing is already updating, cleaning or removing an app (in its window, the top bar or another terminal). Try again when it has finished.".into())
+        }
+        Err(_) => Ok(None),
     }
 }
 
@@ -218,8 +248,9 @@ fn run(a: Args) -> Result<bool, String> {
         "enable" | "disable" => {
             let id = a.rest.first().ok_or("enable and disable need a plugin ID")?;
             let p = plugin::find(id)?;
-            // An agent switches update sources, never a care plugin or the system's own packages.
-            if history::agent() && (p.kind != "packages" || p.critical) {
+            // An agent switches update sources off, never a care plugin or the system's own packages. Switching one
+            // back on is the user's: on, then update, would get round "not a source the user switched off".
+            if history::agent() && (p.kind != "packages" || p.critical || a.cmd == "enable") {
                 return Err(format!("{id} is the user's to switch, in Penjing's Preferences"));
             }
             config::set_enabled(id, a.cmd == "enable")?;
@@ -292,8 +323,8 @@ fn run(a: Args) -> Result<bool, String> {
             _ => Err("stop needs one app from the list: penjing stop 'app:Calculator'".into()),
         },
         "apps" => installed::run(a.json),
-        // Uninstalling is the user's: an agent reads the list (list_apps) and nothing more.
-        "uninstall" if history::agent() => Err("uninstalling an app is the user's to do, in Penjing's Apps".into()),
+        // Uninstalling is the user's: an agent reads the list (list_apps) and the plan (its dry run), nothing more.
+        "uninstall" if history::agent() && !a.dry_run => Err("uninstalling an app is the user's to do, in Penjing's Apps".into()),
         "uninstall" => match a.rest.as_slice() {
             [id] => uninstall::run(id, a.dry_run, a.json, a.yes, a.keep_leftovers, a.leftovers.as_deref()),
             _ => Err("uninstall needs one app from the list: penjing uninstall system:cowsay --dry-run".into()),

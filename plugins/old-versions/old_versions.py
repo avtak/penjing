@@ -149,12 +149,23 @@ def scan_home():
     out = {"venvs": {}, "pins": [], "playwrights": [], "unreadable": 0}
     seen = set()
 
+    def other_disk(p, dev):
+        try:
+            other = os.stat(p).st_dev != dev
+        except OSError:
+            other = True
+        if other:
+            out["unreadable"] += 1  # said in the detail: "n could not be read"
+        return other
+
     def error(_e):
         out["unreadable"] += 1
 
+    home_dev = os.stat(HOME).st_dev
     for root, dirs, files in os.walk(HOME, followlinks=True, onerror=error):
         real = os.path.realpath(root)
-        if real in seen or real.startswith(SYSTEM) or inside(real, uv_cache) or inside(real, uv_pythons):
+        # Another disk (a network share, a NAS, a cloud folder mounted in home) is not walked: it can take minutes.
+        if real in seen or real.startswith(SYSTEM) or inside(real, uv_cache) or inside(real, uv_pythons) or other_disk(real, home_dev):
             dirs[:] = []
             continue
         seen.add(real)

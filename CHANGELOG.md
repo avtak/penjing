@@ -4,13 +4,15 @@
 
 The first public version. What changed since the last test version, 0.1.4:
 
-- **Cleanup in plain words.** More on a row now says four things: Advice, From (the project or app it belongs to),
+- **Cleanup in plain words.** Each row now says four things: Advice, From (the project or app it belongs to),
   You lose, and Get it back. Where Penjing cannot know, it says so. The technical text is one click further.
 - **The sidebar's Cleanup line** counts only what is safe to clean, as the page does.
 - **The window's corners** follow the sidebar's: both curves share one centre.
 - **A calmer, clearer window**, from a design review: Safe rows come first in Cleanup, and its button is red only when
   something goes for good; quieter badges in dark mode; darker small text and green, easier to read; sizes and badges
   line up; dialogs no longer show the page through; a running job fits in the sidebar.
+- **Three more tools for AI agents (MCP)**, all reading only: the health and backup checks, what uninstalling an
+  app would take with it (uninstalling stays yours), and `penjing doctor` for a bug report.
 - **A failed look at Cleanup says so**; the page stayed on "Looking ..." for good. Updates no longer says "Everything
   is up to date" when one app could not be checked.
 - From a safety audit before the public release:
@@ -22,6 +24,17 @@ The first public version. What changed since the last test version, 0.1.4:
   - The uv cache is not ticked when uv links projects into it; advice on old app backups says only what is known.
   - The packages ask for `curl`, `gpg` and `gio`, and for the glibc they are built with. `penjing doctor` hides the
     user name too.
+- From a second review:
+  - **An update that would remove a package is refused, also when pkcon prints a long plan**; the check looked at
+    only the end of it.
+  - **Only one change at a time:** a second update, clean or uninstall (in the window, the top bar or a terminal)
+    says Penjing is busy instead of running beside the first.
+  - Settings are written whole or not at all, so a full disk cannot switch your sources back on.
+  - Uninstall leaves an app's settings folder unticked when it holds a git repository (Neovim, Emacs, fish).
+  - A dead command link in `~/.local/bin` whose target is on a disk that is not connected is not ticked.
+  - On Arch, "Unused packages" lists everything `pacman -Rns` would remove, not only the orphans.
+  - Cleanup does not search network shares and other disks mounted in your home folder.
+  - An AI agent can switch a source off, but only you can switch it back on.
 
 ## 0.1.4 (test version)
 

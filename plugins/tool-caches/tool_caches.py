@@ -175,9 +175,15 @@ def version_key(v):
 def wrapper_versions():
     """{version: [projects]} from every gradle/wrapper/gradle-wrapper.properties under home."""
     found, seen = {}, set()
+    home_dev = os.stat(HOME).st_dev
     for root, dirs, files in os.walk(HOME, followlinks=True):
         real = os.path.realpath(root)
-        if real in seen or real.startswith(SYSTEM):  # seen already (a loop), or a link into the system's folders
+        try:
+            # Another disk (a network share, a NAS, a cloud folder mounted in home) is not walked: it can take minutes.
+            other = os.stat(real).st_dev != home_dev
+        except OSError:
+            other = True
+        if real in seen or real.startswith(SYSTEM) or other:  # seen already (a loop), a link into the system's folders
             dirs[:] = []
             continue
         seen.add(real)

@@ -190,7 +190,7 @@ Claude session ("Session archived" or "Session open"), a background job ("Job fi
   first** (yellow): left unticked, as it may hold something you want. **Can't undo** (red): gone once cleaned, not to the Trash (emptying the Trash,
   a leftover git worktree); it starts unticked, and the question names it ("Cannot be undone"). **Information only**
   (blue): big but not safe to offer, with no box, and the Clean button never sends it.
-- New in 0.1.2: broken and duplicate **menu entries** (an entry whose program is gone, which can hide the system's
+- Broken and duplicate **menu entries** (an entry whose program is gone, which can hide the system's
   own; two entries starting the same app), dead links in `~/.local/bin`, and **leftovers of removed apps**: their cache,
   settings and data, only when Penjing can prove the app is gone (its uninstall, or the package manager's removal log),
   nothing installed has that name, and nothing touched the folder for 90 days. Caches are ticked; settings and data
