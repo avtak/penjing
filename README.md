@@ -27,6 +27,11 @@
   <a href="#contributing">Contributing</a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/avtak/penjing/releases/download/v0.3.0/penjing-0.3.0-tour.mp4"><img src="docs/media/tour-preview.gif" width="720" alt="A short loop of Penjing: one click updates every source"></a><br>
+  <a href="https://github.com/avtak/penjing/releases/download/v0.3.0/penjing-0.3.0-tour.mp4"><b>Watch the 73-second tour</b></a> (video, no sound)
+</p>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="ui-cui-rs/screenshots/updates-dark.png">
   <img src="ui-cui-rs/screenshots/updates-light.png" alt="Penjing's window: updates waiting, grouped by source">
