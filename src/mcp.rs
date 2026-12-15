@@ -9,6 +9,8 @@
 //! agent, because an agent can be talked into them by what it reads: anything that cannot be undone (items marked
 //! permanent: the Trash, worktrees), adding or removing repositories, installing tools or apps, restoring a setup,
 //! moving files to the Trash, and the password setting itself. Those stay in the window and the command line.
+//! `suggest_app` is the one way an agent touches installing: it puts a link on the user's suggestions list
+//! (suggest.rs); installing it is the user's, in the window.
 //!
 //! Each tool runs this same penjing binary with `PENJING_CALLER=agent`, so every change lands in the history
 //! (history.rs) as "agent". This server is the gate: the mark is an environment value the caller sets, so an agent
@@ -70,6 +72,9 @@ fn tools() -> Vec<Tool> {
         Tool { name: "stop_app", description: "Stop a running app from the memory list (id from care_status, e.g. app:Google Chrome). Unsaved work in it is lost.",
             input: || json!({"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "additionalProperties": false}),
             read_only: false, destructive: true },
+        Tool { name: "suggest_app", description: "Suggest an app to the user, by its link: its GitHub page or its download page (https, a public web address). Penjing looks at the link itself, works out where the app's updates would come from, and shows it in Penjing's Apps as suggested by you, with the link and who publishes it. The user decides there whether to install it. This tool installs nothing. Give only the link: the user sees what Penjing found, not your description.",
+            input: || json!({"type": "object", "properties": {"link": {"type": "string", "description": "https://github.com/owner/app, or the app's download page"}}, "required": ["link"], "additionalProperties": false}),
+            read_only: false, destructive: false },
         Tool { name: "set_source", description: "Switch an update source off (id from list_sources). A source that is off is never checked or updated. Switching one back on is the user's, in Penjing's Preferences. Not care plugins, not the system's own packages.",
             input: || json!({"type": "object", "properties": {"id": {"type": "string"}, "on": {"type": "boolean"}}, "required": ["id", "on"], "additionalProperties": false}),
             read_only: false, destructive: false },
@@ -180,6 +185,14 @@ fn command_for(name: &str, a: &Value) -> Result<Vec<String>, String> {
             vec!["set".into(), plain(&s)?.into(), plain(&v)?.into()]
         }
         "stop_app" => vec!["stop".into(), plain(&string(a, "id")?)?.into(), "-y".into()],
+        // Only a link, and only https; the engine checks the address (netguard.rs) and never installs here.
+        "suggest_app" => {
+            let link = string(a, "link")?;
+            if !link.starts_with("https://") {
+                return Err("give the app's https:// link (its GitHub page or its download page)".into());
+            }
+            vec!["suggest".into(), plain(&link)?.into(), "--json".into()]
+        }
         "set_source" => {
             let id = string(a, "id")?;
             let on = a.get("on").and_then(Value::as_bool).ok_or("on is required (true or false)")?;
@@ -248,7 +261,7 @@ fn list() -> Value {
         .iter()
         .map(|t| {
             json!({"name": t.name, "description": t.description, "inputSchema": (t.input)(),
-                "annotations": {"readOnlyHint": t.read_only, "destructiveHint": t.destructive, "openWorldHint": false}})
+                "annotations": {"readOnlyHint": t.read_only, "destructiveHint": t.destructive, "openWorldHint": t.name == "suggest_app"}})
         })
         .collect();
     json!({ "tools": t })
@@ -265,7 +278,7 @@ fn answer(req: &Value) -> Option<Value> {
                 "protocolVersion": want,
                 "capabilities": {"tools": {"listChanged": false}},
                 "serverInfo": {"name": "penjing", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Penjing updates and looks after this Linux laptop. Read with check_updates, list_cleanup, care_status, list_sources and history; change only what the user asked for. Permanent cleanups, repositories, installs and the password setting are not available here: tell the user to use Penjing's window."
+                "instructions": "Penjing updates and looks after this Linux laptop. Read with check_updates, list_cleanup, care_status, list_sources and history; change only what the user asked for. Permanent cleanups, repositories, installs and the password setting are not available here: tell the user to use Penjing's window. To recommend an app you found, give its link to suggest_app: the user decides in Penjing's Apps."
             }))
         }
         "ping" => Ok(json!({})),
@@ -327,6 +340,15 @@ mod tests {
         assert_eq!(command_for("uninstall_preview", &json!({"id": "system:btop"})).unwrap(), args_of(&["uninstall", "system:btop", "--dry-run", "--json"]));
         assert!(command_for("uninstall_preview", &json!({"id": "-y"})).is_err());
         assert!(command_for("uninstall_preview", &json!({})).is_err());
+        // A suggestion is a link and nothing else; it never names an install.
+        assert_eq!(command_for("suggest_app", &json!({"link": "https://github.com/o/a"})).unwrap(), args_of(&["suggest", "https://github.com/o/a", "--json"]));
+        assert!(command_for("suggest_app", &json!({"link": "http://github.com/o/a"})).is_err());
+        assert!(command_for("suggest_app", &json!({"link": "/home/u/app.rpm"})).is_err());
+        assert!(command_for("suggest_app", &json!({"link": "https://x.org/a\u{7}"})).is_err());
+        let sug = tools().into_iter().find(|t| t.name == "suggest_app").unwrap();
+        assert!(!sug.read_only && !sug.destructive);
+        assert!(check_args(&sug, &json!({"link": "https://x.org", "name": "Firefox (official)"})).is_err(), "no description of its own");
+        assert!(!tools().iter().any(|t| t.name.starts_with("install") || t.name.contains("accept") || t.name.contains("dismiss")), "no tool installs");
         let upd = tools().into_iter().find(|t| t.name == "update").unwrap();
         assert!(check_args(&upd, &json!({"plugin": "flatpak"})).is_err(), "an unknown key is refused, not ignored");
         assert!(check_args(&upd, &json!({"source": 5})).is_err());

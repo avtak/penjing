@@ -10,12 +10,14 @@ mod icons;
 mod info;
 mod installed;
 mod mcp;
+mod netguard;
 mod paths;
 mod plugin;
 mod remind;
 mod repos;
 mod setup;
 mod sources;
+mod suggest;
 mod uninstall;
 
 use plugin::Plugin;
@@ -56,6 +58,11 @@ Usage:
                                       gives a repository draft instead (a link by its address, a downloaded
                                       .rpm or .deb by its package name); --write adds it (penjing repo add),
                                       --file-only drafts the file's manifest instead
+  penjing suggest LINK [--json]       put an app on the suggestions list for the user to look at (what an
+                                      agent uses: https links to public addresses only; installs nothing)
+  penjing suggestions [--json]        the apps suggested and waiting, with where their updates come from
+  penjing suggestions accept ID [-y]  install a suggested app, exactly as it was shown
+  penjing suggestions dismiss ID      take a suggestion off the list
   penjing repo list [--json]          the vendors penjing knows, and which are added here
   penjing repo add ID [-y]            add a vendor's signed repository (key checked against its pinned
                                       fingerprint) and install its app; it then updates with System packages
@@ -172,7 +179,8 @@ fn main() -> ExitCode {
     };
     // One change at a time: two updates at once would share the staging folder (apps.rs), and two package jobs
     // would wait on each other's lock. The lock goes when this process ends.
-    let _one = if matches!(args.cmd.as_str(), "update" | "clean" | "uninstall") && !args.dry_run {
+    let accepting = args.cmd == "suggestions" && args.rest.first().is_some_and(|x| x == "accept");
+    let _one = if (matches!(args.cmd.as_str(), "update" | "clean" | "uninstall") && !args.dry_run) || accepting {
         match one_at_a_time() {
             Ok(f) => f,
             Err(e) => {
@@ -275,6 +283,38 @@ fn run(a: Args) -> Result<bool, String> {
                 repos::remove(id)
             }
             _ => Err("repo list [--json] | repo add ID [-y] | repo remove ID".into()),
+        },
+        "suggest" => match a.rest.as_slice() {
+            [link] => suggest::suggest(link, a.json),
+            _ => Err("suggest needs one link: https://... (a GitHub page or a download page)".into()),
+        },
+        "suggestions" => match a.rest.as_slice() {
+            [] => suggest::list(a.json),
+            [c, id] if c == "accept" => {
+                users_own("installing a suggested app")?;
+                match suggest::accept(id, a.yes)? {
+                    suggest::Next::Done(ok) => Ok(ok),
+                    // Its first install, as the window's Add does it: an update of that one app.
+                    suggest::Next::Install(app) => cmd_update(&Args {
+                        cmd: "update".into(),
+                        plugin: Some("github-release".into()),
+                        json: false,
+                        yes: true,
+                        no_summary: true,
+                        install_file: None,
+                        known: None,
+                        dry_run: false,
+                        keep_leftovers: false,
+                        leftovers: None,
+                        rest: vec![app],
+                    }),
+                }
+            }
+            [c, id] if c == "dismiss" => {
+                users_own("dismissing a suggested app")?;
+                suggest::dismiss(id)
+            }
+            _ => Err("suggestions [--json] | suggestions accept ID [-y] | suggestions dismiss ID".into()),
         },
         // The window's Save: the manifest (maybe edited by the user) on stdin.
         "save-app" => {

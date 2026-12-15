@@ -169,6 +169,27 @@ pub fn add_repo(id: &str, vendor: &str, package: &str, existing: bool) -> Words 
     }
 }
 
+/// Install an app an agent suggested (`penjing suggestions accept ID -y`). Names the source and the publisher
+/// again, as the engine read them: never words of the agent's.
+pub fn suggested(name: &str, source: &str, owner: &str, installed: bool, repo: bool) -> Words {
+    let (title, happens, action) = if installed {
+        (format!("Keep {name} up to date?"), format!("{name} is installed already. Penjing adds it, with updates from {source}."), "Add")
+    } else if repo {
+        (format!("Install {name}?"), format!("Penjing checks the signing key of {source}, adds it, then installs {name}."), "Install")
+    } else {
+        (format!("Install {name}?"), format!("Penjing installs {name} from {source}, published by {owner}, and keeps it up to date."), "Install")
+    };
+    Words {
+        title,
+        happens,
+        asks: password(false).into(),
+        undo: "You can uninstall it later in Apps.".into(),
+        final_: false,
+        danger: false,
+        action: action.into(),
+    }
+}
+
 /// Set up a source: install what it needs.
 pub fn setup_source(p: &PluginRow) -> Words {
     let name = if p.name.is_empty() { p.id.as_str() } else { p.name.as_str() };
@@ -227,6 +248,15 @@ pub fn clear(app: &str, folder: &str, bytes: f64) -> Words {
 mod tests {
     use super::*;
     use crate::model::parse;
+
+    #[test]
+    fn a_suggestion_names_its_source() {
+        let w = suggested("T3 Code", "GitHub releases of pingdotgg/t3code", "pingdotgg on GitHub", false, false);
+        assert_eq!(w.title, "Install T3 Code?");
+        assert!(w.happens.contains("pingdotgg/t3code") && w.happens.contains("pingdotgg on GitHub"));
+        assert!(!w.danger);
+        assert_eq!(suggested("X", "s", "o", true, false).action, "Add");
+    }
 
     fn check() -> Check {
         parse(

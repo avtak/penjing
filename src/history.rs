@@ -34,7 +34,7 @@ pub fn caller() -> String {
     }
 }
 
-fn now() -> (i64, String) {
+pub(crate) fn now() -> (i64, String) {
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let out = std::process::Command::new("date").args(["-d", &format!("@{t}"), "+%Y-%m-%d %H:%M:%S %z"]).output();
     let human = out.ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| t.to_string());
@@ -171,6 +171,9 @@ pub fn changes(cmd: &str, rest: &[String], dry_run: bool, known: bool, write: bo
         // The reminders' own check changes nothing and is never recorded; the switch is the user's change.
         "remind" => matches!(first, Some("on" | "off")),
         "add" => write,
+        // An agent's suggestion, and the user's decision on it.
+        "suggest" => true,
+        "suggestions" => matches!(first, Some("accept" | "dismiss")),
         _ => false,
     }
 }
@@ -198,6 +201,10 @@ mod tests {
         assert!(changes("remind", &s(&["on"]), false, false, false));
         assert!(changes("remind", &s(&["off"]), false, false, false));
         assert!(!changes("add", &s(&["https://x"]), false, false, false));
+        assert!(changes("suggest", &s(&["https://x"]), false, false, false));
+        assert!(!changes("suggestions", &[], false, false, false));
+        assert!(changes("suggestions", &s(&["accept", "ab12"]), false, false, false));
+        assert!(changes("suggestions", &s(&["dismiss", "ab12"]), false, false, false));
     }
 
     #[test]

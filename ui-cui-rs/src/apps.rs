@@ -1,12 +1,16 @@
 //! Apps: what is installed (with each app's own icon) and Uninstall, which opens a dialog built from the engine's
 //! dry run (`penjing uninstall ID --dry-run --json`) and then runs `penjing uninstall ID -y ...` as a job with the
 //! live log. The engine decides what goes and whether it may; this only shows it and passes the choice back.
+//!
+//! Above the list: apps an agent suggested (`penjing suggestions --json`), each with the link, where its updates
+//! would come from and who publishes it, as the engine read them. Install asks first, then runs
+//! `penjing suggestions accept ID -y`; Dismiss runs `penjing suggestions dismiss ID`.
 
 use crate::cui::{Align, B, Color, FILL, Font, Icon, Justify, L, T, Texture, Tone, Ui, Variant, color, icon, pct, px};
-use crate::model::{AppRow, Apps, Plan};
+use crate::model::{AppRow, Apps, Plan, Suggestion};
 use crate::pages::{glass, panel};
 use crate::util::{ago, found, human, safe_arg};
-use crate::{Data, ReadKind, View};
+use crate::{Act, Confirm, Data, ReadKind, View, argv, ask};
 use std::collections::HashMap;
 
 /// An app picked for removal: kept as it was when the dialog opened, so a list that reloads underneath cannot
@@ -30,11 +34,13 @@ pub struct AppsView {
     /// The plan the boxes belong to (its app's id).
     ticks_for: String,
     env_done: bool,
+    /// When the suggestions were last asked for (CUI's clock): an agent may add one while the window is open.
+    suggestions_at: f64,
 }
 
 impl AppsView {
     pub fn new() -> Self {
-        Self { search: crate::cui::TextBuf::new(200), sort: crate::look::load_sort("apps_sort").min(SORTS.len() - 1), textures: HashMap::new(), loaded_this_frame: 0, target: None, open: false, ticks: vec![], ticks_for: String::new(), env_done: false }
+        Self { search: crate::cui::TextBuf::new(200), sort: crate::look::load_sort("apps_sort").min(SORTS.len() - 1), textures: HashMap::new(), loaded_this_frame: 0, target: None, open: false, ticks: vec![], ticks_for: String::new(), env_done: false, suggestions_at: f64::NEG_INFINITY }
     }
 
     /// The picture for an icon file, loaded when first asked for; a few per frame, so a long list does not stall one.
@@ -203,8 +209,20 @@ pub fn page(ui: &Ui, d: &Data, v: &mut View) {
         title_block(ui, "Apps", &sub);
         if ui.icon_button(icon::REFRESH_CW, B::new().tooltip("Look again").loading(d.apps.busy())) {
             v.read(ReadKind::Apps);
+            v.read(ReadKind::Suggestions);
         }
     });
+    // The list is a small local file: look again every 20 seconds while Apps is open.
+    if ui.time() - v.apps.suggestions_at > 20.0 && !d.suggestions.busy() {
+        v.apps.suggestions_at = ui.time();
+        v.read(ReadKind::Suggestions);
+    }
+    ui.request_wakeup(20.0);
+    if let Some(s) = d.suggestions.data.as_ref().filter(|s| !s.suggestions.is_empty()) {
+        for (k, sg) in s.suggestions.iter().enumerate() {
+            ui.id_scope(1000 + k, |ui| suggestion(ui, d, v, sg));
+        }
+    }
     let Some(apps) = &d.apps.data else {
         if !d.apps.err.is_empty() {
             ui.alert("Could not list the apps", &d.apps.err, Tone::Danger);
@@ -248,6 +266,59 @@ pub fn page(ui: &Ui, d: &Data, v: &mut View) {
     if v.apps.pending_icons() {
         ui.request_wakeup(0.05); // more icons to load: next frame
     }
+}
+
+/// Who suggested it, in the card's badge.
+fn by_whom(by: &str) -> &'static str {
+    match by {
+        "agent" => "Suggested by your agent",
+        _ => "Suggested from the command line",
+    }
+}
+
+/// One suggestion: what it is, where it would come from and who publishes it, then Dismiss or Install. Everything
+/// shown comes from the engine's own look at the link; the agent gives the link and nothing else.
+fn suggestion(ui: &Ui, d: &Data, v: &mut View, s: &Suggestion) {
+    let edge = v.edge;
+    glass(ui, edge, L::new().w(FILL).pad(20.0).gap(10.0), |ui| {
+        ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+            icon_or(ui, &mut v.apps, None, 40.0, icon::SPARKLES);
+            ui.column(L::new().w(FILL).gap(3.0), |ui| {
+                ui.text(&s.name, T::new().font(Font::MEDIUM).size(17.0));
+                ui.text(&format!("{} {}", by_whom(&s.by), ago(s.unix)), T::new().size(12.5).color(color::TEXT_SECONDARY));
+            });
+            if s.kind == "repository" {
+                ui.badge("Official signed repository", Some(icon::CIRCLE_CHECK), crate::cui::ControlSize::Sm, Tone::Neutral);
+            }
+        });
+        crate::add::field(ui, "Link", &s.link, false);
+        crate::add::field(ui, "Updates from", &s.source, false);
+        crate::add::field(ui, "Published by", &s.owner, false);
+        let warn = if s.kind == "repository" {
+            "Penjing knows this vendor and checks its signing key. Install it only if you want this app."
+        } else {
+            "Penjing has not checked who made this app. Install it only if you know and trust the publisher."
+        };
+        ui.text(warn, T::new().size(12.5).color(color::TEXT_SECONDARY));
+        if s.installed {
+            ui.text("It is installed already: Penjing would keep it up to date.", T::new().size(12.5).color(color::TEXT_SECONDARY));
+        }
+        let busy = d.job_busy();
+        let dismissing = d.act_running(Act::Dismiss, Some(&s.id));
+        ui.row(L::new().w(FILL).gap(10.0).align(Align::Center).justify(Justify::End), |ui| {
+            if s.owner_link.starts_with("https://") && ui.button("See the publisher", B::new().variant(Variant::Ghost).sm().tooltip(&s.owner_link)) {
+                v.q.push(crate::Cmd::MoreInfo { appstream: None, homepage: Some(s.owner_link.clone()) });
+            }
+            ui.spacer();
+            if ui.button("Dismiss", B::new().sm().loading(dismissing).disabled(busy)) && !dismissing && safe_arg(&s.id) {
+                v.act(Act::Dismiss, &s.id, &s.name, argv(&["suggestions", "dismiss", &s.id]));
+            }
+            let label = if s.installed { "Keep it updated" } else { "Install" };
+            if ui.button(label, B::new().sm().variant(Variant::Primary).icon(icon::DOWNLOAD).disabled(busy)) && safe_arg(&s.id) {
+                v.ask(Confirm::Suggested { id: s.id.clone(), name: s.name.clone() }, ask::suggested(&s.name, &s.source, &s.owner, s.installed, s.kind == "repository"));
+            }
+        });
+    });
 }
 
 fn row(ui: &Ui, d: &Data, v: &mut View, r: &AppRow) {

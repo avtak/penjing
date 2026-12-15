@@ -134,6 +134,8 @@ fn commands_the_mcp_server_never_offers_are_refused_to_an_agent() {
         vec!["add", "https://example.invalid/x", "-y"],
         vec!["uninstall", "system:cowsay", "-y"],
         vec!["uninstall", "system:cowsay"],
+        vec!["suggestions", "accept", "553e1cc54ebc", "-y"],
+        vec!["suggestions", "dismiss", "553e1cc54ebc"],
         vec!["enable", "flatpak"],
         vec!["set", "password", "x"],
     ] {
@@ -147,4 +149,50 @@ fn commands_the_mcp_server_never_offers_are_refused_to_an_agent() {
     // Nor the plan of an uninstall (MCP's uninstall_preview).
     let (_, err) = run(&t, "agent", &["uninstall", "system:cowsay", "--dry-run"]);
     assert!(!err.contains("the user's"), "{err}");
+}
+
+/// What `penjing suggest` stores, as the window and `suggestions accept` read it.
+const WAITING: &str = r#"{"suggestions": [{"id": "0123456789ab", "link": "https://github.com/owner/demo", "by": "agent",
+  "unix": UNIX, "time": "today", "name": "Demo", "kind": "app", "app": "demo", "source": "GitHub releases of owner/demo",
+  "owner": "owner on GitHub", "owner_link": "https://github.com/owner", "installed": true, "notes": [],
+  "toml": "id = \"demo\"\nname = \"Demo\"\n[source]\ngithub = \"owner/demo\"\nasset = \".AppImage\"\n[install]\nkind = \"appimage\"\npath = \"~/Applications/Demo.AppImage\"\n"}]}"#;
+
+#[test]
+fn an_agent_suggests_but_never_installs() {
+    let t = Tmp::new("suggest");
+    let h = t.home();
+    let list = h.join(".local/state/penjing/suggestions.json");
+    let manifest = h.join(".config/penjing/apps/demo.toml");
+    // Links that would reach this computer or a local network, or are not links: refused before anything is fetched.
+    for link in ["https://localhost/app", "https://127.0.0.1/", "https://192.168.1.1/x", "https://nas.local/", "https://[::1]/", "https://example.com:8080/", "http://example.com/", "/etc/passwd"] {
+        let (ok, err) = run(&t, "agent", &["suggest", link]);
+        assert!(!ok && !err.is_empty(), "{link}: {err}");
+    }
+    assert!(!list.exists(), "nothing was put on the list");
+
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+    std::fs::write(&list, WAITING.replace("UNIX", &now.to_string())).unwrap();
+    // The agent may read the list, not decide on it.
+    let (ok, err) = run(&t, "agent", &["suggestions", "--json"]);
+    assert!(ok, "{err}");
+    let (ok, err) = run(&t, "agent", &["suggestions", "accept", "0123456789ab", "-y"]);
+    assert!(!ok && err.contains("the user's"), "{err}");
+    assert!(!manifest.exists());
+    // The user, with no terminal and no -y: refused, as every change.
+    let (ok, err) = run(&t, "", &["suggestions", "accept", "0123456789ab"]);
+    assert!(!ok && err.contains("no terminal"), "{err}");
+    assert!(!manifest.exists());
+    // The user's yes saves exactly the manifest that was shown, and the suggestion leaves the list.
+    let (ok, err) = run(&t, "window", &["suggestions", "accept", "0123456789ab", "-y"]);
+    assert!(ok, "{err}");
+    assert!(std::fs::read_to_string(&manifest).unwrap().contains("github = \"owner/demo\""));
+    assert!(!std::fs::read_to_string(&list).unwrap().contains("0123456789ab"));
+    let hist = std::fs::read_to_string(h.join(".local/state/penjing/history.jsonl")).unwrap();
+    assert!(hist.contains("\"who\":\"window\"") && hist.contains("suggested by your agent: added"), "{hist}");
+
+    // An old suggestion is gone after its two weeks.
+    std::fs::write(&list, WAITING.replace("UNIX", &(now - 15 * 86_400).to_string())).unwrap();
+    let (ok, err) = run(&t, "", &["suggestions", "dismiss", "0123456789ab"]);
+    assert!(!ok && err.contains("no suggestion"), "{err}");
 }

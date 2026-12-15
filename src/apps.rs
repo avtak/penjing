@@ -241,10 +241,23 @@ fn order(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     Some(key(a)?.cmp(&key(b)?))
 }
 
+/// The address check's proxy (netguard.rs), once a suggestion's link is being looked at in this process.
+static GUARD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// From now on, every curl of this process goes through the address check: for a link an agent chose.
+pub(crate) fn guard_network(proxy: String) {
+    let _ = GUARD.set(proxy);
+}
+
 /// Every curl here speaks https only, also after a redirect: a plain-http hop could swap the file.
 pub(crate) fn cmd(prog: &str) -> Command {
     let mut c = Command::new(prog);
     if prog == "curl" {
+        if let Some(p) = GUARD.get() {
+            // -q first: no ~/.curlrc, which could name another proxy or none. An empty --noproxy overrides
+            // NO_PROXY, which would let a matching host go around the check.
+            c.args(["-q", "--proxy", p, "--noproxy", ""]).env_remove("NO_PROXY").env_remove("no_proxy");
+        }
         c.args(["--proto", "=https", "--proto-redir", "=https"]);
     }
     c
@@ -1459,6 +1472,37 @@ pub fn own() -> Vec<Own> {
         .collect()
 }
 
+/// What a drafted manifest says about where an app comes from, for a suggestion the user judges (suggest.rs).
+pub struct Origin {
+    pub name: String,
+    /// "GitHub releases of owner/app", "the download page on example.com".
+    pub source: String,
+    /// Who publishes it, as the source itself names them: a GitHub account or a web address. Never what the app
+    /// calls itself.
+    pub owner: String,
+    pub owner_link: String,
+}
+
+/// Where the manifest's updates come from. None for a manifest with no source to check (`manual`, `updater`).
+pub fn origin(toml: &str) -> Option<Origin> {
+    let m: Manifest = toml::from_str(toml).ok()?;
+    let s = &m.source;
+    if let Some(g) = &s.github {
+        let owner = g.split('/').next().filter(|o| !o.is_empty())?.to_string();
+        return Some(Origin { name: m.name, source: format!("GitHub releases of {g}"), owner_link: format!("https://github.com/{owner}"), owner: format!("{owner} on GitHub") });
+    }
+    let host = crate::netguard::https_host(s.feed.as_deref()?).ok()?;
+    let what = match s.format.as_deref() {
+        Some("electron") => "the update feed on",
+        Some("redirect") => "a \"latest\" download link on",
+        Some("page") => "the download page on",
+        Some("apt") => "an apt repository on",
+        Some("json") => "the version list on",
+        _ => return None,
+    };
+    Some(Origin { name: m.name, source: format!("{what} {host}"), owner_link: format!("https://{host}"), owner: host })
+}
+
 pub fn manifest_path(id: &str) -> PathBuf {
     apps_dir().join(format!("{id}.toml"))
 }
@@ -2510,6 +2554,18 @@ mod tests {
         let html = r#"<a href="/files/app_1.2.0_amd64.rpm">old</a> <a href='https://cdn.x.org/files/app_1.10.0_amd64.rpm'>new</a>"#;
         let got = page_links(html, "app_{version}_amd64.rpm", "https://x.org/download");
         assert_eq!(got, vec![("https://x.org/files/app_1.2.0_amd64.rpm".into(), "1.2.0".into()), ("https://cdn.x.org/files/app_1.10.0_amd64.rpm".into(), "1.10.0".into())]);
+    }
+
+    #[test]
+    fn a_suggestion_names_its_source_and_owner() {
+        let gh = "id = \"t3code\"\nname = \"T3 Code\"\n[source]\ngithub = \"pingdotgg/t3code\"\nasset = \".AppImage\"\n[install]\nkind = \"appimage\"\n";
+        let o = origin(gh).unwrap();
+        assert_eq!((o.name.as_str(), o.source.as_str(), o.owner.as_str(), o.owner_link.as_str()), ("T3 Code", "GitHub releases of pingdotgg/t3code", "pingdotgg on GitHub", "https://github.com/pingdotgg"));
+        let page = "id = \"w\"\nname = \"W\"\n[source]\nformat = \"page\"\nfeed = \"https://dl.example.com/linux/\"\nfile = \"w_{version}.rpm\"\n[install]\nkind = \"rpm\"\n";
+        let o = origin(page).unwrap();
+        assert_eq!((o.source.as_str(), o.owner.as_str()), ("the download page on dl.example.com", "dl.example.com"));
+        let manual = "id = \"m\"\nname = \"M\"\n[source]\nformat = \"manual\"\n[install]\nkind = \"rpm\"\n";
+        assert!(origin(manual).is_none(), "nothing to keep up to date: not suggested");
     }
 
     #[test]

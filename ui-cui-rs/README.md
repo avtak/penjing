@@ -9,6 +9,7 @@ and a small safe wrapper. It is only a face: every action is `penjing <command>`
 |---|---|---|
 | Updates | one card per source with updates, Update per row; Update all and Check again; the sources that are up to date; Not updated by anything (Find sources, Add, Updated by hand); the + button adds an app | `check --json`, `coverage --json`, `scan --json`, `update ...`, `coverage --known NAME` |
 | Apps | the apps with a launcher, each with its own icon (PNG or JPEG: CUI's stb_image cannot draw SVG, so the engine converts one into a PNG), name, source and size; a search field; Uninstall opens a dialog built from the dry run: the app and what goes with it, the files it leaves behind with boxes (ticked ones are certain), and plain lines about the password dialog and the Trash; then it runs as a job with the live log. A plan the engine refuses is shown as a warning, with no Remove button | `apps --json`, `uninstall ID --dry-run --json`, `uninstall ID -y --leftovers ...` or `--keep-leftovers` |
+| Apps: suggestions | above the list, each app an agent suggested: the link, where updates would come from and who publishes it (as the engine read them), a line that Penjing has not checked who made it, See the publisher, Dismiss, and Install, which asks first and runs as a job with the live log. Looked at again every 20 seconds while Apps is open | `suggestions --json`, `suggestions accept ID -y`, `suggestions dismiss ID` |
 | Cleanup | checklist; the button names the selection ("Clean 4 items, 1.1 GB", "Nothing selected"); Select all and Select none act on the rows shown, and Select all never ticks a `permanent` row; `default:false` and `permanent` start unticked; the Trash asks first; `info` rows have no checkbox and are not counted | `clean --dry-run --json`, `clean -y ID...` |
 | Storage | free space; one Look for big and duplicate files and big app data; Trash, Show in folder; Clear for caches, asks first | `files --json`, `appdata --json`, `trash PATH -y`, `appdata clear ID -y` |
 | Memory | memory in use; apps with a bar and Stop, asks first | `care --json` (memory), `stop ID -y` |
@@ -127,7 +128,7 @@ ui-cui-rs/target/release/penjing-cui                                        # th
 PENJING_BIN=ui-cui-rs/fake/penjing ui-cui-rs/target/release/penjing-cui     # the fake engine: nothing changes
 ```
 
-`fake/penjing` (from the prototype, plus `apps` and `uninstall` (with a Persian-named app and a refused one, icons drawn as small PNGs), `add` (an anydesk.com link gives a repository draft), `save-app` and `repo add`, and a few Persian names) answers every command with
+`fake/penjing` (from the prototype, plus `apps` and `uninstall` (with a Persian-named app and a refused one, icons drawn as small PNGs), `add` (an anydesk.com link gives a repository draft), `save-app` and `repo add`, `suggestions` (two: an app from GitHub and a vendor's repository; `PENJING_FAKE_SUGGESTIONS=0` shows none), and a few Persian names) answers every command with
 canned JSON in the real shapes and only prints what an action would do. With `PENJING_FAKE_STATE=/some/file.json`
 it remembers actions. Use a throwaway `XDG_CONFIG_HOME` if you try Save snapshot or the style.
 

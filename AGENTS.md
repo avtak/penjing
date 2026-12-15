@@ -90,6 +90,8 @@ talked into things by what it reads, so:
 - Never weaken, bypass or remove these checks, and never make them depend on an argument or an environment value
   the caller chooses.
 - Never add an MCP tool for repositories, installs, setup restores, the Trash or the password setting.
+  `suggest_app` only puts a link on the user's list (`src/suggest.rs`); accepting or dismissing it stays the
+  user's. Anything that fetches a link an agent chose goes through the address check (`src/netguard.rs`).
 - A command that changes the system or removes something asks through `care::confirm`: `-y`, or a terminal to ask
   on, or an error. Never "no terminal means yes".
 - A new change tool is marked as a change (`readOnlyHint: false`), checks its arguments against its schema and

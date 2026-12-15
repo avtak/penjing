@@ -288,7 +288,7 @@ fn repo_card(ui: &Ui, r: &RepoDraft, edge: Color) {
     ui.text(&say, T::new().size(12.5).color(color::TEXT_SECONDARY));
 }
 
-fn field(ui: &Ui, label: &str, value: &str, mono: bool) {
+pub fn field(ui: &Ui, label: &str, value: &str, mono: bool) {
     ui.row(L::new().w(FILL).gap(12.0), |ui| {
         ui.text(label, T::new().size(12.5).color(color::TEXT_SECONDARY).width(px(110.0)));
         let t = T::new().size(13.0).width(FILL);

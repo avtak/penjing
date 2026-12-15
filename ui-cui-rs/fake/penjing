@@ -660,6 +660,45 @@ def cmd_apps(rest):
     out({"apps": rows})
 
 
+# Apps an agent suggested (`suggestions --json`, the shape suggest.rs stores, without the manifest).
+# PENJING_FAKE_SUGGESTIONS=0 shows none.
+SUGGESTIONS = [
+    {"id": "553e1cc54ebc", "link": "https://github.com/pingdotgg/t3code", "by": "agent", "unix": NOW - 2 * 3600,
+     "time": "today", "name": "T3 Code", "kind": "app", "app": "t3code", "source": "GitHub releases of pingdotgg/t3code",
+     "owner": "pingdotgg on GitHub", "owner_link": "https://github.com/pingdotgg", "installed": False, "notes": []},
+    {"id": "9f1b7e20c4d1", "link": "https://anydesk.com/en/downloads/linux", "by": "agent", "unix": NOW - 3 * DAY,
+     "time": "3 days ago", "name": "AnyDesk", "kind": "repository", "app": "anydesk",
+     "source": "AnyDesk's official signed repository, https://rpm.anydesk.com/fedora/x86_64/",
+     "owner": "AnyDesk (its signing key is pinned in Penjing)", "owner_link": "https://rpm.anydesk.com/fedora/x86_64/",
+     "installed": False, "notes": []},
+]
+
+
+def cmd_suggestions(rest):
+    done = ST.setdefault("suggestions_done", [])
+    s = None
+    if rest[:1] in (["accept"], ["dismiss"]) and len(rest) >= 2:
+        s = next((x for x in SUGGESTIONS if x["id"] == rest[1] and x["id"] not in done), None)
+        if not s:
+            err(f"penjing: no suggestion {rest[1]} is waiting")
+            sys.exit(2)
+    if rest[:1] == ["accept"]:
+        if s["kind"] == "repository":
+            err(f"Adding {s['name']}'s repository (the password dialog asks) ... (fake: nothing added)", delay=0.4)
+        else:
+            err(f"{s['name']} is added. penjing checks it from now on.", f"Installing {s['app']} ... (fake: nothing installed)", delay=0.4)
+        done.append(s["id"])
+        save_state(ST)
+        print(f"-> {s['name']} is installed (fake)")
+    elif rest[:1] == ["dismiss"]:
+        done.append(s["id"])
+        save_state(ST)
+        print(f"Dismissed {s['name']}.")
+    else:
+        shown = [] if os.environ.get("PENJING_FAKE_SUGGESTIONS") == "0" else [x for x in SUGGESTIONS if x["id"] not in done]
+        out({"suggestions": shown})
+
+
 def plan_for(ident):
     app = next((a for a in APPS if a[0] == ident and ident not in ST["uninstalled"]), None)
     if not app:
@@ -786,6 +825,11 @@ def main():
         cmd_apps(rest)
     elif cmd == "uninstall":
         cmd_uninstall(rest)
+    elif cmd == "suggestions":
+        cmd_suggestions(rest)
+    elif cmd == "suggest" and rest:
+        out({"suggested": {k: SUGGESTIONS[0][k] for k in ("id", "name", "link", "source", "owner", "installed", "notes")},
+             "message": "T3 Code is waiting in Penjing's Apps for the user to look at. Nothing is installed until they press Install there. (fake)"})
     elif cmd == "scan":
         cmd_scan()
     elif cmd == "care":

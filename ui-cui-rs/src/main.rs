@@ -115,6 +115,8 @@ pub enum Act {
     Save,
     SaveApp,
     Remind,
+    /// Take an agent's suggestion off the list.
+    Dismiss,
 }
 
 pub struct Action {
@@ -136,6 +138,7 @@ pub enum Confirm {
     AddRepo { id: String, name: String },
     SetupSource { id: String, name: String, note: String },
     ChargeLimit { value: String },
+    Suggested { id: String, name: String },
 }
 
 pub struct Question {
@@ -166,6 +169,8 @@ pub struct Data {
     pub apps: Slot<model::Apps>,
     pub projects: Slot<model::Projects>,
     pub plan: Slot<model::Plan>,
+    /// Apps an agent suggested, waiting for the user (`penjing suggestions --json`: a local file, quick).
+    pub suggestions: Slot<model::Suggestions>,
     version_task: Option<Task>,
     pub version: String,
     pub checked_at: Option<i64>,
@@ -202,7 +207,7 @@ impl Data {
             || !self.acts.is_empty()
             || self.version_task.is_some()
             || [self.check.busy(), self.coverage.busy(), self.care.busy(), self.checks.busy(), self.clean.busy(), self.plugins.busy(), self.repos.busy(), self.history.busy(), self.files.busy(),
-                self.appdata.busy(), self.scan.busy(), self.remind.busy(), self.helper.busy(), self.apps.busy(), self.plan.busy()]
+                self.appdata.busy(), self.scan.busy(), self.remind.busy(), self.helper.busy(), self.apps.busy(), self.plan.busy(), self.suggestions.busy()]
             .into_iter()
             .any(|b| b)
     }
@@ -227,6 +232,7 @@ pub enum ReadKind {
     Projects,
     /// The dry run for the app in the uninstall dialog.
     Plan,
+    Suggestions,
 }
 
 /// What drawing asks for; done after the frame's widgets, when nothing is borrowed.
@@ -414,6 +420,7 @@ fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
         ReadKind::Remind => d.remind.start(&eng, &["remind", "status", "--json"], 30),
         ReadKind::Helper => d.helper.start(&eng, &["helper", "--json"], 30),
         ReadKind::Apps => d.apps.start(&eng, &["apps", "--json"], 120),
+        ReadKind::Suggestions => d.suggestions.start(&eng, &["suggestions", "--json"], 30),
         ReadKind::Projects => d.projects.start(&eng, &["projects", "--json"], 180),
         ReadKind::Plan => {
             // The plan of the app in the dialog; one for another app is dropped.
@@ -505,6 +512,7 @@ fn poll(ui: &Ui, app: &mut App) {
     d.apps.take("apps");
     d.projects.take("projects");
     d.plan.take("uninstall");
+    d.suggestions.take("suggestions");
     if d.version_task.as_ref().is_some_and(Task::done)
         && let Some(t) = d.version_task.take()
         && t.ok()
@@ -557,6 +565,7 @@ fn poll(ui: &Ui, app: &mut App) {
         if d.apps.data.is_some() {
             start_read(d, v, ReadKind::Apps);
         }
+        start_read(d, v, ReadKind::Suggestions); // one installed leaves the list
     }
 
     let mut i = 0;
@@ -621,6 +630,10 @@ fn poll(ui: &Ui, app: &mut App) {
             Act::Remind => {
                 ui.toast(&msg, None, tone);
                 start_read(d, v, ReadKind::Remind); // show what the timer really is
+            }
+            Act::Dismiss => {
+                ui.toast(&msg, None, tone);
+                start_read(d, v, ReadKind::Suggestions);
             }
         }
     }
@@ -730,10 +743,14 @@ fn status_line(d: &Data, v: &View, p: Page) -> String {
                 }
             }
         },
-        Page::Apps => match &d.apps.data {
-            None => String::new(),
-            Some(a) => format!("{} installed", a.apps.len()),
-        },
+        Page::Apps => {
+            let waiting = d.suggestions.data.as_ref().map_or(0, |s| s.suggestions.len());
+            match &d.apps.data {
+                _ if waiting > 0 => format!("{waiting} suggested to you"),
+                None => String::new(),
+                Some(a) => format!("{} installed", a.apps.len()),
+            }
+        }
         Page::Cleanup => match &d.clean.data {
             None if !d.clean.busy() && !d.clean.err.is_empty() => "Could not look".into(),
             None => "Looking ...".into(),
@@ -1538,6 +1555,9 @@ fn confirmation(ui: &Ui, v: &mut View) {
             }
             Confirm::SetupSource { id, name, note } => v.job_with_note(format!("Set up {name}"), argv(&["setup-source", id, "-y"]), note.clone()),
             Confirm::ChargeLimit { value } => v.set_value("charge-limit", value),
+            Confirm::Suggested { id, name } => {
+                v.job_with_note(format!("Install {name}"), argv(&["suggestions", "accept", id, "-y"]), format!("{name} is added. Penjing keeps it up to date."));
+            }
         }
     }
     v.question = Some(q); // kept while the dialog fades out
@@ -1871,6 +1891,7 @@ fn main() {
         apps: Slot::new(),
         projects: Slot::new(),
         plan: Slot::new(),
+        suggestions: Slot::new(),
         version_task: Some(eng.run(&["--version"], false, None)),
         version: String::new(),
         checked_at: None,
@@ -1956,7 +1977,7 @@ fn main() {
             _ => 0,
         };
     }
-    for k in [ReadKind::Check, ReadKind::Care, ReadKind::Plugins, ReadKind::Checks, ReadKind::Remind, ReadKind::Apps] {
+    for k in [ReadKind::Check, ReadKind::Care, ReadKind::Plugins, ReadKind::Checks, ReadKind::Remind, ReadKind::Apps, ReadKind::Suggestions] {
         start_read(&mut d, &mut v, k);
     }
     if std::env::var_os("PENJING_CUI_LOOK").is_some() {

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Your AI agent can suggest an app; you decide.** An agent that found an app online gives Penjing its link
+  (MCP's new `suggest_app`, or `penjing suggest LINK`). Penjing looks at the link itself, works out where updates
+  would come from, and shows it in Apps as "Suggested by your agent", with the link, the source and who publishes
+  it. Install asks you first; Dismiss takes it off the list. The agent installs nothing, and cannot press Install or
+  Dismiss. Penjing reads an agent's link only from public web addresses over https, also after a redirect, so a link
+  cannot reach this computer or your local network. At most 10 suggestions wait, each for 14 days. The history
+  records the suggestion and your decision.
+
 ## 0.2.0
 
 The first public version. What changed since the last test version, 0.1.4:

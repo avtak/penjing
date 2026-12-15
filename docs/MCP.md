@@ -44,6 +44,26 @@ Changing (marked as changes, so the client asks you before each call):
 | `set` | changes a care setting (power mode, charge limit, an app or job at startup). The charge limit is refused while the system's own battery setting is on |
 | `stop_app` | stops an app from the memory list |
 | `set_source` | switches an update source off (back on is yours, in Preferences) |
+| `suggest_app` | puts an app on your suggestions list, by its link (below). Installs nothing |
+
+## Suggesting an app
+
+An agent that finds an app online can suggest it with `suggest_app` and its link: a GitHub page or a download page.
+The link is all it gives: no name, no description. Penjing then:
+
+1. accepts only `https://` with a public web address: no `localhost`, no number address, no port, no user name, no
+   names such as `.local`, `.lan` or `.internal`, and the name must not lead to a local address;
+2. reads the link as `penjing add LINK` does, through an address check in Penjing itself: every connection, also
+   after a redirect or to a feed the page names, goes only to a public address on port 443. So a link an agent was
+   given cannot make Penjing reach this computer or your local network;
+3. keeps what it found on a short list (`~/.local/state/penjing/suggestions.json`, at most 10, each for 14 days).
+   A full list refuses a new one, so an agent cannot push yours out.
+
+Penjing's Apps shows each one as "Suggested by your agent": the link, where updates would come from and who
+publishes it, as the source names them (a GitHub account, a web address), and a line that Penjing has not checked
+who made it. **Install** asks you first, then saves exactly what was shown and installs it
+(`penjing suggestions accept ID -y`); **Dismiss** takes it off the list. Both are yours: the engine refuses them to an
+agent. The suggestion and your decision are in the history. On the command line: `penjing suggestions`.
 
 ## What an agent may not do
 
@@ -59,7 +79,8 @@ anything marked that way, so a tool cannot be steered into them:
 
 Not offered at all: adding or removing repositories, installing apps or tools, restoring a setup, moving files to
 the Trash, clearing an app's cache, uninstalling an app (the engine refuses `uninstall` to an agent; only its dry run, the
-plan, is allowed). Those stay in the window and the command line, where you see exactly what happens.
+plan, is allowed), and installing or dismissing a suggestion. Those stay in the window and the command line, where
+you see exactly what happens. An agent may only suggest an app; installing it is yours.
 
 **The MCP server is the gate, not the engine alone.** The mark is an environment value that the caller sets, so an
 agent that can run shell commands can run `penjing` without it, and then it acts as you, like anything you could

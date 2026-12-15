@@ -30,7 +30,7 @@ asks, and what it never does.
 | Where | What |
 |---|---|
 | `~/.config/penjing/` | `config.toml` (sources on or off, names you update by hand, whether reminders are on), `window.ini` (style, whether the welcome was shown, and whether the top bar icon stays when the window closes), `apps/` (apps you added), `plugins/` (your own plugins), `setup.toml` (a setup snapshot, when you save one) |
-| `~/.local/state/penjing/` | per-plugin state, downloads in progress, the history, and `reminder.json` (the updates waiting per source: what the last reminder, `penjing check` or the top bar icon's check saw) |
+| `~/.local/state/penjing/` | per-plugin state, downloads in progress, the history, `reminder.json` (the updates waiting per source: what the last reminder, `penjing check` or the top bar icon's check saw), and `suggestions.json` (apps an agent suggested: at most 10, each kept 14 days) |
 | the install prefix (`~/.local` by default) | `bin/penjing`, `bin/penjing-cui`, `bin/penjing-tray`, `share/penjing/`, the launcher and icon, and the reminder's two systemd files (below) |
 | `~/.config/systemd/user/timers.target.wants/` | a link to the reminder's timer, only while you have reminders on |
 | `~/.config/autostart/app.penjing.Tray.desktop` | starts the top bar icon at login, only while **Start in the top bar at login** is on; removed when it is switched off, when **Quit** is chosen, and by `install.sh --uninstall` for the user who runs it. Removing the .deb, .rpm or AUR package cannot reach each user's home: the entry stays, but its `TryExec` makes the desktop skip it once `penjing-tray` is gone, and you can delete it |
@@ -141,6 +141,13 @@ that cannot be undone or are not ticked by default, firmware, sources you switch
 the system's packages, the password setting, repositories, installs, setup restores, moving files to the Trash,
 clearing caches and uninstalling an app (those are not offered as tools at all). See [MCP.md](MCP.md).
 
+**Suggesting an app.** An agent may put an app on a list for you, by its link (`suggest_app`); installing it is
+yours, in Apps. Penjing reads that link itself, and while it does, every connection goes through an address check
+in Penjing (a small proxy inside the process that resolves each name and connects only to a public address on port
+443): a redirect, a second host or a name that points into your network is refused. So an agent cannot use a link
+to make Penjing reach this computer, your router or anything else on your local network. The window shows the link,
+the source and its publisher as Penjing found them, never the agent's own words. See [MCP.md](MCP.md).
+
 **What this does not cover.** The mark is set by the caller. An agent with a shell can run `penjing` without it and
 is then the same as you to the engine. For that case Penjing keeps one rule: with no terminal to ask on and no `-y`,
 a command that updates, cleans, stops an app, moves files to the Trash or clears a cache refuses ("run it in a
@@ -161,8 +168,8 @@ shell commands. Connect agents through `penjing mcp` and leave those prompts on.
   defines, signature checks, the pager and any network fetch;
 - add a repository that is not signed with a pinned key, or install a download whose published checksum does not match;
 - send anything anywhere: no telemetry, no account. It talks only to the sources it updates from, GitHub's public
-  API when you look for an app's source, and, only with update reminders on, once a day to ask GitHub for its own
-  latest release.
+  API when you look for an app's source, the link an agent suggests (public addresses only), and, only with update
+  reminders on, once a day to ask GitHub for its own latest release.
 
 Found a way around any of this? Please report it privately (see the repository's security policy) rather than in
 a public issue.
