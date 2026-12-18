@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Antigravity updates again.** Version 2.42.0 renamed its program from `antigravity` to `antigravity-app`, and
+  Penjing stopped before installing it ("unexpected layout"). Penjing now installs the new name and keeps the old
+  one as a link, so menu entries and commands made for `antigravity` keep working.
+- **Claude Desktop is checked again.** Its repository's `InRelease` file carries a bad signature (since 18.12.2026),
+  while its `Release` file with `Release.gpg` is signed correctly by the same pinned key. Penjing now uses that pair
+  when `InRelease` fails. When both fail, it still stops.
+
 ## 0.3.0
 
 - **Your AI agent can suggest an app; you decide.** An agent that found an app online gives Penjing its link

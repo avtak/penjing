@@ -43,6 +43,7 @@ link = "t3code"                 # optional: ~/.local/bin/t3code
 - **tar:** unpacks the archive, installs its `from` folder at `path` like deb-unpack, and copies `keep` files over from the old install.
 - **deb-unpack:** unpacks the .deb's `from` folder to `path` (for a .deb-only app on Fedora), copies its menu entry and icons into `~/.local/share`, links `exec` as `link`. The old install is kept as `<path>.bak-<version>-<time>`; the two newest such backups stay, older ones are removed after an update (the update note names them).
 - **version_asar:** read the installed version from an Electron `app.asar`.
+- **old_exec:** names the program had before a vendor renamed it (Antigravity's `antigravity`, now `antigravity-app`). Each becomes a link to `exec` inside the install, so a menu entry or `~/.local/bin` link made for the old name keeps working.
 - **process_match:** `pgrep -f` names; any match counts as open (a helper process).
 - **rpm:** `rpm = "<package name>"`. Downloads, checks the hash, installs through PackageKit (`pkcon install-local`), which asks through polkit.
 - **binary:** a plain executable at `path`; `version_cmd` prints the version (last word counts). The old one is kept in penjing's state folder. A version with `+` (`0.4.0+local`) is a local build and is never replaced.

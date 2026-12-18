@@ -76,6 +76,11 @@ struct Install {
     from: Option<String>,
     /// deb-unpack: the program inside `path` that `link` points to.
     exec: Option<String>,
+    /// Names the program had in older versions. Each becomes a link to `exec` in the new install, so a launcher
+    /// or a ~/.local/bin link made for the old name keeps working (Antigravity 2.42.0 renamed `antigravity`
+    /// to `antigravity-app`, 18.12.2026).
+    #[serde(default)]
+    old_exec: Vec<String>,
     /// The version from an Electron app.asar (its package.json), e.g. "~/.local/share/x/resources/app.asar".
     version_asar: Option<String>,
     /// rpm: the package name, for the installed version.
@@ -523,8 +528,26 @@ fn newest_apt(m: &Manifest) -> Result<Release, String> {
                 .map_err(|_| "the repository's Release has no signature (Release.gpg). Stopping.".to_string())?;
             gpgv.args([&w("Release.gpg"), &w("Release")]);
         }
-        let st = gpgv.status().map_err(|e| format!("gpgv: {e}"))?;
-        if !st.success() {
+        let mut good = gpgv.status().map_err(|e| format!("gpgv: {e}"))?.success();
+        if !good && inline {
+            // 18.12.2026: Claude Desktop's InRelease carried a bad signature (signed as binary data, not as text),
+            // while its Release with Release.gpg, signed by the same pinned key, was good. Only that pair is read on.
+            let _ = std::fs::remove_file(w("Release"));
+            let pair = sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("Release"), &format!("{repo}/dists/{dist}/Release")]).is_ok()
+                && sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("Release.gpg"), &format!("{repo}/dists/{dist}/Release.gpg")]).is_ok();
+            good = pair
+                && Command::new("gpgv")
+                    .args(["--keyring", &w("key.gpg"), &w("Release.gpg"), &w("Release")])
+                    .env("GNUPGHOME", &gnupg)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success());
+            if good {
+                eprintln!("Note: {}'s InRelease has a bad signature; its Release and Release.gpg are signed by the pinned key, so those are used.", m.name);
+            }
+        }
+        if !good {
             let f = if inline { "InRelease" } else { "Release" };
             return Err(format!("{f} is not signed by the pinned key. Stopping."));
         }
@@ -921,6 +944,7 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             sh("tar", &["-xf", &stage.join(&data).to_string_lossy(), "-C", &stage.to_string_lossy()])?;
             let kept = swap_in(m, &stage, from, &dest)?;
             write_version(m, &r.tag)?; // the new install is in place: a failing link below must not hide that
+            let kept = kept + &keep_old_names(&m.install, &dest);
             // The launcher entry and icons the .deb would put in /usr/share, into ~/.local/share.
             let share = home().join(".local/share");
             let apps = stage.join("usr/share/applications");
@@ -957,6 +981,7 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             sh("tar", &["-xf", &file.to_string_lossy(), "-C", &stage.to_string_lossy()])?;
             let kept = swap_in(m, &stage, &from, &dest)?;
             write_version(m, &r.tag)?; // the new install is in place: a failing link below must not hide that
+            let kept = kept + &keep_old_names(&m.install, &dest);
             let linked = match (&m.install.link, &m.install.exec) {
                 (Some(l), Some(x)) => place_link(&home().join(".local/bin"), l, &dest.join(x), &dest)?,
                 _ => String::new(),
@@ -1092,6 +1117,23 @@ fn swap_in(m: &Manifest, stage: &Path, from: &str, dest: &Path) -> Result<String
         kept.push_str(&format!(" Removed older backups: {}.", removed.join(", ")));
     }
     Ok(kept)
+}
+
+/// Links each of `install.old_exec` to `install.exec` inside `dest`, where the new install has no file of that name.
+/// Returns a sentence for the user only when a link could not be made.
+fn keep_old_names(install: &Install, dest: &Path) -> String {
+    let Some(x) = &install.exec else { return String::new() };
+    let mut out = String::new();
+    for old in &install.old_exec {
+        let plain = !old.is_empty() && !old.contains('/') && old != "." && old != ".." && old != x;
+        if !plain || dest.join(old).symlink_metadata().is_ok() {
+            continue;
+        }
+        if let Err(e) = std::os::unix::fs::symlink(x, dest.join(old)) {
+            out.push_str(&format!(" Launchers that start {old} may not work: linking it to {x} failed ({e})."));
+        }
+    }
+    out
 }
 
 /// How many old installs (`<path>.bak-...`) to keep per app; older ones are removed after an update.
@@ -2388,6 +2430,28 @@ mod tests {
         assert!(text.contains("Icon=application-x-executable\n"));
         let exec = text.lines().find_map(|l| l.strip_prefix("Exec=")).unwrap();
         assert!(crate::installed::exec_program(exec).ends_with("/game"));
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn a_renamed_program_keeps_its_old_name_as_a_link() {
+        // Antigravity 2.42.0 ships antigravity-app where antigravity was; the user's launcher starts the old name.
+        let t = std::env::temp_dir().join(format!("penjing-oldexec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(&t).unwrap();
+        std::fs::write(t.join("antigravity-app"), "x").unwrap();
+        std::fs::write(t.join("keep"), "mine").unwrap();
+        let i: super::Install = toml::from_str(
+            "kind = \"tar\"\nexec = \"antigravity-app\"\nold_exec = [\"antigravity\", \"keep\", \"../out\", \"antigravity-app\"]",
+        )
+        .unwrap();
+        assert_eq!(super::keep_old_names(&i, &t), "");
+        assert_eq!(std::fs::read_link(t.join("antigravity")).unwrap(), std::path::Path::new("antigravity-app"), "a relative link");
+        assert_eq!(std::fs::read_to_string(t.join("antigravity")).unwrap(), "x");
+        assert_eq!(std::fs::read_to_string(t.join("keep")).unwrap(), "mine", "a file of that name stays");
+        assert!(!t.parent().unwrap().join("out").exists(), "a name with a slash is no name");
+        // Run again (the next update): nothing changes, nothing fails.
+        assert_eq!(super::keep_old_names(&i, &t), "");
         let _ = std::fs::remove_dir_all(&t);
     }
 

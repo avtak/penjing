@@ -3,7 +3,7 @@
 id = "antigravity"
 name = "Antigravity"
 homepage = "https://antigravity.google"
-process = ["antigravity"]
+process = ["antigravity", "antigravity-app"]
 
 [source]
 format = "json"
@@ -16,6 +16,7 @@ size_header = "x-goog-stored-content-length"
 kind = "tar"
 from = "Antigravity-x64"
 path = "~/.local/share/antigravity"
-exec = "antigravity"
+exec = "antigravity-app"
+old_exec = ["antigravity"]   # the name before 2.42.0; launchers made for it keep working
 version_asar = "~/.local/share/antigravity/resources/app.asar"
 keep = ["icon.png"]
