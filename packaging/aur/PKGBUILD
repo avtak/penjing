@@ -6,7 +6,7 @@
 # then `makepkg --printsrcinfo > .SRCINFO`.
 
 pkgname=penjing-bin
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc="Update everything on your laptop, and look after it"
 arch=('x86_64')
@@ -28,8 +28,8 @@ options=('!strip' '!debug')
 _name="penjing-$pkgver-x86_64-linux"
 source=("$url/releases/download/v$pkgver/$_name.tar.gz"
         "SHA256SUMS-$pkgver::$url/releases/download/v$pkgver/SHA256SUMS")
-sha256sums=('ed01005c739f6a661d24faa2d1339d03c065bf874783d6064c79478c1051682e'
-            'd9683209d174bbc7d69436eca60a854fd8e4a865623d47f23413f4f513e4503b')
+sha256sums=('97210999c5aa7b9e7f92640d9b4014dd71b58020d824ade9c9fc9f3226362203'
+            'ad9f8d55c6b720c7a9c4e0aecf6870a5e60bbe1ec4387d63731468a5e2f037a1')
 
 prepare() {
   # The tarball's line in the release's own SHA256SUMS must match too.
