@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/avtak/penjing/actions/workflows/ci.yml"><img src="https://github.com/avtak/penjing/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="../../releases"><img src="https://img.shields.io/badge/version-0.3.0-2e7d32" alt="Version 0.3.0"></a>
+  <a href="../../releases"><img src="https://img.shields.io/badge/version-0.3.1-2e7d32" alt="Version 0.3.1"></a>
   <img src="https://img.shields.io/badge/platform-Linux-1f6feb" alt="Linux">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-555" alt="GPL-3.0 licence"></a>
 </p>
@@ -79,7 +79,7 @@
 ### Pick the file for your system
 
 From the [Releases page](../../releases), download the one file for your system (64-bit PCs, x86_64; ARM64 is
-planned). The newest is **0.3.0**.
+planned). The newest is **0.3.1**.
 Download it, and `SHA256SUMS` if you want to check it first: `sha256sum -c --ignore-missing SHA256SUMS`.
 
 | Your system | Download | Install it |

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
 - **Antigravity updates again.** Version 2.42.0 renamed its program from `antigravity` to `antigravity-app`, and
   Penjing stopped before installing it ("unexpected layout"). Penjing now installs the new name and keeps the old

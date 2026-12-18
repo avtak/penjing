@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.1" date="2026-12-18" type="stable">
+      <description>
+        <p>Antigravity updates again after its program was renamed, and Claude Desktop is checked again although its repository's InRelease file has a bad signature.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-15" type="stable">
       <description>
         <p>Your AI agent can suggest an app it found online. Penjing shows it in Apps with its link, where its updates come from and who publishes it, and only you can install it. MCP calls that hang are stopped.</p>
