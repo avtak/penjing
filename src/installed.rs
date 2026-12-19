@@ -581,6 +581,48 @@ impl Ctx {
     }
 }
 
+/// Icons by what a running app or a startup job calls itself, from every menu entry of this computer.
+pub(crate) struct MenuIcons {
+    entries: Vec<Entry>,
+    ctx: Ctx,
+}
+
+impl MenuIcons {
+    pub(crate) fn new() -> MenuIcons {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let user = crate::paths::data_home().unwrap_or_else(|| home.join(".local/share"));
+        let mut dirs = vec![user.clone(), user.join("flatpak/exports/share"), "/var/lib/flatpak/exports/share".into()];
+        dirs.extend(crate::icons::data_dirs());
+        let entries = dirs.iter().flat_map(|d| read_entries(&d.join("applications"), &[])).filter(|e| e.icon.is_some()).collect();
+        MenuIcons { entries, ctx: Ctx::new() }
+    }
+
+    /// The icon of the entry one of these words names: its name, its file, or the program it starts. The first word that
+    /// names one wins, and an app before a hidden helper.
+    pub(crate) fn find(&mut self, words: &[&str]) -> Option<PathBuf> {
+        for w in words.iter().map(|w| w.trim().to_lowercase()).filter(|w| w.len() > 2) {
+            let hit = |e: &&Entry| {
+                let id = e.id.to_lowercase();
+                let prog = exec_program(&e.exec).to_lowercase();
+                e.name.to_lowercase() == w || id == w || id.rsplit('.').next() == Some(w.as_str()) || prog.rsplit('/').next() == Some(w.as_str())
+            };
+            let e = self.entries.iter().filter(|e| e.visible).find(hit).or_else(|| self.entries.iter().find(hit));
+            if let Some(p) = e.and_then(|e| e.icon.clone()).and_then(|i| self.ctx.icon(&i, None)) {
+                return Some(p);
+            }
+        }
+        None
+    }
+
+    pub(crate) fn named(&mut self, icon: &str) -> Option<PathBuf> {
+        self.ctx.icon(icon, None)
+    }
+
+    pub(crate) fn save(&self) {
+        self.ctx.save();
+    }
+}
+
 /// GNOME Shell's record of app use (`application_state`): desktop file name -> (usage score, last seen).
 pub fn parse_app_state(text: &str) -> BTreeMap<String, (f64, u64)> {
     let attr = |l: &str, k: &str| l.split(&format!(" {k}=\"")).nth(1).and_then(|r| r.split('"').next()).map(String::from);

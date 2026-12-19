@@ -1,6 +1,6 @@
 contract = 1
 id = "self-update"
-name = "Tools that update themselves (Claude Code, agy, Bun)"
+name = "Tools that update themselves (Claude Code, agy, Bun, Hermes)"
 kind = "packages"
 exec = "self-update.sh"
 order = 30

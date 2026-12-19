@@ -2,31 +2,21 @@
 //! what it is: the app's own icon, a small picture of an image, or a coloured sign for the kind of file. A row opens to
 //! show its parts. Nothing is removed here but to the Trash.
 
-use crate::cui::{Align, B, Color, Dir, FILL, Font, Icon, Justify, L, Painter, Rect, SpinnerStyle, T, Texture, Token, Tone, Ui, Variant,
-    alpha_of, color, icon, px, rgb};
-use crate::model::{AppEntry, Apps, Dup, FileEntry, Folder, OldGroup};
+use crate::cui::{Align, B, Color, Dir, FILL, Font, Icon, Justify, L, SpinnerStyle, T, Texture, Token, Tone, Ui, Variant, alpha_of, color,
+    icon, px};
+use crate::model::{AppEntry, Dup, FileEntry, Folder, OldGroup};
 use crate::pages::{card_title, glass, muted, panel, search_bar, secondary, size_text, title_block};
+use crate::rows::{AMBER, BLUE, ROSE, SLATE, TEAL, VIOLET, app_look, app_of, fold, inside, legend, split_bar, tile, tool};
 use crate::util::{ago, base_name, clip_middle, clip_words, date, dir_name, found, home_dir, human, safe_arg, tilde};
 use crate::{Act, Cmd, Confirm, Data, ReadKind, View, argv, ask};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 /// The files' orders (copies stay biggest saving first; app data biggest first).
 pub const FILE_SORTS: [&str; 4] = ["Biggest first", "Oldest first", "Newest first", "Name"];
 
-const TEAL: Color = rgb(0x2fb58c);
-const BLUE: Color = rgb(0x5b9df5);
-const VIOLET: Color = rgb(0xa78bfa);
-const AMBER: Color = rgb(0xe9a23b);
-const ROSE: Color = rgb(0xef6f86);
-const SLATE: Color = rgb(0x8b97a8);
-
 #[derive(Default)]
 pub struct StorageView {
-    /// The rows opened, by key.
-    open: HashSet<String>,
-    /// The row the mouse was on in the last frame.
-    hover: String,
     thumbs: Thumbs,
 }
 
@@ -155,12 +145,6 @@ fn shrink(path: &str) -> Pixels {
 
 // ---- signs --------------------------------------------------------------------------------------------------
 
-/// A sign on a tile of its own colour.
-fn tile(ui: &Ui, i: Icon, c: Color, size: f32) {
-    let l = L::new().w(px(size)).h(px(size)).bg(alpha_of(c, 0.18)).radius(size * 0.28).align(Align::Center).justify(Justify::Center);
-    ui.column(l, |ui| ui.icon(i, size * 0.5, c));
-}
-
 /// The sign for a file, by its name; and whether a double click on it would only show it, so Open is offered. Never
 /// for something that could run (a script, an AppImage, a .desktop file).
 fn file_look(path: &str, folder: bool) -> (Icon, Color, bool) {
@@ -196,47 +180,6 @@ fn file_sign(ui: &Ui, t: &mut Thumbs, f: &FileEntry) {
     }
 }
 
-/// The installed app a row of app data belongs to, for its icon.
-fn app_of<'a>(apps: Option<&'a Apps>, name: &str, id: &str) -> Option<&'a crate::model::AppRow> {
-    let n = name.split_once(", the version before").map_or(name, |(n, _)| n.rsplit_once(' ').map_or(n, |(a, _)| a)).to_lowercase();
-    // The same maker's app where a tool has no menu entry of its own.
-    let n = if n == "claude code" { "claude".to_string() } else { n };
-    let list = &apps?.apps;
-    let is = |a: &&crate::model::AppRow| a.name.to_lowercase().strip_prefix(n.as_str()).is_some_and(|r| r.is_empty() || r == " desktop");
-    list.iter().find(is).or_else(|| list.iter().find(|a| a.package.eq_ignore_ascii_case(id)))
-}
-
-/// The sign for app data no installed app has an icon for.
-fn app_look(name: &str) -> (Icon, Color) {
-    let n = name.to_lowercase();
-    let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
-    if has(&["model", "ollama", "gemini", "codex", "copilot"]) {
-        (icon::SPARKLES, VIOLET)
-    } else if has(&["container", "docker", "virtual machine", "boxes"]) {
-        (icon::BOX, BLUE)
-    } else if has(&["flatpak", "snap"]) {
-        (icon::LAYERS, BLUE)
-    } else if has(&["browser", "chrom"]) {
-        (icon::GLOBE, BLUE)
-    } else if has(&["thumbnail"]) {
-        (icon::IMAGE, TEAL)
-    } else if has(&["search index"]) {
-        (icon::SEARCH, SLATE)
-    } else if has(&["trash"]) {
-        (icon::TRASH_2, SLATE)
-    } else if has(&["key"]) {
-        (icon::LOCK, SLATE)
-    } else if has(&["commands"]) {
-        (icon::SQUARE_TERMINAL, SLATE)
-    } else if has(&["shader", "font"]) {
-        (icon::ZAP, AMBER)
-    } else if n == "pip" || has(&["python", "npm", "yarn", "bun", "deno", "rust", "go build", "gradle", "maven", "java", "dart", "flutter", "android", "electron", "jetbrains", ".net"]) {
-        (icon::CODE, AMBER)
-    } else {
-        (icon::PACKAGE, SLATE)
-    }
-}
-
 /// A folder's part in an app: its name, sign and colour.
 fn part_look(kind: &str) -> (&'static str, Icon, Color) {
     match kind {
@@ -244,98 +187,6 @@ fn part_look(kind: &str) -> (&'static str, Icon, Color) {
         "settings" | "config" => ("Settings and saved data", icon::SETTINGS, BLUE),
         _ => ("The app's own data", icon::DATABASE, VIOLET),
     }
-}
-
-// ---- bars ---------------------------------------------------------------------------------------------------
-
-const PARTS: usize = 4;
-
-/// A bar split into parts, each as long as its share of `total`; what is left stays empty.
-fn split_bar(ui: &Ui, id: &str, parts: &[(f64, Color)], total: f64, height: f32) {
-    #[derive(Clone, Copy)]
-    struct Bar {
-        parts: [(f32, Color); PARTS],
-        rest: Color,
-    }
-    fn paint(p: &Painter, r: Rect, b: &Bar) {
-        p.rect(r, r.h / 2.0, b.rest);
-        let mut x = r.x;
-        for (share, c) in b.parts {
-            let w = r.w * share;
-            if w >= 1.0 {
-                p.rect(Rect { x, y: r.y, w: (w - 2.0).max(2.0), h: r.h }, (r.h / 2.0).min(w / 2.0), c);
-                x += w;
-            }
-        }
-    }
-    let mut b = Bar { parts: [(0.0, SLATE); PARTS], rest: alpha_of(ui.token_color(Token::TextMuted), 0.18) };
-    for (slot, (v, c)) in b.parts.iter_mut().zip(parts) {
-        *slot = (if total > 0.0 { (v / total).clamp(0.0, 1.0) as f32 } else { 0.0 }, *c);
-    }
-    ui.canvas(id, FILL, px(height), b, paint);
-}
-
-/// What the colours of a bar mean: a dot, a name and a size for each.
-fn legend(ui: &Ui, items: &[(&str, f64, Color)]) {
-    ui.row(L::new().w(FILL).gap(18.0).wrap(true).align(Align::Center), |ui| {
-        for (name, bytes, c) in items {
-            ui.row(L::new().gap(7.0).align(Align::Center), |ui| {
-                ui.column(L::new().w(px(9.0)).h(px(9.0)).radius(4.5).bg(*c), |_| {});
-                ui.text(name, T::new().size(12.5).nowrap(true));
-                ui.text(&human(*bytes), T::new().size(12.5).color(color::TEXT_SECONDARY).tabular(true).nowrap(true));
-            });
-        }
-    });
-}
-
-// ---- a row that opens ---------------------------------------------------------------------------------------
-
-/// The head of a row that opens: a picture, a name, a line under it and something at the end. A click anywhere on it
-/// opens or closes it (the arrow takes the keyboard too). Returns whether it is open.
-fn fold(ui: &Ui, st: &mut StorageView, key: &str, title: &str, sub: &str, sign: impl FnOnce(&Ui), end: impl FnOnce(&Ui)) -> bool {
-    let mut open = st.open.contains(key);
-    let glow = ui.animate(&format!("{key}-glow"), if st.hover == key { 1.0 } else { 0.0 });
-    let wash = alpha_of(ui.token_color(Token::TextMuted), 0.10 * glow);
-    let mut flip = false;
-    ui.boxed(Dir::Stack, L::new().w(FILL), |ui| {
-        let (over, _, clicked) = ui.canvas_click(&format!("{key}-hit"), FILL, FILL, wash, |p, r, c| p.rect(r, 12.0, *c));
-        if over {
-            st.hover = key.to_string();
-        } else if st.hover == key {
-            st.hover.clear();
-        }
-        flip = clicked;
-        ui.row(L::new().w(FILL).pad_x(12.0).pad_y(10.0).gap(14.0).align(Align::Center), |ui| {
-            sign(ui);
-            ui.column(L::new().w(FILL).gap(3.0), |ui| {
-                ui.text(title, T::new().font(Font::MEDIUM).size(14.5));
-                if !sub.is_empty() {
-                    secondary(ui, sub);
-                }
-            });
-            end(ui);
-            let (arrow, tip) = if open { (icon::CHEVRON_UP, "Show less") } else { (icon::CHEVRON_DOWN, "Show what is in it") };
-            flip |= ui.icon_button(arrow, B::new().tooltip(tip).sm());
-        });
-    });
-    if flip {
-        open = !open;
-        if open {
-            st.open.insert(key.to_string());
-        } else {
-            st.open.remove(key);
-        }
-    }
-    open
-}
-
-/// The inside of an open row, a little to the right of its head.
-fn inside(ui: &Ui, f: impl FnOnce(&Ui)) {
-    ui.column(L::new().w(FILL).pad_left(12.0).pad_right(8.0).pad_top(2.0).pad_bottom(12.0).gap(4.0), f);
-}
-
-fn tool(ui: &Ui, i: Icon, tip: &str, loading: bool) -> bool {
-    ui.icon_button(i, B::new().tooltip(tip).sm().loading(loading))
 }
 
 /// Show, show in its folder, and to the Trash.
@@ -402,7 +253,7 @@ fn big_files(ui: &Ui, d: &Data, v: &mut View, big: &[FileEntry], root: &str, q: 
     sort_files(&mut list, v.files_sort);
     let sum: f64 = list.iter().map(|b| b.bytes).sum();
     let sub = format!("{} over 100 MB each", crate::ask::plural(list.len(), "file", "files"));
-    if fold(ui, &mut v.storage, "big", "Big files", &sub, |ui| tile(ui, icon::DATABASE, AMBER, 38.0), |ui| size_text(ui, &human(sum))) {
+    if fold(ui, &mut v.folds, "big", "Big files", &sub, |ui| tile(ui, icon::DATABASE, AMBER, 38.0), |ui| size_text(ui, &human(sum))) {
         inside(ui, |ui| {
             for (i, b) in list.iter().enumerate() {
                 ui.id_scope(i, |ui| file_row(ui, d, v, b, root, None));
@@ -426,7 +277,7 @@ fn old_group(ui: &Ui, d: &Data, v: &mut View, g: &OldGroup, root: &str, q: &str)
     let shots = g.id == "screenshots";
     let (title, i, c) = if shots { ("Old screenshots", icon::IMAGE, TEAL) } else { ("Old downloads", icon::DOWNLOAD, BLUE) };
     let sub = format!("{count:.0} from more than {:.0} days ago", g.days);
-    if !fold(ui, &mut v.storage, &key, title, &sub, |ui| tile(ui, i, c, 38.0), |ui| size_text(ui, &human(bytes))) {
+    if !fold(ui, &mut v.folds, &key, title, &sub, |ui| tile(ui, i, c, 38.0), |ui| size_text(ui, &human(bytes))) {
         return true;
     }
     inside(ui, |ui| {
@@ -500,7 +351,7 @@ fn copies(ui: &Ui, d: &Data, v: &mut View, dups: &[Dup], root: &str, q: &str) ->
     }
     let could: f64 = groups.iter().map(|(g, left)| g.bytes * (left.len() - 1) as f64).sum();
     let sub = format!("{} you have more than once", crate::ask::plural(groups.len(), "file", "files"));
-    if !fold(ui, &mut v.storage, "copies", "Copies of the same file", &sub, |ui| tile(ui, icon::COPY, VIOLET, 38.0), |ui| size_text(ui, &format!("{} could go", human(could)))) {
+    if !fold(ui, &mut v.folds, "copies", "Copies of the same file", &sub, |ui| tile(ui, icon::COPY, VIOLET, 38.0), |ui| size_text(ui, &format!("{} could go", human(could)))) {
         return true;
     }
     inside(ui, |ui| {
@@ -511,7 +362,7 @@ fn copies(ui: &Ui, d: &Data, v: &mut View, dups: &[Dup], root: &str, q: &str) ->
             let (i, c, _) = file_look(&first.path, false);
             let title = clip_middle(base_name(&first.path), 48);
             let thumb = v.storage.thumbs.get(&first.path);
-            let open = fold(ui, &mut v.storage, &key, &title, &sub, |ui| match thumb {
+            let open = fold(ui, &mut v.folds, &key, &title, &sub, |ui| match thumb {
                 Some(t) => ui.image_round(t, px(48.0), px(34.0), 6.0),
                 None => tile(ui, i, c, 34.0),
             }, |ui| size_text(ui, &format!("{} could go", human(g.bytes * (left.len() - 1) as f64))));
@@ -615,7 +466,7 @@ fn app_row(ui: &Ui, d: &Data, v: &mut View, a: &AppEntry, biggest: f64) {
     };
     let key = format!("app:{}", a.id);
     let icons = &mut v.apps;
-    let open = fold(ui, &mut v.storage, &key, &clip_words(&a.name, 44), &line,
+    let open = fold(ui, &mut v.folds, &key, &clip_words(&a.name, 44), &line,
         |ui| match a.icon.as_deref().or_else(|| app.and_then(|r| r.icon.as_deref())) {
             Some(p) => crate::apps::icon_or(ui, icons, Some(p), 38.0, i),
             None => tile(ui, i, c, 38.0),
@@ -781,15 +632,5 @@ mod tests {
             assert!(!file_look(f, false).2, "{f}");
         }
         assert!(!file_look("x.png", true).2, "a folder named like a picture");
-    }
-
-    #[test]
-    fn app_data_finds_the_app_it_belongs_to() {
-        let apps: Apps = crate::model::parse(br#"{"apps":[{"id":"1","name":"Claude Desktop","source":"penjing","package":"claude-desktop"},{"id":"2","name":"Antigravity","source":"penjing","package":"antigravity"},{"id":"3","name":"Music","source":"flatpak","package":"com.spotify.Client"}]}"#).unwrap();
-        let name = |n: &str, id: &str| app_of(Some(&apps), n, id).map(|a| a.name.as_str());
-        assert_eq!(name("Claude Code", "claude code"), Some("Claude Desktop"));
-        assert_eq!(name("Antigravity 2.41.2, the version before", "x"), Some("Antigravity"));
-        assert_eq!(name("Spotify", "com.spotify.client"), Some("Music"));
-        assert_eq!(name("Gradle", "gradle"), None);
     }
 }

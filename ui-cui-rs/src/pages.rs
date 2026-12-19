@@ -64,22 +64,13 @@ pub fn row_text(ui: &Ui, title: &str, sub: Option<&str>) {
     });
 }
 
-/// "Home folder   138.4 GB of 474.4 GB", then the bar; amber over 75%, red over 90%.
-fn usage_bar(ui: &Ui, label: &str, used: f64, total: f64) {
-    let f = if total > 0.0 { (used / total) as f32 } else { 0.0 };
+/// "In use   9.2 GB of 16.0 GB": the line over a bar.
+fn usage_bar_head(ui: &Ui, label: &str, used: f64, total: f64) {
     ui.row(L::new().w(FILL).gap(8.0).align(Align::Center), |ui| {
         ui.text(label, T::new().font(Font::MEDIUM));
         ui.spacer();
         ui.text(&format!("{} of {}", human(used), human(total)), T::new().size(12.5).color(color::TEXT_SECONDARY).tabular(true));
     });
-    let tone = if f > 0.9 {
-        Tone::Danger
-    } else if f > 0.75 {
-        Tone::Warning
-    } else {
-        Tone::Neutral
-    };
-    ui.progress(f, 8.0, tone, false, false);
 }
 
 pub fn size_text(ui: &Ui, s: &str) {
@@ -299,12 +290,48 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
     coverage_card(ui, d, v);
 }
 
-fn coverage_card(ui: &Ui, d: &Data, v: &mut View) {
-    let Some(cov) = &d.coverage.data else { return };
-    if cov.uncovered.is_empty() && cov.stale_python.is_empty() {
+/// What the user said they update by hand: shown, so a tool that fell behind is not forgotten (Hermes, 19.12.2026).
+fn by_hand_card(ui: &Ui, d: &Data, v: &mut View, names: &[String]) {
+    if names.is_empty() {
         return;
     }
     let edge = v.edge;
+    panel(ui, edge, |ui| {
+        ui.column(L::new().w(FILL).pad(8.0), |ui| {
+            let sub = format!("{} Penjing leaves alone, because you said so", ask::plural(names.len(), "thing", "things"));
+            let sign = |ui: &Ui| crate::rows::tile(ui, icon::SQUARE_TERMINAL, crate::rows::SLATE, 38.0);
+            if !crate::rows::fold(ui, &mut v.folds, "by-hand", "You update these yourself", &sub, sign, |_| {}) {
+                return;
+            }
+            crate::rows::inside(ui, |ui| {
+                muted(ui, "Your own scripts are fine here. For a tool from the internet, Watch it lets Penjing look for its updates again.", 12.5);
+                for (i, n) in names.iter().enumerate() {
+                    ui.id_scope(i, |ui| {
+                        ui.row(L::new().w(FILL).pad_y(4.0).gap(10.0).align(Align::Center), |ui| {
+                            ui.column(L::new().w(FILL), |ui| ui.text(n, T::new().font(Font::MEDIUM)));
+                            let busy = d.act_running(Act::Known, Some(n));
+                            if ui.button("Watch it", B::new().sm().loading(busy)) && !busy && safe_arg(n) {
+                                v.act(Act::Known, n, "forget", argv(&["coverage", "--forget", n]));
+                            }
+                        });
+                    });
+                }
+            });
+        });
+    });
+}
+
+fn coverage_card(ui: &Ui, d: &Data, v: &mut View) {
+    let Some(cov) = &d.coverage.data else { return };
+    uncovered_card(ui, d, v, cov);
+    by_hand_card(ui, d, v, &cov.by_hand);
+}
+
+fn uncovered_card(ui: &Ui, d: &Data, v: &mut View, cov: &crate::model::Coverage) {
+    let edge = v.edge;
+    if cov.uncovered.is_empty() && cov.stale_python.is_empty() {
+        return;
+    }
     let scan = d.scan.data.as_ref();
     let found = scan.map_or(0, |s| s.items.iter().filter(|i| i.link.is_some()).count());
     panel(ui, edge, |ui| {
@@ -312,7 +339,7 @@ fn coverage_card(ui: &Ui, d: &Data, v: &mut View) {
             let desc = if scan.is_some() {
                 format!("No source updates these. Find sources found a source for {found} of them: check it, then Add.")
             } else {
-                "No source updates these. Find sources looks for each one on GitHub. Or mark one as updated by hand.".into()
+                "Penjing found these, but not where they come from. Find sources looks for their names on GitHub. If one is your own script, press Updated by hand.".into()
             };
             card_title(ui, "Not updated by anything", &desc);
             let label = if d.scan.busy() { "Searching" } else { "Find sources" };
@@ -333,7 +360,10 @@ fn coverage_card(ui: &Ui, d: &Data, v: &mut View) {
             };
             ui.id_scope(i, |ui| {
                 row_sep(ui);
-                ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(8.0).align(Align::Center), |ui| {
+                ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(12.0).align(Align::Center), |ui| {
+                    let sign = if r.why.contains("command") { (icon::SQUARE_TERMINAL, crate::rows::SLATE) } else { (icon::PACKAGE, crate::rows::AMBER) };
+                    let app = crate::rows::app_of(d.apps.data.as_ref(), &r.name, &r.name).and_then(|a| a.icon.as_deref());
+                    crate::rows::icon_or_tile(ui, &mut v.apps, app, sign, 34.0);
                     row_text(ui, &r.name, Some(&sub));
                     if let Some(link) = src.and_then(|s| s.link.as_deref())
                         && ui.button("Add", B::new().sm().variant(Variant::Primary).disabled(d.job_busy() || v.add.busy()))
@@ -499,16 +529,11 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
             ui.text(&format!("Nothing matches \"{}\".", v.clean_search.text().trim()), T::new().color(color::TEXT_SECONDARY));
         });
     } else {
-        panel(ui, edge, |ui| {
-            for (n, &k) in order.iter().enumerate() {
-                ui.id_scope(k, |ui| {
-                    if n > 0 {
-                        row_sep(ui);
-                    }
-                    clean_row(ui, v, items, k);
-                });
-            }
-        });
+        // One card for each kind, the safe one first; the chosen order holds within each.
+        for word in ["Safe", "Look first", "Can't undo", "Information only"] {
+            let rows: Vec<usize> = order.iter().copied().filter(|&k| verdict(&items[k]).0 == word).collect();
+            clean_group(ui, d, v, items, &rows);
+        }
     }
     ui.row(L::new().w(FILL).pad_x(4.0).gap(8.0).align(Align::Center), |ui| {
         ui.icon(icon::LOCK, 12.0, color::TEXT_MUTED);
@@ -574,93 +599,144 @@ pub fn search_bar(ui: &Ui, find: Find, id: &str, buf: &mut crate::cui::TextBuf, 
     });
 }
 
-/// One thing that can go: its box and name, one short line, when it last changed and its state, and the whole
-/// explanation under More.
-fn clean_row(ui: &Ui, v: &mut View, items: &[crate::model::CleanItem], k: usize) {
+/// The picture of a thing that can go: the app it belongs to, or a sign for what it is.
+fn clean_sign(ui: &Ui, d: &Data, apps: &mut crate::apps::AppsView, it: &crate::model::CleanItem, size: f32) {
+    use crate::rows::{AMBER, BLUE, SLATE, TEAL, VIOLET, app_look, icon_or_tile};
+    let list = d.apps.data.as_ref();
+    // "Old antigravity 2.41.1 (...)", "Claude Code 2.1.349, an older version": the app is in the name.
+    let words: Vec<&str> = it.name.split([' ', '(', ',']).filter(|w| !w.is_empty()).collect();
+    let app = match it.plugin.as_str() {
+        "agent-leftovers" => crate::rows::app_of(list, if it.name.starts_with("Claude") { "Claude" } else { words.first().copied().unwrap_or("") }, ""),
+        "old-versions" | "app-leftovers" | "flatpak-leftovers" | "downloads" => words.iter().find_map(|w| crate::rows::app_of(list, w, w)),
+        _ => None,
+    };
+    let has = |w: &str| it.id.contains(w);
+    let sign = if has("kernel") {
+        (icon::CPU, AMBER)
+    } else if has("journal") {
+        (icon::FILE_TEXT, SLATE)
+    } else if has("coredump") {
+        (icon::TRIANGLE_ALERT, AMBER)
+    } else if has("thumbnail") {
+        (icon::IMAGE, TEAL)
+    } else if has("trash") {
+        (icon::TRASH_2, SLATE)
+    } else {
+        match it.plugin.as_str() {
+            "worktrees" | "build-output" => (icon::FOLDER, BLUE),
+            "containers" => (icon::BOX, BLUE),
+            "vm-disks" => (icon::SERVER, SLATE),
+            "agent-leftovers" => (icon::SPARKLES, VIOLET),
+            "menu-entries" => (icon::LINK, SLATE),
+            "uv" | "tool-caches" => (icon::CODE, AMBER),
+            "flatpak" | "flatpak-leftovers" => (icon::LAYERS, BLUE),
+            "downloads" => (icon::DOWNLOAD, BLUE),
+            "system-clean" => (icon::PACKAGE, TEAL),
+            _ => app_look(&it.name),
+        }
+    };
+    icon_or_tile(ui, apps, app.and_then(|a| a.icon.as_deref()), sign, size);
+}
+
+/// One thing that can go: its box, its picture and name, one short line, when it last changed and its state. It opens to
+/// say what it is in plain words, and how it works on one more click.
+fn clean_row(ui: &Ui, d: &Data, v: &mut View, items: &[crate::model::CleanItem], k: usize) {
     let it = &items[k];
     // Paths in names and explanations give up their middle, so no row is wider than the window.
     let name = clip_words(if it.name.is_empty() { &it.id } else { &it.name }, 30);
     let short_full = if it.summary.is_empty() { first_sentence(&it.detail) } else { it.summary.as_str() };
-    let plain = [("Advice", &it.advice), ("From", &it.origin), ("You lose", &it.lose), ("Get it back", &it.back)];
-    let has_plain = plain.iter().any(|(_, t)| !t.is_empty());
-    let more = has_plain || (short_full.trim() != it.detail.trim() && !it.detail.is_empty());
     let short = clip_words(short_full, 34);
-    let (name, short) = (name.as_str(), short.as_str());
-    let open = v.clean_more.contains(&it.id);
-    ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(14.0).align(Align::Start), |ui| {
-        ui.column(L::new().w(FILL).gap(4.0), |ui| {
-            if it.info {
-                // Big, but not safe to offer: no checkbox, and Clean selected never sends it.
-                v.clean_tick[k] = false;
-                ui.row(L::new().w(FILL).gap(10.0).align(Align::Start), |ui| {
-                    ui.column(L::new().pad_top(2.0), |ui| ui.icon(icon::INFO, 15.0, color::TEXT_MUTED));
-                    row_text_wrapped(ui, name, short);
-                });
-            } else {
-                ui.checkbox(name, &mut v.clean_tick[k], Some(short));
-            }
-            // When it last changed, its state, and More: lined up under the text, past the box.
-            ui.row(L::new().w(FILL).pad_left(28.0).gap(10.0).align(Align::Center), |ui| {
-                if let Some(m) = it.modified {
-                    muted(ui, &format!("Changed {}", crate::util::ago(m)), 12.0);
-                }
-                if !it.status.is_empty() {
-                    let tone = match it.status_tone.as_str() {
-                        "ok" => Tone::Success,
-                        "warn" => Tone::Warning,
-                        "info" => Tone::Info,
-                        _ => Tone::Neutral,
-                    };
-                    ui.badge(&it.status, None, ControlSize::Sm, tone);
-                }
-                if more && ui.button(if open { "Less" } else { "More" }, B::new().variant(Variant::Link).sm()) {
-                    if open {
-                        v.clean_more.remove(&it.id);
-                    } else {
-                        v.clean_more.insert(it.id.clone());
-                    }
-                }
+    let key = format!("clean:{}", it.id);
+    let narrow = ui.viewport().0 < crate::NARROW_BELOW;
+    let mut open = false;
+    ui.row(L::new().w(FILL).pad_left(12.0).gap(2.0).align(Align::Center), |ui| {
+        if it.info {
+            // Big, but not safe to offer: no box, and Clean selected never sends it.
+            v.clean_tick[k] = false;
+            ui.gap(22.0);
+        } else {
+            ui.column(L::new().w(px(22.0)), |ui| {
+                ui.checkbox("##tick", &mut v.clean_tick[k], None);
+                ui.tooltip("Tick it to clean it");
             });
-            // Plain words first. How it works (paths, commands) is one more click, and all there is for a plugin
-            // that gives no plain lines.
-            if open {
-                ui.column(L::new().w(FILL).pad_left(28.0).pad_top(2.0).gap(5.0), |ui| {
-                    for (label, text) in plain.iter().filter(|(_, t)| !t.is_empty()) {
-                        ui.row(L::new().w(FILL).gap(10.0).align(Align::Start), |ui| {
-                            ui.column(L::new().w(px(84.0)), |ui| ui.text(label, T::new().size(12.5).color(color::TEXT_MUTED)));
-                            ui.column(L::new().w(FILL), |ui| ui.text(&clip_words(text, 44), T::new().size(12.5).color(color::TEXT_SECONDARY)));
-                        });
-                    }
-                    let tech = format!("{}#tech", it.id);
-                    let shown = v.clean_more.contains(&tech);
-                    if has_plain && !it.detail.is_empty() && ui.button(if shown { "Hide technical details" } else { "Technical details" }, B::new().variant(Variant::Link).sm()) {
-                        if shown {
-                            v.clean_more.remove(&tech);
-                        } else {
-                            v.clean_more.insert(tech);
-                        }
-                    }
-                    if shown || !has_plain {
-                        muted(ui, &clip_words(&it.detail, 48), 12.5);
-                    }
-                });
-            }
-        });
-        ui.row(L::new().gap(10.0).align(Align::Center).pad_top(1.0), |ui| {
-            let (word, glyph, tone) = verdict(it);
-            ui.badge(word, glyph, ControlSize::Sm, tone);
-            // The lock and the size keep their place, so the badges end on one line down the page.
-            ui.column(L::new().w(px(13.0)), |ui| {
-                if it.root {
-                    ui.icon(icon::LOCK, 13.0, color::TEXT_MUTED);
-                }
-            });
+        }
+        ui.column(L::new().w(FILL), |ui| {
+            let (apps, folds) = (&mut v.apps, &mut v.folds);
             let size = match (it.bytes, it.holds) {
                 (Some(b), _) => human(b),
                 (None, Some(h)) => format!("up to {}", human(h)),
                 _ => "size unknown".into(),
             };
-            ui.row(L::new().w(px(88.0)).justify(crate::cui::Justify::End), |ui| size_text(ui, &size));
+            let when = it.modified.map(|m| format!("  ·  changed {}", ago(m))).unwrap_or_default();
+            open = crate::rows::fold(ui, folds, &key, &name, &format!("{short}{when}"), |ui| clean_sign(ui, d, apps, it, 36.0), |ui| {
+                if !it.status.is_empty() && !narrow {
+                    ui.badge(&it.status, None, ControlSize::Sm, status_tone(&it.status_tone));
+                }
+                if it.root {
+                    ui.icon(icon::LOCK, 13.0, color::TEXT_MUTED);
+                    ui.tooltip("Needs the password");
+                }
+                ui.row(L::new().w(px(112.0)).justify(Justify::End), |ui| size_text(ui, &size));
+            });
+        });
+    });
+    if !open {
+        return;
+    }
+    let plain = [("Advice", &it.advice, icon::CIRCLE_CHECK), ("From", &it.origin, icon::INFO), ("You lose", &it.lose, icon::TRIANGLE_ALERT), ("Get it back", &it.back, icon::REFRESH_CW)];
+    let has_plain = plain.iter().any(|(_, t, _)| !t.is_empty());
+    ui.column(L::new().w(FILL).pad_left(98.0).pad_right(20.0).pad_top(2.0).pad_bottom(14.0).gap(8.0), |ui| {
+        if narrow && !it.status.is_empty() {
+            ui.badge(&it.status, None, ControlSize::Sm, status_tone(&it.status_tone));
+        }
+        for (label, text, glyph) in plain.iter().filter(|(_, t, _)| !t.is_empty()) {
+            ui.row(L::new().w(FILL).gap(10.0).align(Align::Start), |ui| {
+                ui.column(L::new().pad_top(2.0), |ui| ui.icon(*glyph, 13.0, color::TEXT_MUTED));
+                ui.column(L::new().w(px(84.0)), |ui| ui.text(label, T::new().size(12.5).color(color::TEXT_MUTED)));
+                ui.column(L::new().w(FILL), |ui| ui.text(&clip_words(text, 44), T::new().size(12.5)));
+            });
+        }
+        let tech = format!("{key}#tech");
+        let shown = v.folds.is_open(&tech);
+        if has_plain && !it.detail.is_empty() && ui.button(if shown { "Hide technical details" } else { "Technical details" }, B::new().variant(Variant::Link).sm()) {
+            v.folds.flip(&tech);
+        }
+        if shown || !has_plain {
+            muted(ui, &clip_words(&it.detail, 48), 12.5);
+        }
+    });
+}
+
+fn status_tone(t: &str) -> Tone {
+    match t {
+        "ok" => Tone::Success,
+        "warn" => Tone::Warning,
+        "info" => Tone::Info,
+        _ => Tone::Neutral,
+    }
+}
+
+/// The rows of one kind (Safe, Look first, ...) under a line that names it, says what it means and sums it.
+fn clean_group(ui: &Ui, d: &Data, v: &mut View, items: &[crate::model::CleanItem], rows: &[usize]) {
+    let Some(&first) = rows.first() else { return };
+    let (word, glyph, tone) = verdict(&items[first]);
+    let means = match word {
+        "Safe" => "Comes back by itself, or an old version you no longer need.",
+        "Look first" => "It may hold something you want. Open a row to read about it.",
+        "Can't undo" => "Gone for good once cleaned.",
+        _ => "Big, but Penjing does not clean it.",
+    };
+    let edge = v.edge;
+    panel(ui, edge, |ui| {
+        ui.row(L::new().w(FILL).pad_x(20.0).pad_top(14.0).pad_bottom(6.0).gap(10.0).align(Align::Center), |ui| {
+            ui.badge(word, glyph, ControlSize::Md, tone);
+            ui.column(L::new().w(FILL), |ui| muted(ui, means, 12.5));
+            size_text(ui, &human(rows.iter().filter_map(|&k| items[k].bytes).sum()));
+        });
+        ui.column(L::new().w(FILL).pad_right(8.0).pad_bottom(8.0), |ui| {
+            for &k in rows {
+                ui.id_scope(k, |ui| clean_row(ui, d, v, items, k));
+            }
         });
     });
 }
@@ -700,89 +776,172 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
     };
     search_field(ui, v.find, "projects", &mut v.projects_search, "Search projects and environments");
     let q = v.projects_search.text();
-    // Shared environments first: what the cleanup will one day lean on.
-    let envs: Vec<&crate::model::EnvRow> = pm.environments.iter().filter(|e| found(&q, &[&e.label, &e.path, &e.used_by.join(" "), &e.users.join(" ")])).collect();
-    if !envs.is_empty() {
-        panel(ui, edge, |ui| {
-            ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(8.0), |ui| {
-                card_title(ui, "Shared environments", "Pythons, Node versions, Rust toolchains and Conda environments, and what was found that uses each. \"No link found\" is not the same as unused: a script may still pick it when it runs.");
-            });
-            for (k, e) in envs.iter().enumerate() {
-                ui.id_scope(k, |ui| {
-                    row_sep(ui);
-                    ui.row(L::new().w(FILL).pad_x(20.0).pad_y(11.0).gap(12.0).align(Align::Start), |ui| {
-                        ui.column(L::new().w(FILL).gap(4.0), |ui| {
-                            ui.text(&clip_words(&e.label, 40), T::new().font(Font::MEDIUM));
-                            secondary(ui, &clip_words(&users_text(e), 40));
-                            if let Some(c) = &e.comes_back {
-                                muted(ui, &format!("Comes back with: {c}"), 12.0);
-                            }
-                        });
-                        ui.row(L::new().gap(8.0).align(Align::Center).pad_top(1.0), |ui| {
-                            let n = e.used_by.len() + e.users.len();
-                            if e.default {
-                                ui.badge("Default", None, ControlSize::Sm, Tone::Info);
-                            } else if n == 0 {
-                                ui.badge("No link found", None, ControlSize::Sm, Tone::Warning);
-                            } else {
-                                ui.badge("In use", None, ControlSize::Sm, Tone::Success);
-                            }
-                            if let Some(b) = e.bytes {
-                                size_text(ui, &human(b));
-                            }
-                        });
-                    });
-                });
-            }
-            ui.gap(6.0);
-        });
-    }
+    use crate::rows::{fold, inside, legend, letters, split_bar, tile};
     let mut projs: Vec<&crate::model::Project> = pm
         .projects
         .iter()
         .filter(|p| found(&q, &[&p.name, &p.path, &p.envs.iter().map(|e| e.label.as_str()).collect::<Vec<_>>().join(" ")]))
         .collect();
+    let weight = |p: &crate::model::Project| p.envs.iter().filter_map(|e| e.bytes).sum::<f64>();
+    let biggest = projs.iter().map(|p| weight(p)).fold(1.0, f64::max);
     projs.sort_by(|a, b| b.modified.unwrap_or(0.0).total_cmp(&a.modified.unwrap_or(0.0)));
+    let all = v.folds.is_open("projects:all") || !q.trim().is_empty();
+    let shown = if all { projs.len() } else { projs.len().min(PROJECTS_SHOWN) };
     panel(ui, edge, |ui| {
         ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(8.0), |ui| {
-            card_title(ui, "Projects", &format!("{} git repositories in your home folder, newest change first. Looked through in {:.1} s.", pm.projects.len(), pm.seconds));
+            let local = pm.projects.iter().filter(|p| !p.remote).count();
+            let only = if local > 0 { format!(" {local} {} only on this computer.", if local == 1 { "exists" } else { "exist" }) } else { String::new() };
+            card_title(ui, "Projects", &format!("{} git repositories in your home folder, newest change first.{only}", pm.projects.len()));
         });
         if projs.is_empty() {
             ui.column(L::new().pad(20.0), |ui| ui.text("Nothing matches.", T::new().color(color::TEXT_SECONDARY)));
         }
-        for (k, p) in projs.iter().enumerate() {
-            ui.id_scope(k, |ui| {
-                row_sep(ui);
-                ui.column(L::new().w(FILL).pad_x(20.0).pad_y(11.0).gap(4.0), |ui| {
-                    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
-                        ui.text(&clip_words(&p.name, 36), T::new().font(Font::MEDIUM));
-                        ui.spacer();
-                        if p.remote {
-                            ui.badge("Has a remote", None, ControlSize::Sm, Tone::Success);
-                        } else {
-                            ui.badge("Only here", None, ControlSize::Sm, Tone::Warning);
+        ui.column(L::new().w(FILL).pad_x(8.0).gap(2.0), |ui| {
+            for p in &projs[..shown] {
+                // Its languages, each once: "Python, Node".
+                let mut langs: Vec<(&str, &str, Color)> = vec![];
+                for e in &p.envs {
+                    let l = lang(&e.kind, &e.label);
+                    if !langs.iter().any(|x| x.1 == l.1) {
+                        langs.push(l);
+                    }
+                }
+                let mut sub = p.modified.map(|m| format!("Changed {}", ago(m))).unwrap_or_default();
+                if !langs.is_empty() {
+                    sub = format!("{sub}  ·  {}", langs.iter().map(|l| l.1).collect::<Vec<_>>().join(", "));
+                }
+                let bytes = weight(p);
+                let key = format!("project:{}", p.path);
+                let open = fold(ui, &mut v.folds, &key, &clip_words(&p.name, 36), &sub, |ui| match langs.first() {
+                    Some((ab, _, c)) => letters(ui, ab, *c, 38.0),
+                    None => tile(ui, icon::FOLDER, crate::rows::SLATE, 38.0),
+                }, |ui| {
+                    if !p.remote {
+                        ui.badge("Only here", None, ControlSize::Sm, Tone::Warning);
+                        ui.tooltip("It has no copy on a server such as GitHub");
+                    }
+                    ui.column(L::new().w(px(96.0)).gap(6.0).align(Align::End), |ui| {
+                        if bytes > 0.0 {
+                            size_text(ui, &human(bytes));
+                            split_bar(ui, &format!("{key}-meter"), &[(bytes, langs.first().map_or(crate::rows::BLUE, |l| l.2))], biggest, 5.0);
                         }
                     });
-                    let when = p.modified.map(|m| format!("  ·  changed {}", ago(m))).unwrap_or_default();
-                    muted(ui, &format!("{}{when}", clip_middle(&tilde(&p.path, &home_dir()), 48)), 12.0);
+                });
+                if !open {
+                    continue;
+                }
+                inside(ui, |ui| {
+                    let sized: Vec<(&str, f64, Color)> = p.envs.iter().filter_map(|e| Some((e.label.as_str(), e.bytes.filter(|b| *b > 0.0)?, lang(&e.kind, &e.label).2))).take(5).collect();
+                    if sized.len() > 1 {
+                        ui.column(L::new().w(FILL).pad_y(6.0).gap(10.0), |ui| {
+                            split_bar(ui, &format!("{key}-parts"), &sized.iter().map(|(_, b, c)| (*b, *c)).collect::<Vec<_>>(), bytes, 8.0);
+                            legend(ui, &sized);
+                        });
+                    }
                     if p.envs.is_empty() {
-                        muted(ui, "No environment found in its files.", 12.0);
+                        muted(ui, "No environment found in its files: nothing was installed for it, or it needs nothing.", 12.5);
                     }
                     for e in &p.envs {
-                        let mut line = format!("• {}", e.label);
-                        if let Some(n) = e.packages {
-                            line += &format!(", {n:.0} packages");
-                        }
-                        if let Some(b) = e.bytes {
-                            line += &format!(", {}", human(b));
-                        }
-                        secondary(ui, &clip_words(&line, 40));
+                        let (ab, _, c) = lang(&e.kind, &e.label);
+                        ui.row(L::new().w(FILL).pad_y(6.0).gap(12.0).align(Align::Center), |ui| {
+                            letters(ui, ab, c, 30.0);
+                            let n = e.packages.map(|n| format!("{n:.0} packages")).unwrap_or_default();
+                            row_text(ui, &clip_words(&e.label, 40), Some(&n));
+                            if let Some(b) = e.bytes {
+                                size_text(ui, &human(b));
+                            }
+                        });
                     }
+                    ui.row(L::new().w(FILL).pad_top(4.0).gap(10.0).align(Align::Center), |ui| {
+                        if ui.button("Open folder", B::new().sm().icon(icon::FOLDER_OPEN)) {
+                            v.q.push(Cmd::OpenFolder(p.path.clone()));
+                        }
+                        muted(ui, &clip_middle(&tilde(&p.path, &home_dir()), 48), 12.0);
+                    });
                 });
+            }
+        });
+        if shown < projs.len() {
+            ui.row(L::new().w(FILL).pad_x(20.0).pad_y(10.0), |ui| {
+                if ui.button(&format!("Show all {}", projs.len()), B::new().sm()) {
+                    v.folds.flip("projects:all");
+                }
             });
         }
-        ui.gap(6.0);
+        ui.gap(8.0);
     });
+
+    let envs: Vec<&crate::model::EnvRow> = pm.environments.iter().filter(|e| found(&q, &[&e.label, &e.path, &e.used_by.join(" "), &e.users.join(" ")])).collect();
+    if envs.is_empty() {
+        return;
+    }
+    let biggest = envs.iter().filter_map(|e| e.bytes).fold(1.0, f64::max);
+    panel(ui, edge, |ui| {
+        ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(8.0), |ui| {
+            card_title(ui, "Shared by your projects", "Languages and tools installed once and used by many. \"No link found\" is not the same as unused: a script may still pick it when it runs.");
+        });
+        ui.column(L::new().w(FILL).pad_x(8.0).pad_bottom(8.0).gap(2.0), |ui| {
+            for e in &envs {
+                let (ab, _, c) = lang(&e.kind, &e.label);
+                let n = e.used_by.len() + e.users.len();
+                let key = format!("env:{}", e.id);
+                let open = fold(ui, &mut v.folds, &key, &clip_words(&e.label, 40), &clip_words(&users_text(e), 40), |ui| letters(ui, ab, c, 38.0), |ui| {
+                    if e.default {
+                        ui.badge("Default", None, ControlSize::Sm, Tone::Info);
+                    } else if n == 0 {
+                        ui.badge("No link found", None, ControlSize::Sm, Tone::Warning);
+                    } else {
+                        ui.badge("In use", None, ControlSize::Sm, Tone::Success);
+                    }
+                    ui.column(L::new().w(px(84.0)).gap(6.0).align(Align::End), |ui| {
+                        if let Some(b) = e.bytes {
+                            size_text(ui, &human(b));
+                            split_bar(ui, &format!("{key}-meter"), &[(b, c)], biggest, 5.0);
+                        }
+                    });
+                });
+                if !open {
+                    continue;
+                }
+                inside(ui, |ui| {
+                    for (path, project) in e.used_by.iter().map(|p| (p, true)).chain(e.users.iter().map(|p| (p, false))) {
+                        ui.row(L::new().w(FILL).pad_y(4.0).gap(10.0).align(Align::Center), |ui| {
+                            ui.icon(if project { icon::FOLDER } else { icon::SQUARE_TERMINAL }, 15.0, color::TEXT_MUTED);
+                            ui.text(&clip_middle(&tilde(path, &home_dir()), 60), T::new().size(13.0));
+                        });
+                    }
+                    if n == 0 {
+                        muted(ui, "No project file, script, kernel or service names it.", 12.5);
+                    }
+                    if let Some(c) = &e.comes_back {
+                        muted(ui, "If you remove it, this brings it back:", 12.5);
+                        command_line(ui, &format!("{key}-back"), c);
+                    }
+                    muted(ui, &clip_middle(&tilde(&e.path, &home_dir()), 60), 12.0);
+                });
+            }
+        });
+    });
+}
+
+/// Projects shown before "Show all": a home folder can hold hundreds.
+const PROJECTS_SHOWN: usize = 20;
+
+/// A language or tool by its kind: two letters, its name, its colour.
+pub fn lang(kind: &str, label: &str) -> (&'static str, &'static str, Color) {
+    use crate::cui::rgb;
+    let l = label.to_lowercase();
+    match kind {
+        "python" | "venv" | "uv" | "pyenv" => ("Py", "Python", rgb(0x4b8bd0)),
+        "conda" => ("Co", "Conda", rgb(0x43b02a)),
+        "node" => ("JS", "Node", rgb(0x5fa04e)),
+        "rust" => ("Rs", "Rust", rgb(0xd9794a)),
+        "compose" | "image" | "container" | "devcontainer" => ("Im", "Containers", crate::rows::BLUE),
+        _ if l.contains("python") => ("Py", "Python", rgb(0x4b8bd0)),
+        _ if l.contains("node") => ("JS", "Node", rgb(0x5fa04e)),
+        _ if l.contains("rust") => ("Rs", "Rust", rgb(0xd9794a)),
+        _ => ("..", "Other tools", crate::rows::SLATE),
+    }
 }
 
 // ---- Memory -------------------------------------------------------------------------------------------------
@@ -796,7 +955,7 @@ pub fn memory(ui: &Ui, d: &Data, v: &mut View) {
             v.read(ReadKind::Care);
         }
     });
-    glass(ui, edge, L::new().w(FILL).pad(20.0).gap(8.0), |ui| match memory_from_plugin(d) {
+    let (used, total) = match memory_from_plugin(d) {
         Some((u, t, unit)) => {
             let m = match unit.as_str() {
                 "GB" => 1073741824.0,
@@ -804,9 +963,19 @@ pub fn memory(ui: &Ui, d: &Data, v: &mut View) {
                 "KB" => 1024.0,
                 _ => 1.0,
             };
-            usage_bar(ui, "In use", u * m, t * m);
+            (u * m, t * m)
         }
-        None => usage_bar(ui, "In use", d.mem_used, d.mem_total),
+        None => (d.mem_used, d.mem_total),
+    };
+    glass(ui, edge, L::new().w(FILL).pad(20.0).gap(14.0), |ui| {
+        use crate::rows::{BLUE, TEAL, VIOLET, legend, split_bar};
+        let apps: f64 = res.map_or(0.0, |r| r.items.iter().map(|i| i.bytes).sum::<f64>()).min(used);
+        let free = crate::cui::alpha_of(ui.token_color(crate::cui::Token::TextMuted), 0.45);
+        usage_bar_head(ui, "In use", used, total);
+        let full = total > 0.0 && used / total > 0.9;
+        let parts = [("Your apps", apps, if full { crate::rows::ROSE } else { TEAL }), ("The system and small apps", used - apps, if full { VIOLET } else { BLUE })];
+        split_bar(ui, "memory", &parts.map(|(_, b, c)| (b, c)), total, 12.0);
+        legend(ui, &[parts[0], parts[1], ("Free", (total - used).max(0.0), free)]);
     });
     if d.care.data.is_none() {
         skeletons(ui, edge, 4, |_| 80.0);
@@ -821,24 +990,25 @@ pub fn memory(ui: &Ui, d: &Data, v: &mut View) {
     let max = res.items.iter().map(|i| i.bytes).fold(1.0, f64::max);
     panel(ui, edge, |ui| {
         ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(8.0), |ui| {
-            card_title(ui, res.group.as_deref().unwrap_or("Running"), res.description.as_deref().unwrap_or(""));
+            card_title(ui, "Your apps", "Biggest first, over 20 MB. Stop closes an app at once, without saving.");
         });
         if res.items.is_empty() {
             ui.column(L::new().pad(20.0), |ui| ui.text("No app uses more than 20 MB.", T::new().color(color::TEXT_SECONDARY)));
         }
         for (k, it) in res.items.iter().enumerate() {
             let name = if it.name.is_empty() { &it.id } else { &it.name };
+            let sign = match it.id.split(':').next() {
+                Some("tab") => (icon::SQUARE_TERMINAL, crate::rows::SLATE),
+                Some("svc") => (icon::SETTINGS, crate::rows::BLUE),
+                _ => (icon::PACKAGE, crate::rows::SLATE),
+            };
             ui.id_scope(k, |ui| {
-                row_sep(ui);
-                ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(16.0).align(Align::Center), |ui| {
-                    ui.column(L::new().w(FILL).gap(6.0), |ui| {
-                        ui.row(L::new().w(FILL).gap(8.0).align(Align::Center), |ui| {
-                            ui.text(name, T::new().font(Font::MEDIUM).nowrap(true));
-                            ui.text(&it.detail, T::new().size(12.0).color(color::TEXT_MUTED).nowrap(true));
-                            ui.spacer();
-                            size_text(ui, &human(it.bytes));
-                        });
-                        ui.progress((it.bytes / max) as f32, 4.0, Tone::Neutral, false, false);
+                ui.row(L::new().w(FILL).pad_x(20.0).pad_y(10.0).gap(14.0).align(Align::Center), |ui| {
+                    crate::rows::icon_or_tile(ui, &mut v.apps, it.icon.as_deref(), sign, 38.0);
+                    row_text(ui, &clip_words(name, 36), Some(&it.detail));
+                    ui.column(L::new().w(px(120.0)).gap(6.0).align(Align::End), |ui| {
+                        size_text(ui, &human(it.bytes));
+                        crate::rows::split_bar(ui, "meter", &[(it.bytes, crate::rows::TEAL)], max, 5.0);
                     });
                     if it.stop {
                         let busy = d.act_running(Act::Stop, Some(&it.id));
@@ -849,7 +1019,7 @@ pub fn memory(ui: &Ui, d: &Data, v: &mut View) {
                 });
             });
         }
-        ui.gap(6.0);
+        ui.gap(8.0);
     });
 }
 
@@ -872,34 +1042,68 @@ pub fn startup(ui: &Ui, d: &Data, v: &mut View) {
         skeletons(ui, edge, 5, |_| 75.0);
         return;
     }
-    if let Some(desc) = res.and_then(|r| r.description.as_deref()) {
-        ui.column(L::new().w(FILL).pad_x(4.0), |ui| ui.text(desc, T::new().color(color::TEXT_SECONDARY)));
-    }
-    panel(ui, edge, |ui| {
-        if settings.is_empty() {
+    if settings.is_empty() {
+        panel(ui, edge, |ui| {
             let note = res.and_then(|r| r.note.as_deref()).unwrap_or("Nothing starts at login.");
             ui.column(L::new().pad(20.0), |ui| ui.text(note, T::new().color(color::TEXT_SECONDARY)));
+        });
+        return;
+    }
+    let job = |s: &crate::model::Setting| s.id.starts_with("job:");
+    for (title, desc, jobs) in [
+        ("Apps that open", "Off keeps the app installed: it just no longer opens when you log in.", false),
+        ("Work in the background", "Off stops it now, and it stays off until you turn it on again.", true),
+    ] {
+        let rows: Vec<usize> = (0..settings.len()).filter(|&k| job(&settings[k]) == jobs).collect();
+        if rows.is_empty() {
+            continue;
         }
-        for (k, s) in settings.iter().enumerate() {
-            ui.id_scope(k, |ui| {
-                if k > 0 {
-                    row_sep(ui);
-                }
-                ui.row(L::new().w(FILL).pad_x(20.0).pad_y(13.0).gap(16.0).align(Align::Center), |ui| {
-                    row_text(ui, if s.name.is_empty() { &s.id } else { &s.name }, Some(&s.note));
-                    let busy = d.act_running(Act::Set, Some(&s.id));
-                    if ui.switch("##on", &mut v.startup_on[k], busy) {
-                        if safe_arg(&s.id) {
-                            let val = if v.startup_on[k] { "on" } else { "off" };
-                            v.set_value(&s.id, val);
-                        } else {
-                            v.startup_on[k] = !v.startup_on[k];
+        panel(ui, edge, |ui| {
+            ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(8.0), |ui| card_title(ui, title, desc));
+            for k in rows {
+                let s = &settings[k];
+                let (sub, sign) = startup_sub(s);
+                ui.id_scope(k, |ui| {
+                    ui.row(L::new().w(FILL).pad_x(20.0).pad_y(10.0).gap(14.0).align(Align::Center), |ui| {
+                        crate::rows::icon_or_tile(ui, &mut v.apps, s.icon.as_deref(), sign, 38.0);
+                        row_text_wrapped(ui, &clip_words(if s.name.is_empty() { &s.id } else { &s.name }, 40), &clip_words(&sub, 44));
+                        let busy = d.act_running(Act::Set, Some(&s.id));
+                        if ui.switch("##on", &mut v.startup_on[k], busy) {
+                            if safe_arg(&s.id) {
+                                let val = if v.startup_on[k] { "on" } else { "off" };
+                                v.set_value(&s.id, val);
+                            } else {
+                                v.startup_on[k] = !v.startup_on[k];
+                            }
                         }
-                    }
+                    });
                 });
-            });
-        }
-    });
+            }
+            ui.gap(8.0);
+        });
+    }
+}
+
+/// What a startup row does, in plain words, and its sign. The plugin's note names the command or the unit.
+pub fn startup_sub(s: &crate::model::Setting) -> (String, (Icon, Color)) {
+    use crate::rows::{AMBER, BLUE, SLATE};
+    let Some(unit) = s.id.strip_prefix("job:") else {
+        // "Command: /usr/bin/slack --startup": the program is enough.
+        let t = match s.note.split_once("Command: ") {
+            Some((before, c)) => {
+                let prog = base_name(c.split_whitespace().next().unwrap_or("").trim_end_matches(')')).to_string();
+                let before = before.trim().trim_end_matches('(').trim();
+                if before.is_empty() { format!("Starts {prog}") } else { format!("{before}  ·  starts {prog}") }
+            }
+            None => s.note.clone(),
+        };
+        return (t, (icon::ROCKET, SLATE));
+    };
+    if unit.ends_with(".timer") {
+        (format!("Runs at set times  ·  {unit}"), (icon::CLOCK, AMBER))
+    } else {
+        (format!("Runs all the time  ·  {unit}"), (icon::SETTINGS, BLUE))
+    }
 }
 
 // ---- Battery ------------------------------------------------------------------------------------------------

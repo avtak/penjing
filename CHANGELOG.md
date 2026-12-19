@@ -5,6 +5,15 @@
 - **Storage is easier to read.** Every app shows its own logo, and what has none shows a clear sign. Each one says in a
   sentence what it is, and opens to show its cache, settings and data as a bar and as parts. Old screenshots are shown
   as pictures, copies of a file are together in one place, and a picture, document or video opens with one click.
+- **Cleanup, Memory, Startup and Projects look the same way.** Logos and clear signs everywhere. Cleanup puts what is
+  safe, what to look at first and what cannot be undone in cards of their own. Memory shows your apps, the system and
+  what is free. Startup separates apps that open from work in the background. A project shows its language and opens to
+  its parts.
+- **Hermes Agent is updated** with the tools that have their own updater. Penjing asks Hermes itself whether there is a
+  new version, without installing it.
+- **What you update by hand is shown** under Updates, with a button to let Penjing watch a tool again (in a terminal:
+  `penjing coverage --forget NAME`). Until now that list was hidden, so a tool on it could fall behind unseen.
+- **An app that names its own windows is shown once in Memory** (Antigravity was there twice).
 - **The window is easier to resize.** Its edge can be grabbed in the whole gap around the page, and the round corners
   work: at the visible corner nothing could be grabbed before.
 - **One password for a cleanup.** The package cache and the items that always ask (old kernels, logs, crash dumps,

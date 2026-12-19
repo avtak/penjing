@@ -215,14 +215,21 @@ fn covered() -> HashSet<String> {
 
 /// Installs no plugin updates and no known name excuses, in scan order, each once.
 fn uncovered(cfg: &config::Config) -> Vec<Hit> {
+    split(cfg).0
+}
+
+/// What nothing updates: the installs to name, and the names the user said they update by hand. One a source has taken
+/// over since (Hermes, 19.12.2026) is in neither: it is updated.
+fn split(cfg: &config::Config) -> (Vec<Hit>, Vec<String>) {
     let skip: Vec<PathBuf> = cfg.coverage.skip_links_into.iter().map(|s| expand(s)).collect();
     let cov = covered();
     let mut seen = HashSet::new();
-    scan(&skip)
+    let (known, hits): (Vec<Hit>, Vec<Hit>) = scan(&skip)
         .into_iter()
-        .filter(|h| !cfg.coverage.known.contains(&h.name) && !cov.contains(&h.name) && !h.path.as_ref().is_some_and(|p| cov.contains(p)))
+        .filter(|h| !cov.contains(&h.name) && !h.path.as_ref().is_some_and(|p| cov.contains(p)))
         .filter(|h| seen.insert(h.name.clone()))
-        .collect()
+        .partition(|h| cfg.coverage.known.contains(&h.name));
+    (hits, known.into_iter().map(|h| h.name).collect())
 }
 
 fn is_elf(p: &Path) -> bool {
@@ -350,12 +357,12 @@ fn source_of(h: &Hit) -> (Option<apps::Found>, String) {
 pub fn run(as_json: bool) -> Result<bool, String> {
     let cfg = config::load()?;
     let roots: Vec<PathBuf> = cfg.coverage.venv_roots.iter().map(|s| expand(s)).collect();
-    let hits = uncovered(&cfg);
+    let (hits, by_hand) = split(&cfg);
     let (sys, stale) = stale_python(&roots);
     if as_json {
         let rows: Vec<Value> = hits.iter().map(|h| json!({"name": h.name, "why": h.why, "path": h.path})).collect();
         let st: Vec<Value> = stale.iter().map(|(p, w)| json!({"path": p, "why": w})).collect();
-        println!("{}", json!({"uncovered": rows, "stale_python": st, "system_python": sys}));
+        println!("{}", json!({"uncovered": rows, "stale_python": st, "system_python": sys, "by_hand": by_hand}));
         return Ok(true);
     }
     if hits.is_empty() {
@@ -366,6 +373,9 @@ pub fn run(as_json: bool) -> Result<bool, String> {
             println!("  - {}  ({})", h.name, h.why);
         }
         println!("Find where they come from: penjing scan. Or mark one as updated by hand: penjing coverage --known NAME");
+    }
+    if !by_hand.is_empty() {
+        println!("\nYou update these by hand (penjing coverage --forget NAME names one again):\n  {}", by_hand.join(", "));
     }
     if !stale.is_empty() {
         println!("\nPython environments left on an old Python (system Python is now {}); their packages do not load:", sys.unwrap_or_default());

@@ -84,6 +84,18 @@ pub fn add_known(name: &str) -> Result<(), String> {
     save(&c)
 }
 
+/// `penjing coverage --forget NAME`: off the by-hand list; it is named again when nothing updates it.
+pub fn remove_known(name: &str) -> Result<bool, String> {
+    let mut c = load()?;
+    let n = c.coverage.known.len();
+    c.coverage.known.retain(|x| x != name);
+    let was = c.coverage.known.len() < n;
+    if was {
+        save(&c)?;
+    }
+    Ok(was)
+}
+
 fn save(c: &Config) -> Result<(), String> {
     let p = path()?;
     std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;

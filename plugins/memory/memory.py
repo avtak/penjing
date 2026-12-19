@@ -65,6 +65,31 @@ def desktop_name(app_id):
     return None
 
 
+_windows = None
+
+
+def window_name(app_id):
+    """The app whose menu entry gives this as its window's name (StartupWMClass): a scope the app made itself is called
+    so (antigravity-app beside Antigravity: one app shown twice, 19.12.2026)."""
+    global _windows
+    if _windows is None:
+        _windows = {}
+        for d in DATA:
+            try:
+                files = sorted((d / "applications").glob("*.desktop"))
+            except OSError:
+                continue
+            for f in files:
+                try:
+                    main = f.read_text(errors="replace").split("[Desktop Entry]", 1)[-1].split("\n[", 1)[0]
+                except OSError:
+                    continue
+                got = dict(l.split("=", 1) for l in main.splitlines() if "=" in l)
+                if got.get("StartupWMClass") and got.get("Name"):
+                    _windows.setdefault(got["StartupWMClass"].strip().lower(), got["Name"].strip())
+    return _windows.get(app_id.lower())
+
+
 def own_scope():
     """The scope this plugin runs in (the penjing window's), so it is never offered for stopping."""
     try:
@@ -85,7 +110,7 @@ def apps():
         m = re.fullmatch(r"app-(?:gnome-|flatpak-|kde-)?(.+?)-\d+\.scope", unit)
         if m:
             app_id = unescape(m.group(1))
-            name = desktop_name(app_id) or app_id
+            name = desktop_name(app_id) or window_name(app_id) or app_id
             key, detail = f"app:{name}", None
         elif re.fullmatch(r"(?:ptyxis|vte|kgx)-spawn-.+\.scope", unit):
             # A terminal tab: name it by what runs in it, the shell left out when something else runs.

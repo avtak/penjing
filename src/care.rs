@@ -47,13 +47,57 @@ pub fn human(b: u64) -> String {
     if i == 0 { format!("{b} B") } else { format!("{v:.1} {}", u[i]) }
 }
 
+/// An `icon` file for each running app (memory) and each thing that starts at login (startup), where a menu entry
+/// names one. The window draws a sign for the rest.
+fn add_icons(v: &mut Value, icons: &mut crate::installed::MenuIcons) {
+    for i in v.get_mut("items").and_then(Value::as_array_mut).into_iter().flatten() {
+        let name = i["name"].as_str().unwrap_or("").to_string();
+        let unit = i["id"].as_str().unwrap_or("").strip_prefix("svc:").map(first_word).unwrap_or_default();
+        if let Some(f) = icons.find(&[&name, &unit]) {
+            i["icon"] = json!(f);
+        }
+    }
+    for s in v.get_mut("settings").and_then(Value::as_array_mut).into_iter().flatten() {
+        let (id, name) = (s["id"].as_str().unwrap_or("").to_string(), s["name"].as_str().unwrap_or("").to_string());
+        // An app's own autostart entry names its icon and its program; a job is known by its unit's first word.
+        let entry = id.strip_prefix("app:").and_then(autostart_entry);
+        let own = entry.as_ref().and_then(|e| e.icon.as_deref()).and_then(|i| icons.named(i));
+        let prog = entry.as_ref().map(|e| crate::installed::exec_program(&e.exec)).unwrap_or_default();
+        let prog = prog.rsplit('/').next().unwrap_or("").to_string();
+        let unit = id.strip_prefix("job:").map(first_word).unwrap_or_default();
+        if let Some(f) = own.or_else(|| icons.find(&[&name, &prog, &unit])) {
+            s["icon"] = json!(f);
+        }
+    }
+    icons.save();
+}
+
+/// "hermes" of "hermes-gateway.service".
+fn first_word(unit: &str) -> String {
+    unit.split(['-', '.', '@', '_']).next().unwrap_or("").to_string()
+}
+
+/// The autostart entry of this file name: the user's own, else the system's (an entry switched off may be only a name
+/// and Hidden=true: then the system's says what it starts).
+fn autostart_entry(file: &str) -> Option<crate::installed::Entry> {
+    if file.contains('/') {
+        return None;
+    }
+    let own = crate::paths::config_home()?.join("autostart");
+    [own, "/etc/xdg/autostart".into()].iter().map(|d| d.join(file)).filter_map(|f| crate::installed::parse_entry(&f, &std::fs::read_to_string(&f).ok()?, &[])).find(|e| !e.exec.is_empty())
+}
+
 /// `penjing care`: every setting the care plugins offer, with its value and choices.
 pub fn status(as_json: bool) -> Result<bool, String> {
     let mut all = vec![];
+    let mut icons = None;
     // Checks (health, backup) take seconds and have their own command: `penjing checks`.
     for p in active("status", None)?.into_iter().filter(|p| !p.checks) {
         match p.call("status", &[], false) {
-            Ok(v) => {
+            Ok(mut v) => {
+                if as_json && matches!(p.id.as_str(), "memory" | "startup") {
+                    add_icons(&mut v, icons.get_or_insert_with(crate::installed::MenuIcons::new));
+                }
                 if !as_json {
                     out(format!("\n\x1b[1m== {}\x1b[0m", p.name));
                     let rows = v["settings"].as_array().cloned().unwrap_or_default();

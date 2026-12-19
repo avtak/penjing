@@ -209,6 +209,7 @@ pub mod icon {
     pub const CHEVRON_UP: Icon = Icon(ffi::CUI_ICON_CHEVRON_UP);
     pub const MONITOR: Icon = Icon(ffi::CUI_ICON_MONITOR);
     pub const GRID_3X3: Icon = Icon(ffi::CUI_ICON_GRID_3X3);
+    pub const CPU: Icon = Icon(ffi::CUI_ICON_CPU);
     pub const SERVER: Icon = Icon(ffi::CUI_ICON_SERVER);
     pub const CLOCK: Icon = Icon(ffi::CUI_ICON_CLOCK);
     pub const MINUS: Icon = Icon(ffi::CUI_ICON_MINUS);

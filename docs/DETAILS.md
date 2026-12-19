@@ -48,7 +48,7 @@ fixed within days, and a hijacked package is often found in that time. uv waits 
 (`--exclude-newer`, which uv keeps in the tool's receipt; Off clears what Penjing set there), and so do npm
 (`--min-release-age`) and pnpm (`minimum-release-age`). A package whose newer versions are all too new is offered
 once one is old enough. System packages, Flatpaks, firmware and cargo do not wait.
-Claude Code, agy and Bun update themselves; Penjing reads each one's newest version from where its own updater gets
+Claude Code, agy, Bun and Hermes Agent update themselves; Penjing reads each one's newest version from where its own updater gets
 it, lists it, and runs the updater only for what is listed. Claude Code follows its channel (`autoUpdatesChannel`).
 One that a package manager installed is left to that source. npm in a root-owned folder is refused, with how
 to move it into your home folder.

@@ -89,6 +89,33 @@ fn claude_code_is_listed_and_only_what_is_listed_updates() {
 }
 
 #[test]
+fn hermes_is_asked_by_its_own_check_and_another_hermes_is_left_alone() {
+    let d = lab("hermes");
+    let h = d.display();
+    for other in ["claude", "agy", "bun"] {
+        stub(&d, other, "exit 1");
+    }
+    let says = |answer: &str| {
+        stub(&d, "hermes", &format!("case \"$*\" in --version) echo \"Hermes Agent v$(cat {h}/v) (2026.9.24) · stable\" ;; 'update --check') echo '→ Update channel: stable'; echo '{answer}' ;; update) echo 1.0.7 > {h}/v ;; esac"));
+        std::fs::write(d.join("v"), "1.0.4\n").unwrap();
+        let v = plugin(&d, "self-update/self-update.sh", &["check"]);
+        let of = |k: &str| v[k].as_array().unwrap().iter().filter(|u| u["id"] == "hermes").cloned().collect::<Vec<_>>();
+        (of("updates"), of("errors").len())
+    };
+    let row = serde_json::json!({"id": "hermes", "name": "Hermes Agent", "installed": "1.0.4", "available": "1.0.7"});
+    assert_eq!(says("✓ Up to date with the latest release (stable v1.0.4)."), (vec![], 0));
+    assert_eq!(says("→ Holding at this build: stable v1.0.7 predates the gateway runtime your sessions use."), (vec![], 0));
+    assert_eq!(says("✗ Could not resolve the stable source channel: no network"), (vec![], 1), "no answer is not up to date");
+    assert_eq!(says("→ Selected release available: stable v1.0.7 (364f6582025d)"), (vec![row], 0));
+    assert_eq!(plugin(&d, "self-update/self-update.sh", &["update", "hermes"])["updated"], serde_json::json!(["hermes"]));
+    // A JavaScript engine has the same name: never asked, never updated.
+    stub(&d, "hermes", &format!("echo ran >> {h}/other; echo 'LLVM (http://llvm.org/):'"));
+    let v = plugin(&d, "self-update/self-update.sh", &["update", "hermes"]);
+    assert_eq!((v["updated"].as_array().unwrap().len(), v["failed"].as_array().unwrap().len()), (0, 0), "{v}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
 fn a_podman_build_under_a_registry_name_is_not_a_download() {
     let code = "import sys; sys.path.insert(0, sys.argv[1]); import containers as c\n\
                 d = ['ghcr.io/me/app@sha256:1']\n\

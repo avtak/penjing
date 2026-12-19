@@ -18,6 +18,7 @@ mod engine;
 mod look;
 mod model;
 mod pages;
+mod rows;
 mod storage;
 mod tray;
 mod util;
@@ -270,7 +271,6 @@ pub struct View {
     /// Cleanup's search, order (an index of `pages::CLEAN_SORTS`) and the rows opened with More, by id.
     pub clean_search: cui::TextBuf,
     pub clean_sort: usize,
-    pub clean_more: HashSet<String>,
     /// Storage's search over big files and app data, and the big files' order (`storage::FILE_SORTS`).
     pub files_search: cui::TextBuf,
     pub files_sort: usize,
@@ -318,6 +318,8 @@ pub struct View {
     pub add: add::AddView,
     pub apps: apps::AppsView,
     pub storage: storage::StorageView,
+    /// The rows opened on every page, by key.
+    pub folds: rows::Folds,
     /// The desktop's light or dark, being asked after System was picked in Preferences.
     dark_hint: Option<JoinHandle<bool>>,
     /// When and where the title area was last pressed (a second press soon after, in the same place, maximises).
@@ -609,7 +611,7 @@ fn poll(ui: &Ui, app: &mut App) {
                 start_read(d, v, ReadKind::Check);
             }
             Act::Known => {
-                ui.toast(&if ok { format!("{}: penjing will not name it again", a.arg) } else { format!("{}: could not save", a.arg) }, None, tone);
+                ui.toast(&if ok && a.label == "forget" { format!("{}: Penjing names it again while nothing updates it", a.arg) } else if ok { format!("{}: on your by-hand list", a.arg) } else { format!("{}: could not save", a.arg) }, None, tone);
                 start_read(d, v, ReadKind::Coverage);
             }
             Act::Save => {
@@ -1927,7 +1929,6 @@ fn main() {
         tray_avail: tray::Avail::Checking,
         tray_probe: Some(std::thread::spawn(tray::probe)),
         clean_sort: look::load_sort("clean_sort").min(pages::CLEAN_SORTS.len() - 1),
-        clean_more: HashSet::new(),
         files_search: cui::TextBuf::new(200),
         files_sort: look::load_sort("files_sort").min(storage::FILE_SORTS.len() - 1),
         projects_search: cui::TextBuf::new(200),
@@ -1962,6 +1963,7 @@ fn main() {
         add: add::AddView::new(),
         apps: apps::AppsView::new(),
         storage: storage::StorageView::default(),
+        folds: rows::Folds::default(),
         dark_hint: None,
         title_pressed_at: f64::NEG_INFINITY,
         title_pressed_pos: (0.0, 0.0),

@@ -193,6 +193,9 @@ pub struct Coverage {
     pub stale_python: Vec<Stale>,
     #[serde(deserialize_with = "os")]
     pub system_python: Option<String>,
+    /// What the user said they update by hand, and nothing updates.
+    #[serde(deserialize_with = "vs")]
+    pub by_hand: Vec<String>,
 }
 
 #[derive(Deserialize, Default, Debug, Clone)]
@@ -294,6 +297,9 @@ pub struct Setting {
     pub id: String,
     #[serde(deserialize_with = "s")]
     pub name: String,
+    /// The icon file of what starts at login, where the engine found one.
+    #[serde(deserialize_with = "os")]
+    pub icon: Option<String>,
     #[serde(deserialize_with = "s")]
     pub note: String,
     #[serde(deserialize_with = "vs")]
@@ -345,6 +351,8 @@ pub struct MemItem {
     pub bytes: f64,
     #[serde(deserialize_with = "s")]
     pub detail: String,
+    #[serde(deserialize_with = "os")]
+    pub icon: Option<String>,
     #[serde(deserialize_with = "b")]
     pub stop: bool,
 }
@@ -373,6 +381,9 @@ pub struct Clean {
 pub struct CleanItem {
     #[serde(deserialize_with = "s")]
     pub id: String,
+    /// The plugin that offers it: what kind of thing it is, for its sign.
+    #[serde(deserialize_with = "s")]
+    pub plugin: String,
     #[serde(deserialize_with = "s")]
     pub name: String,
     #[serde(deserialize_with = "on")]

@@ -178,7 +178,7 @@ removed by the package manager (which can install them again), and what can't be
 
 Each row has one short line, when it last changed, and its state where Penjing knows it: a leftover worktree's
 Claude session ("Session archived" or "Session open"), a background job ("Job finished" or "Job stopped").
-**More** shows the whole explanation. Search finds a row by any word in it; the list beside it sorts by size, age
+Open a row for the whole explanation. Search finds a row by any word in it; the list beside it sorts by size, age
 (oldest or newest first) or name.
 
 - A **lock** marks an item that needs root. The system's password dialog asks once for all of them. The

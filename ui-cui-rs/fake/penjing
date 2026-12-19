@@ -93,7 +93,7 @@ def cmd_coverage():
         {"name": "Obsidian.AppImage", "why": "An AppImage in ~/Applications"},
         {"name": "zellij", "why": "A program in ~/.local/bin"},
     ]
-    out({"uncovered": [r for r in rows if r["name"] not in ST["known"]], "stale_python": [], "system_python": "3.14"})
+    out({"uncovered": [r for r in rows if r["name"] not in ST["known"]], "by_hand": [n for n in ("backup-notes", "flutter", "supabase") if n not in ST["known"]], "stale_python": [], "system_python": "3.14"})
 
 
 def cmd_scan():
@@ -130,10 +130,18 @@ def setting(sid, default):
     return ST["set"].get(sid, default)
 
 
+def icon_of(name):
+    """The icon `apps` gives the app of this name, for the rows of memory and startup."""
+    for ident, n, _s, _p, _b, rgb, _x in APPS:
+        if n == name and (rgb or ident in ICON_NAMES):
+            return icon_file(ident, rgb)
+    return None
+
+
 def cmd_care():
-    mem = [{"id": i, "name": n, "bytes": int(b), "detail": d, "stop": True} for i, n, b, d in MEMORY if i not in ST["stopped"]]
+    mem = [{"id": i, "name": n, "bytes": int(b), "detail": d, "stop": True, "icon": icon_of(n)} for i, n, b, d in MEMORY if i not in ST["stopped"]]
     on_off = {"on": True, "off": False}
-    startup = [{"id": i, "name": n, "note": note, "value": on_off.get(setting(i, ""), v)} for i, n, note, v in STARTUP]
+    startup = [{"id": i, "name": n, "note": note, "value": on_off.get(setting(i, ""), v), "icon": icon_of(n)} for i, n, note, v in STARTUP]
     out({"plugins": [
         {"plugin": "power", "name": "Power mode", "result": {"settings": [
             {"id": "profile", "name": "Power mode", "note": "Power saver: longer battery. Performance: faster, louder, warmer.",

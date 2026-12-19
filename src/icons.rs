@@ -83,7 +83,7 @@ impl Roots {
     }
 }
 
-fn data_dirs() -> Vec<PathBuf> {
+pub(crate) fn data_dirs() -> Vec<PathBuf> {
     let v = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
     let mut out: Vec<PathBuf> = v.split(':').filter(|d| d.starts_with('/')).map(PathBuf::from).collect();
     for d in ["/usr/local/share", "/usr/share"] {

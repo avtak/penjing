@@ -69,6 +69,7 @@ Usage:
   penjing repo remove ID              take the repository out again (the app stays)
   penjing coverage [--json]           installs no plugin updates, and Python left on an old version
   penjing coverage --known NAME       NAME is updated by hand: never name it again
+  penjing coverage --forget NAME      take NAME off that list again
   penjing scan [--json]               look on GitHub for the source of each of those
   penjing care [--json]               settings: power mode, battery charge limit
   penjing checks [-p ID] [--json]     read-only checks: failed services, disk wear, battery health, boot time,
@@ -129,6 +130,8 @@ struct Args {
     install_file: Option<String>,
     /// coverage: a name to mark as known.
     known: Option<String>,
+    /// coverage: a name to take off that list.
+    forget: Option<String>,
     /// clean: only show.
     dry_run: bool,
     /// trash: a whole group of old files (downloads, screenshots), and the newest time that may be among them.
@@ -143,7 +146,7 @@ struct Args {
 
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
-    let mut a = Args { cmd: String::new(), plugin: None, json: false, yes: false, no_summary: false, install_file: None, known: None, old: None, until: None, dry_run: false, keep_leftovers: false, leftovers: None, rest: vec![] };
+    let mut a = Args { cmd: String::new(), plugin: None, json: false, yes: false, no_summary: false, install_file: None, known: None, forget: None, old: None, until: None, dry_run: false, keep_leftovers: false, leftovers: None, rest: vec![] };
     while let Some(x) = it.next() {
         match x.as_str() {
             "--json" => a.json = true,
@@ -155,6 +158,7 @@ fn parse_args() -> Result<Args, String> {
             "--leftovers" => a.leftovers = Some(it.next().ok_or("--leftovers needs a list of paths")?),
             "--old" => a.old = Some(it.next().ok_or("--old needs downloads or screenshots")?),
             "--until" => a.until = Some(it.next().ok_or("--until needs a time")?),
+            "--forget" => a.forget = Some(it.next().ok_or("--forget needs a name")?),
             "--known" => a.known = Some(it.next().ok_or("--known needs a name")?),
             "--install-file" => a.install_file = Some(it.next().ok_or("--install-file needs a path")?),
             "--plugin" | "-p" => a.plugin = Some(it.next().ok_or("--plugin needs an ID")?),
@@ -204,7 +208,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     // A change goes into the history (history.rs): the command line as typed, and how it ended.
-    let records = history::changes(&args.cmd, &args.rest, args.dry_run, args.known.is_some(), args.rest.iter().any(|x| x == "--write") || args.yes)
+    let records = history::changes(&args.cmd, &args.rest, args.dry_run, args.known.is_some() || args.forget.is_some(), args.rest.iter().any(|x| x == "--write") || args.yes)
         && !args.rest.iter().any(|x| x == "-h" || x == "--help");
     if records {
         history::record(&raw, "started", None);
@@ -314,7 +318,7 @@ fn run(a: Args) -> Result<bool, String> {
                         yes: true,
                         no_summary: true,
                         install_file: None,
-                        known: None, old: None, until: None,
+                        known: None, forget: None, old: None, until: None,
                         dry_run: false,
                         keep_leftovers: false,
                         leftovers: None,
@@ -410,6 +414,15 @@ fn run(a: Args) -> Result<bool, String> {
             }
             _ => Err("setup save [FILE] | setup restore FILE [--dry-run] [-y]".into()),
         },
+        "coverage" if a.forget.is_some() => {
+            let n = a.forget.as_deref().unwrap_or("");
+            if config::remove_known(n)? {
+                say!("{n}: off the by-hand list. Penjing names it again while no source updates it.");
+                Ok(true)
+            } else {
+                Err(format!("{n} is not on the by-hand list. See: penjing coverage"))
+            }
+        }
         "coverage" => match &a.known {
             Some(n) => {
                 config::add_known(n)?;
