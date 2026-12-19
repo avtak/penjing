@@ -24,7 +24,7 @@ You need Rust 1.89 or newer, a C compiler and the X11 headers (the README's Inst
 make build                 # the engine (penjing) and the window (penjing-cui)
 make test                  # both crates' tests
 cargo clippy --release --all-targets -- -D warnings          # and the same in ui-cui-rs/
-shellcheck -S warning plugins/*/*.sh helper/penjing-root install.sh
+make lint                  # before every push: shellcheck on every script, execute bits, Python syntax
 ```
 
 CI runs all of this on every push and pull request, on stable Rust and on 1.89.

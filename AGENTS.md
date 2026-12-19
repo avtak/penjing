@@ -30,7 +30,7 @@ make build
 make test
 cargo clippy --release --all-targets -- -D warnings
 (cd ui-cui-rs && cargo clippy --release --all-targets -- -D warnings)
-shellcheck -S warning plugins/*/*.sh helper/penjing-root helper/install.sh install.sh
+make lint                  # before every push: shellcheck on every script, execute bits, Python syntax
 python3 -m py_compile $(git ls-files 'plugins/*.py' 'plugins/**/*.py')
 ```
 
