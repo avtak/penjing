@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """penjing plugin: what the hidden folders in home hold, per app (contract: PLUGINS.md, "Care plugins").
 
-  sizes      {"root", "seconds", "folders", "total", "apps": [{"id", "name", "bytes", "clearable",
+  sizes      {"root", "seconds", "folders", "total", "apps": [{"id", "name", "bytes", "clearable", "about", "icon_name",
               "folders": [{"id", "path", "bytes", "kind", "clear", "hint"}]}]}
   clear ID   move one cache folder to the Trash; {"ok": true, "notes": [...]}
 
@@ -78,6 +78,8 @@ KNOWN = {
     "dartserver": ("Dart analysis server", ["dart"]),
     "dart-tool": ("Dart", ["dart"]),
     "java": ("Java", ["java"]),
+    "jdk": ("Java (JDK)", ["java"]),
+    "flutter": ("Flutter", ["flutter", "dart"]),
     "gnupg": ("GnuPG keys", ["gpg-agent"]),
     "ssh": ("SSH keys", []),
     "penjing": ("Penjing", []),
@@ -97,6 +99,51 @@ PLACES = {
     ".local/share/Trash": ("Trash", "Empty it under Cleanup to free this."),
     ".local/share/flatpak": ("Flatpak apps and runtimes (yours)", "Remove Flatpak apps you no longer use to free this."),
 }
+
+
+# What a thing is, in one sentence, by the name shown. An app with a menu entry says it itself (its Comment).
+ABOUT = {
+    "Hugging Face models": "AI models and datasets that programs downloaded from Hugging Face.",
+    "PyTorch models": "AI models that PyTorch programs downloaded.",
+    "Gradle": "Builds Android and Java projects. Keeps the libraries and Gradle versions your projects downloaded.",
+    "Maven": "Builds Java projects. Keeps the libraries they downloaded.",
+    "npm": "Installs JavaScript packages. Keeps what it downloaded.",
+    "pnpm": "Installs JavaScript packages. Keeps one copy of each for all your projects.",
+    "Yarn": "Installs JavaScript packages. Keeps what it downloaded.",
+    "Bun": "Runs JavaScript and installs its packages.",
+    "Deno": "Runs JavaScript and TypeScript.",
+    "uv (Python)": "Installs Python, Python tools and packages.",
+    "pip (Python)": "Installs Python packages. Keeps what it downloaded.",
+    "Poetry (Python)": "Manages Python projects and their environments.",
+    "Rust (cargo)": "Builds Rust programs. Keeps the libraries they downloaded, and the tools you installed.",
+    "Rust toolchains (rustup)": "The Rust compilers installed here.",
+    "Go build cache": "Parts of Go programs, kept so the next build is faster.",
+    "Electron": "Copies of Electron, downloaded to build desktop apps.",
+    "Playwright browsers": "Browsers that test programs and AI agents drive. Not the browser you use.",
+    "Android SDK": "Tools and virtual phones to build and test Android apps.",
+    "Dart packages (pub)": "Libraries that Flutter and Dart projects downloaded.",
+    "Dart analysis server": "What your code editor keeps to check Dart code.",
+    "Flutter": "Builds phone and desktop apps from one project.",
+    "Java (JDK)": "Java, for building and running Java programs.",
+    "Podman containers": "Small Linux systems and their images. See what can go under Cleanup.",
+    "Docker": "Small Linux systems and their images.",
+    "Virtual machines (libvirt)": "Whole computers that run inside this one.",
+    "Flatpak apps and runtimes (yours)": "The Flatpak apps installed for you, and what they need to run.",
+    "Your own commands (~/.local/bin)": "Programs you start by name in a terminal.",
+    "Claude Code": "Your Claude Code chats, its settings and its installed versions.",
+    "Gemini CLI": "Google's AI helper for the terminal, with its history.",
+    "Codex": "OpenAI's coding helper, with its history.",
+    "Search index (Tracker)": "What your desktop's search knows about your files.",
+    "Search index": "What your desktop's search knows about your files.",
+    "Software": "Pictures and descriptions of the apps in Software.",
+    "Thumbnails": "Small previews of your pictures and videos.",
+    "Graphics shader cache": "Prepared graphics, so games and apps start smoothly.",
+    "NVIDIA shader cache": "Prepared graphics, so games and apps start smoothly.",
+    "Font cache": "A list of your fonts, so apps start faster.",
+    "Trash": "Files you deleted. They can still be restored.",
+}
+# A copy penjing (or the user) set aside beside an install: NAME.bak-VERSION-YYYYMMDD-HHMMSS.
+BACKUP = re.compile(r"^(?P<app>.+)\.bak-(?P<ver>.+)-(?P<day>\d{8})-\d{6}$")
 
 
 def tilde(p):
@@ -239,7 +286,7 @@ def desktop_index():
             elif words:
                 exe = Path(words[0].strip('"')).name.lower()
             procs = [exe] if exe else []
-            entry = (vals["Name"], stem, procs)
+            entry = (vals["Name"], stem, procs, vals.get("Comment", ""), vals.get("Icon", ""))
             hidden = vals.get("NoDisplay", "").lower() == "true"  # a link handler, not the app
             strong = [stem.lower(), stem.lower().rsplit(".", 1)[-1], vals.get("StartupWMClass", "").lower()]
             tiers[2 if hidden else 0] += [(k, entry) for k in strong]
@@ -266,6 +313,9 @@ def name_of(path, kind, idx):
         e = idx.get(fid.lower())
         return fid.lower(), (e[0] if e else fid), [], fid
     base = path.name
+    if m := BACKUP.match(base):
+        e = idx.get(m["app"].lower())
+        return base.lower(), f"{e[0] if e else m['app']} {m['ver']}, the version before", [], None
     key = base.lower().lstrip(".")
     if key.endswith(".json") or key.endswith(".toml"):
         key = key.rsplit(".", 1)[0]
@@ -276,7 +326,32 @@ def name_of(path, kind, idx):
     e = idx.get(key)
     if e:
         return e[0].lower(), e[0], e[2] + [key], e[1]
-    return key, base, [key], None
+    return key, base.lstrip(".") or base, [key], None
+
+
+def entry_of(path, name, idx):
+    """The menu entry of the app a folder belongs to, or None."""
+    if m := BACKUP.match(path.name):
+        return idx.get(m["app"].lower())
+    if name == "Claude Code":   # no entry of its own: its maker's app
+        return idx.get("claude")
+    parts = path.relative_to(ROOT).parts
+    key = (parts[2] if parts[:2] == (".var", "app") and len(parts) >= 3 else path.name.lstrip(".")).lower()
+    procs = KNOWN.get(key, ("", []))[1]
+    e = idx.get(key) or next((x for x in idx.values() if x[0] == name), None)
+    # A known tool is drawn by a known sign: "java" may run any program, so only an app of that very name counts.
+    return e or (next((idx[n] for n in procs if n in idx and idx[n][0] == name), None))
+
+
+def about(path, name, idx):
+    """One sentence on what this is, or ""."""
+    if m := BACKUP.match(path.name):
+        d = m["day"]
+        return f"Kept from before the update on {d[6:]}.{d[4:6]}.{d[:4]}, as the way back. Cleanup offers it once it is safe to remove."
+    if name in ABOUT:
+        return ABOUT[name]
+    e = entry_of(path, name, idx)
+    return e[3] if e else ""
 
 
 def hint(rel, kind):
@@ -302,7 +377,9 @@ def sizes():
             continue
         key, name, _, _ = name_of(p, kind, idx)
         rel = str(p.relative_to(ROOT))
-        a = apps.setdefault(key, {"id": key, "name": name, "bytes": 0, "clearable": 0, "folders": []})
+        a = apps.setdefault(key, {"id": key, "name": name, "bytes": 0, "clearable": 0, "about": safe(about(p, name, idx)), "folders": []})
+        if not a.get("icon_name") and (e := entry_of(p, name, idx)):
+            a["icon_name"] = safe(e[4])
         a["bytes"] += b
         # A name that is not UTF-8 is shown with a replacement character and never offered: its id would not round-trip.
         shown_rel = safe(rel)

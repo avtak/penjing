@@ -36,6 +36,9 @@ sleep 0.5
 
 export DISPLAY=$disp
 unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+# Its own runtime folder: the window allows one copy, found there, and a real one that is open would be raised instead.
+export XDG_RUNTIME_DIR=$sandbox/run
+mkdir -p -m 700 "$XDG_RUNTIME_DIR"
 export PENJING_BIN=$here/fake/penjing PENJING_FAKE_DELAY=0.3 CUI_RENDERER=software CUI_SCALE=1
 # The top bar icon is a stand-in too: it shows nothing and answers --probe with PENJING_FAKE_TRAY (0: a top bar).
 export PENJING_TRAY_BIN=$here/fake/penjing-tray

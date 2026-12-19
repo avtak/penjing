@@ -1,0 +1,27 @@
+X11: a rounded corner of the client-side frame can be grabbed
+
+The resize strip is straight, so at a corner with a radius the first visible pixel lay beyond it and a press there did
+nothing. The strip now follows the curve. On top of 0003.
+
+--- a/src/platform/cui_app_x11.c
++++ b/src/platform/cui_app_x11.c
+@@ -294,11 +294,18 @@
+     x->square = v || hz || full;
+ }
+ 
+-/* Which resize edge (a _NET_WM_MOVERESIZE direction) is at a point of the window, or -1. Corners are wider. */
++/* Which resize edge (a _NET_WM_MOVERESIZE direction) is at a point of the window, or -1. Corners are wider, and a
++ * rounded one is grabbed along its curve: there the first visible pixel lies well inside a straight strip. */
+ static int cui__x11_frame_edge_at(cui__x11 *x, int px, int py) {
+     if (!x->csd || x->square) return -1;
+     int e = (int)(cui__x11_frame_edge * x->scale + 0.5f), c = e * 3;
+     int w = x->width, h = x->height;
++    float rad = cui__x11_frame_radius * x->scale;
++    float fx = (float)(px < w - 1 - px ? px : w - 1 - px), fy = (float)(py < h - 1 - py ? py : h - 1 - py);
++    if (fx < rad && fy < rad && rad - sqrtf((rad - fx) * (rad - fx) + (rad - fy) * (rad - fy)) < (float)e) {
++        if (py < h / 2) return px < w / 2 ? CUI__MR_TOPLEFT : CUI__MR_TOPRIGHT;
++        return px < w / 2 ? CUI__MR_BOTTOMLEFT : CUI__MR_BOTTOMRIGHT;
++    }
+     bool l = px < e, r = px >= w - e, t = py < e, b = py >= h - e;
+     bool lc = px < c, rc = px >= w - c, tc = py < c, bc = py >= h - c;
+     if ((t && lc) || (l && tc)) return CUI__MR_TOPLEFT;

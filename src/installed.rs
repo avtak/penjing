@@ -568,13 +568,16 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    fn new() -> Ctx {
+    pub(crate) fn new() -> Ctx {
         let roots = Roots::system();
         let cache = PathCache::load(&roots);
         Ctx { roots, cache }
     }
-    fn icon(&mut self, name: &str, snap: Option<&str>) -> Option<PathBuf> {
+    pub(crate) fn icon(&mut self, name: &str, snap: Option<&str>) -> Option<PathBuf> {
         self.cache.resolve(&self.roots, name, snap)
+    }
+    pub(crate) fn save(&self) {
+        self.cache.save();
     }
 }
 

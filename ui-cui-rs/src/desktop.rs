@@ -500,6 +500,18 @@ fn software_centre() -> bool {
 /// Opens the file manager at `path`'s folder with `path` selected (org.freedesktop.FileManager1, which Files,
 /// Dolphin, Nemo and Caja offer); else opens the folder with `xdg-open`. A folder itself is opened. Off the UI
 /// thread: a file manager that starts slowly cannot freeze the window.
+/// Opens a file of the user's in the app their desktop has for it. The caller offers this only for kinds that are shown,
+/// never for something that could run.
+pub fn open_file(path: &str) {
+    if !path.starts_with('/') || !Path::new(path).is_file() {
+        return;
+    }
+    let p = path.to_string();
+    std::thread::spawn(move || {
+        let _ = Command::new("xdg-open").arg(&p).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    });
+}
+
 pub fn show_in_folder(path: &str) {
     if !path.starts_with('/') {
         return; // only absolute paths from the engine; never something a tool could read as an option

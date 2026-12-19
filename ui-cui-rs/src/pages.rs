@@ -3,8 +3,8 @@
 
 use crate::cui::{Align, B, Color, ControlSize, Dir, Elevation, FILL, Font, Icon, Justify, L, SpinnerStyle, T, TextAlign, Tone, Ui,
     Variant, color, icon, pct, px};
-use crate::model::{CheckRow, FileEntry, Folder};
-use crate::util::{ago, base_name, clip_middle, clip_words, date, dir_name, found, home_dir, human, safe_arg, tilde};
+use crate::model::CheckRow;
+use crate::util::{ago, base_name, clip_middle, clip_words, date, found, home_dir, human, safe_arg, tilde};
 use crate::{Act, Cmd, Confirm, Data, ReadKind, View, add, argv, ask, memory_from_plugin, power_label};
 
 // ---- building blocks ----------------------------------------------------------------------------------------
@@ -32,11 +32,11 @@ pub fn inset<R>(ui: &Ui, edge: Color, l: L, f: impl FnOnce(&Ui) -> R) -> R {
     ui.column(l.bg(color::SURFACE_MUTED).border(1.0).border_color(edge).radius(12.0), f)
 }
 
-fn muted(ui: &Ui, s: &str, size: f32) {
+pub fn muted(ui: &Ui, s: &str, size: f32) {
     ui.text(s, T::new().size(size).color(color::TEXT_MUTED));
 }
 
-fn title_block(ui: &Ui, title: &str, sub: &str) {
+pub fn title_block(ui: &Ui, title: &str, sub: &str) {
     ui.column(L::new().w(FILL).gap(6.0), |ui| {
         ui.text(title, T::new().font(Font::DISPLAY).size(28.0));
         if !sub.is_empty() {
@@ -45,7 +45,7 @@ fn title_block(ui: &Ui, title: &str, sub: &str) {
     });
 }
 
-fn card_title(ui: &Ui, title: &str, desc: &str) {
+pub fn card_title(ui: &Ui, title: &str, desc: &str) {
     ui.column(L::new().w(FILL).gap(4.0), |ui| {
         ui.text(title, T::new().font(Font::MEDIUM).size(15.0));
         if !desc.is_empty() {
@@ -82,11 +82,11 @@ fn usage_bar(ui: &Ui, label: &str, used: f64, total: f64) {
     ui.progress(f, 8.0, tone, false, false);
 }
 
-fn size_text(ui: &Ui, s: &str) {
+pub fn size_text(ui: &Ui, s: &str) {
     ui.text(s, T::new().size(13.0).color(color::TEXT_SECONDARY).tabular(true).nowrap(true));
 }
 
-fn row_sep(ui: &Ui) {
+pub fn row_sep(ui: &Ui) {
     ui.column(L::new().w(FILL).pad_x(20.0), |ui| ui.separator());
 }
 
@@ -565,7 +565,7 @@ pub fn search_field(ui: &Ui, find: Find, id: &str, buf: &mut crate::cui::TextBuf
 }
 
 /// A search field that fills the row, and the list's order beside it.
-fn search_bar(ui: &Ui, find: Find, id: &str, buf: &mut crate::cui::TextBuf, hint: &str, sorts: &[&str], sort: &mut usize) {
+pub fn search_bar(ui: &Ui, find: Find, id: &str, buf: &mut crate::cui::TextBuf, hint: &str, sorts: &[&str], sort: &mut usize) {
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
         ui.column(L::new().w(FILL), |ui| search_field(ui, find, id, buf, hint));
         if ui.select(&format!("{id}-sort"), sorts, sort, Some(150.0)) {
@@ -664,293 +664,6 @@ fn clean_row(ui: &Ui, v: &mut View, items: &[crate::model::CleanItem], k: usize)
         });
     });
 }
-
-// ---- Storage ------------------------------------------------------------------------------------------------
-
-fn icon_tool(ui: &Ui, i: Icon, tip: &str, loading: bool) -> bool {
-    ui.icon_button(i, B::new().tooltip(tip).sm().loading(loading))
-}
-
-fn file_row(ui: &Ui, d: &Data, v: &mut View, f: &FileEntry, root: &str, size: f64) {
-    if v.trashed.contains(&f.path) {
-        return;
-    }
-    // A path has no spaces to wrap at: its middle gives way, so the size and buttons stay on the page.
-    let mut sub = format!("{}  ·  {} ({})", clip_middle(&tilde(dir_name(&f.path), root), 48), date(f.modified), ago(f.modified));
-    if let Some(p) = &f.project {
-        sub = format!("{sub}  ·  in the project ~/{p}");
-    }
-    let busy = d.act_running(Act::Trash, Some(&f.path));
-    ui.row(L::new().w(FILL).pad_x(16.0).pad_y(8.0).gap(6.0).align(Align::Center), |ui| {
-        ui.icon(if f.folder { icon::FOLDER } else { icon::FILE }, 15.0, color::TEXT_MUTED);
-        ui.gap(4.0);
-        row_text(ui, &clip_words(base_name(&f.path), 44), Some(&sub));
-        if size > 0.0 {
-            size_text(ui, &human(size));
-        }
-        ui.gap(6.0);
-        if icon_tool(ui, icon::FOLDER_OPEN, "Show in its folder", false) {
-            v.q.push(Cmd::OpenFolder(f.path.clone()));
-        }
-        if icon_tool(ui, icon::TRASH_2, "Move to the Trash", busy) && !busy {
-            if f.path.starts_with('/') && safe_arg(&f.path) {
-                v.act(Act::Trash, &f.path, "", argv(&["trash", &f.path, "-y"]));
-            } else {
-                v.toast("Not a full path; move it from Files.");
-            }
-        }
-    });
-}
-
-fn sort_files(list: &mut [&FileEntry], by: usize) {
-    match by {
-        1 => list.sort_by(|a, b| a.modified.total_cmp(&b.modified)),
-        2 => list.sort_by(|a, b| b.modified.total_cmp(&a.modified)),
-        3 => list.sort_by_key(|f| base_name(&f.path).to_lowercase()),
-        _ => list.sort_by(|a, b| b.bytes.total_cmp(&a.bytes)),
-    }
-}
-
-/// Old downloads: each one is looked at by itself. Old screenshots: hundreds of small ones, so there is one button for
-/// all of them too, which asks first.
-fn old_group(ui: &Ui, d: &Data, v: &mut View, gi: usize, g: &crate::model::OldGroup, root: &str, q: &str) {
-    let key = format!("old:{}", g.id);
-    let gone: Vec<&FileEntry> = g.items.iter().filter(|f| v.trashed.contains(&f.path)).collect();
-    let (count, bytes) = (g.count - gone.len() as f64, g.bytes - gone.iter().map(|f| f.bytes).sum::<f64>());
-    let mut list: Vec<&FileEntry> = g.items.iter().filter(|f| !v.trashed.contains(&f.path) && found(q, &[&f.path])).collect();
-    if v.trashed.contains(&key) || count < 1.0 || list.is_empty() {
-        return;
-    }
-    sort_files(&mut list, v.files_sort);
-    let name = if g.id == "screenshots" { "screenshots" } else { "downloads" };
-    let mut open = v.old_open[gi];
-    ui.accordion(&format!("Old {name}: {count:.0} older than {:.0} days, {}###old", g.days, human(bytes)), &mut open, |ui| {
-        ui.column(L::new().pad_x(16.0).pad_bottom(6.0).gap(8.0), |ui| {
-            muted(ui, "By the day each one came or last changed. Penjing can't tell whether you still need it, so look first.", 12.0);
-            if name == "screenshots" {
-                let busy = d.act_running(Act::Trash, Some(&key));
-                ui.row(L::new().gap(10.0).align(Align::Center), |ui| {
-                    if ui.button("Move all to the Trash", B::new().sm().icon(icon::TRASH_2).loading(busy)) && !busy {
-                        v.ask(Confirm::TrashOld { group: g.id.clone(), until: g.until }, ask::trash_old(name, count, bytes, g.days));
-                    }
-                });
-            }
-        });
-        for (i, f) in list.iter().enumerate() {
-            ui.id_scope(i, |ui| file_row(ui, d, v, f, root, f.bytes));
-        }
-        if g.count > g.items.len() as f64 {
-            ui.column(L::new().pad_x(16.0).pad_y(6.0), |ui| {
-                muted(ui, &format!("The {} oldest are shown here, of {count:.0}.", g.items.len()), 12.0);
-            });
-        }
-    });
-    v.old_open[gi] = open;
-}
-
-fn files_card(ui: &Ui, d: &Data, v: &mut View) {
-    let edge = v.edge;
-    panel(ui, edge, |ui| {
-        ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(12.0), |ui| {
-            card_title(ui, "Big, duplicate and old files",
-                "In your home folder; hidden folders (app data) are left out. Files go only to the Trash, from where Files can restore them.");
-        });
-        let Some(files) = &d.files.data else {
-            ui.column(L::new().w(FILL).pad_x(20.0).pad_bottom(18.0), |ui| {
-                if d.files.busy() {
-                    ui.skeleton_group(|ui| {
-                        ui.skeleton(pct(70.0), 12.0);
-                        ui.skeleton(pct(45.0), 12.0);
-                    });
-                } else if !d.files.err.is_empty() {
-                    ui.alert("The search failed", &d.files.err, Tone::Danger);
-                } else {
-                    ui.text("Press Look to find files over 100 MB, copies of the same file, and old downloads and screenshots.", T::new().color(color::TEXT_MUTED));
-                }
-            });
-            return;
-        };
-        let home = home_dir();
-        let root = files.root.as_deref().unwrap_or(&home);
-        let q = v.files_search.text();
-        let mut big: Vec<&FileEntry> = files.big.iter().filter(|b| !v.trashed.contains(&b.path) && found(&q, &[&b.path])).collect();
-        sort_files(&mut big, v.files_sort);
-        let sum: f64 = big.iter().map(|b| b.bytes).sum();
-        v.files_open.resize(files.dups.len() + 1, false);
-        ui.column(L::new().w(FILL).pad_x(20.0).pad_bottom(4.0), |ui| {
-            if big.is_empty() && files.dups.is_empty() && files.old.is_empty() && q.trim().is_empty() {
-                ui.text("No file over 100 MB, no duplicates, and nothing old in Downloads or Screenshots.", T::new().color(color::TEXT_SECONDARY));
-            }
-            if !big.is_empty() {
-                let mut open = v.files_open[0];
-                ui.accordion(&format!("Big files: {} over 100 MB, {} in all###big", big.len(), human(sum)), &mut open, |ui| {
-                    for (i, b) in big.iter().enumerate() {
-                        ui.id_scope(i, |ui| file_row(ui, d, v, b, root, b.bytes));
-                    }
-                });
-                v.files_open[0] = open;
-            }
-            v.old_open.resize(files.old.len(), false);
-            for (gi, g) in files.old.iter().enumerate() {
-                ui.id_scope(10_000 + gi, |ui| old_group(ui, d, v, gi, g, root, &q));
-            }
-            for (gi, g) in files.dups.iter().enumerate() {
-                let left: Vec<&FileEntry> = g.paths.iter().filter(|p| !v.trashed.contains(&p.path)).collect();
-                if left.len() < 2 || !g.paths.iter().any(|p| found(&q, &[&p.path])) {
-                    continue;
-                }
-                let first = clip_middle(base_name(&g.paths[0].path), 48);
-                ui.id_scope(gi + 1, |ui| {
-                    let mut open = v.files_open[gi + 1];
-                    let title = format!("{first}: {} copies, {} could go###dup", left.len(), human(g.bytes * (left.len() - 1) as f64));
-                    ui.accordion(&title, &mut open, |ui| {
-                        ui.column(L::new().pad_x(16.0).pad_bottom(4.0), |ui| {
-                            muted(ui, &format!("{} each. Oldest first; keep at least one.", human(g.bytes)), 12.0);
-                        });
-                        for (i, p) in g.paths.iter().enumerate() {
-                            ui.id_scope(i, |ui| file_row(ui, d, v, p, root, 0.0));
-                        }
-                    });
-                    v.files_open[gi + 1] = open;
-                });
-            }
-        });
-        ui.column(L::new().w(FILL).pad_x(20.0).pad_y(12.0), |ui| {
-            muted(ui, &format!("Looked at {:.0} files in {:.1} s.", files.files, files.seconds), 12.0);
-        });
-    });
-}
-
-fn folder_row(ui: &Ui, d: &Data, v: &mut View, app: &str, f: &Folder, alone: bool) {
-    let cleared = v.cleared.contains(&f.id);
-    let hint = if cleared { "Moved to the Trash: empty the Trash under Cleanup to free the space." } else { &f.hint };
-    ui.row(L::new().w(FILL).pad_x(16.0).pad_y(9.0).gap(6.0).align(Align::Center), |ui| {
-        ui.icon(icon::FOLDER, 15.0, color::TEXT_MUTED);
-        ui.gap(4.0);
-        if alone {
-            row_text(ui, app, Some(&format!("{}  ·  {hint}", clip_middle(&format!("~/{}", f.id), 48))));
-        } else {
-            row_text(ui, &clip_middle(&format!("~/{}", f.id), 60), Some(hint));
-        }
-        size_text(ui, &human(f.bytes));
-        ui.gap(6.0);
-        if icon_tool(ui, icon::FOLDER_OPEN, "Show in Files", false) {
-            v.q.push(Cmd::OpenFolder(f.path.clone()));
-        }
-        if f.clear && !cleared {
-            let busy = d.act_running(Act::Clear, Some(&f.id));
-            if ui.button("Clear", B::new().sm().loading(busy).disabled(d.appdata.busy())) && !busy && safe_arg(&f.id) {
-                v.ask(Confirm::Clear { id: f.id.clone(), app: app.to_string() }, ask::clear(app, &f.id, f.bytes));
-            }
-        }
-    });
-}
-
-fn appdata_card(ui: &Ui, d: &Data, v: &mut View) {
-    let edge = v.edge;
-    panel(ui, edge, |ui| {
-        let desc = match &d.appdata.data {
-            Some(a) => format!("{} in {:.0} hidden folders; {} of it in caches. Apps over 100 MB, biggest first. Only caches can be cleared; they go to the Trash.",
-                human(a.total), a.folders, human(a.apps.iter().map(|x| x.clearable).sum())),
-            None => "Hidden folders in your home folder: caches, settings and data of your apps. Only caches can be cleared; they go to the Trash. Settings and data go when you remove the app.".into(),
-        };
-        ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(12.0), |ui| card_title(ui, "Big app data", &desc));
-        let Some(ad) = &d.appdata.data else {
-            ui.column(L::new().w(FILL).pad_x(20.0).pad_bottom(18.0), |ui| {
-                if d.appdata.busy() {
-                    ui.skeleton_group(|ui| {
-                        ui.skeleton(pct(65.0), 12.0);
-                        ui.skeleton(pct(40.0), 12.0);
-                    });
-                } else if !d.appdata.err.is_empty() {
-                    ui.alert("Could not size the hidden folders", &d.appdata.err, Tone::Danger);
-                } else {
-                    ui.text("Press Look to size the hidden folders per app. It takes a little while.", T::new().color(color::TEXT_MUTED));
-                }
-            });
-            return;
-        };
-        v.app_open.resize(ad.apps.len(), false);
-        ui.column(L::new().w(FILL).pad_x(20.0).pad_bottom(4.0), |ui| {
-            let q = v.files_search.text();
-            let mut order: Vec<(usize, &crate::model::AppEntry)> = ad.apps.iter().enumerate().collect();
-            if v.files_sort == 3 {
-                order.sort_by_key(|(_, a)| a.name.to_lowercase());
-            }
-            for (i, a) in order {
-                if !found(&q, &[&a.name, &a.id]) && !a.folders.iter().any(|f| found(&q, &[&f.id])) {
-                    continue;
-                }
-                ui.id_scope(i, |ui| {
-                    if a.folders.len() == 1 {
-                        folder_row(ui, d, v, &a.name, &a.folders[0], true);
-                    } else {
-                        let t = if a.clearable > 0.0 {
-                            format!("{}: {}, {} of it cache###app", a.name, human(a.bytes), human(a.clearable))
-                        } else {
-                            format!("{}: {}###app", a.name, human(a.bytes))
-                        };
-                        let mut open = v.app_open[i];
-                        ui.accordion(&t, &mut open, |ui| {
-                            for (k, f) in a.folders.iter().enumerate() {
-                                ui.id_scope(k, |ui| folder_row(ui, d, v, &a.name, f, false));
-                            }
-                        });
-                        v.app_open[i] = open;
-                    }
-                });
-            }
-            if ad.apps.is_empty() {
-                ui.text("No app keeps more than 100 MB here.", T::new().color(color::TEXT_SECONDARY));
-            }
-        });
-        ui.column(L::new().w(FILL).pad_x(20.0).pad_y(12.0), |ui| muted(ui, &format!("Sized in {:.1} s.", ad.seconds), 12.0));
-    });
-}
-
-pub fn storage(ui: &Ui, d: &Data, v: &mut View) {
-    let edge = v.edge;
-    let looking = d.files.busy() || d.appdata.busy();
-    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
-        let sub = if d.home_total > 0.0 { format!("{} free of {} in your home folder.", human(d.home_free), human(d.home_total)) } else { String::new() };
-        title_block(ui, "Storage", &sub);
-        let label = if looking {
-            "Looking"
-        } else if d.files.data.is_some() || d.appdata.data.is_some() {
-            "Look again"
-        } else {
-            "Look"
-        };
-        if ui.button(label, B::new().variant(Variant::Primary).icon(icon::SEARCH).loading(looking)) {
-            v.read(ReadKind::Look);
-        }
-    });
-    if d.home_total > 0.0 {
-        glass(ui, edge, L::new().w(FILL).pad(20.0).gap(8.0), |ui| usage_bar(ui, "Home folder", d.home_total - d.home_free, d.home_total));
-    }
-    if looking {
-        glass(ui, edge, L::new().w(FILL).pad(20.0).gap(10.0), |ui| {
-            ui.row(L::new().gap(10.0).align(Align::Center), |ui| {
-                ui.spinner(16.0, SpinnerStyle::Radar, Some(color::ACCENT));
-                let t = if d.appdata_progress.is_empty() {
-                    "Looking through your home folder ...".to_string()
-                } else {
-                    format!("Sizing ... {}", d.appdata_progress)
-                };
-                ui.text(&t, T::new().tabular(true));
-            });
-            ui.progress(0.0, 0.0, Tone::Neutral, true, true);
-        });
-    }
-    if d.files.data.is_some() || d.appdata.data.is_some() {
-        search_bar(ui, v.find, "files", &mut v.files_search, "Search files and app data", &FILE_SORTS, &mut v.files_sort);
-    }
-    files_card(ui, d, v);
-    appdata_card(ui, d, v);
-}
-
-/// The big files' orders (duplicates stay biggest saving first; app data biggest first).
-pub const FILE_SORTS: [&str; 4] = ["Biggest first", "Oldest first", "Newest first", "Name"];
 
 // ---- Projects -----------------------------------------------------------------------------------------------
 

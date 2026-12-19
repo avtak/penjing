@@ -18,6 +18,7 @@ mod engine;
 mod look;
 mod model;
 mod pages;
+mod storage;
 mod tray;
 mod util;
 mod welcome;
@@ -243,6 +244,8 @@ pub enum Cmd {
     Job { label: String, args: Vec<String>, input: Option<String>, note: Option<String> },
     Act { kind: Act, arg: String, label: String, args: Vec<String>, input: Option<String>, flag: bool },
     OpenFolder(String),
+    /// A picture, document, sound or video in its own app (storage.rs offers it only for those).
+    OpenFile(String),
     /// An app's page in the software centre, else its homepage.
     MoreInfo { appstream: Option<String>, homepage: Option<String> },
     Toast(String, Tone),
@@ -268,7 +271,7 @@ pub struct View {
     pub clean_search: cui::TextBuf,
     pub clean_sort: usize,
     pub clean_more: HashSet<String>,
-    /// Storage's search over big files and app data, and the big files' order (`pages::FILE_SORTS`).
+    /// Storage's search over big files and app data, and the big files' order (`storage::FILE_SORTS`).
     pub files_search: cui::TextBuf,
     pub files_sort: usize,
     /// Projects: the search, and which shared environments are opened to show who uses them.
@@ -283,9 +286,6 @@ pub struct View {
     /// Numbers being edited in Preferences' care settings, by setting id, until applied.
     pub extra_num: HashMap<String, f32>,
     pub plugin_on: Vec<bool>,
-    pub files_open: Vec<bool>,
-    pub old_open: Vec<bool>,
-    pub app_open: Vec<bool>,
     pub trashed: HashSet<String>,
     pub cleared: HashSet<String>,
     pub question: Option<Question>,
@@ -317,6 +317,7 @@ pub struct View {
     pub log: LogBuffer,
     pub add: add::AddView,
     pub apps: apps::AppsView,
+    pub storage: storage::StorageView,
     /// The desktop's light or dark, being asked after System was picked in Preferences.
     dark_hint: Option<JoinHandle<bool>>,
     /// When and where the title area was last pressed (a second press soon after, in the same place, maximises).
@@ -441,8 +442,6 @@ fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
                 d.appdata_progress.clear();
             }
             d.appdata.start(&eng, &["appdata", "--json"], 600);
-            v.files_open.clear();
-            v.old_open.clear();
             v.trashed.clear(); // the new answer says what is still there (a file may have been restored)
             v.cleared.clear();
         }
@@ -496,18 +495,13 @@ fn poll(ui: &Ui, app: &mut App) {
     }
     d.repos.take("repo list");
     d.history.take("history");
-    if d.files.take("files") {
-        v.files_open.clear();
-        v.old_open.clear();
-    }
+    d.files.take("files");
     if let Some(t) = &d.appdata.task
         && !t.done()
     {
         d.appdata_progress = t.progress();
     }
-    if d.appdata.take("appdata") {
-        v.app_open.clear();
-    }
+    d.appdata.take("appdata");
     d.scan.take("scan");
     d.helper.take("helper");
     if d.remind.take("remind status") {
@@ -652,6 +646,7 @@ fn exec(ui: &Ui, app: &mut App) {
             Cmd::Read(k) => start_read(d, v, k),
             Cmd::Toast(s, tone) => ui.toast(&s, None, tone),
             Cmd::OpenFolder(p) => desktop::show_in_folder(&p),
+            Cmd::OpenFile(p) => desktop::open_file(&p),
             Cmd::MoreInfo { appstream, homepage } => desktop::more_info(appstream, homepage),
             Cmd::AddLookup(link) => add::lookup(d, v, &link),
             Cmd::Job { label, args, input, note } => {
@@ -1821,7 +1816,7 @@ fn frame_inner(ui: &Ui, app: &mut App) {
                             Page::Updates => pages::updates(ui, d, v),
                             Page::Apps => apps::page(ui, d, v),
                             Page::Cleanup => pages::cleanup(ui, d, v),
-                            Page::Storage => pages::storage(ui, d, v),
+                            Page::Storage => storage::page(ui, d, v),
                             Page::Projects => pages::projects(ui, d, v),
                             Page::Memory => pages::memory(ui, d, v),
                             Page::Startup => pages::startup(ui, d, v),
@@ -1934,7 +1929,7 @@ fn main() {
         clean_sort: look::load_sort("clean_sort").min(pages::CLEAN_SORTS.len() - 1),
         clean_more: HashSet::new(),
         files_search: cui::TextBuf::new(200),
-        files_sort: look::load_sort("files_sort").min(pages::FILE_SORTS.len() - 1),
+        files_sort: look::load_sort("files_sort").min(storage::FILE_SORTS.len() - 1),
         projects_search: cui::TextBuf::new(200),
         startup_on: vec![],
         power_idx: 0,
@@ -1944,9 +1939,6 @@ fn main() {
         remind_on: false,
         extra_num: HashMap::new(),
         plugin_on: vec![],
-        files_open: vec![],
-        old_open: vec![],
-        app_open: vec![],
         trashed: HashSet::new(),
         cleared: HashSet::new(),
         question: None,
@@ -1969,6 +1961,7 @@ fn main() {
         log: LogBuffer::new(4096, 512 * 1024),
         add: add::AddView::new(),
         apps: apps::AppsView::new(),
+        storage: storage::StorageView::default(),
         dark_hint: None,
         title_pressed_at: f64::NEG_INFINITY,
         title_pressed_pos: (0.0, 0.0),
@@ -2014,7 +2007,8 @@ fn main() {
     cui::os::x11_guard_errors();
     // The window draws its own frame (rounded, no GNOME title bar), unless PENJING_CUI_SYSTEM_FRAME=1.
     if std::env::var_os("PENJING_CUI_SYSTEM_FRAME").is_none() {
-        cui::request_client_frame(FRAME_RADIUS, 6.0);
+        // The whole gap around the sidebar and the page resizes: 6 points were hard to hit.
+        cui::request_client_frame(FRAME_RADIUS, FRAME_GAP);
     }
     let app = App { d, v, first: true, theme_from_env, dark_hint, font_hint, weight: Weight::default(), motion_hint, inbox, stats: Stats { on: std::env::var_os("PENJING_CUI_FRAMES").is_some(), ..Stats::default() } };
     let accent_at_start = app.v.accent;

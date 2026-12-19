@@ -609,6 +609,12 @@ pub struct AppEntry {
     pub bytes: f64,
     #[serde(deserialize_with = "n")]
     pub clearable: f64,
+    /// What it is, in one sentence.
+    #[serde(deserialize_with = "s")]
+    pub about: String,
+    /// The icon file of its menu entry.
+    #[serde(deserialize_with = "os")]
+    pub icon: Option<String>,
     #[serde(deserialize_with = "v")]
     pub folders: Vec<Folder>,
 }

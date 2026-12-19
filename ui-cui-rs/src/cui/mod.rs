@@ -195,6 +195,21 @@ pub mod icon {
     pub const TRASH_2: Icon = Icon(ffi::CUI_ICON_TRASH_2);
     pub const TRIANGLE_ALERT: Icon = Icon(ffi::CUI_ICON_TRIANGLE_ALERT);
     pub const X: Icon = Icon(ffi::CUI_ICON_X);
+    pub const IMAGE: Icon = Icon(ffi::CUI_ICON_IMAGE);
+    pub const VIDEO: Icon = Icon(ffi::CUI_ICON_VIDEO);
+    pub const MUSIC: Icon = Icon(ffi::CUI_ICON_MUSIC);
+    pub const FILE_TEXT: Icon = Icon(ffi::CUI_ICON_FILE_TEXT);
+    pub const CODE: Icon = Icon(ffi::CUI_ICON_CODE);
+    pub const DATABASE: Icon = Icon(ffi::CUI_ICON_DATABASE);
+    pub const BOX: Icon = Icon(ffi::CUI_ICON_BOX);
+    pub const LAYERS: Icon = Icon(ffi::CUI_ICON_LAYERS);
+    pub const GLOBE: Icon = Icon(ffi::CUI_ICON_GLOBE);
+    pub const EYE: Icon = Icon(ffi::CUI_ICON_EYE);
+    pub const CHEVRON_DOWN: Icon = Icon(ffi::CUI_ICON_CHEVRON_DOWN);
+    pub const CHEVRON_UP: Icon = Icon(ffi::CUI_ICON_CHEVRON_UP);
+    pub const MONITOR: Icon = Icon(ffi::CUI_ICON_MONITOR);
+    pub const GRID_3X3: Icon = Icon(ffi::CUI_ICON_GRID_3X3);
+    pub const SERVER: Icon = Icon(ffi::CUI_ICON_SERVER);
     pub const CLOCK: Icon = Icon(ffi::CUI_ICON_CLOCK);
     pub const MINUS: Icon = Icon(ffi::CUI_ICON_MINUS);
     pub const SQUARE: Icon = Icon(ffi::CUI_ICON_SQUARE);
@@ -1020,9 +1035,15 @@ impl Ui<'_> {
     }
 
     pub fn image(&self, t: Texture, w: Size, h: Size) {
+        self.image_round(t, w, h, 0.0);
+    }
+
+    /// `image` with rounded corners.
+    pub fn image_round(&self, t: Texture, w: Size, h: Size, radius: f32) {
         let o = ffi::cui_image_opts {
             width: w.0,
             height: h.0,
+            radius,
             ..Default::default()
         };
         // SAFETY: live context; the texture came from cui_image_create on this context.
@@ -1301,6 +1322,28 @@ impl Painter {
 }
 
 /// True when `f` is a printf format with exactly one float conversion (`%f`, `%.0f`, `%g`, ...) and maybe `%%`.
+/// A PNG or JPEG in memory as (width, height, RGBA), with CUI's own decoder; it touches no window, so it may run off the
+/// UI thread. The caller checks the size the header promises first.
+pub fn decode_image(bytes: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
+    unsafe extern "C" {
+        fn cui__png_decode(data: *const u8, len: c_int, w: *mut c_int, h: *mut c_int) -> *mut u8;
+        fn cui__png_free(px: *mut u8);
+    }
+    let len = c_int::try_from(bytes.len()).ok()?;
+    let (mut w, mut h): (c_int, c_int) = (0, 0);
+    // SAFETY: `bytes` is valid for `len` bytes during the call; `w` and `h` are valid to write; the decoder keeps nothing.
+    let px = unsafe { cui__png_decode(bytes.as_ptr(), len, &mut w, &mut h) };
+    if px.is_null() {
+        return None;
+    }
+    let (w, h) = (w.max(0) as usize, h.max(0) as usize);
+    // SAFETY: a non-null answer is w * h RGBA pixels, owned by the caller until freed below.
+    let out = unsafe { std::slice::from_raw_parts(px, w * h * 4) }.to_vec();
+    // SAFETY: `px` came from the decoder and is freed once.
+    unsafe { cui__png_free(px) };
+    (w > 0 && h > 0).then_some((w, h, out))
+}
+
 pub fn format_is_one_float(f: &str) -> bool {
     let b = f.as_bytes();
     let mut convs = 0;

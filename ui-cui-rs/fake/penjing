@@ -273,7 +273,7 @@ def cmd_files():
     downloads = [f("Downloads/tax-form-2025.pdf", 3 * MB, 190), f("Downloads/old-website", 412 * MB, 160), f("Downloads/podcast-archive.zip", 612 * MB, 210),
                  f("Downloads/meeting-notes.docx", 240 * 1024, 75), f("Downloads/dataset-march.csv", 58 * MB, 95), f("Downloads/boarding-pass.pdf", 180 * 1024, 48)]
     downloads[1]["folder"] = True
-    shots = [f(f"Pictures/Screenshots/Screenshot From 2026-0{1 + i // 10}-{10 + i % 10} 14-0{i % 10}-12.png", (300 + 37 * i) * 1024, 200 - i) for i in range(30)]
+    shots = [{"path": fake_shot(i), "bytes": (300 + 37 * i) * 1024, "modified": NOW - (200 - i) * DAY} for i in range(30)]
     old = []
     for gid, items, count, size in (("downloads", downloads, len(downloads), sum(x["bytes"] for x in downloads)), ("screenshots", shots, 412, 164 * MB)):
         left = [x for x in items if x["path"] not in ST["trashed"]]
@@ -281,6 +281,37 @@ def cmd_files():
             old.append({"id": gid, "folder": HOME, "days": 30, "count": count - len(items) + len(left), "bytes": size - sum(x["bytes"] for x in items if x not in left),
                         "until": int(NOW - 31 * DAY), "items": left})
     out({"root": HOME, "files": 182430, "seconds": 6.2, "big": big, "dups": dups, "old": old})
+
+
+def fake_shot(i):
+    """A small picture that looks like a screenshot (a desktop with a window), on disk, so the window can show it."""
+    import struct, tempfile, zlib
+    d = os.path.join(tempfile.gettempdir(), f"penjing-fake-shots-{os.getuid()}")
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, f"Screenshot From 2026-0{1 + i // 10}-{10 + i % 10} 14-0{i % 10}-12.png")
+    if not os.path.exists(p):
+        w, h = 320, 200
+        a, b = [((40, 90, 120), (120, 60, 130)), ((30, 110, 90), (40, 50, 110)), ((170, 90, 60), (90, 40, 90)), ((60, 70, 90), (30, 35, 50))][i % 4]
+        x0, y0, x1, y1 = 30 + 13 * (i % 5), 24 + 7 * (i % 3), 290 - 17 * (i % 4), 170 - 9 * (i % 2)
+        dark = i % 3 == 0
+        rows = []
+        for y in range(h):
+            row = bytearray()
+            for x in range(w):
+                t = (x / w + y / h) / 2
+                c = tuple(int(m + (n - m) * t) for m, n in zip(a, b))
+                if x0 <= x < x1 and y0 <= y < y1:
+                    c = (38, 40, 46) if dark else (246, 247, 249)
+                    if y < y0 + 14:
+                        c = (58, 61, 70) if dark else (226, 229, 234)
+                    elif (y - y0) % 12 < 4 and x0 + 12 < x < x0 + 40 + (y * 37 + i * 11) % (x1 - x0 - 50):
+                        c = (120, 126, 140) if dark else (176, 182, 192)
+                row += bytes(c)
+            rows.append(b"\0" + bytes(row))
+        chunk = lambda n, data: struct.pack(">I", len(data)) + n + data + struct.pack(">I", zlib.crc32(n + data))
+        with open(p, "wb") as out_:
+            out_.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+    return p
 
 
 def folder(fid, size, kind, hint):
@@ -313,7 +344,13 @@ def cmd_appdata(args):
         {"id": "pip", "name": "pip", "folders": [folder(".cache/pip", 860 * MB, "cache", CACHE_HINT)]},
         {"id": "thumbnails", "name": "Thumbnails", "folders": [folder(".cache/thumbnails", 340 * MB, "cache", CACHE_HINT)]},
     ]
+    about = {"containers": "Small Linux systems and their images. See what can go under Cleanup.", "firefox": "Browse the web.",
+             "com.slack.Slack": "Messages and calls for teams.", "code": "Code editing. Redefined.",
+             "pip": "Installs Python packages. Keeps what it downloaded.", "thumbnails": "Small previews of your pictures and videos.",
+             "huggingface": "AI models and datasets that programs downloaded from Hugging Face."}
+    apps.append({"id": "huggingface", "name": "Hugging Face models", "folders": [folder(".cache/huggingface", int(4.7 * GB), "cache", CACHE_HINT)]})
     for a in apps:
+        a["about"] = about[a["id"]]
         a["folders"] = [x for x in a["folders"] if x["id"] not in ST["cleared"]]
         a["bytes"] = sum(x["bytes"] for x in a["folders"])
         a["clearable"] = sum(x["bytes"] for x in a["folders"] if x["clear"])

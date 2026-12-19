@@ -2,6 +2,11 @@
 
 ## 0.3.5
 
+- **Storage is easier to read.** Every app shows its own logo, and what has none shows a clear sign. Each one says in a
+  sentence what it is, and opens to show its cache, settings and data as a bar and as parts. Old screenshots are shown
+  as pictures, copies of a file are together in one place, and a picture, document or video opens with one click.
+- **The window is easier to resize.** Its edge can be grabbed in the whole gap around the page, and the round corners
+  work: at the visible corner nothing could be grabbed before.
 - **One password for a cleanup.** The package cache and the items that always ask (old kernels, logs, crash dumps,
   unused packages) used two password dialogs; together they now use one. Needs the root helper installed again.
 - **The npm cache can be emptied while an AI agent is open.** A tool server an agent started with `npx` no longer

@@ -210,6 +210,9 @@ Free space in your home folder, then **Look**, which finds big files (over 100 M
 downloads and screenshots, and what each app keeps in its hidden folders (apps over 100 MB, biggest first). Search finds files and apps by name or
 folder; big files sort by size, age or name. A long folder path is shortened in the middle.
 
+- The bar on top shows where the space goes. Each row opens to show its parts: an app's cache, settings and data, or the
+  files in a group. Old screenshots are shown as pictures.
+- The eye opens a picture, document, sound or video. It is not there for anything that could run.
 - The folder icon shows a file or folder in Files.
 - The trash icon moves a file to the Trash at once, with no question. Files can restore it from there.
 - **Old downloads** and **Old screenshots** came or last changed more than 30 days ago. Penjing cannot tell when you

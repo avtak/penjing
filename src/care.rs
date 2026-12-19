@@ -589,8 +589,16 @@ fn trashed(r: &Value) -> Result<bool, String> {
 /// the plugin prints a running total on stderr.
 pub fn appdata(as_json: bool) -> Result<bool, String> {
     let Some(p) = active("sizes", None)?.into_iter().next() else { return Err("No plugin sizes app data here.".into()) };
-    let v = p.call("sizes", &[], false)?;
+    let mut v = p.call("sizes", &[], false)?;
     if as_json {
+        // The icon's file for the name the menu entry gives, as for `penjing apps`.
+        let mut icons = crate::installed::Ctx::new();
+        for a in v["apps"].as_array_mut().into_iter().flatten() {
+            if let Some(f) = a["icon_name"].as_str().filter(|n| !n.is_empty()).and_then(|n| icons.icon(n, None)) {
+                a["icon"] = json!(f);
+            }
+        }
+        icons.save();
         out(v.to_string());
         return Ok(true);
     }

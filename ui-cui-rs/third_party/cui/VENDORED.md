@@ -22,6 +22,8 @@ are listed in `THIRD_PARTY.md`, their license texts are in `assets/fonts/` and `
   (`CUI_SCALE`, else `Xft.dpi`, to quarters) times `factor`, so a person's text size is added to a HiDPI scale
   instead of replacing it. With a factor above 1 the first window size is cut to the screen. X11 only, like 0002.
   Not in `src/cui/bindings.rs`: `src/cui/mod.rs` declares it.
+- Changed with `../patches/0004-x11-round-corner-resize.patch` (19.12.2026, on top of 0003): the same X11 file. A rounded
+  corner is grabbed along its curve; before, its first visible pixel lay inside the resize strip and did nothing.
 - Every other file is byte for byte the one at that commit. `build.rs`
   compiles them with the `cc` crate.
 
