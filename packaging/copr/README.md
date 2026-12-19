@@ -1,6 +1,6 @@
 # Penjing on COPR
 
-COPR builds and signs packages for Fedora that are not in Fedora itself. Not live yet.
+COPR builds and signs packages for Fedora that are not in Fedora itself: https://copr.fedorainfracloud.org/coprs/avtak/penjing/
 
 ## How it works
 
@@ -12,7 +12,10 @@ COPR builds and signs packages for Fedora that are not in Fedora itself. Not liv
 
 ## The project's settings on COPR
 
-- Project `penjing`, chroots `fedora-45-x86_64` and `fedora-44-x86_64`, internet access during builds off.
+- Project `penjing`, chroots `fedora-45-x86_64` and `fedora-44-x86_64`, internet access during builds off,
+  "Generate AppStream metadata" on. (On 19.12.2026 COPR made none all the same: the repository's `repomd.xml` has no
+  `appstream` entry, so software centres do not list Penjing. Others report it too:
+  https://discussion.fedoraproject.org/t/199623.)
 - Package `penjing`, type SCM: clone URL `https://github.com/avtak/penjing.git`, committish `main`, spec file
   `packaging/copr/penjing.spec`, subdirectory empty, method `make srpm`. Auto-rebuild off: a push is not a release.
 - The webhook address (Settings, Integrations, "Custom webhook", with `penjing/` at its end) is a key: anyone who has

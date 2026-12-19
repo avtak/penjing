@@ -343,7 +343,7 @@ The aim: one careful caretaker for a Linux laptop, current, clean and healthy, t
 that lets AI agents help without being able to do harm.
 
 - **Now, 0.3:** everything above, on Linux only. Every version keeps its own page on the Releases page.
-- **Next:** a signed Fedora COPR repository, so GNOME Software and KDE Discover list Penjing (being prepared), then the
+- **Next:** a signed Fedora COPR repository (being prepared), then the
   AUR and openSUSE's Build Service; ARM64 builds; updates held back by a missing dependency explained on apt and zypper
   too (dnf has it).
 - **Later:** interface languages, screen readers and native Wayland for the window, macOS (the engine with a

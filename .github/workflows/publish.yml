@@ -116,6 +116,31 @@ jobs:
           done
           [ "${built%%-*}" = "$VERSION" ] || { echo "COPR built $built, not $VERSION"; exit 1; }
 
+  copr-check:
+    name: From COPR in Fedora ${{ matrix.fedora }}
+    needs: [files, copr]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ["44", "45"]
+    container: fedora:${{ matrix.fedora }}
+    permissions: {}
+    env:
+      PROJECT: ${{ vars.COPR_PROJECT }}
+      VERSION: ${{ needs.files.outputs.version }}
+    steps:
+      - name: Installed as a user does, with COPR's signature checked
+        run: |
+          dnf -y install 'dnf5-command(copr)'
+          dnf -y copr enable "$PROJECT"
+          dnf -y install penjing
+          rpm -q --qf '%{NAME} %{VERSION}-%{RELEASE}, %{SIZE} bytes, %{SIGPGP:pgpsig}%{RSAHEADER:pgpsig}\n' penjing
+          out="$(penjing --version)"; echo "$out"
+          grep -qF "$VERSION" <<<"$out"
+          penjing plugins >/dev/null
+
   aur-check:
     name: The AUR package in Arch
     needs: files

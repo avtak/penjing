@@ -66,14 +66,15 @@ cargo build --release --frozen --offline
 bad=0
 cargo test --release --frozen --offline --no-fail-fast -- --skip the_proxy_refuses_local_destinations \
   --skip a_bad_inrelease_falls_back_to_a_good_release_pair_only || bad=1
-# That one makes a signing key with gpg. In a fresh Fedora 44 gpg's agent does not answer the first time (COPR and the VM
-# round, 19.12.2026), and does the second. Penjing itself only checks signatures, which needs no agent. So: three tries.
-signed=no
-for try in 1 2 3; do
-  if cargo test --release --frozen --offline --test apt_signature; then signed=yes; break; fi
-  echo "apt_signature: try $try failed"; sleep 5
+# That one first makes a signing key, and in a fresh Fedora 44 gpg's agent often does not answer (COPR and the VM round,
+# 19.12.2026). Penjing itself only checks signatures, which needs no agent. So: up to five tries, and if gpg never made
+# a key, the test could not run, which is no fault of the package. Any other failure fails the build.
+for try in 1 2 3 4 5; do
+  if cargo test --release --frozen --offline --test apt_signature > apt_signature.log 2>&1; then cat apt_signature.log; break; fi
+  cat apt_signature.log
+  grep -q "key generation failed: No agent running" apt_signature.log || { bad=1; break; }
+  echo "apt_signature: try $try, gpg made no key"; sleep 3
 done
-[ "$signed" = yes ] || bad=1
 (cd ui-cui-rs && cargo test --release --frozen --offline --no-fail-fast) || bad=1
 [ "$bad" = 0 ]
 

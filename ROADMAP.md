@@ -14,8 +14,9 @@ you to install. 0.2 was the first public version; the 0.1 versions before it wer
 - Smooth window corners on every wallpaper (today the window's outline is cut pixel by pixel).
 - ARM64 (aarch64) builds: Raspberry Pi 5, Snapdragon laptops, Asahi Linux. Adding an app from GitHub then picks
   the aarch64 file. Marked untested until someone runs it on ARM hardware.
-- Packages: a signed Fedora COPR repository with AppStream data (so GNOME Software and Discover list Penjing), the
-  AUR (the PKGBUILD is ready in `packaging/aur/`), then openSUSE's Build Service for more distributions.
+- Packages: a signed Fedora COPR repository, the AUR (the PKGBUILD is ready in `packaging/aur/`, new accounts are
+  paused there), then openSUSE's Build Service for more distributions. COPR publishes no AppStream data at the moment,
+  so GNOME Software and Discover cannot list Penjing from there yet.
 - Updates held back by a missing dependency, with the reason, on apt and zypper too (dnf has it).
 - No update check each time the window opens. The first start checks; after that the window shows the last result
   with "Last checked 2 hours ago" and a Check button, and checks by itself only when the last check (by the window,
