@@ -28,8 +28,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/avtak/penjing/releases/download/v0.3.0/penjing-0.3.0-tour.mp4"><img src="docs/media/tour-preview.gif" width="720" alt="A short loop of Penjing: one click updates every source"></a><br>
-  <a href="https://github.com/avtak/penjing/releases/download/v0.3.0/penjing-0.3.0-tour.mp4"><b>Watch the 73-second tour</b></a> (video, no sound)
+  <a href="https://github.com/avtak/penjing/releases/download/v0.3.5/penjing-0.3.5-tour.mp4"><img src="docs/media/tour-preview.gif" width="720" alt="A short loop of the tour: a coloured bar shows where the space went, then old screenshots as pictures"></a><br>
+  <a href="https://github.com/avtak/penjing/releases/download/v0.3.5/penjing-0.3.5-tour.mp4"><b>Watch the 76-second tour</b></a> (video with music)
 </p>
 
 <picture>
