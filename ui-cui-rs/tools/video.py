@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Penjing's launch video, the parts in Python. tools/video.sh records the window on a private X server (the fake
+"""Penjing's tour video, the parts in Python. tools/video.sh records the window on a private X server (the fake
 engine, a throwaway home) and then runs this:
 
     python3 ui-cui-rs/tools/video.py WORK_DIR OUT_DIR sections     the section clips (ffmpeg)
-    python3 ui-cui-rs/tools/video.py WORK_DIR REMOTION_DIR remotion the launch video's inputs for Remotion
+    python3 ui-cui-rs/tools/video.py WORK_DIR REMOTION_DIR tour     the tour's inputs for Remotion
 
 WORK_DIR holds the recordings (raw-*.mp4), the click logs (clicks-*.txt) and how late each recording started
-(lag-*.txt). The launch video itself is tools/launch-video (Remotion). Needs Pillow and ffmpeg.
+(lag-*.txt). The tour itself is tools/launch-video (Remotion). Needs Pillow and ffmpeg.
 """
 import json
 import os
@@ -91,67 +91,6 @@ def read_clicks(name):
         t, x, y, label = line.split()
         clicks[label] = (float(t) - lag, float(x), float(y))
     return clicks
-
-
-def fake_json(*args):
-    """The fake engine's demo data (the same the window shows). It only prints; nothing on this computer is read."""
-    env = dict(os.environ, HOME=os.path.join(WORK, 'fake-home'), PENJING_FAKE_ICONS='drawn')
-    env.pop('PENJING_FAKE_STATE', None)
-    out = subprocess.run([os.path.join(HERE, 'fake/penjing'), *args], capture_output=True, text=True, env=env,
-                         check=True).stdout
-    return json.loads(out)
-
-
-def human(b):
-    """The engine's sizes (care.rs `human`)."""
-    v, i, u = float(b), 0, ['B', 'KB', 'MB', 'GB', 'TB']
-    while v >= 1000 and i < len(u) - 1:
-        v /= 1024
-        i += 1
-    return f'{b} B' if i == 0 else f'{v:.1f} {u[i]}'
-
-
-def terminal_lines():
-    """What `penjing check` and `penjing clean --dry-run` print, by the engine's own rules (main.rs print_result,
-    care.rs), filled with the fake engine's demo data. Lines: (kind, text); kind is 'cmd', 'head' or 'out'."""
-    lines = [('cmd', 'penjing check')]
-    for p in fake_json('check', '--json')['plugins']:
-        lines.append(('head', f"== {p['name']}"))
-        ups = p['result']['updates']
-        if not ups:
-            lines.append(('out', 'Up to date.'))
-        for r in ups:
-            label = r['id'] if not r.get('name') or r['name'] == r['id'] else f"{r['name']} [{r['id']}]"
-            lines.append(('out', f"  {label:<52} {r['installed']} -> {r['available']}"))
-    lines.append(('gap', ''))
-    lines.append(('cmd', 'penjing clean --dry-run'))
-    items = fake_json('clean', '--dry-run', '--json')['items']
-    lines.append(('out', f"{'ITEM':<18} {'SIZE':>10}  WHAT"))
-    info = lambda i: i.get('info') is True
-    for i in items:
-        size = human(i['bytes']) if isinstance(i.get('bytes'), int) else '?'
-        if info(i):
-            mark = '  (information only; not cleaned)'
-        elif i.get('permanent') is True:
-            mark = "  (can't undo; only when named)"
-        elif i.get('default') is False or i.get('cleaned_at') is not None:
-            mark = '  (only when named)'
-        elif i.get('root') is True:
-            mark = '  (root)'
-        else:
-            mark = ''
-        lines.append(('out', f"{i['id']:<18} {size:>10}  {i.get('detail', '')}{mark}"))
-        if i.get('permanent') is True or i.get('default') is False:
-            for label, key in (('Advice', 'advice'), ('From', 'from'), ('You lose', 'lose'), ('Get it back', 'back')):
-                if i.get(key):
-                    lines.append(('out', f"{'':<31}{label}: {i[key]}"))
-    total = sum(i['bytes'] for i in items if not info(i) and isinstance(i.get('bytes'), int))
-    ticked = sum(i['bytes'] for i in items if not info(i) and isinstance(i.get('bytes'), int)
-                 and i.get('permanent') is not True and i.get('default') is not False and i.get('cleaned_at') is None)
-    lines.append(('out', f'About {human(ticked)} goes without names; {human(total - ticked)} more only when named.'))
-    lines.append(('out', 'Nothing changed. Clean what is not marked "only when named": penjing clean. Name items to '
-                         'choose: penjing clean journal autoremove'))
-    return lines
 
 
 # ---- the section clips (the welcome tour's Watch buttons) -------------------------------------------------------------
@@ -248,18 +187,39 @@ def sections():
         concat([comp[n] for n in names], os.path.join(OUT, f'penjing-section-{sec}.mp4'))
 
 
-def export_remotion(dst):
-    """The Remotion project's inputs (tools/launch-video): the takes, the window's fonts, and src/data.ts with the
-    logged clicks (on the recordings' clocks), the icons, the terminal output and where the bonsai starts."""
+def export_tour(dst):
+    """The tour's inputs (tools/launch-video): the window's fonts, the bonsai, the pictures cut from the recordings at the
+    logged clicks (public/tour), and src/data.ts with the icons and where the bonsai starts."""
     import shutil
     pub = os.path.join(dst, 'public')
+    tour = os.path.join(pub, 'tour')
     os.makedirs(os.path.join(pub, 'fonts'), exist_ok=True)
-    for name in ('montage', 'prefs', 'suggest', 'bonsai'):       # a keyframe every half second: light to read
-        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', os.path.join(WORK, f'raw-{name}.mp4'), '-an',
-                        '-c:v', 'libx264', '-preset', 'fast', '-crf', '14', '-g', '15', '-pix_fmt', 'yuv420p',
-                        os.path.join(pub, f'{name}.mp4')], check=True)
+    os.makedirs(tour, exist_ok=True)
     for name, path in FONTS.items():
         shutil.copyfile(path, os.path.join(pub, 'fonts', f'{name}.ttf'))
+
+    def ff(*args):
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', *args], check=True)
+
+    def cut(take, at, name, n=1):
+        """n frames of a take from `at` seconds: NAME.png, or NAME-00.png, NAME-01.png ..."""
+        first = round(at * FPS)
+        ff('-i', os.path.join(WORK, f'raw-{take}.mp4'), '-vf', f"select='between(n,{first},{first + n - 1})'", '-fps_mode', 'passthrough',
+           '-start_number', '0', os.path.join(tour, f'{name}.png' if n == 1 else f'{name}-%02d.png'))
+
+    up, st, cl = (read_clicks(n) for n in ('tourupdates', 'tourstorage', 'tourcleanup'))
+    cut('tourupdates', up['ask'][0] - 0.3, 'updates')
+    cut('tourupdates', up['ask'][0], 'ask', 16)                     # the question fades in
+    cut('tourupdates', up['closelog'][0] + 0.12, 'running', 24)     # the log is closed, the updates run
+    cut('tourupdates', up['closelog'][0] + 5, 'updates-done')
+    cut('tourstorage', st['open'][0] - 0.3, 'storage')
+    cut('tourstorage', st['open'][0] + 1.2, 'storage-open')
+    cut('tourcleanup', cl['open'][0] - 0.3, 'cleanup')
+    cut('tourcleanup', cl['open'][0] + 1.2, 'cleanup-open')
+    for page in ('apps', 'memory', 'startup', 'projects', 'battery', 'health'):
+        shutil.copyfile(os.path.join(WORK, f'still-{page}.png'), os.path.join(tour, f'{page}.png'))
+    ff('-i', os.path.join(WORK, 'raw-bonsai.mp4'), '-an', '-c:v', 'libx264', '-preset', 'fast', '-crf', '12', '-g', '15', '-pix_fmt',
+       'yuv420p', os.path.join(pub, 'bonsai.mp4'))
     first = Reader(os.path.join(WORK, 'raw-bonsai.mp4'), 600, 632)
     n = 0
     while True:                                   # the first frame with the window on it
@@ -268,23 +228,14 @@ def export_remotion(dst):
             break
         n += 1
     first.p.kill()
-    takes = {}
-    for name, scale in (('montage', 1.4), ('prefs', 1.4), ('suggest', 1.4)):
-        takes[name] = {'file': f'{name}.mp4', 'sw': round(1120 * scale), 'sh': round(760 * scale),
-                       'inset': round(20 * scale / 1.2),
-                       'clicks': {k: [round(v, 3) for v in xy] for k, xy in read_clicks(name).items()}}
-    suggestion = fake_json('suggestions', '--json')['suggestions'][0]      # the one the window lists first
-    data = {'takes': takes, 'icons': ICON, 'terminal': [list(l) for l in terminal_lines()], 'bonsaiStart': n / FPS,
-            'suggestion': {k: suggestion[k] for k in ('name', 'link', 'source', 'owner')},
-            'version': os.environ.get('VERSION', '0.3.0')}
     with open(os.path.join(dst, 'src', 'data.ts'), 'w', encoding='utf-8') as f:
-        f.write('// Written by tools/video.py: the recordings\' click logs, the icons, the fake engine\'s terminal output.\n')
-        f.write('export const DATA = ' + json.dumps(data, ensure_ascii=False, indent=1) + ' as const;\n')
+        f.write('// Written by tools/video.py: the icons, and where the bonsai starts in its recording.\n')
+        f.write('export const DATA = ' + json.dumps({'icons': ICON, 'bonsaiStart': n / FPS}, ensure_ascii=False, indent=1) + ' as const;\n')
     print(f'remotion inputs: {dst}')
 
 
-if ONLY == 'remotion':
-    export_remotion(OUT)
+if ONLY == 'tour':
+    export_tour(OUT)
     sys.exit(0)
 if ONLY in ('all', 'sections'):
     sections()

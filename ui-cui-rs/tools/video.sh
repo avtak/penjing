@@ -1,29 +1,27 @@
 #!/usr/bin/env bash
-# Penjing's launch video: real recordings of the window on a private X server with the fake engine, then motion
-# graphics around them (tools/video.py). Nothing touches your display, the real engine or the system: the window runs
-# on its own display (Xvfb), in a throwaway home, with xdg-open stubbed. Only the fake engine's demo data is on screen.
+# Penjing's tour video: the real window, recorded on a private X server with the fake engine, inside motion graphics
+# (Remotion, launch-video/src) with music calculated in code (launch-video/music). Nothing touches your display, the
+# real engine or the system: the window runs on its own display (Xvfb), in a throwaway home, with xdg-open stubbed.
+# Only the fake engine's sample data is on screen; the size of the disk is this computer's.
 #
 #   ui-cui-rs/tools/video.sh [OUT_DIR]          default: ~/Videos/penjing-launch
 #
 # Writes into OUT_DIR:
-#   penjing-VERSION.mp4            the launch video, 1920x1080, H.264, no sound (about 75 s)
-#   penjing-VERSION-preview.gif    a 12 s loop of the app montage, for the top of the README (under 8 MB)
-#   penjing-section-updates.mp4    the section clips for the welcome tour's Watch buttons (20 to 40 s, no sound)
-#   penjing-section-cleanup.mp4
-#   penjing-section-apps.mp4
-#   penjing-section-health.mp4
+#   penjing-VERSION-tour.mp4       the tour, 1920x1080, H.264 and AAC, 76 s
 #   checks/                        the safety probe's icon screenshots (Updates, Apps)
+# With PENJING_VIDEO_SECTIONS=1 also penjing-section-{updates,cleanup,apps,health}.mp4, silent clips of 20 to 40 s for
+# the welcome's Watch buttons. Their clicks were placed on the 0.3.0 window: check each on a still before you use them.
 #
-# Needs: Xvfb, xdotool, ImageMagick (import, compare), ffmpeg with drawtext and zoompan, python3 with Pillow, and
-# Node.js with npm for Remotion (installed once in the Remotion folder, see the end). Fedora:
+# Needs: Xvfb, xdotool, ImageMagick (import, compare), ffmpeg, python3 with Pillow, and Node.js with npm for Remotion
+# (installed once in the Remotion folder, see the end). Fedora:
 #   sudo dnf install xorg-x11-server-Xvfb xdotool ImageMagick ffmpeg python3-pillow nodejs
 # The window is built with cargo (under nice) if it is not built yet. Refuses to run below 3000 MB free RAM.
-# Env: PENJING_VIDEO_KEEP=1 keeps the recordings in the work folder (then `python3 tools/video.py WORK OUT` composes
-# again without recording); PENJING_VIDEO_CHECK_ONLY=1 stops after the safety probe and the icon screenshots;
-# PENJING_VIDEO_ICONS=drawn uses the fake engine's drawn stand-ins instead of this computer's app icons;
-# PENJING_VIDEO_WORK=DIR records into DIR and keeps it; PENJING_VIDEO_TAKES="montage prefs" records only those takes;
-# PENJING_VIDEO_NOCOMPOSE=1 records and stops; PENJING_VIDEO_REMOTION=DIR is the Remotion folder (OUT_DIR/remotion);
-# PENJING_VIDEO_VERSION is the release on the end card and in the file names (0.3.0).
+# Env: PENJING_VIDEO_KEEP=1 keeps the recordings in the work folder; PENJING_VIDEO_CHECK_ONLY=1 stops after the safety
+# probe and the icon screenshots; PENJING_VIDEO_ICONS=drawn uses the fake engine's drawn stand-ins instead of this
+# computer's app icons; PENJING_VIDEO_WORK=DIR records into DIR and keeps it; PENJING_VIDEO_TAKES="tourupdates bonsai"
+# records only those takes; PENJING_VIDEO_NOCOMPOSE=1 records and stops; PENJING_VIDEO_COMPOSE_ONLY=1 uses the
+# recordings already in PENJING_VIDEO_WORK; PENJING_VIDEO_REMOTION=DIR is the Remotion folder (OUT_DIR/remotion);
+# PENJING_VIDEO_VERSION is the release in the file name.
 set -euo pipefail
 # The user's own display is never used: remember it only to refuse it, then unset it for the whole script.
 user_display=${DISPLAY:-}
@@ -33,7 +31,7 @@ unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR
 here=$(cd "$(dirname "$0")/.." && pwd)
 bin=$here/target/release/penjing-cui
 out=${1:-$HOME/Videos/penjing-launch}
-VERSION=${PENJING_VIDEO_VERSION:-0.3.0}   # the release the video is for: the end card and the file names
+VERSION=${PENJING_VIDEO_VERSION:-0.3.5}   # the release the video is for: the file name
 SCALE=1.2               # CUI_SCALE of a recording (the window is 1120x760 logical); a recording can set its own
 XW=2240 XH=1520         # the private screen: the window at CUI_SCALE 2 fits
 TRIM=0.5                # seconds the composition cuts from the start of a section recording (the window is not up)
@@ -149,10 +147,12 @@ record() {
         input="$DISP.0+${offs/+/,}"
     fi
     len=$(awk -v a="$secs" -v b="$TRIM" 'BEGIN { print a + b }')
+    local codec=(-c:v libx264 -preset ultrafast -crf 12 -pix_fmt yuv420p)
+    [ -z "${LOSSLESS:-}" ] || codec=(-c:v libx264rgb -preset ultrafast -qp 0)      # exact colours, for single frames
     REC=$name
     T0=$(date +%s.%N)
     ffmpeg -loglevel error -y -f x11grab -framerate 30 -draw_mouse 0 -video_size "$size" -i "$input" \
-        -t "$len" -c:v libx264 -preset ultrafast -crf 12 -pix_fmt yuv420p "$work/raw-$name.mp4" &
+        -t "$len" "${codec[@]}" "$work/raw-$name.mp4" &
     ff=$!
     start_window "$@"
     sleep 1.5
@@ -187,50 +187,15 @@ probe() {
         echo "icons on $page: $out/checks/icons-$page.png"
     done
 }
+if [ -z "${PENJING_VIDEO_COMPOSE_ONLY:-}" ]; then
 probe
 [ -z "${PENJING_VIDEO_CHECK_ONLY:-}" ] || { echo "checks only: stopping before the recordings"; exit 0; }
 
 # ---- the recordings ------------------------------------------------------------------------------------------------
 # What a person does in each, in logical coordinates of the 1120x760 window.
 
-# The launch video's montage: one take through the app, at CUI_SCALE 1.4. Every click is logged for the cursor.
-a_montage() {
-    sleep 1.2
-    ck 997 83 updateall; sleep 1.3          # Update all asks first
-    ck 710 477 confirm; sleep 0.15          # ... and goes on
-    sleep 0.3; ck 1076 505 closelog; sleep 6.2   # the live log opens by itself: close it; the update runs on
-    ck 90 247 cleanup; sleep 1.4            # Cleanup
-    ck 376 318 more; sleep 2.6              # More on the first row: what you lose, how to get it back
-    ck 90 174 apps; sleep 1.5               # Apps
-    ck 1007 344 uninstall; sleep 2.6        # Uninstall on Firefox: the dialog from the dry run
-    ck 672 567 cancel; sleep 1.0            # Cancel
-    ck 90 613 health; sleep 2.5             # Health
-}
+# The welcome's bonsai grows (about 3.5 s).
 a_bonsai() { sleep 4; }
-# An app an agent suggested: the card above Apps, Install, the question, yes.
-a_suggest() {
-    sleep 1.6
-    ck 1006 371 install; sleep 1.8
-    ck 723 477 yes; sleep 0.15
-    ck 1076 505 closelog; sleep 3.5         # the live log opens by itself: close it
-}                      # the welcome's bonsai grows (about 3.5 s)
-# Preferences, quickly through: colour, style, reminders, the settings below, Sources, History, About.
-a_prefs() {
-    sleep 1.0
-    ck 235 47 gear; sleep 1.1
-    ck 622 331 violet; sleep 0.8
-    ck 682 331 green; sleep 0.7
-    ck 776 282 dark; sleep 1.0
-    ck 752 282 light; sleep 0.9
-    ck 798 546 remind; sleep 1.0
-    xdotool mousemove --window "$WIN" "$(px 560)" "$(px 450)"
-    local _; for _ in 1 2 3 4 5 6; do xdotool click --window "$WIN" 5; sleep 0.25; done; sleep 1.0
-    for _ in 1 2 3 4 5 6; do xdotool click --window "$WIN" 5; sleep 0.25; done; sleep 1.0
-    ck 496 174 sources; sleep 1.2
-    ck 798 511 uvoff; sleep 1.4
-    ck 622 174 history; sleep 1.5
-    ck 749 174 about; sleep 1.5
-}
 
 # The section clips.
 a_updates()       { sleep 7; }
@@ -242,12 +207,31 @@ a_apps()          { sleep 2; xdotool mousemove --window "$WIN" "$(px 600)" "$(px
 a_appssearch()    { sleep 1; ck 600 155; sleep 0.4; xdotool type --window "$WIN" --delay 150 fire; sleep 3; }
 a_wait()          { sleep 7; }
 
-SCALE=1.4 record montage 24 a_montage PENJING_CUI_PAGE=updates PENJING_FAKE_SUGGESTIONS=0
-SCALE=1.4 record prefs 22 a_prefs PENJING_CUI_PAGE=updates
-SCALE=1.4 record suggest 12 a_suggest PENJING_CUI_PAGE=apps
+# The 0.3.5 tour (launch-video/src): the moments in which the window itself moves, at twice its size, every pixel kept.
+# video.py cuts them into pictures. The pointer rests beside the cards, where no row lights up.
+rest() { xdotool mousemove --window "$WIN" "$(px 1092)" "$(px 470)"; }
+a_tourupdates() { rest; sleep 1.5; ck 997 83 ask; sleep 1.6; ck 710 477 yes; sleep 1.6; ck 1076 505 closelog; sleep 0.2; rest; sleep 7; }
+a_tourstorage() { rest; sleep 4.5; ck 690 528 open; rest; sleep 2; }
+a_tourcleanup() { rest; sleep 1.5; ck 690 324 open; rest; sleep 2; }
+SCALE=2 LOSSLESS=1 record tourupdates 16 a_tourupdates PENJING_CUI_PAGE=updates PENJING_CUI_DISK=/ PENJING_FAKE_SUGGESTIONS=0
+SCALE=2 LOSSLESS=1 record tourstorage 9 a_tourstorage PENJING_CUI_PAGE=storage PENJING_CUI_LOOK=1 PENJING_CUI_DISK=/
+SCALE=2 LOSSLESS=1 record tourcleanup 7 a_tourcleanup PENJING_CUI_PAGE=cleanup PENJING_CUI_DISK=/
+
+# still NAME PAGE: one picture of a page, the same size.
+still() {
+    want "$1" || return 0
+    local SCALE=2
+    start_window "PENJING_CUI_PAGE=$2" PENJING_CUI_DISK=/ PENJING_FAKE_SUGGESTIONS=0
+    rest; sleep 3.5
+    import -window root "$work/still-$1.png"
+    stop_window
+    echo "still $1"
+}
+for p in apps memory startup projects battery health; do still "$p" "$p"; done
 # The bonsai card of the welcome at CUI_SCALE 2: 600x632 px at (1352, 400).
 SCALE=2 REGION=600x632+1352+400 record bonsai 5 a_bonsai PENJING_CUI_WELCOME=1
 
+if [ -n "${PENJING_VIDEO_SECTIONS:-}" ]; then
 record updates        8   a_updates        PENJING_CUI_PAGE=updates
 record updateall      13  a_updateall      PENJING_CUI_PAGE=updates
 record cleanup        9   a_cleanup        PENJING_CUI_PAGE=cleanup
@@ -259,15 +243,18 @@ record uninstall      8   a_wait           PENJING_CUI_PAGE=apps PENJING_CUI_UNI
 record health         8   a_wait           PENJING_CUI_PAGE=health
 record battery        7   a_wait           PENJING_CUI_PAGE=battery
 record memory         7   a_wait           PENJING_CUI_PAGE=memory
+fi
+
+fi      # PENJING_VIDEO_COMPOSE_ONLY
 
 kill "$xvfb" 2>/dev/null || true
 xvfb=
 
 # ---- the composition (no display from here) ------------------------------------------------------------------------
 [ -z "${PENJING_VIDEO_NOCOMPOSE:-}" ] || { echo "recorded into $work"; exit 0; }
-TRIM=$TRIM nice -n 19 python3 -I "$here/tools/video.py" "$work" "$out" sections
+[ -z "${PENJING_VIDEO_SECTIONS:-}" ] || TRIM=$TRIM nice -n 19 python3 -I "$here/tools/video.py" "$work" "$out" sections
 
-# The launch video: Remotion (tools/launch-video), in its own folder outside the repo, with npm there only.
+# The tour: Remotion (tools/launch-video), in its own folder outside the repo, with npm there only.
 remotion=${PENJING_VIDEO_REMOTION:-$out/remotion}
 mkdir -p "$remotion/src"
 cp "$here/tools/launch-video/package.json" "$remotion/"
@@ -277,13 +264,14 @@ if [ ! -d "$remotion/node_modules/remotion" ]; then
     echo "  cd $remotion && npm install && npx remotion browser ensure" >&2
     exit 1
 fi
-VERSION=$VERSION nice -n 19 python3 -I "$here/tools/video.py" "$work" "$remotion" remotion
+nice -n 19 python3 -I "$here/tools/video.py" "$work" "$remotion" tour
+node "$here/tools/launch-video/music/score.mjs" "$work/music.wav"
 avail=$(awk '/MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
 [ "$avail" -ge 3000 ] || { echo "only ${avail} MB of RAM available; the render needs 3000 MB" >&2; exit 1; }
 # One browser tab, a small frame cache, and the render first in line if memory runs out (its own process group, so
 # the watchdog stops all of it below 1500 MB available; nothing else is touched).
 ( echo 1000 > /proc/self/oom_score_adj; cd "$remotion"
-  exec setsid nice -n 19 npx remotion render src/index.ts Launch "$out/penjing-$VERSION.mp4" --concurrency=1 --crf=20 \
+  exec setsid nice -n 19 npx remotion render src/index.tsx Tour "$work/silent.mp4" --concurrency=1 --crf=18 \
       --offthreadvideo-cache-size-in-bytes=536870912 --log=error ) &
 rp=$!
 while kill -0 "$rp" 2>/dev/null; do
@@ -297,9 +285,7 @@ while kill -0 "$rp" 2>/dev/null; do
     sleep 2
 done
 wait "$rp"
-# The README's loop: 12 s of the app montage.
-ffmpeg -loglevel error -y -ss 6.4 -t 12 -i "$out/penjing-$VERSION.mp4" -vf \
-    'fps=12,scale=720:-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle' \
-    -loop 0 "$out/penjing-$VERSION-preview.gif"
+ffmpeg -loglevel error -y -i "$work/silent.mp4" -i "$work/music.wav" -map 0:v -map 1:a -c:v copy -af volume=1.5dB -c:a aac \
+    -b:a 192k -shortest -movflags +faststart "$out/penjing-$VERSION-tour.mp4"
 ls -la "$out"
 echo "done: $out"

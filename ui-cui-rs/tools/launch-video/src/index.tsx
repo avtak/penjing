@@ -1,11 +1,9 @@
-// The 0.3.5 tour: scenes in order, the old one gone before the next one comes, a leaf across each change. Draft: the window is still pictures here.
+// The 0.3.5 tour: scenes in order, the old one gone before the next one comes, a leaf across each change.
 import React, {useEffect, useState} from 'react';
-import {AbsoluteFill, Composition, registerRoot, useDelayRender} from 'remotion';
+import {AbsoluteFill, Composition, registerRoot, useCurrentFrame, useDelayRender} from 'remotion';
 import {TransitionSeries, linearTiming} from '@remotion/transitions';
 import type {TransitionPresentation, TransitionPresentationComponentProps} from '@remotion/transitions';
-import {useCurrentFrame} from 'remotion';
-import {FPS, H, W, fontsReady, sec} from '../src/lib';
-import {K, Leaf, ease} from './kit';
+import {FPS, H, K, Leaf, W, ease, fontsReady, sec} from './kit';
 import {Agent, Cleanup, End, Light, Opening, Sources, Storage, Terminal, Updates, Wall} from './scenes';
 
 // On the music's grid: 96 beats a minute, a bar is 2.5 s, and the middle of every change is the first beat of a bar.

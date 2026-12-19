@@ -1,410 +1,225 @@
-// The scenes of the launch video. Every fact on screen is the README's measurement or the app's own wording; every
-// value is the fake engine's demo data (the same the window shows).
+// The 0.3.5 tour's scenes. Words on screen are facts from the README or measured for this video; the window shows the fake engine's data.
 import React from 'react';
-import {AbsoluteFill, Sequence, interpolate, spring, useCurrentFrame} from 'remotion';
-import {Background, Badge, Bonsai, C, Card, Chip, Cursor, FONT, FPS, H, Header, Icon, Ripple, Take, W, clamp, inOut, lerp,
-  outCubic, prog, sec, usePop} from './lib';
-import {DATA} from './data';
+import {Img, staticFile} from 'remotion';
+import {Bonsai, FONT, H, K, Lift, Paper, Pointer, Say, Tile, W, Win, ease, lerp, path, prog, soft, useT} from './kit';
 
-// ---- A: the bonsai grows, "Penjing" types in, the line slides up -----------------------------------------------------
+const card: React.CSSProperties = {position: 'absolute', background: 'rgba(255,255,255,0.96)', borderRadius: 34,
+  boxShadow: '0 22px 60px rgba(18,40,30,0.12), 0 2px 8px rgba(18,40,30,0.05)'};
+
 export const Opening: React.FC = () => {
-  const frame = useCurrentFrame();
-  const t = frame / FPS;
-  const p = usePop(0, 15);
-  const title = 'Penjing';
-  const n = Math.ceil(title.length * prog(t, 0.45, 1.1));
-  const caret = t < 1.6 && (Math.floor(t * 4) % 2 === 0 || t < 1.1);
-  const q = outCubic(prog(t, 1.15, 1.6));
+  const t = useT();
+  const n = Math.ceil(7 * prog(t, 0.9, 1.9));
   return (
-    <Background>
-      <div style={{position: 'absolute', left: 300, top: 540 - 253, scale: String(0.6 + 0.4 * p), opacity: clamp(p * 1.4)}}>
-        <Bonsai size={480} />
-      </div>
-      <div style={{position: 'absolute', left: 860, top: 380, fontFamily: FONT.display, fontSize: 184, color: C.ink,
-        letterSpacing: -4, display: 'flex', alignItems: 'center'}}>
-        <span>{title.slice(0, n)}</span>
-        {caret ? <span style={{width: 10, height: 150, background: C.green, marginLeft: 16}} /> : null}
-      </div>
-      <div style={{position: 'absolute', left: 866, top: 625, fontFamily: FONT.medium, fontSize: 58, color: C.muted,
-        opacity: q, translate: `0px ${(1 - q) * 40}px`}}>Your Linux laptop, looked after.</div>
-    </Background>
+    <Paper a={K.mint} b={K.violet}>
+      <div style={{position: 'absolute', left: 290, top: 275, opacity: ease(t, 0, 0.5)}}><Bonsai size={500} rate={1.1} /></div>
+      <div style={{position: 'absolute', left: 880, top: 372, fontFamily: FONT.display, fontSize: 190, letterSpacing: -5, color: K.ink}}>{'Penjing'.slice(0, n)}</div>
+      <Say lines={['Your Linux laptop, looked after.']} x={890} y={630} size={58} at={2.2} />
+    </Paper>
   );
 };
 
-// ---- B: kinetic words, then the cursor clicks "One click." -----------------------------------------------------------
-export const B_CLICK = 3.0;
-export const B_CLICK_AT = {x: 1490, y: 588};
-const Beat: React.FC<{text: string; from: number; to: number | null; last?: boolean}> = ({text, from, to}) => {
-  const frame = useCurrentFrame();
-  const t = frame / FPS;
-  if (t < from || (to !== null && t >= to)) return null;
-  const p = spring({frame: frame - sec(from), fps: FPS, config: {damping: 11, mass: 0.6, stiffness: 180}});
-  const q = to !== null ? prog(t, to - 0.2, to) : 0;
-  const u = outCubic(prog(t, from + 0.15, from + 0.55)) * (1 - q);
+const SRC: [string, string, string][] = [['System packages', 'PACKAGE', K.green], ['Flatpak', 'LAYERS', K.blue], ['Snap', 'BOX', K.coral],
+  ['uv and pipx', 'CODE', K.amber], ['npm', 'CODE', K.red], ['cargo', 'BOX', K.violet], ['Apps from GitHub', 'DOWNLOAD', K.ink], ['Firmware', 'CPU', K.mint]];
+export const Sources: React.FC = () => {
+  const t = useT();
+  const g = ease(t, 2.0, 3.3);                                       // scattered, then one list in two columns
+  const loose = [[210, 190], [1430, 210], [620, 760], [1370, 780], [130, 560], [1000, 850], [800, 100], [1500, 610]];
   return (
-    <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center'}}>
-      <div style={{position: 'relative', fontFamily: FONT.display, fontSize: 196, color: C.green, letterSpacing: -5,
-        opacity: clamp(p * 1.8) * (1 - q), translate: `0px ${(1 - p) * 110 - 90 * q * q * q}px`, scale: String(0.9 + 0.1 * p)}}>
-        {text}
-        <div style={{position: 'absolute', left: 10, bottom: -10, height: 13, borderRadius: 7, background: C.green,
-          width: `calc(${u * 100}% - 20px)`}} />
-      </div>
-    </AbsoluteFill>
-  );
-};
-export const Kinetic: React.FC = () => {
-  const frame = useCurrentFrame();
-  const t = frame / FPS;
-  const e = inOut(prog(t, 2.35, B_CLICK - 0.04));
-  const press = t >= B_CLICK ? 1 - prog(t, B_CLICK, B_CLICK + 0.16) : 0;
-  return (
-    <Background>
-      <Beat text="Every update." from={0} to={1.05} />
-      <Beat text="Every source." from={1.05} to={2.1} />
-      <Beat text="One click." from={2.1} to={null} />
-      {t >= 2.35 ? <>
-        <Ripple x={B_CLICK_AT.x} y={B_CLICK_AT.y} p={(t - B_CLICK) / 0.5} />
-        <Cursor x={lerp(W - 260, B_CLICK_AT.x, e)} y={lerp(H + 40, B_CLICK_AT.y, e)} press={press} />
-      </> : null}
-    </Background>
-  );
-};
-
-// ---- C: the montage: one take through the app ------------------------------------------------------------------------
-const M = DATA.takes.montage;
-export const montageSegs: [number, number, number][] = (() => {
-  const c = (k: string) => M.clicks[k as keyof typeof M.clicks][0];
-  return [[c('updateall') - 1.3, c('confirm') - 0.05, 1], [c('closelog') + 0.5, c('cleanup') - 1.3, 3],
-    [c('cleanup') - 1.3, c('more') + 1.9, 1], [c('more') + 1.9, c('apps') + 0.3, 1.6],
-    [c('apps') + 0.3, c('uninstall') + 2.3, 1], [c('uninstall') + 2.3, c('health') + 0.2, 1.6],
-    [c('health') + 0.2, c('health') + 2.2, 1]];
-})();
-export const Montage: React.FC = () => (
-  <Take take={M} segs={montageSegs}
-    order={['updateall', 'confirm', 'cleanup', 'more', 'apps', 'uninstall', 'cancel', 'health']}
-    cam={(T) => [[0, 1.0, 508], [T.cleanup + 0.1, 1.0, 508], [T.more - 0.1, 1.3, 560], [T.apps + 0.05, 1.3, 560],
-      [T.apps + 0.5, 1.22, 470], [T.uninstall + 0.4, 1.22, 470], [T.uninstall + 0.9, 1.18, 508], [T.cancel, 1.18, 508],
-      [T.health + 0.1, 1.0, 508], [T.health + 0.6, 1.14, 520]]}
-    chips={(T, tl) => [[T.updateall - 1.0, T.confirm + 0.2, 'Update all', 'DOWNLOAD'],
-      [T.confirm + 0.25, tl.outAt[2] - 0.05, 'Every source, one run', 'REFRESH_CW'],
-      [tl.outAt[2], T.cleanup - 0.05, 'Done. Everything is up to date.', 'CIRCLE_CHECK'],
-      [T.cleanup + 0.15, T.more + 0.1, 'Safe items come ticked', 'SPARKLES'],
-      [T.more + 0.15, T.apps - 0.05, 'What you lose. How to get it back.', 'INFO'],
-      [T.apps + 0.15, T.uninstall + 0.1, 'Your apps, with their own icons', 'PACKAGE'],
-      [T.uninstall + 0.15, T.cancel + 0.1, 'Uninstall shows what goes first', 'TRASH_2'],
-      [T.health + 0.15, tl.length + 5, 'Health: checks that only read', 'ACTIVITY']]} />
-);
-
-// ---- P: Preferences, quickly through -----------------------------------------------------------------------------------
-const P = DATA.takes.prefs;
-export const prefsSegs: [number, number, number][] = (() => {
-  const c = (k: string) => P.clicks[k as keyof typeof P.clicks][0];
-  return [[c('gear') - 0.8, c('remind') + 0.5, 1.6], [c('remind') + 0.5, c('sources') - 0.2, 2.6],
-    [c('sources') - 0.2, c('about') + 1.0, 1.6]];
-})();
-export const Prefs: React.FC = () => (
-  <Take take={P} segs={prefsSegs} tiltIn
-    order={['gear', 'violet', 'green', 'dark', 'light', 'remind', 'sources', 'uvoff', 'history', 'about']}
-    cam={(T) => [[0, 1.0, 508], [T.gear + 0.2, 1.12, 508]]}
-    chips={(T, tl) => [[T.gear - 0.3, T.remind + 0.3, 'Your rules. Many options.', 'SLIDERS_HORIZONTAL'],
-      [T.remind + 0.35, T.sources - 0.05, 'Reminders, the top bar, and more', 'BELL'],
-      [T.sources + 0.1, T.history - 0.05, 'Every source: on or off', 'LAYERS'],
-      [T.history + 0.1, tl.length + 5, 'Every change goes to History', 'HISTORY']]} />
-);
-
-// ---- T: Penjing is also a command ------------------------------------------------------------------------------------------
-// What `penjing check` and `penjing clean --dry-run` print (the engine's own text rules), filled with the demo data.
-type TLine = {kind: string; text: string; at: number; end: number};
-export const termLines: {lines: TLine[]; typed: number} = (() => {
-  let t = 0.7;
-  const lines: TLine[] = [];
-  for (const [kind, text] of DATA.terminal as unknown as [string, string][]) {
-    if (kind === 'cmd') {
-      t += 0.35;
-      lines.push({kind, text, at: t, end: t + 0.045 * text.length});
-      t += 0.045 * text.length + 0.25;
-    } else {
-      lines.push({kind, text, at: t, end: t});
-      t += kind === 'head' ? 0.05 : 0.03 * Math.max(1, Math.ceil(text.length / 104));
-    }
-  }
-  return {lines, typed: t};
-})();
-export const Terminal: React.FC = () => {
-  const frame = useCurrentFrame();
-  const t = frame / FPS;
-  const p = spring({frame: frame - sec(0.1), fps: FPS, config: {damping: 18, mass: 0.9}});
-  const shown = termLines.lines.filter((l) => t >= l.at);
-  // It fills from the top, like a terminal; once the output is longer than the card, the newest lines stay in view.
-  const rows = shown.reduce((n, l) => n + Math.max(1, Math.ceil((l.text.length + 2) / 104)), 0);
-  return (
-    <Background>
-      <Header words={['Also', 'a', 'command.']} y={70} green={['command.']} />
-      <AbsoluteFill style={{perspective: 1800}}>
-        <div style={{position: 'absolute', left: (W - 1560) / 2, top: 185, width: 1560, height: 800, borderRadius: 26,
-          background: '#16211c', overflow: 'hidden', boxShadow: '0 34px 80px rgba(18,40,30,0.32)', transformOrigin: '50% 0%',
-          rotate: `x ${(1 - p) * 26}deg`, opacity: clamp(p * 1.3), translate: `0px ${(1 - p) * 60}px`}}>
-          <div style={{height: 64, background: '#1f2b26', display: 'flex', alignItems: 'center', padding: '0 30px', gap: 14}}>
-            {['#eb645a', '#f0be50', '#5ac878'].map((c) => <div key={c} style={{width: 20, height: 20, borderRadius: 10, background: c}} />)}
-            <div style={{flex: 1, textAlign: 'center', fontFamily: FONT.medium, fontSize: 26, color: '#aabeb4', marginRight: 100}}>Terminal</div>
-          </div>
-          <div style={{position: 'absolute', top: 84, left: 40, right: 40, bottom: 24, display: 'flex', flexDirection: 'column',
-            justifyContent: rows > 20 ? 'flex-end' : 'flex-start', overflow: 'hidden', fontFamily: FONT.mono, fontSize: 23, lineHeight: '33px',
-            color: '#c8d6cf', whiteSpace: 'pre-wrap', wordBreak: 'break-all'}}>
-            {shown.map((l, i) => {
-              if (l.kind === 'cmd') {
-                const n = Math.round(l.text.length * prog(t, l.at, l.end));
-                const blink = t < l.end + 0.2 && Math.floor(t * 5) % 2 === 0;
-                return <div key={i}><span style={{color: '#6ed796'}}>$ </span><span style={{color: '#f5faf7'}}>{l.text.slice(0, n)}</span>
-                  {blink ? <span style={{background: '#6ed796'}}> </span> : null}</div>;
-              }
-              if (l.kind === 'gap') return <div key={i}>{' '}</div>;
-              return <div key={i} style={l.kind === 'head' ? {color: '#f5faf7', fontWeight: 700} : undefined}>{l.text || ' '}</div>;
-            })}
-          </div>
-        </div>
-      </AbsoluteFill>
-      <Chip text="The window runs these same commands" icon="TERMINAL" from={2.2} to={99} y={1040} />
-    </Background>
-  );
-};
-
-// ---- D: light, with counting numbers (the README's measurements, in its meaning) ----------------------------------------
-const STATS = [
-  {icon: 'PACKAGE', label: 'Installed', value: 5.4, digits: 1, unit: ' MB', note: 'command, window, plugins and data'},
-  {icon: 'ACTIVITY', label: 'Memory', value: 15, digits: 0, unit: ' MB', note: 'window open, software drawing'},
-  {icon: 'CPU', label: 'CPU when idle', value: 0, digits: 0, unit: '%', note: 'it draws only when something changes'},
-  {icon: 'ZAP', label: 'Opens in', value: 150, digits: 0, unit: ' ms', note: 'to the first frame on screen'},
-  {icon: 'GLOBE', label: '', value: 0, digits: 0, unit: '', note: ''},
-];
-const STAT_POS = [[110, 250], [690, 250], [1270, 250], [400, 630], [980, 630]];
-export const Light: React.FC = () => {
-  const frame = useCurrentFrame();
-  const t = frame / FPS;
-  return (
-    <Background>
-      <Header words={['Light', 'by', 'design']} y={95} green={['Light']} at={0.2} />
-      {STATS.map((s, i) => {
-        const a = 0.55 + 0.9 * i;
-        const p = spring({frame: frame - sec(a), fps: FPS, config: {damping: 14, mass: 0.7}});
-        if (t < a) return null;
-        const k = outCubic(prog(t, a + 0.1, a + 0.95));
-        const shown = s.value === 0 ? '0' : (s.value * k).toFixed(s.digits);   // 0% shows as it is, never counted
-        return (
-          <Card key={i} style={{left: STAT_POS[i][0], top: STAT_POS[i][1], width: 540, height: 330, opacity: clamp(p * 1.5),
-            translate: `0px ${(1 - p) * 70}px`, scale: String(0.94 + 0.06 * p)}}>
-            <div style={{position: 'absolute', left: 30, top: 30, display: 'flex', alignItems: 'center', gap: 20}}>
-              <Badge icon={s.icon} slash={!s.label} />
-              <span style={{fontFamily: FONT.medium, fontSize: 36, color: C.muted}}>{s.label}</span>
-            </div>
-            {s.label ? <>
-              <div style={{position: 'absolute', left: 40, top: 130, fontFamily: FONT.display, fontSize: 120, color: C.ink, letterSpacing: -3}}>
-                {shown}{s.unit}</div>
-              <div style={{position: 'absolute', left: 42, top: 268, fontFamily: FONT.body, fontSize: 25, color: C.muted,
-                whiteSpace: 'nowrap'}}>{s.note}</div>
-            </> : <div style={{position: 'absolute', left: 40, top: 140, fontFamily: FONT.display, fontSize: 50, color: C.ink, lineHeight: '68px',
-              whiteSpace: 'nowrap'}}>
-              No Electron.<br />No browser engine.</div>}
-          </Card>
-        );
+    <Paper a={K.blue} b={K.amber}>
+      <Say lines={['Every source.']} x={0} width={W} center y={455} size={150} at={0.1} out={1.7} dot={K.blue} />
+      <div style={{...card, left: 640, top: 150, width: 1190, height: 780, opacity: ease(t, 2.3, 3.2)}} />
+      <Say lines={['One list.']} x={110} y={455} size={116} at={2.5} dot={K.green} />
+      {SRC.map(([name, icon, c], i) => {
+        const a = ease(t, 0.5 + 0.12 * i, 1.4 + 0.12 * i);
+        const x = lerp(loose[i][0], 700 + (i % 2) * 590, g), y = lerp(loose[i][1] + 6 * Math.sin(t * 0.9 + i), 208 + Math.floor(i / 2) * 176, g);
+        return <div key={name} style={{position: 'absolute', left: x, top: y, display: 'flex', alignItems: 'center', gap: 26, opacity: a}}>
+          <Tile icon={icon} color={c} size={108} /><span style={{fontFamily: FONT.medium, fontSize: 42, color: K.ink, whiteSpace: 'nowrap'}}>{name}</span></div>;
       })}
-    </Background>
+    </Paper>
   );
 };
 
-// ---- K: what is different, next to a software centre (the README's figures, same laptop, 19.11.2026) --------------
-const ROWS = [
-  {label: 'Installed size', bars: [{who: 'GNOME Software', v: 13.5, digits: 1, unit: ' MB'}, {who: 'Penjing', v: 5.4, digits: 1, unit: ' MB'}]},
-  {label: "Libraries in ldd's list", bars: [{who: 'GNOME Software', v: 137, digits: 0, unit: ''}, {who: 'Penjing (the window)', v: 8, digits: 0, unit: ''}]},
-];
-export const Different: React.FC = () => {
-  const frame = useCurrentFrame();
-  const t = frame / FPS;
+export const Updates: React.FC = () => {
+  const t = useT();
+  const F = {x: 700, y: 90, w: 1150, h: 900};
+  const m = ease(t, 2.2, 3.5);
   return (
-    <Background>
-      <Header words={["What's", 'different']} y={95} green={['different']} at={0.1} />
-      {ROWS.map((r, ri) => {
-        const p = outCubic(prog(t, 0.4 + 0.9 * ri, 0.8 + 0.9 * ri));
-        const top = Math.max(...r.bars.map((b) => b.v));
-        return (
-          <div key={ri} style={{position: 'absolute', left: 250, top: 270 + ri * 300, opacity: p}}>
-            <div style={{fontFamily: FONT.medium, fontSize: 38, color: C.muted, marginBottom: 22}}>{r.label}</div>
-            {r.bars.map((b, j) => {
-              const k = outCubic(prog(t, 0.55 + 0.9 * ri + 0.12 * j, 1.35 + 0.9 * ri + 0.12 * j));
-              const mine = b.who.startsWith('Penjing');
-              return (
-                <div key={j} style={{display: 'flex', alignItems: 'center', height: 90}}>
-                  <div style={{width: 480, fontFamily: FONT.display, fontSize: 40, color: mine ? C.ink : C.muted}}>{b.who}</div>
-                  <div style={{height: 48, borderRadius: 24, width: Math.max(48, 960 * (b.v / top) * k), background: mine ? C.green : '#c4cfc9'}} />
-                  <div style={{marginLeft: 22, fontFamily: FONT.display, fontSize: 44, color: C.ink}}>{(b.v * k).toFixed(b.digits)}{b.unit}</div>
-                </div>
-              );
-            })}
-          </div>
-        );
-      })}
-      <div style={{position: 'absolute', top: 960, width: W, textAlign: 'center', fontFamily: FONT.body, fontSize: 30, color: C.muted,
-        opacity: prog(t, 2.6, 3.0)}}>Same Fedora 45 laptop, 19.11.2026. Penjing works next to these tools, not instead of them.</div>
-    </Background>
+    <Paper a={K.mint} b={K.blue}>
+      <Say lines={['See what', 'is waiting.']} x={100} y={400} at={0.3} out={2.3} small="With both versions." />
+      <Say lines={['Then one', 'click.']} x={100} y={400} at={2.9} out={4.7} />
+      <Say lines={['It asks', 'first.']} x={100} y={400} at={5.3} out={7.2} />
+      <Say lines={['All up', 'to date.']} x={100} y={400} at={7.8} />
+      <Win {...F} shots={[['updates', 0], ['ask', 5.05, 0, 16], ['running', 6.9, 0.5, 24], ['updates-done', 7.7, 0.5]]} veil={ease(t, 1.9, 2.6) * (1 - ease(t, 4.5, 5.05))} cam={[[0, 0.73, 1380, 620], [1.9, 0.73, 1380, 620], [3.4, 1.1, 1717, 430], [4.0, 1.1, 1717, 430], [5.3, 0.73, 1380, 700], [6.9, 0.73, 1380, 700], [8.0, 0.73, 1380, 620]]}>
+        {(at) => {
+          const [bx, by] = at(1994, 166);
+          return <>
+            <div style={{position: 'absolute', left: bx - 165, top: by - 52, width: 330, height: 104, borderRadius: 30, boxShadow: `0 0 0 ${10 * ease(t, 3.5, 4.0) * (1 - ease(t, 4.0, 4.4))}px ${soft(K.mint, 0.38)}`}} />
+            <Pointer x={lerp(F.w * 0.4, bx + 30, m)} y={lerp(F.h + 40, by + 16, m)} o={1 - ease(t, 4.1, 4.6)} />
+          </>;
+        }}
+      </Win>
+    </Paper>
   );
 };
 
-// ---- L: how it updates, in three lines (a mask reveal from the left) ----------------------------------------------------
-const L_LINES = [['LIST_CHECKS', 'Lists first, updates after.'], ['SHIELD', 'Refuses an update that would remove a package.'],
-  ['REFRESH_CW', 'Looks again afterwards.']];
-export const HowItUpdates: React.FC = () => {
-  const frame = useCurrentFrame();
-  const t = frame / FPS;
+// The numbers and the bar's pixels are the recording's (tour/storage.png): check them when it is taken again.
+const BAR: [string, string, number, number, string][] = [['App caches', K.mint, 664, 688, '9.1 GB'], ['App data', K.blue, 692, 746, '19.8 GB'],
+  ['Files and system', K.violet, 750, 1076, '110.3 GB'], ['Free', '#c8d5d3', 1080, 2088, '335.3 GB']];
+export const Storage: React.FC = () => {
+  const t = useT();
+  // A big bar on paper becomes the bar in the window: the drawn one lies exactly on the window's own.
+  const cam = [[0, 0.79, 1376, 655], [6.9, 0.79, 1376, 655], [8.3, 0.79, 1376, 890]];
+  const [z, cx, cy] = path(cam, t);
+  const by = lerp(H / 2, H / 2 + (325 - cy) * z, ease(t, 2.9, 4.0));
+  const px = (x: number) => W / 2 + (x - cx) * z;
+  const th = lerp(130, 26 * 0.79, ease(t, 2.9, 4.0)), vis = 1 - ease(t, 4.1, 4.4);
+  const fan = (i: number) => ease(t, 8.7 + 0.16 * i, 10.0 + 0.16 * i);
+  const back = ease(t, 8.5, 9.6);
   return (
-    <Background>
-      {L_LINES.map(([icon, text], i) => {
-        const a = 0.25 + 0.7 * i;
-        const p = spring({frame: frame - sec(a), fps: FPS, config: {damping: 12, mass: 0.6}});
-        const reveal = outCubic(prog(t, a, a + 0.5));
-        return (
-          <div key={i} style={{position: 'absolute', left: 200, top: 270 + i * 200, display: 'flex', alignItems: 'center', gap: 44}}>
-            <Badge icon={icon} r={50} size={54} style={{scale: String(0.6 + 0.4 * p), opacity: clamp(p * 2)}} />
-            <div style={{fontFamily: FONT.display, fontSize: 64, color: C.ink, clipPath: `inset(0 ${(1 - reveal) * 100}% 0 0)`}}>{text}</div>
-          </div>
-        );
-      })}
-    </Background>
-  );
-};
-
-// ---- E: what keeps it safe ---------------------------------------------------------------------------------------------------------
-const TRUST = [['EYE', 'Shows first. Changes after.'], ['TRASH_2', 'Your files go to the Trash.'],
-  ['LOCK', "Root only through your system's password dialog."], ['CODE', 'Open source · GPL-3.0']];
-export const Careful: React.FC = () => {
-  const frame = useCurrentFrame();
-  const t = frame / FPS;
-  return (
-    <Background>
-      <Header words={['Careful', 'by', 'design']} y={105} green={['Careful']} at={0.15} />
-      {TRUST.map(([icon, text], i) => {
-        const a = 0.4 + 0.7 * i;
-        if (t < a) return null;
-        const p = spring({frame: frame - sec(a), fps: FPS, config: {damping: 14, mass: 0.7}});
-        return (
-          <Card key={i} style={{left: i % 2 ? 980 : 120, top: i < 2 ? 290 : 560, width: 820, height: 220, display: 'flex',
-            alignItems: 'center', gap: 34, padding: '0 40px', boxSizing: 'border-box', opacity: clamp(p * 1.5),
-            translate: `0px ${(1 - p) * 70}px`, scale: String(0.94 + 0.06 * p)}}>
-            <Badge icon={icon} r={48} size={50} />
-            <div style={{fontFamily: FONT.display, fontSize: 44, color: C.ink, lineHeight: '58px'}}>{text}</div>
-          </Card>
-        );
-      })}
-    </Background>
-  );
-};
-
-// ---- F: the agent, through Penjing's MCP server. Real tool names; the refusal is the engine's own sentence --------------
-type Msg = {at: number; side: 'user' | 'agent' | 'tool'; text: string; tool?: string; refused?: boolean};
-const REFUSAL = "trash is the user's to clean, in Penjing's Cleanup (it cannot be undone, or it is never ticked by default)";
-const CHAT: Msg[] = [
-  {at: 0.7, side: 'user', text: "What's waiting on this laptop?"},
-  {at: 1.3, side: 'tool', tool: 'check_updates', text: '3 updates: Firefox, mesa-dri-drivers, Calculator'},
-  {at: 1.75, side: 'tool', tool: 'list_cleanup', text: 'About 1.1 GB is safe to clean'},
-  {at: 2.2, side: 'tool', tool: 'health_checks', text: '1 to look at: a service failed'},
-  {at: 2.75, side: 'agent', text: '3 updates, 1.1 GB to clean, and one service to look at.'},
-  {at: 3.6, side: 'user', text: 'Empty the Trash too.'},
-  {at: 4.2, side: 'tool', tool: 'clean', refused: true, text: REFUSAL},
-  {at: 5.0, side: 'agent', text: "That one is yours to do, in Penjing's window."},
-];
-const Message: React.FC<{m: Msg}> = ({m}) => {
-  const frame = useCurrentFrame();
-  const p = spring({frame: frame - sec(m.at), fps: FPS, config: {damping: 15, mass: 0.6}});
-  const grow = clamp(p * 1.15);
-  const bubble = (bg: string, fg: string, size: number): React.CSSProperties => ({background: bg, color: fg, borderRadius: 24,
-    padding: '16px 24px', fontFamily: FONT.medium, fontSize: size, lineHeight: 1.35, maxWidth: 860});
-  return (
-    <div style={{maxHeight: 260 * grow, overflow: 'hidden', opacity: clamp(p * 1.4), flexShrink: 0}}>
-      <div style={{display: 'flex', justifyContent: m.side === 'user' ? 'flex-end' : 'flex-start', gap: 20, padding: '10px 36px',
-        translate: `0px ${(1 - p) * 18}px`}}>
-        {m.side !== 'user' ? <div style={{width: 60, height: 60, borderRadius: 30, background: '#e2e8e5', display: 'flex',
-          alignItems: 'center', justifyContent: 'center', flexShrink: 0}}><Icon name="SPARKLES" size={30} color={C.muted} /></div> : null}
-        {m.side === 'tool' ? (
-          <div>
-            <div style={{fontFamily: FONT.mono, fontSize: 25, color: m.refused ? C.red : C.green, marginBottom: 8}}>
-              penjing · {m.tool}{m.refused ? '  (refused)' : ''}</div>
-            <div style={bubble(m.refused ? C.redSoft : '#ecf5f0', m.refused ? C.red : C.ink, 30)}>{m.text}</div>
-          </div>
-        ) : <div style={bubble(m.side === 'user' ? C.green : '#eef3f0', m.side === 'user' ? C.white : C.ink, 34)}>{m.text}</div>}
+    <Paper a={K.violet} b={K.blue}>
+      <div style={{position: 'absolute', inset: 0, opacity: ease(t, 3.4, 4.2) * (1 - back)}}>
+        <Win x={(W - 1240) / 2} y={60} w={1240} h={960} shots={[['storage', 0], ['storage-open', 6.6, 0.5]]} cam={cam} />
       </div>
-    </div>
+      {vis > 0 ? BAR.map(([n, c, a, b, v], i) => {
+        const g = ease(t, 0.9 + 0.35 * i, 1.9 + 0.35 * i);
+        const wide = [[0, 0.12], [0.125, 0.22], [0.225, 0.5], [0.505, 1]][i].map((f) => 150 + 1620 * f);   // readable first, true widths after
+        const e = ease(t, 2.9, 4.0), l = lerp(wide[0], px(a), e), r = lerp(wide[1], px(b), e);
+        return <React.Fragment key={n}>
+          <div style={{position: 'absolute', left: l, top: by - th / 2, width: (r - l) * g, height: th, borderRadius: Math.min(th / 2, 40), background: c, opacity: vis}} />
+          <div style={{position: 'absolute', left: wide[0], top: H / 2 + 95, opacity: g * (1 - ease(t, 2.7, 3.2)), fontFamily: FONT.medium, fontSize: 34, color: K.ink, whiteSpace: 'nowrap'}}>
+            {n}<div style={{color: K.muted, fontSize: 32}}>{v}</div></div>
+        </React.Fragment>;
+      }) : null}
+      <Say lines={['Where did the space go?']} x={0} width={W} center y={250} size={112} at={0.1} out={2.7} dot={K.violet} />
+      <Say lines={['Old screenshots, as pictures.']} x={0} width={W} center y={120} size={92} at={9.3} dot={K.violet} small="You look. You choose. They go to the Trash." />
+      {[0, 1, 2, 3].map((i) => {
+        const f = fan(i);
+        if (f <= 0) return null;
+        const sx = 664 + 356 * i, sy = 1217;                      // the pictures' places in the still
+        const x = lerp(W / 2 + (sx - 1376) * 0.79, 130 + i * 425, f), y = lerp(540 + (sy - 890) * 0.79, 470 + [10, -14, 14, -6][i], f);
+        const w = lerp(262, 385, f), h = w * 200 / 332;
+        return <div key={i} style={{position: 'absolute', left: x, top: y, padding: 14 * f, paddingBottom: 66 * f, background: '#fff', borderRadius: 22, rotate: `${[-3, 2, -1.5, 3][i] * f}deg`,
+          boxShadow: `0 ${24 * f}px ${60 * f}px rgba(30,20,60,0.2)`, opacity: Math.min(1, f * 4)}}>
+          <div style={{width: w, height: h, borderRadius: 12, overflow: 'hidden', position: 'relative'}}>
+            <Img src={staticFile('tour/storage-open.png')} style={{position: 'absolute', transformOrigin: '0 0', width: 2240, height: 1520, transform: `scale(${w / 332}) translate(${-sx}px, ${-sy}px)`}} /></div>
+          <div style={{position: 'absolute', left: 26, bottom: 14, fontFamily: FONT.medium, fontSize: 30, color: K.muted, opacity: ease(f, 0.6, 1)}}>{['01.07.2026', '30.06.2026', '29.06.2026', '28.06.2026'][i]}</div>
+        </div>;
+      })}
+    </Paper>
   );
 };
-const Chat: React.FC<{words: string[]; green: string[]; msgs: Msg[]; footer: string; footerAt: number}> = ({words, green, msgs, footer, footerAt}) => {
-  const frame = useCurrentFrame();
-  const t = frame / FPS;
-  const p = spring({frame: frame - sec(0.3), fps: FPS, config: {damping: 16}});
-  return (
-    <Background>
-      <Header words={words} y={70} size={78} green={green} at={0.1} />
-      <Card radius={32} style={{left: (W - 1240) / 2, top: 205, width: 1240, height: 700, overflow: 'hidden', opacity: clamp(p * 1.4),
-        translate: `0px ${(1 - p) * 50}px`}}>
-        <div style={{position: 'absolute', inset: '24px 0 24px 0', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end'}}>
-          {msgs.filter((m) => t >= m.at).map((m, i) => <Message key={i} m={m} />)}
-        </div>
-      </Card>
-      <div style={{position: 'absolute', top: 950, width: W, textAlign: 'center', fontFamily: FONT.medium, fontSize: 36, color: C.muted,
-        opacity: outCubic(prog(t, footerAt, footerAt + 0.4))}}>{footer}</div>
-    </Background>
-  );
-};
-export const Agent: React.FC = () => (
-  <Chat words={['Your', 'AI', 'agent', 'can', 'use', 'it.', 'Safely.']} green={['Safely.']} msgs={CHAT} footerAt={5.6}
-    footer="Changes ask you first. What can't be undone stays with you." />
-);
 
-// ---- S: the agent suggests an app; it waits in Apps until you install or dismiss it -----------------------------------------
-// The tool's answer is the fake engine's `suggest` reply (the same suggestion the window lists).
-const SUGGESTION = DATA.suggestion;
-const SUGGEST_CHAT: Msg[] = [
-  {at: 0.7, side: 'user', text: `Can you suggest ${SUGGESTION.name}? ${SUGGESTION.link.replace('https://', '')}`},
-  {at: 1.5, side: 'tool', tool: 'suggest_app',
-    text: `${SUGGESTION.name} is on your suggestions list: ${SUGGESTION.source}, published by ${SUGGESTION.owner}. Nothing is installed.`},
-  {at: 2.5, side: 'agent', text: "It's waiting for you in Penjing's Apps."},
-];
-export const SuggestChat: React.FC = () => (
-  <Chat words={['Your', 'agent', 'suggests.', 'You', 'decide.']} green={['decide.']} msgs={SUGGEST_CHAT} footerAt={3.0}
-    footer="An agent can suggest an app by its link. Installing is yours." />
-);
-const SG = DATA.takes.suggest;
-export const suggestSegs: [number, number, number][] = (() => {
-  const c = (k: string) => SG.clicks[k as keyof typeof SG.clicks][0];
-  return [[c('install') - 2.0, c('yes') - 0.05, 1], [c('closelog') + 0.5, c('closelog') + 3.0, 1.5]];
-})();
-export const SuggestTake: React.FC = () => (
-  <Take take={SG} segs={suggestSegs} tiltIn order={['install', 'yes']}
-    cam={(T) => [[0, 1.0, 508], [T.install - 0.6, 1.18, 330], [T.install + 0.3, 1.0, 508]]}
-    chips={(T, tl) => [[0.3, T.install - 0.05, 'Suggested by your agent', 'SPARKLES'],
-      [T.install + 0.1, T.yes - 0.05, 'Install asks first', 'CIRCLE_HELP'],
-      [T.yes + 0.2, tl.length + 5, 'Installed. Penjing keeps it updated.', 'CIRCLE_CHECK']]} />
-);
-
-// ---- G: the end card: the bonsai grows again -----------------------------------------------------------------------------------
-export const End: React.FC = () => {
-  const frame = useCurrentFrame();
-  const t = frame / FPS;
-  const p = spring({frame: frame - sec(0.1), fps: FPS, config: {damping: 15}});
-  const rows: [string, React.CSSProperties][] = [
-    ['Penjing', {fontFamily: FONT.display, fontSize: 176, color: C.ink, letterSpacing: -4}],
-    ['github.com/avtak/penjing', {fontFamily: FONT.medium, fontSize: 60, color: C.green, marginTop: 10}],
-    ['Free and open source · GPL-3.0', {fontFamily: FONT.body, fontSize: 40, color: C.muted, marginTop: 18}],
-  ];
+const KINDS: [string, string, string, string, string][] = [['Safe', 'Comes back by itself.', '1.1 GB', K.mint, 'CIRCLE_CHECK'],
+  ['Look first', 'It may hold something you want.', '6.4 GB', K.amber, 'SEARCH'], ["Can't undo", 'Gone for good. Never ticked for you.', '2.5 GB', K.coral, 'TRIANGLE_ALERT']];
+export const Cleanup: React.FC = () => {
+  const t = useT();
+  const o = ease(t, 4.6, 5.4);
   return (
-    <Background>
-      <div style={{position: 'absolute', left: 320, top: 540 - 237, scale: String(0.7 + 0.3 * p), opacity: clamp(p * 1.4)}}>
-        <Bonsai size={450} rate={1.6} />
+    <Paper a={K.amber} b={K.mint}>
+      <Say lines={['Clean up without fear.']} x={0} width={W} center y={130} size={112} at={0.1} out={4.4} dot={K.amber} />
+      {KINDS.map(([n, d, s, c, ic], i) => {
+        const e = ease(t, 0.8 + 0.625 * i, 1.6 + 0.625 * i);
+        return <div key={n} style={{...card, left: 130 + i * 565, top: 360, width: 530, height: 490, opacity: e * (1 - o), translate: `0px ${(1 - e) * 40}px`, overflow: 'hidden'}}>
+          <div style={{height: 16, background: c}} />
+          <div style={{padding: '44px 46px'}}><Tile icon={ic} color={c} size={96} />
+            <div style={{fontFamily: FONT.display, fontSize: 66, color: K.ink, marginTop: 30}}>{n}</div>
+            <div style={{fontFamily: FONT.medium, fontSize: 34, lineHeight: 1.3, color: K.muted, marginTop: 10, height: 92}}>{d}</div>
+            <div style={{fontFamily: FONT.display, fontSize: 48, color: c === K.mint ? K.green : c === K.amber ? '#9a6210' : K.red, marginTop: 12}}>{s}</div></div></div>;
+      })}
+      <div style={{position: 'absolute', inset: 0, opacity: o}}>
+        <Win x={70} y={90} w={1150} h={900} shots={[['cleanup', 0], ['cleanup-open', 5.6, 0.5]]} cam={[[0, 0.73, 1380, 620], [6.4, 0.73, 1380, 620]]} />
+        {t > 6.6 ? <Lift shot="cleanup-open" box={[790, 702, 800, 232]} from={[70 + 575 - 590 * 0.73, 90 + 450 + 82 * 0.73, 0.73]} to={[105, 440, 1.35]} p={ease(t, 6.6, 7.9)} /> : null}
       </div>
-      <div style={{position: 'absolute', left: 860, top: 330}}>
-        {rows.map(([text, style], i) => {
-          const q = outCubic(prog(t, 0.45 + 0.15 * i, 0.85 + 0.15 * i));
-          return <div key={i} style={{...style, opacity: q, translate: `${(1 - q) * 50}px 0px`, display: 'flex', alignItems: 'baseline'}}>
-            {text}{i === 0 ? <span style={{fontSize: 80, color: C.green, marginLeft: 18, letterSpacing: -1}}>{DATA.version}</span> : null}</div>;
+      <Say lines={['What you', 'lose. How to', 'get it back.']} x={1300} width={600} y={370} size={84} at={6.1} dot={K.amber} small="In every row, before you clean." />
+    </Paper>
+  );
+};
+
+const WALL: [string, string, string, string][] = [['apps', 'Apps', 'PACKAGE', K.blue], ['memory', 'Memory', 'ACTIVITY', K.mint], ['startup', 'Startup', 'ROCKET', K.coral],
+  ['projects', 'Projects', 'LINK', K.violet], ['battery', 'Battery', 'BATTERY', K.amber], ['health', 'Health', 'HEART', K.red]];
+export const Wall: React.FC = () => {
+  const t = useT();
+  const z = lerp(1.06, 1, ease(t, 0, 6));
+  return (
+    <Paper a={K.coral} b={K.blue}>
+      <div style={{position: 'absolute', inset: 0, scale: String(z)}}>
+        {WALL.map(([s, n, ic, c], i) => {
+          const e = ease(t, 0.9 + 0.28 * i, 1.8 + 0.28 * i);
+          return <div key={s} style={{...card, left: 110 + (i % 3) * 580, top: 235 + Math.floor(i / 3) * 400, width: 540, height: 370, overflow: 'hidden', opacity: e, translate: `0px ${(1 - e) * 30}px`}}>
+            <div style={{height: 96, display: 'flex', alignItems: 'center', gap: 20, padding: '0 24px', background: soft(c, 0.12)}}><Tile icon={ic} color={c} size={60} />
+              <span style={{fontFamily: FONT.display, fontSize: 44, color: K.ink}}>{n}</span></div>
+            <div style={{position: 'absolute', top: 96, left: 0, width: 540, height: 274, overflow: 'hidden'}}>
+              <Img src={staticFile(`tour/${s}.png`)} style={{position: 'absolute', width: 2240, height: 1520, transformOrigin: '0 0', transform: 'scale(0.352) translate(-609px, -262px)'}} /></div></div>;
         })}
       </div>
-    </Background>
+      <Say lines={['And the rest of your laptop.']} x={0} width={W} center y={75} size={92} at={0.1} dot={K.coral} />
+    </Paper>
+  );
+};
+
+export const Terminal: React.FC = () => {
+  const t = useT();
+  const cmd = 'penjing check';
+  const rows: [string, string, string][] = [['Firefox', '145.0.1', '146.0'], ['mesa-dri-drivers', '25.2.6', '25.2.7'], ['Calculator', '48.1', '48.2']];
+  return (
+    <Paper a={K.mint} b={K.violet}>
+      <Say lines={['Also one command.']} x={0} width={W} center y={110} size={104} at={0.1} dot={K.green} />
+      <div style={{...card, left: 260, top: 320, width: 1400, height: 560, background: '#17231e', opacity: ease(t, 0.4, 1.2), fontFamily: FONT.mono, fontSize: 50, color: '#dfeae5', padding: '58px 70px', boxSizing: 'border-box'}}>
+        <div><span style={{color: '#6ed796'}}>$ </span>{cmd.slice(0, Math.round(cmd.length * prog(t, 1.2, 2.1)))}</div>
+        <div style={{marginTop: 48}}>{rows.map(([n, a, b], i) => <div key={n} style={{display: 'flex', height: 92, opacity: ease(t, 2.4 + 0.25 * i, 2.9 + 0.25 * i)}}>
+          <span style={{width: 620}}>{n}</span><span style={{width: 270, color: '#8fa39a'}}>{a}</span><span style={{width: 90, color: '#8fa39a'}}>→</span><span style={{color: '#6ed796'}}>{b}</span></div>)}</div>
+      </div>
+    </Paper>
+  );
+};
+
+export const Agent: React.FC = () => {
+  const t = useT();
+  const msg = (at: number, right: boolean, y: number, node: React.ReactNode, bg: string, fg: string) => {
+    const e = ease(t, at, at + 0.6);
+    return <div style={{position: 'absolute', top: y, [right ? 'right' : 'left']: 110, opacity: e, translate: `0px ${(1 - e) * 24}px`, background: bg, color: fg, borderRadius: 34, padding: '26px 38px',
+      fontFamily: FONT.medium, fontSize: 44, lineHeight: 1.3, boxShadow: '0 14px 40px rgba(40,25,90,0.10)'}}>{node}</div>;
+  };
+  const tool = (n: string, c: string) => <div style={{fontFamily: FONT.mono, fontSize: 28, color: c, marginBottom: 8}}>penjing · {n}</div>;
+  return (
+    <Paper a={K.violet} b={K.mint}>
+      <Say lines={['Your AI agent', 'can help.']} x={110} y={380} size={100} at={0.1} out={4.9} dot={K.violet} small="Through Penjing's MCP server." />
+      <Say lines={['You keep', 'the keys.']} x={110} y={380} size={100} at={5.4} dot={K.violet} small="What cannot be undone stays yours." />
+      <div style={{position: 'absolute', left: 820, top: 0, width: 1100, height: H}}>
+        {msg(1.0, true, 150, 'What can I clean up?', K.green, '#fff')}
+        {msg(2.2, false, 290, <>{tool('list_cleanup', K.green)}1.1 GB is safe to clean.</>, '#fff', K.ink)}
+        {msg(4.4, true, 500, 'Empty the Trash too.', K.green, '#fff')}
+        {msg(5.2, false, 640, <>{tool('clean · refused', K.red)}The Trash is yours to clean.</>, '#fdeeea', K.red)}
+      </div>
+    </Paper>
+  );
+};
+
+const FACTS: [string, string, string, string][] = [['3 MB', 'to download', 'DOWNLOAD', K.blue], ['0.2 s', 'to open', 'ZAP', K.amber], ['0', 'browser engines inside', 'CIRCLE_CHECK', K.mint]];
+export const Light: React.FC = () => {
+  const t = useT();
+  return (
+    <Paper a={K.amber} b={K.mint}>
+      <Say lines={['Small, like a bonsai.']} x={0} width={W} center y={130} size={112} at={0.1} dot={K.amber} />
+      {FACTS.map(([v, d, ic, c], i) => {
+        const e = ease(t, 0.8 + 0.625 * i, 1.6 + 0.625 * i);
+        return <div key={d} style={{position: 'absolute', left: 130 + i * 565, top: 400, width: 530, textAlign: 'center', opacity: e, translate: `0px ${(1 - e) * 30}px`}}>
+          <div style={{display: 'flex', justifyContent: 'center'}}><Tile icon={ic} color={c} size={120} /></div>
+          <div style={{fontFamily: FONT.display, fontSize: 150, letterSpacing: -4, color: K.ink, marginTop: 24}}>{v}</div>
+          <div style={{fontFamily: FONT.medium, fontSize: 42, color: K.muted}}>{d}</div></div>;
+      })}
+    </Paper>
+  );
+};
+
+export const End: React.FC = () => {
+  const t = useT();
+  return (
+    <Paper a={K.mint} b={K.coral}>
+      <div style={{position: 'absolute', left: 290, top: 275, opacity: ease(t, 0, 0.6)}}><Bonsai size={500} rate={1.1} /></div>
+      <Say lines={['Penjing']} x={880} y={330} size={180} at={0.5} />
+      <Say lines={['github.com/avtak/penjing']} x={890} y={570} size={62} at={1.0} />
+      <div style={{position: 'absolute', left: 892, top: 675, fontFamily: FONT.medium, fontSize: 42, color: K.muted, opacity: ease(t, 1.5, 2.2)}}>Free and open source. For Linux.</div>
+    </Paper>
   );
 };

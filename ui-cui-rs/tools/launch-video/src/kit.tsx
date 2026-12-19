@@ -1,8 +1,24 @@
 // The 0.3.5 tour: colours, calm motion, the window in a frame of its own with a camera that only glides.
 import React from 'react';
-import {AbsoluteFill, Easing, Img, staticFile, useCurrentFrame} from 'remotion';
-import {DATA} from '../src/data';
-import {FONT, FPS, H, Icon, W, clamp, lerp, prog} from '../src/lib';
+import {loadFont} from '@remotion/fonts';
+import {AbsoluteFill, Easing, Img, OffthreadVideo, staticFile, useCurrentFrame} from 'remotion';
+import {DATA} from './data';
+
+export const FPS = 30, W = 1920, H = 1080;
+export const FONT = {body: 'PenjingInter', medium: 'PenjingInterMedium', display: 'PenjingGeist', mono: 'PenjingMono', icon: 'PenjingIcons'};
+// The window's own fonts, unpacked from the vendored CUI sources by video.py.
+export const fontsReady = Promise.all([
+  loadFont({family: FONT.body, url: staticFile('fonts/inter_regular.ttf')}),
+  loadFont({family: FONT.medium, url: staticFile('fonts/inter_medium.ttf')}),
+  loadFont({family: FONT.display, url: staticFile('fonts/geist_medium.ttf')}),
+  loadFont({family: FONT.mono, url: staticFile('fonts/geist_mono.ttf')}),
+  loadFont({family: FONT.icon, url: staticFile('fonts/lucide.ttf')}),
+]);
+
+export const sec = (s: number) => Math.round(s * FPS);
+export const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+export const prog = (t: number, a: number, b: number) => (b > a ? clamp((t - a) / (b - a)) : t >= b ? 1 : 0);
+export const lerp = (a: number, b: number, x: number) => a + (b - a) * x;
 
 export const K = {ink: '#1f2b26', muted: '#5b6a63', white: '#ffffff', green: '#1a8553', mint: '#2fb58c', blue: '#5b9df5',
   violet: '#a78bfa', amber: '#eaa23b', coral: '#e2664a', red: '#b03428'};
@@ -52,20 +68,26 @@ export const Say: React.FC<{lines: string[]; x: number; y: number; size?: number
   );
 };
 
-/** The window in a round frame. cam: [time, zoom, x, y], x and y in the still's pixels (2240x1520) at the frame's centre. */
-export const Win: React.FC<{x: number; y: number; w: number; h: number; cam: number[][]; shots: [string, number][]; opacity?: number;
-  children?: (at: (x: number, y: number) => [number, number], z: number) => React.ReactNode}> = ({x, y, w, h, cam, shots, opacity = 1, children}) => {
+/** The window in a round frame. cam: [time, zoom, x, y], x and y in the window's pixels (2240x1520) at the frame's centre.
+ * shots: [picture, from, fade in s, frames]: pictures of the recording, each laid over the one before; with frames, a
+ * moving piece of it (picture-00, picture-01 ...) that plays from `from` and stays on its last one. veil hides text that
+ * the left edge would cut in a close view. */
+export type Shot = [string, number, number?, number?];
+const pic = ([s, from, , n]: Shot, t: number) => staticFile(`tour/${n ? `${s}-${String(clamp(Math.floor((t - from) * FPS + 0.01), 0, n - 1)).padStart(2, '0')}` : s}.png`);
+export const Win: React.FC<{x: number; y: number; w: number; h: number; cam: number[][]; shots: Shot[]; veil?: number;
+  children?: (at: (x: number, y: number) => [number, number], z: number) => React.ReactNode}> = ({x, y, w, h, cam, shots, veil = 0, children}) => {
   const t = useT();
   const [z, cx, cy] = path(cam, t);
   const at = (px: number, py: number): [number, number] => [w / 2 + (px - cx) * z, h / 2 + (py - cy) * z];
   const [ox, oy] = at(0, 0);
   return (
-    <div style={{position: 'absolute', left: x, top: y, width: w, height: h, borderRadius: 34, overflow: 'hidden', opacity, background: '#e9f3ee',
+    <div style={{position: 'absolute', left: x, top: y, width: w, height: h, borderRadius: 34, overflow: 'hidden', background: '#e9f3ee',
       boxShadow: '0 30px 80px rgba(18,40,30,0.18), 0 3px 10px rgba(18,40,30,0.06)'}}>
-      {shots.map(([s, from], i) => (
-        <Img key={s + i} src={staticFile(`stills/${s}.png`)} style={{position: 'absolute', left: 0, top: 0, width: 2240, height: 1520, transformOrigin: '0 0',
-          transform: `translate(${ox}px, ${oy}px) scale(${z})`, opacity: i === 0 ? 1 : ease(t, from, from + 0.6), borderRadius: 62}} />
+      {shots.map((s, i) => (i > 0 && t < s[1]) || (shots[i + 1] && t > shots[i + 1][1] + (shots[i + 1][2] ?? 0.6) + 0.1) ? null : (
+        <Img key={i} src={pic(s, t)} style={{position: 'absolute', left: 0, top: 0, width: 2240, height: 1520, transformOrigin: '0 0',
+          transform: `translate(${ox}px, ${oy}px) scale(${z})`, opacity: i === 0 ? 1 : ease(t, s[1], s[1] + (s[2] ?? 0.6)), borderRadius: 62}} />
       ))}
+      {veil > 0 ? <div style={{position: 'absolute', inset: 0, opacity: veil, background: 'linear-gradient(to right, #e6f1ec 0, #e6f1ec 40px, #e6f1ec00 210px)'}} /> : null}
       {children ? children(at, z) : null}
     </div>
   );
@@ -88,7 +110,7 @@ export const Lift: React.FC<{shot: string; box: [number, number, number, number]
   const [x, y, z] = from.map((v, i) => lerp(v, to[i], p));
   return <div style={{position: 'absolute', left: x, top: y, width: box[2] * z, height: box[3] * z, borderRadius: 26, overflow: 'hidden', opacity: Math.min(1, p * 5),
     boxShadow: `0 ${30 * p}px ${80 * p}px rgba(18,40,30,0.28)`, background: '#fff'}}>
-    <Img src={staticFile(`stills/${shot}.png`)} style={{position: 'absolute', width: 2240, height: 1520, transformOrigin: '0 0', transform: `scale(${z}) translate(${-box[0]}px, ${-box[1]}px)`}} /></div>;
+    <Img src={staticFile(`tour/${shot}.png`)} style={{position: 'absolute', width: 2240, height: 1520, transformOrigin: '0 0', transform: `scale(${z}) translate(${-box[0]}px, ${-box[1]}px)`}} /></div>;
 };
 
 export const Pointer: React.FC<{x: number; y: number; o?: number}> = ({x, y, o = 1}) => (
@@ -98,9 +120,17 @@ export const Pointer: React.FC<{x: number; y: number; o?: number}> = ({x, y, o =
   </svg>
 );
 
+export const Icon: React.FC<{name: string; size: number; color?: string}> = ({name, size, color}) => (
+  <span style={{fontFamily: FONT.icon, fontSize: size, lineHeight: 1, color: color ?? K.green}}>{DATA.icons[name as keyof typeof DATA.icons]}</span>
+);
 export const Tile: React.FC<{icon: string; color: string; size?: number}> = ({icon, color, size = 84}) => (
   <div style={{width: size, height: size, borderRadius: size * 0.27, background: soft(color, 0.2), display: 'flex', alignItems: 'center', justifyContent: 'center',
     flexShrink: 0}}><Icon name={icon} size={size * 0.52} color={color} /></div>
 );
-export const icons = DATA.icons;
-export {FONT, FPS, H, Icon, W, clamp, lerp, prog};
+
+/** The welcome's bonsai, growing (the app's own animation, recorded at CUI_SCALE 2). */
+export const Bonsai: React.FC<{size: number; rate?: number}> = ({size, rate = 1.1}) => (
+  <div style={{width: size, height: size * 632 / 600, borderRadius: size * 0.067, overflow: 'hidden', boxShadow: '0 24px 60px rgba(18,40,30,0.18)'}}>
+    <OffthreadVideo src={staticFile('bonsai.mp4')} trimBefore={sec(DATA.bonsaiStart)} playbackRate={rate} muted style={{width: size, height: size * 632 / 600}} />
+  </div>
+);
