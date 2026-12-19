@@ -103,7 +103,7 @@ run_items() {
       autoremove:pacman) orphans=$(pacman -Qdtq); [ -z "$orphans" ] || pacman -Rns --noconfirm $orphans ;;
       pkg-cache:dnf5|pkg-cache:dnf|dnf-cache:dnf5|dnf-cache:dnf) "$m" clean all >/dev/null ;;
       pkg-cache:apt)     apt-get clean ;;
-      pkg-cache:zypper)  zypper -n clean -a ;;
+      pkg-cache:zypper)  zypper -n clean ;;   # not -a: that takes the package lists too, and zypper then names no installed package until a refresh
       pkg-cache:pacman)  paccache -rk2 ;;   # keeps the two newest versions of each package, to go back to
       # dnf5 only: dnf 4's remove --oldinstallonly has no --limit, so it cannot be told to keep the newest two.
       old-kernels:dnf5)  dnf5 remove -y --oldinstallonly --limit=$KEEP_KERNELS ;;
