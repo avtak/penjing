@@ -18,8 +18,8 @@ add() { # address
     curl -fsSL -o /etc/apt/keyrings/penjing.asc "$url/penjing.asc" && chmod 644 /etc/apt/keyrings/penjing.asc &&
     echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/penjing.asc] $1 stable main" > /etc/apt/sources.list.d/penjing.list
 }
-# Only this repository's lists, and any warning about it is an error.
-update() { apt-get update -q -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/penjing.list -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any; }
+# Only this repository's lists (List-Cleanup=0 keeps the system's), and any warning about it is an error.
+update() { apt-get update -q -o APT::Get::List-Cleanup=0 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/penjing.list -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any; }
 if [ -n "$bad_url" ]; then
   add "$bad_url"
   # For the right reason, not because the address does not answer.
