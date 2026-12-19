@@ -160,7 +160,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["debian:12", "debian:13", "ubuntu:24.04", "ubuntu:26.04"]
+        image: ["debian:12", "debian:13", "ubuntu:24.04"]   # 26.04 has no pkcon
     env:
       IMAGE: ${{ matrix.image }}
       GH_TOKEN: ${{ github.token }}
