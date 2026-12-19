@@ -73,8 +73,8 @@ Penjing runs with root and changes people's computers, so these hold for every c
 
 The maintainer makes them: the version in both `Cargo.toml` files, `docs/releases/v<version>.md`, the CHANGELOG
 and the AppStream release line, then the **Release** workflow in GitHub Actions, which builds, tests and publishes
-the tarball, `.deb` and `.rpm` on a page of their own. A published version is never built again. A version whose tag
-exists but is not published is refused, so older releases stay as they were.
+the tarball, `.deb` and `.rpm` on a page of their own. A version that
+has a tag already is refused, and a published one is never built again, so older releases stay as they were.
 
 ## Security
 
