@@ -47,6 +47,20 @@ if run helper sudo "$HOME/.local/share/penjing/helper/install.sh" --yes; then
   if [ -n "$item" ]; then
     run clean-root penjing clean -y "$item" && ! grep -q '^!!\|failed' ~/checks/clean-root.log && pass "root cleanup through the helper ($item)" || fail "root cleanup ($item)" "$(tail -2 ~/checks/clean-root.log | tr '\n' ';')"
   else note "root cleanup" "no root item offered here"; fi
+  # The package cache and an item that always asks, together: one helper call, so one password. An old crash dump by
+  # systemd's own name, and something in the package cache again (the cleanup above may have emptied it).
+  dump=/var/lib/systemd/coredump/core.penjtest.1000.0123456789abcdef0123456789abcdef.4242.1700000000000000.zst
+  sudo mkdir -p /var/lib/systemd/coredump && echo x | sudo tee "$dump" >/dev/null && sudo touch -d '10 days ago' "$dump"
+  if command -v dnf >/dev/null; then sudo dnf -q makecache >/dev/null 2>&1
+  elif command -v apt-get >/dev/null; then echo x | sudo tee /var/cache/apt/archives/penjtest_1.0_all.deb >/dev/null
+  elif command -v zypper >/dev/null; then sudo mkdir -p /var/cache/zypp/packages/penjtest && echo x | sudo tee /var/cache/zypp/packages/penjtest/a.rpm >/dev/null; fi
+  offered="$(penjing clean --dry-run --json 2>/dev/null)"
+  if grep -q '"id": *"pkg-cache"' <<<"$offered" && grep -q '"id": *"coredumps"' <<<"$offered"; then
+    run clean-both penjing clean -y pkg-cache coredumps
+    if [ "$(grep -c '^Root job' ~/checks/clean-both.log)" = 1 ] && grep -q 'Cleaned: pkg-cache' ~/checks/clean-both.log \
+      && grep -q 'Cleaned: coredumps' ~/checks/clean-both.log && ! sudo test -e "$dump"; then pass "root cleanup: both kinds in one helper call"
+    else fail "root cleanup: both kinds in one helper call" "$(tail -4 ~/checks/clean-both.log | tr '\n' ';')"; fi
+  else note "root cleanup: both kinds" "not both offered here"; fi
   # Arch upgrades everything at once, through the helper's system-upgrade job.
   if [ "$sys" = pacman ]; then
     # First, a plan that would remove a package: a repository of our own where "baz" replaces "bar". Penjing must
