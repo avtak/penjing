@@ -607,6 +607,8 @@ ICON_NAMES = {
 }
 ICON_ROOTS = ["/usr/share/icons/hicolor", "/var/lib/flatpak/exports/share/icons/hicolor",
               os.path.expanduser("~/.local/share/flatpak/exports/share/icons/hicolor"), "/usr/share/icons/Adwaita"]
+# The software catalogue's icons (<size>/<name>.png), for an app that is not installed here.
+CATALOG_ROOTS = ["/usr/share/swcatalog/icons/fedora"]
 # Themes laid out <theme>/apps/<size>/ (Breeze), for SVGs only.
 SVG_EXTRA = ["/usr/share/icons/breeze/apps/48"]
 
@@ -631,6 +633,9 @@ def real_icon(app_id, cache):
                 p = os.path.join(root, size, "apps", name + ".png")
                 if os.path.isfile(p):
                     return p
+        for p in [os.path.join(r, size, name + ".png") for r in CATALOG_ROOTS for size in ("128x128", "64x64")]:
+            if os.path.isfile(p):
+                return p
         for svg in [os.path.join(r, "scalable", "apps", name + ".svg") for r in ICON_ROOTS] + [os.path.join(r, name + ".svg") for r in SVG_EXTRA]:
             if os.path.isfile(svg):
                 out_png = os.path.join(cache, app_id.replace(":", "_").replace("/", "_") + ".real.png")
