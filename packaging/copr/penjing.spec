@@ -23,6 +23,12 @@ BuildRequires:  cargo >= 1.89
 BuildRequires:  rust >= 1.89
 BuildRequires:  gcc
 BuildRequires:  libX11-devel
+# For the tests (%%check): they run the plugins, and those call these.
+BuildRequires:  python3 >= 3.11
+BuildRequires:  /usr/bin/gio
+BuildRequires:  /usr/bin/git
+BuildRequires:  /usr/bin/curl
+BuildRequires:  /usr/bin/gpg
 
 Requires:       python3 >= 3.11
 Requires:       /usr/bin/pkcon
@@ -53,8 +59,11 @@ cargo build --release --frozen --offline
 %check
 # No network and no display in a COPR build. One test starts a local proxy and connects to 127.0.0.1, which needs
 # the loopback interface up: a build chroot has it down. It is skipped here and runs in the tests of the repository.
-cargo test --release --frozen --offline -- --skip the_proxy_refuses_local_destinations
-(cd ui-cui-rs && cargo test --release --frozen --offline)
+# Both sets run to their end, so one build log names everything that fails.
+bad=0
+cargo test --release --frozen --offline --no-fail-fast -- --skip the_proxy_refuses_local_destinations || bad=1
+(cd ui-cui-rs && cargo test --release --frozen --offline --no-fail-fast) || bad=1
+[ "$bad" = 0 ]
 
 %install
 ./install.sh --no-build --prefix %{buildroot}/usr >/dev/null
