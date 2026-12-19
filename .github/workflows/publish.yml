@@ -1,0 +1,213 @@
+# From a published release to the stores. Publishing a release on GitHub starts it, and nothing goes out before that.
+# Each store has a job of its own: one that fails does not stop the others, and "Re-run failed jobs" repeats it alone.
+# By hand: Actions -> Stores -> Run workflow (the latest release again), or `gh workflow run publish.yml`.
+#
+# A store is off until its repository variable is set (Settings -> Secrets and variables -> Actions -> Variables):
+#   COPR_PROJECT  the COPR project, like avtak/penjing. COPR builds from our source and signs (packaging/copr/).
+#   AUR           on. The AUR package downloads our tarball from the release (packaging/aur/).
+# Their keys are secrets of an environment of their own, named as the store, so no other job can read them:
+#   copr: COPR_WEBHOOK  the project's "custom webhook" address with the package name. It can only start a build.
+#   aur:  AUR_SSH_KEY   the private half of a key made only for this.
+# Only a job that does nothing but hand over gets a key: the jobs that run a package's code have none.
+#
+# A release that a workflow publishes itself (with its own token) starts nothing here: GitHub does not pass such events
+# on. A person publishes the draft.
+name: Stores
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: stores
+  cancel-in-progress: false
+jobs:
+  files:
+    name: The release's files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      attestations: read
+    outputs:
+      go: ${{ steps.v.outputs.go }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The latest release
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          for try in 1 2 3 4 5; do
+            tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name || true)"
+            if [ -z "$EVENT_TAG" ] || [ "$tag" = "$EVENT_TAG" ]; then break; fi
+            sleep 15
+          done
+          if [ -n "$EVENT_TAG" ] && [ "$tag" != "$EVENT_TAG" ]; then
+            echo "::notice::$EVENT_TAG is not the latest release ($tag is): the stores keep what they have."
+            echo "go=no" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: '$tag'"; exit 1; }
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "go=yes" >> "$GITHUB_OUTPUT"
+      - name: The files are there, match SHA256SUMS, and this repository built them
+        if: steps.v.outputs.go == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          mkdir release && cd release
+          tarball="penjing-$VERSION-x86_64-linux.tar.gz"
+          # The public address, as a store's users get them.
+          for f in "$tarball" SHA256SUMS; do
+            curl -fsSL --retry 5 --retry-all-errors -O "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$f"
+          done
+          sha256sum -c --ignore-missing --strict SHA256SUMS
+          gh attestation verify "$tarball" --repo "$GITHUB_REPOSITORY"
+      - name: The AUR files for this version
+        if: steps.v.outputs.go == 'yes'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: packaging/aur/update.sh "$VERSION" release/SHA256SUMS aur
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.v.outputs.go == 'yes'
+        with:
+          name: aur
+          path: aur/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  copr:
+    name: Fedora COPR
+    needs: files
+    if: needs.files.outputs.go == 'yes' && vars.COPR_PROJECT != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: copr
+    permissions: {}
+    env:
+      PROJECT: ${{ vars.COPR_PROJECT }}
+      VERSION: ${{ needs.files.outputs.version }}
+    steps:
+      - name: Start the build, and wait for it
+        env:
+          COPR_WEBHOOK: ${{ secrets.COPR_WEBHOOK }}
+        run: |
+          [ -n "$COPR_WEBHOOK" ] || { echo "the environment copr has no secret COPR_WEBHOOK"; exit 1; }
+          api="https://copr.fedorainfracloud.org/api_3/package?ownername=${PROJECT%%/*}&projectname=${PROJECT#*/}&packagename=penjing&with_latest_build=True"
+          latest() { curl -fsS --retry 5 --retry-all-errors "$api" | jq -r '.builds.latest | "\(.id // 0) \(.state // "none") \(.source_package.version // "-")"'; }
+          read -r before _ <<<"$(latest)"
+          # The address is the key: it comes from a file, and nothing of the answer is shown.
+          curl -fsS -o /dev/null -X POST -K - <<<"url = \"$COPR_WEBHOOK\"" || { echo "COPR did not take the call"; exit 1; }
+          while sleep 30; do
+            read -r id state built <<<"$(latest)" || continue
+            if [ "${id:-0}" -le "$before" ]; then echo "waiting for COPR to take it"; continue; fi
+            echo "build $id: $state $built"
+            case "$state" in
+              succeeded) break ;;
+              failed|canceled|skipped) echo "https://copr.fedorainfracloud.org/coprs/build/$id"; exit 1 ;;
+            esac
+          done
+          [ "${built%%-*}" = "$VERSION" ] || { echo "COPR built $built, not $VERSION"; exit 1; }
+
+  aur-check:
+    name: The AUR package in Arch
+    needs: files
+    if: needs.files.outputs.go == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: archlinux:base-devel
+    permissions: {}
+    env:
+      VERSION: ${{ needs.files.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: aur
+          path: aur
+      - name: It builds, installs and runs, and .SRCINFO says what the PKGBUILD says
+        run: |
+          pacman -Syu --noconfirm
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman' > /etc/sudoers.d/builder
+          chown -R builder aur
+          cd aur
+          runuser -u builder -- makepkg --printsrcinfo > /tmp/srcinfo
+          diff -u .SRCINFO /tmp/srcinfo
+          runuser -u builder -- makepkg --syncdeps --install --noconfirm
+          out="$(runuser -u builder -- penjing --version)"; echo "$out"
+          grep -qF "$VERSION" <<<"$out"
+
+  aur:
+    name: AUR
+    needs: [files, aur-check]
+    if: needs.files.outputs.go == 'yes' && vars.AUR == 'on'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: aur
+    permissions: {}
+    env:
+      VERSION: ${{ needs.files.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: aur
+          path: aur
+      - name: Push the two files
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          [ -n "$AUR_SSH_KEY" ] || { echo "the environment aur has no secret AUR_SSH_KEY"; exit 1; }
+          umask 077
+          keys="$(mktemp -d)"; trap 'rm -r -- "$keys"' EXIT
+          printf '%s\n' "$AUR_SSH_KEY" > "$keys/key"
+          # The server's key (asked 19.12.2026). aur.archlinux.org names its fingerprint: SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > "$keys/known"
+          export GIT_SSH_COMMAND="ssh -i $keys/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$keys/known -o StrictHostKeyChecking=yes"
+          # Cloning a package that does not exist yet gives an empty repository; the first push makes it.
+          git clone -q ssh://aur@aur.archlinux.org/penjing-bin.git repo
+          cp aur/PKGBUILD aur/.SRCINFO repo/
+          cd repo
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then echo "the AUR has $VERSION already"; exit 0; fi
+          git -c user.name=avtak -c user.email=45354976+avtak@users.noreply.github.com commit -q -m "penjing-bin $VERSION"
+          git push -q origin HEAD:master
+
+  report:
+    name: What each store shows
+    needs: [files, copr, aur]
+    if: always() && needs.files.outputs.go == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    env:
+      VERSION: ${{ needs.files.outputs.version }}
+      COPR_PROJECT: ${{ vars.COPR_PROJECT }}
+      AUR: ${{ vars.AUR }}
+    steps:
+      - name: Ask them
+        run: |
+          get() { curl -fsS --retry 5 --retry-all-errors "$1"; }
+          copr() { get "https://copr.fedorainfracloud.org/api_3/package?ownername=${COPR_PROJECT%%/*}&projectname=${COPR_PROJECT#*/}&packagename=penjing&with_latest_succeeded_build=True" | jq -r '.builds.latest_succeeded.source_package.version // "nothing"'; }
+          aur() { get 'https://aur.archlinux.org/rpc/v5/info?arg%5B%5D=penjing-bin' | jq -r '.results[0].Version // "nothing"'; }
+          bad=0
+          row() { # store, switch, function
+            if [ -z "$2" ]; then echo "| $1 | off |" >> "$GITHUB_STEP_SUMMARY"; return; fi
+            for try in 1 2 3 4 5 6; do
+              shown="$($3 || echo 'no answer')"
+              [ "${shown%%-*}" = "$VERSION" ] && break
+              sleep 20
+            done
+            if [ "${shown%%-*}" = "$VERSION" ]; then word="$shown"; else word="**$shown, not $VERSION**"; bad=1; echo "::error::$1 shows $shown, not $VERSION"; fi
+            echo "| $1 | $word |" >> "$GITHUB_STEP_SUMMARY"
+          }
+          printf '## Penjing %s\n\n| Store | Shows |\n|---|---|\n' "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          row "Fedora COPR" "$COPR_PROJECT" copr
+          row "AUR" "$AUR" aur
+          exit "$bad"

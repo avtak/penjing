@@ -2,8 +2,8 @@
 #
 # penjing-bin: the ready-built download from the release page, installed by its own install.sh into /usr, the same
 # tree the .deb and .rpm hold (tools/pkg.sh). Nothing is compiled here.
-# A new version: set pkgver, copy the two values from the release's SHA256SUMS into sha256sums (or run updpkgsums),
-# then `makepkg --printsrcinfo > .SRCINFO`.
+# A new version needs nothing here: .github/workflows/publish.yml writes it with update.sh and pushes it to the AUR.
+# The version and checksums below are those of the last change to this file.
 
 pkgname=penjing-bin
 pkgver=0.3.5
