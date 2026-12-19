@@ -93,7 +93,7 @@ fn package_manager() -> Option<String> {
     crate::repos::system().map(|s| s.pm)
 }
 
-/// Package names penjing passes to pkcon: plain names only.
+/// Package names penjing passes to PackageKit: plain names only.
 fn plain_package(p: &str) -> bool {
     !p.is_empty() && !p.starts_with('-') && p.chars().all(|c| c.is_ascii_alphanumeric() || "+._-".contains(c))
 }
@@ -105,7 +105,7 @@ fn setup_packages(p: &Plugin) -> Option<Vec<String>> {
     let pm = package_manager()?;
     let info = p.source.as_ref()?;
     let pkgs = info.setup.get(&pm)?.clone();
-    if pkgs.is_empty() || !pkgs.iter().all(|x| plain_package(x)) || !on_path("pkcon") {
+    if pkgs.is_empty() || !pkgs.iter().all(|x| plain_package(x)) || !on_path("pkcon|pkgcli") {
         return None;
     }
     let tool = info.tool.clone().filter(|t| !t.is_empty()).or_else(|| p.needs().first().cloned());

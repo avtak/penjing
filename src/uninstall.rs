@@ -571,7 +571,7 @@ pub fn plan(id: &str) -> Result<Plan, String> {
             plan.how = "packagekit";
             let m = installed::manager().ok_or("this computer has no package manager penjing knows")?;
             // pkcon, or PackageKit 1.4's pkgcli where a distribution ships only that (Arch).
-            if !crate::plugin::on_path("pkcon") && !crate::plugin::on_path("pkgcli") {
+            if !crate::plugin::on_path("pkcon|pkgcli") {
                 plan.refused = Some(no_packagekit(m));
             }
             let sim = simulate(m, &app.package);

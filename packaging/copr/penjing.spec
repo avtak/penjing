@@ -34,7 +34,7 @@ BuildRequires:  /usr/bin/curl
 BuildRequires:  /usr/bin/gpg
 
 Requires:       python3 >= 3.11
-Requires:       /usr/bin/pkcon
+Requires:       (/usr/bin/pkcon or /usr/bin/pkgcli)
 Requires:       /usr/bin/pkexec
 Requires:       /usr/bin/curl
 Requires:       /usr/bin/gpg

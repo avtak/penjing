@@ -132,6 +132,21 @@ grep -qs "could not read https://api.github.com" ~/checks/add*.log ~/checks/sugg
 run setup-save penjing setup save && pass "setup save" || fail "setup save" "$(tail -2 ~/checks/setup-save.log | tr '\n' ';')"
 run setup-restore penjing setup restore ~/.config/penjing/setup.toml --dry-run && pass "setup restore --dry-run" || fail "setup restore --dry-run" "$(tail -2 ~/checks/setup-restore.log | tr '\n' ';')"
 
+# Packages put back by `setup restore`, through PackageKit for real: one that fits, and on Debian and Ubuntu one that would
+# remove another (only one time service can be installed), which must be refused. Called as penjing calls it.
+if [ -x ~/.local/share/penjing/plugins/system/system.sh ] && ! command -v pacman >/dev/null; then
+  installed_here() { rpm -q "$1" >/dev/null 2>&1 || dpkg-query -W -f '${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^ii'; }
+  LC_ALL=C.UTF-8 run restore-one ~/.local/share/penjing/plugins/system/system.sh restore hello
+  installed_here hello && grep -q '"installed":\["hello"\]' ~/checks/restore-one.log && pass "restore: a package is installed" || fail "restore: a package is installed" "$(tail -4 ~/checks/restore-one.log | tr '\n' ';')"
+  if command -v apt-get >/dev/null; then
+    if installed_here chrony; then have=chrony want=systemd-timesyncd; else have=systemd-timesyncd want=chrony; fi
+    if installed_here "$have"; then
+      LC_ALL=C.UTF-8 run restore-swap ~/.local/share/penjing/plugins/system/system.sh restore "$want"
+      installed_here "$have" && ! installed_here "$want" && grep -q "would remove: $have" ~/checks/restore-swap.log && pass "restore: $want is refused, it would remove $have" || fail "restore: refuse $want" "$(tail -4 ~/checks/restore-swap.log | tr '\n' ';')"
+    else note "restore: refuse" "no time service is installed here"; fi
+  fi
+fi
+
 # Uninstall an app (btop: small, with a visible launcher and nothing that depends on it, on every distribution): the list, the plan, the removal
 # through PackageKit, a check that it is gone, and the files it left behind in the Trash. A real removal: VMs only.
 # (Arch has no PackageKit by default, and penjing removes system packages only through it: here it comes after the full

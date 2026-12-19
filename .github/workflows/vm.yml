@@ -8,7 +8,7 @@ on:
       distro:
         description: "Which distribution's VM"
         type: choice
-        options: [all, none, ubuntu, debian, fedora, opensuse, arch]
+        options: [all, none, ubuntu, ubuntu26, debian, fedora, opensuse, arch]
         default: all
       packages:
         description: "Also build the .deb and .rpm and install them in fresh containers"
@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: ${{ fromJSON(inputs.distro == 'all' && '["ubuntu","debian","fedora","opensuse","arch"]' || format('["{0}"]', inputs.distro)) }}
+        distro: ${{ fromJSON(inputs.distro == 'all' && '["ubuntu","ubuntu26","debian","fedora","opensuse","arch"]' || format('["{0}"]', inputs.distro)) }}
     env:
       DISTRO: ${{ matrix.distro }}
       PENJING_VM_DIR: ${{ github.workspace }}/../penjing-vm
@@ -94,7 +94,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["debian:12", "debian:13", "ubuntu:24.04", "fedora:45", "opensuse/tumbleweed"]
+        image: ["debian:12", "debian:13", "ubuntu:24.04", "ubuntu:26.04", "fedora:45", "opensuse/tumbleweed"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -160,7 +160,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["debian:12", "debian:13", "ubuntu:24.04"]   # 26.04 has no pkcon
+        image: ["debian:12", "debian:13", "ubuntu:24.04", "ubuntu:26.04"]
     env:
       IMAGE: ${{ matrix.image }}
       GH_TOKEN: ${{ github.token }}

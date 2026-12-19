@@ -6,7 +6,8 @@ exec = "system.sh"
 order = 10
 # PackageKit refreshes and installs on Fedora (dnf), Ubuntu and Debian (apt) and openSUSE (zypper).
 # Arch has its own plugin (pacman), and `detect` steps aside there even if PackageKit is installed.
-needs = ["pkcon", "awk", "python3"]
+# pkcon, or pkgcli where a distribution ships only that (Ubuntu 26.04).
+needs = ["pkcon|pkgcli", "awk", "python3"]
 subcommands = ["detect", "list", "check", "update", "remove", "snapshot", "restore"]
 critical = true
 

@@ -2,7 +2,7 @@
 # Downloads the distributions' official cloud images for the VM round (vmtest.sh) and checks each against the
 # checksum its own site publishes, into $PENJING_VM_DIR/images (default ~/.local/share/penjing-vm/images):
 #
-#   test/vm/fetch.sh [ubuntu debian fedora opensuse arch]     (no names: all five)
+#   test/vm/fetch.sh [ubuntu ubuntu26 debian fedora opensuse arch]     (no names: all six; ubuntu is 24.04)
 #
 # An image is kept once it checked out (a .ok file beside it), so a second run downloads nothing. The addresses are
 # the distributions' own image sites, over https, and nothing else is fetched; the checksum file comes from the same
@@ -31,15 +31,16 @@ get() { # name url checksum-url algorithm
 fetch() {
   case "$1" in
     ubuntu)   get ubuntu.img https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img https://cloud-images.ubuntu.com/noble/current/SHA256SUMS sha256 ;;
+    ubuntu26) get ubuntu26.img https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img https://cloud-images.ubuntu.com/resolute/current/SHA256SUMS sha256 ;;
     debian)   get debian.qcow2 https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2 https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS sha512 ;;
     fedora)   get fedora.qcow2 https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2 https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-45-1.4-x86_64-CHECKSUM sha256 ;;
     opensuse) get opensuse.qcow2 https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2 https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2.sha256 sha256 ;;
     arch)     get arch.qcow2 https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2 https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2.SHA256 sha256 ;;
-    *) echo "unknown distribution $1 (ubuntu, debian, fedora, opensuse, arch)" >&2; return 1 ;;
+    *) echo "unknown distribution $1 (ubuntu, ubuntu26, debian, fedora, opensuse, arch)" >&2; return 1 ;;
   esac
 }
 
-[ $# -gt 0 ] || set -- ubuntu debian fedora opensuse arch
+[ $# -gt 0 ] || set -- ubuntu ubuntu26 debian fedora opensuse arch
 status=0
 # One at a time: the images are large, and the output stays in order.
 for d in "$@"; do fetch "$d" || status=1; done

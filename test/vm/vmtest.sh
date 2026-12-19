@@ -2,7 +2,7 @@
 # Penjing in a fresh VM of a distribution, as a new user would meet it: the README's build dependencies, make
 # install, then test/vm/checks.sh. Headless (qemu + KVM, cloud image, cloud-init), nothing on your screen.
 #
-#   test/vm/vmtest.sh ubuntu|debian|fedora|opensuse|arch [--keep]
+#   test/vm/vmtest.sh ubuntu|ubuntu26|debian|fedora|opensuse|arch [--keep]
 #
 # Images: $PENJING_VM_DIR/images/<distro>.(img|qcow2), downloaded and checksum-checked beforehand with test/vm/fetch.sh.
 # PENJING_VM_CPUS=2 uses less power (a laptop on a small charger). The VM's disk is a throwaway overlay; --keep leaves the VM running (ssh command printed) instead of removing it.
@@ -11,11 +11,11 @@
 # The dialogs themselves are tested on a desktop VM by hand.
 set -euo pipefail
 { # read whole before it runs: editing this file during a run must not change the run
-distro="${1:?distro: ubuntu, debian, fedora, opensuse or arch}"; keep="${2:-}"
+distro="${1:?distro: ubuntu, ubuntu26, debian, fedora, opensuse or arch}"; keep="${2:-}"
 here="$(cd "$(dirname "$0")" && pwd)"; repo="$(cd "$here/../.." && pwd)"
 vmdir="${PENJING_VM_DIR:-$HOME/.local/share/penjing-vm}"
 case "$distro" in
-  ubuntu) img=ubuntu.img; port=2231; deps="sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q git build-essential libx11-dev"; rustup=1
+  ubuntu|ubuntu26) img=$distro.img; port=2231; [ "$distro" = ubuntu26 ] && port=2236; deps="sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q git build-essential libx11-dev"; rustup=1
           pkgs="packagekit pkexec python3-gi flatpak language-pack-de" ;;
   debian) img=debian.qcow2; port=2232; deps="sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q git build-essential libx11-dev"; rustup=1
           pkgs="packagekit pkexec python3-gi flatpak curl locales" ;;

@@ -157,8 +157,9 @@ pub fn find(id: &str) -> Result<Plugin, String> {
     discover()?.into_iter().find(|p| p.id == id).ok_or_else(|| format!("No plugin named {id} (see: penjing plugins)"))
 }
 
+/// "a|b" is there when one of them is.
 pub fn on_path(cmd: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
+    std::env::var_os("PATH").is_some_and(|p| cmd.split('|').any(|c| std::env::split_paths(&p).any(|d| d.join(c).is_file())))
 }
 
 impl Plugin {
@@ -174,7 +175,7 @@ impl Plugin {
     /// Ok if every needed command exists and the plugin (if it can) says this machine uses it.
     pub fn usable(&self) -> Result<(), String> {
         if let Some(n) = self.needs.iter().find(|n| !on_path(n)) {
-            return Err(format!("{n} not installed"));
+            return Err(format!("{} not installed", n.replace('|', " or ")));
         }
         if self.answers("detect") {
             match self.call("detect", &[], false) {

@@ -35,14 +35,15 @@ for AI agents. The optional root helper: sudo /usr/share/penjing/helper/install.
 TEXT
 mkdir -p dist
 
-# 2. The .deb (Debian 12, Ubuntu 24.04 and newer).
+# 2. The .deb (Debian 12, Ubuntu 24.04 and newer). PackageKit's command: pkcon in packagekit-tools, or pkgcli, which newer
+# packagekit packages bring themselves (Ubuntu 26.04 has no packagekit-tools any more).
 deb="$work/deb"; cp -a "$root" "$deb"; mkdir -p "$deb/DEBIAN"
 {
   echo "Package: penjing"
   echo "Version: $ver"
   echo "Architecture: $(dpkg --print-architecture)"
   echo "Maintainer: avtak <45354976+avtak@users.noreply.github.com>"
-  echo "Depends: python3 (>= 3.11), packagekit, packagekit-tools, pkexec, curl, gpg, gpgv, libglib2.0-bin, libx11-6, libc6 (>= 2.36)"
+  echo "Depends: python3 (>= 3.11), packagekit, packagekit-tools | packagekit (>= 1.3.4), pkexec, curl, gpg, gpgv, libglib2.0-bin, libx11-6, libc6 (>= 2.36)"
   echo "Recommends: jq, python3-gi, libnotify-bin"
   echo "Suggests: gnome-shell-extension-appindicator"
   echo "Section: admin"
@@ -71,7 +72,7 @@ Summary: $summary
 License: GPL-3.0-or-later
 URL: https://github.com/avtak/penjing
 Requires: python3 >= 3.11
-Requires: /usr/bin/pkcon
+Requires: (/usr/bin/pkcon or /usr/bin/pkgcli)
 Requires: /usr/bin/pkexec
 Requires: /usr/bin/curl
 Requires: /usr/bin/gpg

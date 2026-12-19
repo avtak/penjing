@@ -228,7 +228,7 @@ def main(argv):
         for ln in lines:
             # pkgcli redraws its progress bars with carriage returns: keep what the last one left.
             ln = ln.rstrip(b"\r").split(b"\r")[-1]   # a terminal ends lines with \r\n
-            if ln.strip() and not ln.strip().startswith(NOISE) and not re.search(rb"\[[= ]{10}\]", ln):
+            if ln.strip() and not ln.strip().startswith(NOISE) and not re.search(rb"\[(?:[= ]|\xe2\x96[\x80-\x9f]){10}", ln):
                 sys.stdout.buffer.write(ln + b"\n")
         if b"[N/y]" in pending:
             sys.stdout.buffer.write(pending)
@@ -250,6 +250,7 @@ def main(argv):
             if bad:
                 refused = True
                 sys.stdout.write("\npenjing: not done: PackageKit's plan holds more than penjing planned: " + ", ".join(bad) + ". Nothing was removed.\n")
+            time.sleep(0.3)  # an answer that comes at once is dropped (pkcon_ask.py says why)
             os.write(fd, b"n\n" if bad else b"y\n")
             answered = True
             seen = b""

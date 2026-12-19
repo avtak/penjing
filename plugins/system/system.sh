@@ -14,8 +14,37 @@ s() {   # a JSON string: \ and " escaped, and control characters (tab, newline, 
   printf '"%s"' "$x"
 }
 join() { local IFS=,; echo "$*"; }
-# pkcon exit 5 = "nothing useful was done", e.g. no updates. Not a failure.
-pk() { pkcon -p "$@" </dev/null; local rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ]; }
+# PackageKit's command: pkcon, or pkgcli where a distribution ships only that (Ubuntu 26.04).
+if command -v pkcon >/dev/null; then PK=pkcon; else PK=pkgcli; fi
+# pkcon exit 5 = "nothing useful was done", e.g. no updates. Not a failure. For pkgcli 5 is a failed transaction.
+pk() {
+  # --quiet: no progress bar, which pkgcli draws on the terminal itself, whatever stdout is.
+  if [ "$PK" = pkgcli ]; then pkgcli --quiet --no-color "$@" </dev/null; return; fi
+  pkcon -p "$@" </dev/null; local rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ]
+}
+# pkgcli's lists: one JSON object a line, a package or {"error": ...}. Prints "name<TAB>version<TAB>package id" for
+# each package, and fails with the message on an error. The id names that very package, so pkgcli never has to ask.
+pk_json() {
+  local out rc
+  out="$(pkgcli --json "$@" </dev/null)"; rc=$?
+  python3 -c 'import json, sys
+bad = int(sys.argv[1]) != 0
+for l in sys.stdin:
+    try:
+        p = json.loads(l)
+    except ValueError:
+        continue
+    if not isinstance(p, dict):
+        continue
+    if "error" in p:
+        print(p["error"], file=sys.stderr)
+        bad = True
+    elif p.get("name") and p.get("state") != "blocked":
+        print(p["name"], p["version"], ";".join([p["name"], p["version"], p["arch"], p["repo"]]), sep="\t")
+sys.exit(bad)' "$rc" <<<"$out"
+}
+# The lines that say PackageKit itself failed, in both commands' words.
+PK_ERROR='fatal error\|failed to contact packagekit\|failed to connect to packagekit\|error calling\|^error:'
 
 if command -v dnf5 >/dev/null || command -v dnf >/dev/null; then PM=dnf; DNF="$(command -v dnf5 || command -v dnf)"
 elif command -v apt-get >/dev/null && command -v dpkg-query >/dev/null; then PM=apt
@@ -30,6 +59,17 @@ fi
 # Updates from PackageKit's list, for RPM systems (dnf, zypper): "<kind>  name-version-release.arch (repo)".
 rpm_updates() {
   local out rc rows=() words w name new have
+  if [ "$PK" = pkgcli ]; then
+    out="$(pk_json list-updates)" || return 1
+    while IFS=$'\t' read -r name new _; do
+      [ -n "$name" ] || continue
+      have="$(rpm -q --qf '%{evr}\n' "$name" 2>/dev/null | tail -n1)"
+      [ -n "$have" ] && have="$(s "$have")" || have=null
+      rows+=("{\"id\":$(s "$name"),\"name\":$(s "$name"),\"installed\":$have,\"available\":$(s "$new")}")
+    done <<<"$out"
+    echo "{\"updates\":[$(join "${rows[@]}")]}"
+    return
+  fi
   out="$(pkcon -p get-updates </dev/null)"; rc=$?
   [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || { echo "$out" >&2; return 1; }
   # The kind is one word or two (Normal, Security, "Bug fix"), then a tab or spaces, by PackageKit version. So the
@@ -97,6 +137,7 @@ installed_of() {
 # always starts with a digit (Debian policy; RPM versions in practice), a name part after "-" rarely does.
 available_of() {
   [ $# -gt 0 ] || return 0
+  if [ "$PK" = pkgcli ]; then pk_json --filter '~installed' resolve -- "$@" 2>/dev/null | cut -f1 | sort -u; return; fi
   LC_ALL=C pkcon -p resolve --filter ~installed -- "$@" </dev/null 2>/dev/null \
     | awk '$1 == "Available" {print $2}' \
     | while read -r pkg; do
@@ -298,7 +339,11 @@ print(json.dumps(a))' "$j" "$held"
     if [ ${#go[@]} -gt 0 ]; then
       # No names when everything waiting is wanted: one transaction, as PackageKit plans it.
       # Not `pkcon -y`: that also forbids the password dialog (pkcon_ask.py says why).
-      if [ $# -gt 0 ]; then out="$(python3 "$HERE/pkcon_ask.py" update "${go[@]}" </dev/null 2>&1)"; else out="$(python3 "$HERE/pkcon_ask.py" update </dev/null 2>&1)"; fi
+      if [ $# -gt 0 ] && [ "$PK" = pkgcli ]; then
+        # By package id, as PackageKit lists them: a name that fits several packages would make pkgcli ask which.
+        mapfile -t ids < <(pk_json list-updates | awk -F'\t' 'NR == FNR {want[$0]; next} $1 in want {print $3}' <(printf '%s\n' "${go[@]}") -)
+        out="$(python3 "$HERE/pkcon_ask.py" update "${ids[@]:-${go[@]}}" </dev/null 2>&1)"
+      elif [ $# -gt 0 ]; then out="$(python3 "$HERE/pkcon_ask.py" update "${go[@]}" </dev/null 2>&1)"; else out="$(python3 "$HERE/pkcon_ask.py" update </dev/null 2>&1)"; fi
     fi
     mapfile -t after < <(pending_ids)
     for n in "${go[@]}"; do
@@ -307,13 +352,16 @@ print(json.dumps(a))' "$j" "$held"
     done
     # The log: what changed, one line each. pkcon names every package two or three times ("Package:",
     # "Downloaded", "Cleaned up"); all of it goes to the log only when something failed.
-    if [ ${#failed[@]} -gt 0 ] || grep -qi 'fatal error\|failed to contact packagekit\|error calling' <<<"$out"; then
+    if [ ${#failed[@]} -gt 0 ] || grep -qi "$PK_ERROR" <<<"$out"; then
       printf '%s\n' "$out" | grep -v '^Percentage:\|^Status:' >&2
+    elif [ "$PK" = pkgcli ]; then
+      # "▲ name version.arch [repository]", whatever the sign in front says.
+      printf '%s\n' "$out" | sed -n 's/^[^ ]* \([^ ]* [^ ]*\) \[.*\]$/Updated \1/p' | awk '!seen[$0]++' >&2
     else
       printf '%s\n' "$out" | grep -E '^(Updated|Installed|Removed|Obsoleted) ' | awk '!seen[$0]++' >&2
     fi
-    if grep -qi 'fatal error\|failed to contact packagekit\|error calling' <<<"$out"; then
-      failed+=("{\"id\":\"packagekit\",\"error\":$(s "$(grep -i -m1 'fatal error\|failed to contact packagekit\|error calling' <<<"$out")")}")
+    if grep -qi "$PK_ERROR" <<<"$out"; then
+      failed+=("{\"id\":\"packagekit\",\"error\":$(s "$(grep -i -m1 "$PK_ERROR" <<<"$out")")}")
     fi
     notes=()
     reboot_due && notes+=("$(s "Reboot recommended: the kernel or core libraries were updated.")")
@@ -339,10 +387,12 @@ print(json.dumps(a))' "$j" "$held"
     fi
     plan "$@"
     failed=(); out=""; go=()
-    # PackageKit's own simulation first (no password, nothing changes): a batch that would remove a package
-    # is never installed with -y. Then each name alone, to find the ones that would.
+    # PackageKit's own plan first, answered with "n": a batch that would remove a package is never installed. Then
+    # each name alone, to find the ones that would. (With nothing to add to the names, PackageKit installs them
+    # without asking: that is what was asked for here.)
     # The list under "have to be removed:" is indented; the first line that is not ends it.
-    removes() { echo n | LC_ALL=C pkcon -p install -- "$@" 2>&1 | awk '/have to be removed/ {on=1; next} on && /^[ \t]/ {print $1; next} {on=0}'; }
+    # In a terminal of its own: PackageKit 1.3 and later ask on the user's terminal, whatever stdin is.
+    removes() { python3 "$HERE/pkcon_ask.py" --plan install -- "$@" </dev/null 2>&1 | tr -d '\r' | awk '/have to be removed/ {on=1; next} on && /^[ \t]/ {print $1; next} {on=0}'; }
     if [ ${#P_GO[@]} -gt 0 ]; then
       if [ -n "$(removes "${P_GO[@]}")" ]; then
         for n in "${P_GO[@]}"; do
@@ -360,7 +410,7 @@ print(json.dumps(a))' "$j" "$held"
       # the whole run failed (the password dialog closed, PackageKit or the network down), and at most 50.
       mapfile -t missing < <(comm -23 <(printf '%s\n' "${go[@]}" | sort -u) <(installed_of "${go[@]}"))
       if [ ${#missing[@]} -gt 0 ] && [ ${#go[@]} -gt 1 ] && [ ${#missing[@]} -le 50 ] \
-         && ! grep -qi 'not authorized\|authentication\|failed to contact packagekit\|cancel\|cannot download\|network' <<<"$out"; then
+         && ! grep -qi 'not authorized\|authentication\|failed to contact packagekit\|failed to connect to packagekit\|cancel\|cannot download\|network' <<<"$out"; then
         printf '%s\n' "$out" | grep -v '^Percentage:\|^Status:' | tail -n 20 >&2
         for n in "${missing[@]}"; do [ -n "$n" ] && out+=$'\n'"$(LC_ALL=C python3 "$HERE/pkcon_ask.py" install -- "$n" </dev/null 2>&1)"; done
       fi
@@ -370,8 +420,8 @@ print(json.dumps(a))' "$j" "$held"
     for n in "${go[@]}"; do
       if grep -qxF -- "$n" <<<"$have"; then ok+=("$(s "$n")")
       else
-        err="$(grep -i -m1 'fatal error\|failed to contact packagekit\|error calling\|not found\|conflict' <<<"$out")"
-        failed+=("{\"id\":$(s "$n"),\"error\":$(s "${err:-not installed after pkcon install; see the log}")}")
+        err="$(grep -i -m1 "$PK_ERROR\|not found\|conflict" <<<"$out")"
+        failed+=("{\"id\":$(s "$n"),\"error\":$(s "${err:-not installed after the install; see the log}")}")
       fi
     done
     [ ${#failed[@]} -gt 0 ] && printf '%s\n' "$out" | grep -v '^Percentage:\|^Status:' | tail -n 30 >&2

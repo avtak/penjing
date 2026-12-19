@@ -11,7 +11,7 @@ name = "Flatpak apps"         # shown to the user
 kind = "packages"             # "packages" or "care"
 exec = "flatpak.sh"           # path relative to the folder
 order = 20                    # lower runs first; system packages are 10
-needs = ["flatpak"]           # commands that must exist, or the plugin is skipped
+needs = ["flatpak"]           # commands that must exist, or the plugin is skipped ("a|b": one of them)
 subcommands = ["list", "check", "update"]   # what it answers; others are never called
 critical = false              # true: if this plugin fails, `update` stops before the next one (system packages)
 manual = false                # true: `penjing update` only checks it; `update -p <id>` installs (firmware)
@@ -80,6 +80,10 @@ Do not trust a tool's exit code alone. `pkcon` returned 0 when PackageKit did no
 name that does not exist (Ubuntu, 16.11.2026). `plugins/system` therefore lists what is waiting before and
 after: a name asked for that was not waiting, or is still waiting after, goes into `failed`, as does an
 error line from the tool.
+
+`plugins/system` calls `pkcon`, or `pkgcli` where a distribution ships only that (Ubuntu 26.04). pkgcli's lists are read
+from its `--json`, an update names the package id from that list (for a name that fits several packages it would ask
+which one and wait), and `install` and `remove` get `--no-autoremove`.
 
 ## Setup snapshots
 

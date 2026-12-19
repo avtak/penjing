@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.6 (not released yet)
+
+- **Ubuntu 26.04 works.** It ships PackageKit's new command, `pkgcli`, and no longer the old one, `pkcon`. Penjing lists,
+  updates, installs and removes system packages with either, under the same rules: the password dialog is the system's,
+  and a change that would remove another package is refused. The `.deb` installs there too.
+
 ## 0.3.5
 
 - **Storage is easier to read.** Every app shows its own logo, and what has none shows a clear sign. Each one says in a

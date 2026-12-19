@@ -111,7 +111,7 @@ manager, glibc and the like.
 ### Uninstall: how it goes
 
 A system package goes through PackageKit with the password dialog. `plugins/system/pkcon_remove.py` drives `pkcon`,
-or PackageKit 1.4's `pkgcli` where a distribution ships only that (Arch). It answers PackageKit's one question only
+or `pkgcli` where a distribution ships only that (Arch, Ubuntu 26.04). It answers PackageKit's one question only
 when PackageKit's own plan lists nothing beyond what Penjing planned.
 
 When PackageKit has not seen an app installed a moment ago (as on openSUSE after a zypper install), it refreshes

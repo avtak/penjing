@@ -97,15 +97,14 @@ Download it, and `SHA256SUMS` if you want to check it first: `sha256sum -c --ign
 | Your system | Download | Install it |
 |---|---|---|
 | **openSUSE**, or Fedora without COPR | `penjing-<version>-1.x86_64.rpm` | `sudo zypper install --allow-unsigned-rpm ./penjing-*.rpm`<br>Fedora: `sudo dnf install ./penjing-*.rpm` |
-| **Ubuntu 24.04, Debian 12 and 13**, and systems based on them | `penjing_<version>_amd64.deb` | `sudo apt install ./penjing_*.deb` |
+| **Ubuntu 24.04 or newer, Debian 12 or newer**, and systems based on them | `penjing_<version>_amd64.deb` | `sudo apt install ./penjing_*.deb` |
 | **Arch, or anything else**, or just for you without root | `penjing-<version>-x86_64-linux.tar.gz` | `tar -xzf penjing-*.tar.gz`, then `cd` into its folder and run `./install.sh` (it installs in `~/.local`) |
 
 The packages install system-wide in `/usr`, with **Penjing** in your apps menu, and remove cleanly with
 `sudo dnf remove penjing` or `sudo apt remove penjing`. The tarball installs for you alone; keep its folder, since
 `make uninstall` runs from it. Use one way at a time: a copy in `~/.local` comes first and hides a package.
 
-**Ubuntu 26.04 is not supported yet.** It replaced the tool Penjing updates system packages with (`pkcon`) by a new one
-(`pkgcli`), so the `.deb` does not install there, and the tarball cannot update system packages.
+**Ubuntu 26.04** needs Penjing 0.3.6 or newer: it replaced the tool Penjing updates system packages with.
 
 The files on the Releases page are not signed (the COPR package is), so check `SHA256SUMS`. Releases from
 0.2.0 on also carry a build provenance attestation, which shows that GitHub's release workflow built the file
@@ -135,7 +134,7 @@ This builds Penjing and installs it for you alone in `~/.local` (no root): the `
 `penjing-cui`, and **Penjing** in your apps menu. `~/.local/bin` must be on your `PATH` for the command (it is on
 most distributions). For every user instead: `make build`, then `sudo ./install.sh --no-build --prefix /usr/local`.
 
-Penjing needs Python 3.11 or newer, `curl`, `gpg` and `gio`, which the packages bring along. It uses what your system already has: PackageKit (`pkcon`, or `pkgcli` where PackageKit 1.4 ships only that) for system packages, `python3`, and polkit's
+Penjing needs Python 3.11 or newer, `curl`, `gpg` and `gio`, which the packages bring along. It uses what your system already has: PackageKit (`pkcon`, or `pkgcli` where a distribution ships only that) for system packages, `python3`, and polkit's
 `pkexec` for anything that needs root. A source whose tool is missing is shown as "not installed"; Preferences >
 Sources can set it up for you.
 
