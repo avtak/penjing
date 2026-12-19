@@ -125,6 +125,8 @@ elif grep -q "archive that Penjing cannot set up\|FILL IN" ~/checks/suggest.err;
   note "suggest" "fd's archive has no file penjing knows to start, so it is not suggested (as add asks for its FILL IN lines)"
 else fail "suggest" "$(tail -2 ~/checks/suggest.err | tr '\n' ';')"; fi
 
+# A network fault of the machine looks like a fault of add and suggest: say where GitHub's name led.
+grep -qs "could not read https://api.github.com" ~/checks/add*.log ~/checks/suggest.err && note "api.github.com leads to" "$(getent ahosts api.github.com | awk '{print $1}' | sort -u | head -4 | tr '\n' ' '); $(grep -v '^#' /etc/resolv.conf | tr '\n' ' ')"
 run setup-save penjing setup save && pass "setup save" || fail "setup save" "$(tail -2 ~/checks/setup-save.log | tr '\n' ';')"
 run setup-restore penjing setup restore ~/.config/penjing/setup.toml --dry-run && pass "setup restore --dry-run" || fail "setup restore --dry-run" "$(tail -2 ~/checks/setup-restore.log | tr '\n' ';')"
 
