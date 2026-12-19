@@ -29,7 +29,7 @@
   <!-- What cannot be undone or is off by default always asks: set-policy can never list this job. -->
   <action id="org.penjing.remove-old">
     <description>Remove unused packages, old kernels, old system logs or crash dumps</description>
-    <message>Penjing wants to remove unused packages, old kernels, old system logs or crash dumps</message>
+    <message>Penjing wants to clean up the system: unused packages, old kernels, old system logs, crash dumps or downloaded packages</message>
     <icon_name>edit-clear-all-symbolic</icon_name>
     <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/penjing-root</annotate>

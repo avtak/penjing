@@ -181,10 +181,10 @@ Claude session ("Session archived" or "Session open"), a background job ("Job fi
 **More** shows the whole explanation. Search finds a row by any word in it; the list beside it sorts by size, age
 (oldest or newest first) or name.
 
-- A **lock** marks an item that needs root. The system's password dialog asks at most twice: once for the package
-  cache, which asks not at all if you turned the password off in Preferences > General and installed the root
-  helper, and once for unused packages, old kernels, system logs and crash dumps, which always asks, as they cannot
-  be undone or are never ticked by default. With a root helper from an older Penjing, those four say "Update the
+- A **lock** marks an item that needs root. The system's password dialog asks once for all of them. The
+  package cache alone asks not at all if you turned the password off in Preferences > General and installed the root
+  helper. Unused packages, old kernels, system logs and crash dumps always ask, as they cannot be undone or are never
+  ticked by default. With the root helper of Penjing 0.3.1 or older it can ask twice: install it again. With a root helper from an older Penjing, those four say "Update the
   helper" and are not cleaned until you install it again.
 - Each row has one coloured tag. **Safe** (green): ticked, and it comes back by itself (a cache, a download). **Look
   first** (yellow): left unticked, as it may hold something you want. **Can't undo** (red): gone once cleaned, not to the Trash (emptying the Trash,

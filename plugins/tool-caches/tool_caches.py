@@ -17,7 +17,7 @@ import hashlib, os, re, shutil, sys, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from care_common import HOME, DAY, Processes, emit, human, mounts_within, newest_mtime, run, size, tilde  # noqa: E402
+from care_common import HOME, DAY, Processes, emit, human, mounts_within, newest_mtime, run, size, start_time, tilde  # noqa: E402
 
 # Folders never searched for Gradle wrappers (copies and caches, not the user's projects).
 SKIP = {"node_modules", ".cache", ".var", ".cargo", ".rustup", ".npm", ".mozilla", ".steam", ".gradle", ".pub-cache",
@@ -119,7 +119,30 @@ SIMPLE = {
 }
 
 
-def simple_items():
+def children(pid):
+    try:
+        with open(f"/proc/{pid}/task/{pid}/children") as f:
+            return f.read().split()
+    except OSError:
+        return []
+
+
+def busy(procs, progs):
+    """Processes that may use the cache now. Not an `npm exec` (npx) that has run its program for over ten minutes: it
+    has long finished downloading and only waits for it (the tool servers AI agents keep open all day are started so,
+    and the cache could then never be emptied, 19.12.2026)."""
+    out = []
+    for r in procs.running(*progs):
+        words = " ".join(r["args"][:2]).split()
+        start = start_time(r["pid"])
+        waits = (words[:1] and os.path.basename(words[0]) in ("npm", "npx") and (words[1:2] == ["exec"] or os.path.basename(words[0]) == "npx")
+                 and start and time.time() - start > 600 and children(r["pid"]))
+        if not waits:
+            out.append(r)
+    return out
+
+
+def simple_items(procs):
     items = []
     for iid, (find, _progs, _cmd, name, default, detail) in SIMPLE.items():
         path = find()
@@ -134,6 +157,8 @@ def simple_items():
         summary = SUMMARIES.get(iid)
         items.append(item(iid, name, b if exact else None, detail(path, b), default, summary=summary,
                           holds=None if exact else b))
+        if busy(procs, SIMPLE[iid][1]):   # said on the row, before it is ticked: cleaning it now would be refused
+            items[-1].update(status=f"{SIMPLE[iid][1][0]} is running", status_tone="warn")
     return items
 
 
@@ -142,9 +167,9 @@ def clean_simple(iid, procs):
     path = find()
     if not path:
         return "not installed, or no cache now"
-    busy = procs.running(*progs)
-    if busy:
-        return f"{progs[0]} is running now (process {busy[0]['pid']}); try again when it has finished"
+    now = busy(procs, progs)
+    if now:
+        return f"{progs[0]} is running now (process {now[0]['pid']}); try again when it has finished"
     if iid == "cache-pip":
         cmd = [shutil.which("python3"), "-m", "pip", "cache", "purge"]
     before = size(path)
@@ -302,7 +327,7 @@ def clean_gradle(iid, procs):
 
 def dry_run():
     procs = Processes()
-    items = simple_items()
+    items = simple_items(procs)
     g = gradle_item(procs)
     if g:
         items.insert(2 if len(items) >= 2 else len(items), g)

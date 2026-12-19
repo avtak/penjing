@@ -50,8 +50,33 @@ fn what_cannot_be_undone_always_asks_for_the_password() {
         let (ok, out) = helper(&["clean", item]);
         assert!(!ok && out.contains("remove-old"), "{item}: {out}");
     }
-    let (ok, out) = helper(&["remove-old", "pkg-cache"]);
-    assert!(!ok && out.contains("unknown remove-old item"), "{out}");
+    let (ok, out) = helper(&["remove-old", "pkg-cache", "trash"]);
+    assert!(!ok && out.contains("unknown remove-old item 'trash'"), "{out}");
+}
+
+#[test]
+fn a_cleanup_with_both_kinds_of_root_items_asks_once() {
+    // remove-old always asks, so it may take the package cache along; clean, which "No password" may cover, never
+    // takes anything of remove-old's (above). A helper from before that gets two calls, as it would refuse.
+    let dir = std::env::temp_dir().join(format!("penjing-test-once-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let new = std::fs::read_to_string(root().join("helper/penjing-root")).unwrap();
+    std::fs::write(dir.join("new"), &new).unwrap();
+    std::fs::write(dir.join("old"), new.replace("coredumps|pkg-cache)", "coredumps)")).unwrap();
+    let calls = |helper: &str, cache: &str, lasting: &str| {
+        let script = format!(
+            "eval \"$(sed -n '/^root_jobs()/,/^}}/p' \"$1\")\"; root_job() {{ echo \"$*\"; }}; HELPER_FILE=\"$2\"; cache=({cache}); lasting=({lasting}); root_jobs"
+        );
+        let o = Command::new("bash").args(["-uc", &script, "x"]).arg(root().join("plugins/system-clean/system-clean.sh")).arg(dir.join(helper)).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).lines().map(String::from).collect::<Vec<_>>()
+    };
+    assert_eq!(calls("new", "pkg-cache", "old-kernels journal"), ["remove-old pkg-cache old-kernels journal"]);
+    assert_eq!(calls("old", "pkg-cache", "old-kernels"), ["clean pkg-cache", "remove-old old-kernels"]);
+    assert_eq!(calls("new", "pkg-cache", ""), ["clean pkg-cache"], "the cache alone stays with the job the setting may cover");
+    assert_eq!(calls("new", "", "journal"), ["remove-old journal"]);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A folder of links to every program on PATH except the package managers, so a test can choose which one exists.

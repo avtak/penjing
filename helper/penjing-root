@@ -8,7 +8,8 @@
 #                                                   "no password" setting may cover it
 #   remove-old ITEM...  org.penjing.remove-old      autoremove old-kernels journal (each system's own way), coredumps
 #                                                   (systemd's crash dumps older than 7 days): what cannot be undone or
-#                                                   is off by default; always asks
+#                                                   is off by default; always asks. Takes pkg-cache too, so a
+#                                                   cleanup with both asks once
 #   set-policy JOB=yes|ask ...  org.penjing.set-policy   which jobs need no password; always asks
 #   system-upgrade      org.penjing.system-upgrade  Arch: pacman -Syu, the whole system at once, refused when its
 #                                                   plan replaces (removes) a package; always asks
@@ -129,11 +130,12 @@ clean() {
 }
 
 # remove-old: unused packages, old kernels, logs, crash dumps. Its own polkit action, never in JOBS: it always asks.
+# The package cache may come along: this job asks for more than `clean` does, never less. Not the other way round.
 remove_old() {
   [ $# -gt 0 ] || die "remove-old needs one or more of: autoremove old-kernels journal coredumps"
   local id
   for id in "$@"; do
-    case "$id" in autoremove|old-kernels|journal|coredumps) ;; *) die "unknown remove-old item '$id'" ;; esac
+    case "$id" in autoremove|old-kernels|journal|coredumps|pkg-cache) ;; *) die "unknown remove-old item '$id'" ;; esac
   done
   run_items "$@"
 }

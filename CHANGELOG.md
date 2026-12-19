@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **One password for a cleanup.** The package cache and the items that always ask (old kernels, logs, crash dumps,
+  unused packages) used two password dialogs; together they now use one. Needs the root helper installed again.
+- **The npm cache can be emptied while an AI agent is open.** A tool server an agent started with `npx` no longer
+  counts as npm at work. A cache whose tool really is running says so on its row, before you tick it.
 - **Old downloads and screenshots** in Storage: what came or last changed more than 30 days ago, with its age and size.
   Downloads go one by one; screenshots also all at once, after a question. Everything goes to the Trash. Projects,
   programs you start from Downloads and your wallpaper are left out. In a terminal: `penjing files` and

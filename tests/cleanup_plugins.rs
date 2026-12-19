@@ -317,6 +317,18 @@ fn containers_untick_and_mark_for_good_what_podman_rm_and_rmi_cannot_give_back()
 }
 
 #[test]
+fn an_npx_that_only_waits_for_its_program_does_not_hold_the_npm_cache() {
+    let code = "import sys, time; sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[1] + '/..'); import tool_caches as t\n\
+class P(t.Processes):\n    def __init__(self, *a): self.rows = [{'pid': 7, 'comm': 'npm exec x', 'args': list(a)}]\n\
+def held(age, kids, *a):\n    t.start_time = lambda p: time.time() - age; t.children = lambda p: kids\n    return len(t.busy(P(*a), ('npm', 'npx')))\n\
+print(held(2000, ['8'], 'npm exec some-mcp@1.0 --x'), held(60, ['8'], 'npm exec some-mcp@1.0'), held(2000, [], 'npm exec some-mcp@1.0'),\n\
+      held(2000, ['8'], 'npm install x'), held(2000, ['8'], 'node', '/usr/bin/npm', 'ci'))";
+    let o = Command::new("python3").args(["-c", code, plugin("tool-caches", "").to_str().unwrap()]).env("PYTHONDONTWRITEBYTECODE", "1").output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "0 1 1 1 1");
+}
+
+#[test]
 fn an_image_a_command_of_the_users_starts_is_not_called_unused() {
     let home = temp_home("image-cmd");
     sh(&home, r#"

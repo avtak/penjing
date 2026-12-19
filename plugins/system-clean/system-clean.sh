@@ -9,7 +9,8 @@
 #   trash        the Trash, emptied for good                     permanent
 # Root steps run through the helper in at most two pkexec calls: its clean job (the package cache), which the "No
 # password" setting may cover, and its remove-old job (unused packages, old kernels, logs, crash dumps), which always
-# asks for the password: they cannot be undone or are off by default.
+# asks for the password: they cannot be undone or are off by default. With both, remove-old takes the cache along and
+# the password is asked once (an older helper refuses that: two calls).
 set -uo pipefail
 s() {   # a JSON string: \ and " escaped, and control characters (tab, newline, ...) as \uXXXX
   local x="${1//\\/\\\\}" o="" c i; x="${x//\"/\\\"}"
@@ -186,6 +187,16 @@ root_job() {
   fi
 }
 
+# The helper calls for what clean() collected (its cache and lasting, by bash scoping).
+root_jobs() {
+  if [ ${#cache[@]} -gt 0 ] && [ ${#lasting[@]} -gt 0 ] && grep -qF 'coredumps|pkg-cache)' "$HELPER_FILE" 2>/dev/null; then
+    root_job remove-old "${cache[@]}" "${lasting[@]}"
+    return
+  fi
+  [ ${#cache[@]} -eq 0 ] || root_job clean "${cache[@]}"
+  [ ${#lasting[@]} -eq 0 ] || root_job remove-old "${lasting[@]}"
+}
+
 clean() {
   local want=("$@") cache=() lasting=() done_=() failed=() id
   # No names: everything the dry run lists except what is lost for good (the Trash, logs, crash dumps) or off by
@@ -212,8 +223,7 @@ clean() {
     elif ! { [ -x "$HELPER" ] && [ "$(stat -c %u "$HELPER")" = 0 ]; }; then
       for id in "${cache[@]}" "${lasting[@]}"; do failed+=("{\"id\":$(s "$id"),\"error\":$(s "needs penjing's root helper: $INSTALL_CMD")}"); done
     else
-      [ ${#cache[@]} -eq 0 ] || root_job clean "${cache[@]}"
-      [ ${#lasting[@]} -eq 0 ] || root_job remove-old "${lasting[@]}"
+      root_jobs
     fi
   fi
   echo "{\"cleaned\":[$(join "${done_[@]}")],\"failed\":[$(join "${failed[@]}")]}"
