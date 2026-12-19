@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **No second icon in the dock.** The menu entry Penjing makes for an unpacked Electron app now names the app's
+  windows, so the dock matches them to its icon. If your own menu entry no longer fits after an update (Antigravity
+  2.42.0 renamed its windows to `antigravity-app`), the update note says which line to set. Penjing does not change
+  your entry.
+
 ## 0.3.1
 
 - **Antigravity updates again.** Version 2.42.0 renamed its program from `antigravity` to `antigravity-app`, and

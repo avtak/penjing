@@ -631,6 +631,11 @@ fn curl_why(code: Option<i32>) -> &'static str {
 
 /// The version in an Electron app.asar: a 16-byte header, a JSON index, then the files.
 fn asar_version(path: &Path) -> Option<String> {
+    asar_package(path)?["version"].as_str().map(String::from)
+}
+
+/// The package.json in an app.asar.
+fn asar_package(path: &Path) -> Option<Value> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path).ok()?;
     let mut head = [0u8; 16];
@@ -647,8 +652,19 @@ fn asar_version(path: &Path) -> Option<String> {
     f.seek(SeekFrom::Start(base as u64 + off)).ok()?;
     let mut pj = vec![0u8; size];
     f.read_exact(&mut pj).ok()?;
-    let pj: Value = serde_json::from_slice(&pj).ok()?;
-    pj["version"].as_str().map(String::from)
+    serde_json::from_slice(&pj).ok()
+}
+
+/// The name an Electron app's windows carry (Wayland app ID, X11 class), by Electron's own rule: package.json's
+/// `desktopName` without ".desktop", else `productName`, else `name`. None for any other app. The desktop matches
+/// a running window to its menu entry by it; without a match the dock shows the app a second time, with a plain icon
+/// (Antigravity 2.42.0 set desktopName "antigravity-app.desktop", 19.12.2026).
+fn window_name(program: &Path) -> Option<String> {
+    let pj = asar_package(&program.parent()?.join("resources/app.asar"))?;
+    let text = |k: &str| pj[k].as_str().map(str::trim).filter(|v| !v.is_empty());
+    let name = text("desktopName").map(|d| d.strip_suffix(".desktop").unwrap_or(d)).or_else(|| text("productName")).or_else(|| text("name"))?;
+    // It goes into a desktop entry and a sentence: one plain line, or nothing.
+    (!name.is_empty() && name.len() <= 200 && !name.contains(|c: char| c.is_control() || c == '\\')).then(|| name.to_string())
 }
 
 fn newest_github(m: &Manifest) -> Result<Release, String> {
@@ -1260,17 +1276,18 @@ fn own_icon(dir: &Path, names: &[&str]) -> Option<PathBuf> {
 }
 
 /// A desktop entry's text for a program penjing unpacked. Each value stays on one line, as the format needs.
-fn launcher_text(name: &str, program: &Path, workdir: &Path, icon: Option<&Path>) -> String {
+fn launcher_text(name: &str, program: &Path, workdir: &Path, icon: Option<&Path>, window: Option<&str>) -> String {
     let one = |s: &str| s.replace(['\n', '\r'], " ");
     // Exec quoting (Desktop Entry spec): the path in double quotes, with \ " ` $ escaped, and % doubled.
     let exec = program.display().to_string().replace('\\', "\\\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$").replace('%', "%%");
     let icon = icon.map(|p| p.display().to_string()).unwrap_or_else(|| "application-x-executable".into());
     format!(
-        "[Desktop Entry]\nType=Application\nName={}\nExec=\"{}\"\nPath={}\nIcon={}\nTerminal=false\nComment=Installed and kept updated by Penjing\n",
+        "[Desktop Entry]\nType=Application\nName={}\nExec=\"{}\"\nPath={}\nIcon={}\nTerminal=false\nComment=Installed and kept updated by Penjing\n{}",
         one(name),
         one(&exec),
         one(&workdir.display().to_string()),
-        one(&icon)
+        one(&icon),
+        window.map(|w| format!("StartupWMClass={}\n", one(w))).unwrap_or_default()
     )
 }
 
@@ -1298,23 +1315,44 @@ fn entry_starts(text: &str, own: &Path, link: Option<&str>) -> bool {
     })
 }
 
+/// Whether the desktop matches windows named `window` to this menu entry: by its StartupWMClass or its file's name.
+/// GNOME also tries the name in lower case, so case does not count here.
+fn entry_matches(file: &Path, text: &str, window: &str) -> bool {
+    let same = |v: &str| v.trim().to_lowercase() == window.to_lowercase();
+    text.lines().filter_map(|l| l.strip_prefix("StartupWMClass=")).any(same) || file.file_stem().and_then(|s| s.to_str()).is_some_and(same)
+}
+
+/// What to say when none of the entries that start the app matches its windows. Those entries are the user's or the
+/// app's own, so penjing changes none of them.
+fn window_note(name: &str, entries: &[(PathBuf, String)], window: &str) -> String {
+    if entries.iter().any(|(f, t)| entry_matches(f, t, window)) {
+        return String::new();
+    }
+    let Some((file, _)) = entries.first() else { return String::new() };
+    format!(" The dock may show {name} twice: its windows are named {window}, and its menu entry does not say so. To fix it, set StartupWMClass={window} in {}.", file.display())
+}
+
 fn place_launcher(m: &Manifest, program: &Path, own: &Path, workdir: &Path, icon: Option<&Path>) -> String {
     let apps = home().join(".local/share/applications");
     let ours = apps.join(format!("penjing-{}.desktop", m.id));
-    let other = std::fs::read_dir(&apps)
+    let window = window_name(program);
+    let mut others: Vec<(PathBuf, String)> = std::fs::read_dir(&apps)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.path() != ours && e.path().extension().is_some_and(|x| x == "desktop"))
-        .any(|e| std::fs::read_to_string(e.path()).is_ok_and(|t| entry_starts(&t, own, m.install.link.as_deref())));
-    if other {
+        .filter_map(|e| Some((e.path(), std::fs::read_to_string(e.path()).ok()?)))
+        .filter(|(_, t)| entry_starts(t, own, m.install.link.as_deref()))
+        .collect();
+    others.sort();
+    if !others.is_empty() {
         // Another entry starts it: Penjing's own, made before it could tell, goes, so the menu shows it once.
         if ours.is_file() && std::fs::remove_file(&ours).is_ok() {
             let _ = sh_quiet("update-desktop-database", &["-q", &apps.to_string_lossy()]);
         }
-        return String::new();
+        return window.map(|w| window_note(&m.name, &others, &w)).unwrap_or_default();
     }
-    let text = launcher_text(&m.name, program, workdir, icon);
+    let text = launcher_text(&m.name, program, workdir, icon, window.as_deref());
     if std::fs::read_to_string(&ours).is_ok_and(|t| t == text) {
         return String::new();
     }
@@ -2424,12 +2462,48 @@ mod tests {
         std::fs::write(t.join("assets/ui/Game.png"), b"x").unwrap();
         assert_eq!(super::own_icon(&t, &["game", ""]), Some(t.join("assets/ui/Game.png")));
         // The entry: Exec quoted the spec's way, so uninstall's reader gets the program back.
-        let text = super::launcher_text("Laeticia's\nCorner", Path::new("/home/a b/$x/game"), Path::new("/home/a b"), None);
+        let text = super::launcher_text("Laeticia's\nCorner", Path::new("/home/a b/$x/game"), Path::new("/home/a b"), None, None);
+        assert!(!text.contains("StartupWMClass"), "{text}");
         assert!(text.contains("Name=Laeticia's Corner\n"), "{text}");
         assert!(text.contains("Exec=\"/home/a b/\\$x/game\"\n"), "{text}");
         assert!(text.contains("Icon=application-x-executable\n"));
         let exec = text.lines().find_map(|l| l.strip_prefix("Exec=")).unwrap();
         assert!(crate::installed::exec_program(exec).ends_with("/game"));
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn an_electron_apps_window_name_reaches_its_menu_entry() {
+        use std::path::Path;
+        let t = std::env::temp_dir().join(format!("penjing-window-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(t.join("resources")).unwrap();
+        let program = t.join("app");
+        assert_eq!(super::window_name(&program), None, "not an Electron app");
+        let named = |pj: &str| {
+            // An app.asar: four little-endian numbers, the JSON index padded to 4 bytes, then the files.
+            let index = format!("{{\"files\":{{\"package.json\":{{\"offset\":\"0\",\"size\":{}}}}}}}", pj.len());
+            let padded = index.len().div_ceil(4) * 4;
+            let mut b: Vec<u8> = [4, padded + 8, padded + 4, index.len()].iter().flat_map(|n| (*n as u32).to_le_bytes()).collect();
+            b.extend(index.as_bytes());
+            b.resize(16 + padded, 0);
+            b.extend(pj.as_bytes());
+            std::fs::write(t.join("resources/app.asar"), b).unwrap();
+            super::window_name(&program)
+        };
+        assert_eq!(named(r#"{"name":"a","productName":"A B","desktopName":"a-app.desktop"}"#).as_deref(), Some("a-app"));
+        assert_eq!(named(r#"{"name":"a","productName":"A B"}"#).as_deref(), Some("A B"));
+        assert_eq!(named(r#"{"name":"a"}"#).as_deref(), Some("a"));
+        assert_eq!(named(r#"{"name":"a","desktopName":"x\nExec=evil"}"#), None, "one line only");
+        let text = super::launcher_text("A", &program, &t, None, Some("a-app"));
+        assert!(text.ends_with("\nStartupWMClass=a-app\n"), "{text}");
+        // The user's own entry is named, never changed; a match by class, by file name, or in another case is fine.
+        let e = |f: &str, class: &str| vec![(Path::new("/x").join(f), format!("[Desktop Entry]\nExec=/x/a\n{class}"))];
+        let n = super::window_note("A", &e("a.desktop", "StartupWMClass=a\n"), "a-app");
+        assert!(n.contains("StartupWMClass=a-app in /x/a.desktop"), "{n}");
+        assert_eq!(super::window_note("A", &e("a.desktop", "StartupWMClass=a-app\n"), "a-app"), "");
+        assert_eq!(super::window_note("A", &e("a-app.desktop", ""), "a-app"), "");
+        assert_eq!(super::window_note("A", &e("a.desktop", "StartupWMClass=a\n"), "A"), "");
         let _ = std::fs::remove_dir_all(&t);
     }
 
