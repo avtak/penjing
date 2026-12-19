@@ -270,7 +270,17 @@ def cmd_files():
     for d in dups:
         d["paths"] = [p for p in d["paths"] if p["path"] not in ST["trashed"]]
     dups = [d for d in dups if len(d["paths"]) > 1]
-    out({"root": HOME, "files": 182430, "seconds": 6.2, "big": big, "dups": dups})
+    downloads = [f("Downloads/tax-form-2025.pdf", 3 * MB, 190), f("Downloads/old-website", 412 * MB, 160), f("Downloads/podcast-archive.zip", 612 * MB, 210),
+                 f("Downloads/meeting-notes.docx", 240 * 1024, 75), f("Downloads/dataset-march.csv", 58 * MB, 95), f("Downloads/boarding-pass.pdf", 180 * 1024, 48)]
+    downloads[1]["folder"] = True
+    shots = [f(f"Pictures/Screenshots/Screenshot From 2026-0{1 + i // 10}-{10 + i % 10} 14-0{i % 10}-12.png", (300 + 37 * i) * 1024, 200 - i) for i in range(30)]
+    old = []
+    for gid, items, count, size in (("downloads", downloads, len(downloads), sum(x["bytes"] for x in downloads)), ("screenshots", shots, 412, 164 * MB)):
+        left = [x for x in items if x["path"] not in ST["trashed"]]
+        if left and f"old:{gid}" not in ST["trashed"]:
+            old.append({"id": gid, "folder": HOME, "days": 30, "count": count - len(items) + len(left), "bytes": size - sum(x["bytes"] for x in items if x not in left),
+                        "until": int(NOW - 31 * DAY), "items": left})
+    out({"root": HOME, "files": 182430, "seconds": 6.2, "big": big, "dups": dups, "old": old})
 
 
 def folder(fid, size, kind, hint):
@@ -856,7 +866,7 @@ def main():
         save_state(ST)
         print(f"-> Stopped {rest[0].split(':', 1)[-1]} (fake: nothing stopped)")
     elif cmd == "trash" and rest:
-        ST["trashed"].append(rest[0])
+        ST["trashed"].append(f"old:{rest[1]}" if rest[0] == "--old" else rest[0])
         save_state(ST)
         print(f"-> Moved {os.path.basename(rest[0])} to the Trash (fake: nothing moved)")
     elif cmd in ("enable", "disable") and rest:

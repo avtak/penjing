@@ -682,7 +682,7 @@ fn file_row(ui: &Ui, d: &Data, v: &mut View, f: &FileEntry, root: &str, size: f6
     }
     let busy = d.act_running(Act::Trash, Some(&f.path));
     ui.row(L::new().w(FILL).pad_x(16.0).pad_y(8.0).gap(6.0).align(Align::Center), |ui| {
-        ui.icon(icon::FILE, 15.0, color::TEXT_MUTED);
+        ui.icon(if f.folder { icon::FOLDER } else { icon::FILE }, 15.0, color::TEXT_MUTED);
         ui.gap(4.0);
         row_text(ui, &clip_words(base_name(&f.path), 44), Some(&sub));
         if size > 0.0 {
@@ -702,11 +702,57 @@ fn file_row(ui: &Ui, d: &Data, v: &mut View, f: &FileEntry, root: &str, size: f6
     });
 }
 
+fn sort_files(list: &mut [&FileEntry], by: usize) {
+    match by {
+        1 => list.sort_by(|a, b| a.modified.total_cmp(&b.modified)),
+        2 => list.sort_by(|a, b| b.modified.total_cmp(&a.modified)),
+        3 => list.sort_by_key(|f| base_name(&f.path).to_lowercase()),
+        _ => list.sort_by(|a, b| b.bytes.total_cmp(&a.bytes)),
+    }
+}
+
+/// Old downloads: each one is looked at by itself. Old screenshots: hundreds of small ones, so there is one button for
+/// all of them too, which asks first.
+fn old_group(ui: &Ui, d: &Data, v: &mut View, gi: usize, g: &crate::model::OldGroup, root: &str, q: &str) {
+    let key = format!("old:{}", g.id);
+    let gone: Vec<&FileEntry> = g.items.iter().filter(|f| v.trashed.contains(&f.path)).collect();
+    let (count, bytes) = (g.count - gone.len() as f64, g.bytes - gone.iter().map(|f| f.bytes).sum::<f64>());
+    let mut list: Vec<&FileEntry> = g.items.iter().filter(|f| !v.trashed.contains(&f.path) && found(q, &[&f.path])).collect();
+    if v.trashed.contains(&key) || count < 1.0 || list.is_empty() {
+        return;
+    }
+    sort_files(&mut list, v.files_sort);
+    let name = if g.id == "screenshots" { "screenshots" } else { "downloads" };
+    let mut open = v.old_open[gi];
+    ui.accordion(&format!("Old {name}: {count:.0} older than {:.0} days, {}###old", g.days, human(bytes)), &mut open, |ui| {
+        ui.column(L::new().pad_x(16.0).pad_bottom(6.0).gap(8.0), |ui| {
+            muted(ui, "By the day each one came or last changed. Penjing can't tell whether you still need it, so look first.", 12.0);
+            if name == "screenshots" {
+                let busy = d.act_running(Act::Trash, Some(&key));
+                ui.row(L::new().gap(10.0).align(Align::Center), |ui| {
+                    if ui.button("Move all to the Trash", B::new().sm().icon(icon::TRASH_2).loading(busy)) && !busy {
+                        v.ask(Confirm::TrashOld { group: g.id.clone(), until: g.until }, ask::trash_old(name, count, bytes, g.days));
+                    }
+                });
+            }
+        });
+        for (i, f) in list.iter().enumerate() {
+            ui.id_scope(i, |ui| file_row(ui, d, v, f, root, f.bytes));
+        }
+        if g.count > g.items.len() as f64 {
+            ui.column(L::new().pad_x(16.0).pad_y(6.0), |ui| {
+                muted(ui, &format!("The {} oldest are shown here, of {count:.0}.", g.items.len()), 12.0);
+            });
+        }
+    });
+    v.old_open[gi] = open;
+}
+
 fn files_card(ui: &Ui, d: &Data, v: &mut View) {
     let edge = v.edge;
     panel(ui, edge, |ui| {
         ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(12.0), |ui| {
-            card_title(ui, "Big and duplicate files",
+            card_title(ui, "Big, duplicate and old files",
                 "In your home folder; hidden folders (app data) are left out. Files go only to the Trash, from where Files can restore them.");
         });
         let Some(files) = &d.files.data else {
@@ -719,7 +765,7 @@ fn files_card(ui: &Ui, d: &Data, v: &mut View) {
                 } else if !d.files.err.is_empty() {
                     ui.alert("The search failed", &d.files.err, Tone::Danger);
                 } else {
-                    ui.text("Press Look to find files over 100 MB and copies of the same file.", T::new().color(color::TEXT_MUTED));
+                    ui.text("Press Look to find files over 100 MB, copies of the same file, and old downloads and screenshots.", T::new().color(color::TEXT_MUTED));
                 }
             });
             return;
@@ -728,17 +774,12 @@ fn files_card(ui: &Ui, d: &Data, v: &mut View) {
         let root = files.root.as_deref().unwrap_or(&home);
         let q = v.files_search.text();
         let mut big: Vec<&FileEntry> = files.big.iter().filter(|b| !v.trashed.contains(&b.path) && found(&q, &[&b.path])).collect();
-        match v.files_sort {
-            1 => big.sort_by(|a, b| a.modified.total_cmp(&b.modified)),
-            2 => big.sort_by(|a, b| b.modified.total_cmp(&a.modified)),
-            3 => big.sort_by_key(|f| base_name(&f.path).to_lowercase()),
-            _ => big.sort_by(|a, b| b.bytes.total_cmp(&a.bytes)),
-        }
+        sort_files(&mut big, v.files_sort);
         let sum: f64 = big.iter().map(|b| b.bytes).sum();
         v.files_open.resize(files.dups.len() + 1, false);
         ui.column(L::new().w(FILL).pad_x(20.0).pad_bottom(4.0), |ui| {
-            if big.is_empty() && files.dups.is_empty() && q.trim().is_empty() {
-                ui.text("No file over 100 MB and no duplicates.", T::new().color(color::TEXT_SECONDARY));
+            if big.is_empty() && files.dups.is_empty() && files.old.is_empty() && q.trim().is_empty() {
+                ui.text("No file over 100 MB, no duplicates, and nothing old in Downloads or Screenshots.", T::new().color(color::TEXT_SECONDARY));
             }
             if !big.is_empty() {
                 let mut open = v.files_open[0];
@@ -748,6 +789,10 @@ fn files_card(ui: &Ui, d: &Data, v: &mut View) {
                     }
                 });
                 v.files_open[0] = open;
+            }
+            v.old_open.resize(files.old.len(), false);
+            for (gi, g) in files.old.iter().enumerate() {
+                ui.id_scope(10_000 + gi, |ui| old_group(ui, d, v, gi, g, root, &q));
             }
             for (gi, g) in files.dups.iter().enumerate() {
                 let left: Vec<&FileEntry> = g.paths.iter().filter(|p| !v.trashed.contains(&p.path)).collect();

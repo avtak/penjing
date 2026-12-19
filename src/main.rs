@@ -82,8 +82,10 @@ Usage:
   penjing uninstall ID [-y] [--keep-leftovers | --leftovers PATH,PATH]
                                       remove it (system packages with the password dialog), move the leftovers
                                       you keep ticked to the Trash, and check that it is gone
-  penjing files                       big files and duplicates in your home folder (hidden folders left out)
+  penjing files                       big files, duplicates, and old downloads and screenshots in your home folder
+                                      (hidden folders left out)
   penjing trash PATH...               move files to the Trash; they can be restored [-y]
+  penjing trash --old screenshots     the same for all screenshots (or downloads) older than 30 days [-y]
   penjing appdata [--json]            what hidden folders (app data, caches) hold, per app
   penjing appdata clear ID            move one cache folder to the Trash, e.g. .cache/pip [-y]
   penjing projects [--json]           your projects and the environments they use (Python, Node, Rust,
@@ -129,6 +131,9 @@ struct Args {
     known: Option<String>,
     /// clean: only show.
     dry_run: bool,
+    /// trash: a whole group of old files (downloads, screenshots), and the newest time that may be among them.
+    old: Option<String>,
+    until: Option<String>,
     /// uninstall: leave the files the app leaves behind where they are.
     keep_leftovers: bool,
     /// uninstall: exactly these leftovers (the paths from --dry-run, comma separated).
@@ -138,7 +143,7 @@ struct Args {
 
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
-    let mut a = Args { cmd: String::new(), plugin: None, json: false, yes: false, no_summary: false, install_file: None, known: None, dry_run: false, keep_leftovers: false, leftovers: None, rest: vec![] };
+    let mut a = Args { cmd: String::new(), plugin: None, json: false, yes: false, no_summary: false, install_file: None, known: None, old: None, until: None, dry_run: false, keep_leftovers: false, leftovers: None, rest: vec![] };
     while let Some(x) = it.next() {
         match x.as_str() {
             "--json" => a.json = true,
@@ -148,6 +153,8 @@ fn parse_args() -> Result<Args, String> {
             "--dry-run" => a.dry_run = true,
             "--keep-leftovers" => a.keep_leftovers = true,
             "--leftovers" => a.leftovers = Some(it.next().ok_or("--leftovers needs a list of paths")?),
+            "--old" => a.old = Some(it.next().ok_or("--old needs downloads or screenshots")?),
+            "--until" => a.until = Some(it.next().ok_or("--until needs a time")?),
             "--known" => a.known = Some(it.next().ok_or("--known needs a name")?),
             "--install-file" => a.install_file = Some(it.next().ok_or("--install-file needs a path")?),
             "--plugin" | "-p" => a.plugin = Some(it.next().ok_or("--plugin needs an ID")?),
@@ -307,7 +314,7 @@ fn run(a: Args) -> Result<bool, String> {
                         yes: true,
                         no_summary: true,
                         install_file: None,
-                        known: None,
+                        known: None, old: None, until: None,
                         dry_run: false,
                         keep_leftovers: false,
                         leftovers: None,
@@ -377,7 +384,11 @@ fn run(a: Args) -> Result<bool, String> {
         "files" => care::files(a.json),
         "trash" => {
             users_own("moving files to the Trash")?;
-            care::trash(&a.rest, a.yes)
+            match &a.old {
+                Some(_) if !a.rest.is_empty() => Err("trash takes files, or --old and one group, not both".into()),
+                Some(g) => care::trash_old(g, a.until.as_deref(), a.yes),
+                None => care::trash(&a.rest, a.yes),
+            }
         }
         "appdata" => match a.rest.as_slice() {
             [] => care::appdata(a.json),

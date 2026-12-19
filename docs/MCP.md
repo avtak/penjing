@@ -26,7 +26,7 @@ Reading (marked read-only; a client may run them without asking):
 | `list_sources` | every source: on, off or not usable and why, its tool and version |
 | `coverage` | installs no source updates, and Python environments left on an old Python |
 | `repositories` | vendors with an official signed repository, and which are set up |
-| `big_files` | big and duplicate files in the home folder |
+| `big_files` | big and duplicate files in the home folder, and downloads and screenshots older than 30 days |
 | `app_data` | what hidden folders hold, per app |
 | `projects` | the projects and the environments each uses, and what uses each environment (read from files) |
 | `list_apps` | the apps installed here that have a launcher: id, name, source, package or app ID, size, icon file. Reading only |

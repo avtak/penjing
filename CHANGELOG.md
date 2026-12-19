@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Old downloads and screenshots** in Storage: what came or last changed more than 30 days ago, with its age and size.
+  Downloads go one by one; screenshots also all at once, after a question. Everything goes to the Trash. Projects,
+  programs you start from Downloads and your wallpaper are left out. In a terminal: `penjing files` and
+  `penjing trash --old screenshots`.
 - **A cleanup goes on when a row is already gone.** Claude Code can remove its own old version between the list and
   your click; Penjing then stopped with "failed" and cleaned nothing. It now skips that row, says so, and cleans the
   rest.

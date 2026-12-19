@@ -244,6 +244,19 @@ pub fn clear(app: &str, folder: &str, bytes: f64) -> Words {
     }
 }
 
+/// Move every old screenshot of the list to the Trash.
+pub fn trash_old(what: &str, count: f64, bytes: f64, days: f64) -> Words {
+    Words {
+        title: format!("Move {count:.0} old {what} to the Trash?"),
+        happens: format!("All {what} in the list go, not only the ones shown: {} from more than {days:.0} days ago. Newer ones stay.", human(bytes)),
+        asks: "It does not ask for a password.".into(),
+        undo: "Files go to the Trash. Until it is emptied, you can restore them.".into(),
+        final_: false,
+        danger: false,
+        action: "Move to the Trash".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

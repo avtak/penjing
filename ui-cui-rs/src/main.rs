@@ -132,6 +132,7 @@ pub struct Action {
 pub enum Confirm {
     Stop { id: String, name: String },
     Clear { id: String, app: String },
+    TrashOld { group: String, until: f64 },
     Clean { ids: Vec<String> },
     UpdateAll,
     UpdateOne { plugin: String, id: String, name: String },
@@ -283,6 +284,7 @@ pub struct View {
     pub extra_num: HashMap<String, f32>,
     pub plugin_on: Vec<bool>,
     pub files_open: Vec<bool>,
+    pub old_open: Vec<bool>,
     pub app_open: Vec<bool>,
     pub trashed: HashSet<String>,
     pub cleared: HashSet<String>,
@@ -440,6 +442,7 @@ fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
             }
             d.appdata.start(&eng, &["appdata", "--json"], 600);
             v.files_open.clear();
+            v.old_open.clear();
             v.trashed.clear(); // the new answer says what is still there (a file may have been restored)
             v.cleared.clear();
         }
@@ -495,6 +498,7 @@ fn poll(ui: &Ui, app: &mut App) {
     d.history.take("history");
     if d.files.take("files") {
         v.files_open.clear();
+        v.old_open.clear();
     }
     if let Some(t) = &d.appdata.task
         && !t.done()
@@ -1541,6 +1545,9 @@ fn confirmation(ui: &Ui, v: &mut View) {
         match &q.what {
             Confirm::Stop { id, name } => v.act(Act::Stop, id, name, argv(&["stop", id, "-y"])),
             Confirm::Clear { id, app } => v.act(Act::Clear, id, app, argv(&["appdata", "clear", id, "-y"])),
+            Confirm::TrashOld { group, until } => {
+                v.act(Act::Trash, &format!("old:{group}"), "", argv(&["trash", "--old", group, "--until", &format!("{until:.0}"), "-y"]))
+            }
             Confirm::Clean { ids } => {
                 let mut args = argv(&["clean", "-y"]);
                 args.extend(ids.iter().cloned());
@@ -1938,6 +1945,7 @@ fn main() {
         extra_num: HashMap::new(),
         plugin_on: vec![],
         files_open: vec![],
+        old_open: vec![],
         app_open: vec![],
         trashed: HashSet::new(),
         cleared: HashSet::new(),

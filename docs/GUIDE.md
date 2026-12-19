@@ -206,12 +206,15 @@ Claude session ("Session archived" or "Session open"), a background job ("Job fi
 
 ![Storage](../ui-cui-rs/screenshots/storage-light.png)
 
-Free space in your home folder, then **Look**, which finds big files (over 100 MB), copies of the same file, and
-what each app keeps in its hidden folders (apps over 100 MB, biggest first). Search finds files and apps by name or
+Free space in your home folder, then **Look**, which finds big files (over 100 MB), copies of the same file, old
+downloads and screenshots, and what each app keeps in its hidden folders (apps over 100 MB, biggest first). Search finds files and apps by name or
 folder; big files sort by size, age or name. A long folder path is shortened in the middle.
 
 - The folder icon shows a file or folder in Files.
 - The trash icon moves a file to the Trash at once, with no question. Files can restore it from there.
+- **Old downloads** and **Old screenshots** came or last changed more than 30 days ago. Penjing cannot tell when you
+  last opened a file, so nothing here means "not needed": look first. Your projects, programs you start from Downloads
+  and your wallpaper are left out. **Move all to the Trash** (screenshots only) asks first.
 - **Clear** (on an app's cache folder) asks first, then moves the cache to the Trash. The app makes it again when
   needed, so it may start slower once. Only caches have Clear. Settings and data go when you uninstall the app.
 

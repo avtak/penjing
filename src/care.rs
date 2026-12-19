@@ -522,8 +522,39 @@ pub fn files(as_json: bool) -> Result<bool, String> {
             out(format!("    {}", short(f["path"].as_str().unwrap_or(""))));
         }
     }
+    for g in v["old"].as_array().into_iter().flatten() {
+        let (id, count) = (g["id"].as_str().unwrap_or(""), g["count"].as_u64().unwrap_or(0));
+        out(format!("\n\x1b[1m== Old {id}\x1b[0m\n  {count} older than {} days, {}, oldest first:", g["days"], human(g["bytes"].as_u64().unwrap_or(0))));
+        let items = g["items"].as_array().cloned().unwrap_or_default();
+        for f in &items {
+            let slash = if f["folder"] == json!(true) { "/" } else { "" };
+            out(format!("  {:>9}  {}{slash}", human(f["bytes"].as_u64().unwrap_or(0)), short(f["path"].as_str().unwrap_or(""))));
+        }
+        if count > items.len() as u64 {
+            out(format!("  and {} more. All of them to the Trash: penjing trash --old {id}", count - items.len() as u64));
+        }
+    }
     out("\nMove one to the Trash: penjing trash PATH".into());
     Ok(true)
+}
+
+/// `penjing trash --old downloads|screenshots [--until TIME]`: a whole group of `penjing files` to the Trash. With the
+/// list's own `until`, nothing that came later is among them.
+pub fn trash_old(group: &str, until: Option<&str>, yes: bool) -> Result<bool, String> {
+    if !matches!(group, "downloads" | "screenshots") {
+        return Err("trash --old takes downloads or screenshots".into());
+    }
+    let until = match until {
+        Some(u) if !u.is_empty() && u.len() < 12 && u.bytes().all(|b| b.is_ascii_digit()) => u.to_string(),
+        Some(_) => return Err("--until is a time in seconds, as penjing files --json gives it".into()),
+        None => unix_now().to_string(),
+    };
+    let Some(p) = active("trash-old", None)?.into_iter().next() else { return Err("No plugin moves old files to the Trash here.".into()) };
+    if !confirm(&format!("Move all {group} older than 30 days to the Trash?"), yes, false)? {
+        out("-> Nothing moved.".into());
+        return Ok(true);
+    }
+    trashed(&p.call("trash-old", &[group, &until], false)?)
 }
 
 /// `penjing trash PATH...`: move files to the Trash (they can be restored from there). Asks first on a terminal; without one it needs -y.
@@ -537,13 +568,19 @@ pub fn trash(paths: &[String], yes: bool) -> Result<bool, String> {
         return Ok(true);
     }
     let args: Vec<&str> = paths.iter().map(String::as_str).collect();
-    let r = p.call("trash", &args, false)?;
+    trashed(&p.call("trash", &args, false)?)
+}
+
+/// Says what went to the Trash and what did not.
+fn trashed(r: &Value) -> Result<bool, String> {
     let done = r["trashed"].as_array().map_or(0, Vec::len);
     for f in r["failed"].as_array().into_iter().flatten() {
         eprintln!("!! {}: {}", f["path"].as_str().unwrap_or(""), f["error"].as_str().unwrap_or(""));
     }
     if done > 0 {
         out(format!("-> {done} file{} moved to the Trash. Restore from the Trash in Files if needed.", if done == 1 { "" } else { "s" }));
+    } else if r["failed"].as_array().is_none_or(Vec::is_empty) {
+        out("-> Nothing to move.".into());
     }
     Ok(r["failed"].as_array().is_none_or(Vec::is_empty))
 }

@@ -261,6 +261,11 @@ user's works or has a file open in it. A package plugin's `list` names only what
 `plugins/files` (`penjing files`, `penjing trash`) looks at the user's own files under home: over 100 MB, and duplicates
 over 1 MB (same size, first 64 KB, last 64 KB, then the whole file). Hidden folders (app data) and build folders are
 skipped, and trash refuses links, folders and anything hidden or outside home. Files go to the Trash, never deleted.
+It also lists what is older than 30 days in the download folder (files and whole folders) and the screenshots: age is the
+later of mtime and ctime, as when a file was last opened cannot be told (any search reads it). Left out: a folder with a
+`.git` inside or anything newer in it, and whatever a menu entry, a command in `~/.local/bin`, a start file, a user
+service or the wallpaper setting names. Such a folder is the one kind `trash` takes, judged again at that moment.
+`trash-old ID UNTIL` (`penjing trash --old screenshots`) moves a whole group, nothing newer than the list's `until`.
 `plugins/app-data` (`penjing appdata`, `penjing appdata clear ID`) sizes the hidden folders in home per app: each folder in
 `~/.cache`, `~/.config`, `~/.local/share`, each Flatpak app's folders in `~/.var/app`, and every other hidden folder. One
 `du -sx` under nice and idle I/O, no links followed, mount points left out; apps over 100 MB are listed, named from

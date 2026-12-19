@@ -536,6 +536,27 @@ pub struct Files {
     pub big: Vec<FileEntry>,
     #[serde(deserialize_with = "v")]
     pub dups: Vec<Dup>,
+    #[serde(deserialize_with = "v")]
+    pub old: Vec<OldGroup>,
+}
+
+/// Files that arrived or changed more than `days` ago: the downloads, or the screenshots. `items` may be the oldest
+/// part of `count`; `until` is the newest one's time, so "all" never takes what came after this list.
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct OldGroup {
+    #[serde(deserialize_with = "s")]
+    pub id: String,
+    #[serde(deserialize_with = "n")]
+    pub days: f64,
+    #[serde(deserialize_with = "n")]
+    pub count: f64,
+    #[serde(deserialize_with = "n")]
+    pub bytes: f64,
+    #[serde(deserialize_with = "n")]
+    pub until: f64,
+    #[serde(deserialize_with = "v")]
+    pub items: Vec<FileEntry>,
 }
 
 #[derive(Deserialize, Default, Debug, Clone)]
@@ -549,6 +570,8 @@ pub struct FileEntry {
     pub modified: f64,
     #[serde(deserialize_with = "os")]
     pub project: Option<String>,
+    #[serde(deserialize_with = "b")]
+    pub folder: bool,
 }
 
 #[derive(Deserialize, Default, Debug, Clone)]
