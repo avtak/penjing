@@ -38,6 +38,8 @@ you to install. 0.2 was the first public version; the 0.1 versions before it wer
 - A Flatpak or Flathub version. Penjing drives the host's package managers (PackageKit, pacman, Flatpak, Snap and
   the developer tools in your home folder) and installs an optional root helper. A Flatpak would have to give up its
   sandbox to do either.
+- A Snap version. The Snap Store lists package installers and tools that manage packages as unsupported for classic
+  confinement, which Penjing would need.
 
 ## Not verified yet
 

@@ -111,7 +111,8 @@ Below the cards:
 - **Up to date** lists the sources with nothing to do.
 - **Not updated by anything** lists tools and apps that no source covers. **Find sources** looks on GitHub for
   where each one comes from; if it finds one, **Add** opens Add an app with that link, and you check that it is the
-  right project. **Updated by hand** tells Penjing you look after that one yourself, so it is not named again. A
+  right project. **Updated by hand** tells Penjing you look after that one yourself, so it is not named again; those
+  are listed under **You update these yourself**, where **Watch it** lets Penjing look for their updates again. A
   Python environment that no longer loads its packages is listed here too, with the advice to rebuild it with uv.
 
 ### Add an app

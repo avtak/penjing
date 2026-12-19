@@ -60,7 +60,7 @@ The helper runs only these jobs, each its own polkit action, so the dialog says 
 | `system-upgrade` | Arch only: `pacman -Syu`, after reading its plan and refusing one that would replace a package; always asks |
 | `install NAME...` | Arch only: installs packages for a setup restore; always asks |
 
-**The "no password" setting** (Preferences > Security) lets members of `wheel`, `sudo` or `admin`, at the
+**The "no password" setting** (Preferences > General > Security) lets members of `wheel`, `sudo` or `admin`, at the
 computer and in an active session, run the battery limit and the package cache cleanup without the password
 (the helper's `battery-limit` and `clean` jobs). Anyone who can use your unlocked session as you could then empty
 the package cache or change the charge limit. Removing unused packages, old kernels, logs and crash dumps
@@ -171,8 +171,8 @@ shell commands. Connect agents through `penjing mcp` and leave those prompts on.
   Every git call turns off what a repository's own config or hooks can start: fsmonitor, hooks, the filters it
   defines, signature checks, the pager and any network fetch;
 - add a repository that is not signed with a pinned key, or install a download whose published checksum does not match;
-- send anything anywhere: no telemetry, no account. It talks only to the sources it updates from, GitHub's public
-  API when you look for an app's source, the link an agent suggests (public addresses only), and, only with update
+- send anything anywhere: no telemetry, no account. It talks only to the sources it updates from, the pages and feeds of an app you add,
+  GitHub's public API when you look for an app's source, the link an agent suggests (public addresses only), and, only with update
   reminders on, once a day to ask GitHub for its own latest release.
 
 Found a way around any of this? Please report it privately (see the repository's security policy) rather than in

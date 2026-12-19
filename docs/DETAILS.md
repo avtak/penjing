@@ -65,7 +65,7 @@ with the very file you have. "Same name" only matches the name, so check the pro
 your `gh` login or `GITHUB_TOKEN` for read-only calls, if there is one.
 
 Names you update by hand are not named again: the "Updated by hand" button, or `[coverage] known` in
-`~/.config/penjing/config.toml`.
+`~/.config/penjing/config.toml`. `penjing coverage --forget NAME` takes one off that list.
 
 ### Add an app
 
@@ -137,7 +137,7 @@ app are ticked; a settings folder over 5 MB is shown as data. Data (a browser pr
 Flatpak's or snap's own folder) is offered unticked.
 
 They go to the Trash (`gio trash`), each checked gone, after the app is checked gone. Every uninstall is a line in
-the history. It is refused to an agent: MCP has only the read tool `list_apps`.
+the history. It is refused to an agent: MCP offers only the plan (`uninstall_preview`, the dry run).
 
 ## Cleanup
 
@@ -216,7 +216,8 @@ Claude desktop's virtual machine is shown for information only: its disk holds y
 ## Storage
 
 `penjing files` finds big files (over 100 MB) and copies of the same file in your home folder, leaving hidden
-folders out. `penjing trash PATH...` moves files to the Trash, where they can be restored.
+folders out, and the downloads and screenshots older than 30 days. `penjing trash PATH...` moves files to the Trash,
+where they can be restored; `penjing trash --old screenshots` (or `downloads`) moves a whole group of old ones.
 
 `penjing appdata` shows what hidden folders (app data and caches) hold, per app. `penjing appdata clear ID` moves one
 cache folder to the Trash, for example `.cache/pip`. Only caches can be cleared this way; settings and data go when
@@ -342,7 +343,7 @@ refuses: [SAFETY.md](SAFETY.md).
 Cleanup would free, the sources and the history, and ask for changes. Claude Code: `claude mcp add penjing --
 penjing mcp`.
 
-Reading tools are marked read-only. The change tools (`update`, `clean`, `set`, `stop_app`, `set_source`) are not,
+Reading tools are marked read-only. The change tools (`update`, `clean`, `set`, `stop_app`, `set_source`, `suggest_app`) are not,
 so the agent's client asks you before each one, and root steps still show the password dialog unless you turned it
 off. Arguments are checked against each tool's schema. Every change an agent makes is in the history as "agent".
 

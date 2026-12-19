@@ -21,8 +21,8 @@
       history.
     </p>
     <p>
-      AI agents can use it too, through its MCP server: they can read everything and change only what is safe to
-      undo. Root jobs go through polkit, one named action each.
+      AI agents can use it too, through its MCP server: they can read everything, and each change waits for your
+      yes in their client. Root jobs go through polkit, one named action each.
     </p>
   </description>
   <launchable type="desktop-id">app.penjing.Penjing.desktop</launchable>

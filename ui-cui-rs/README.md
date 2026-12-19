@@ -7,11 +7,11 @@ and a small safe wrapper. It is only a face: every action is `penjing <command>`
 
 | Section | What it shows | Engine |
 |---|---|---|
-| Updates | one card per source with updates, Update per row; Update all and Check again; the sources that are up to date; Not updated by anything (Find sources, Add, Updated by hand); the + button adds an app | `check --json`, `coverage --json`, `scan --json`, `update ...`, `coverage --known NAME` |
+| Updates | one card per source with updates, Update per row; Update all and Check again; the sources that are up to date; Not updated by anything (Find sources, Add, Updated by hand); You update these yourself, with Watch it; the + button adds an app | `check --json`, `coverage --json`, `scan --json`, `update ...`, `coverage --known NAME`, `coverage --forget NAME` |
 | Apps | the apps with a launcher, each with its own icon (PNG or JPEG: CUI's stb_image cannot draw SVG, so the engine converts one into a PNG), name, source and size; a search field; Uninstall opens a dialog built from the dry run: the app and what goes with it, the files it leaves behind with boxes (ticked ones are certain), and plain lines about the password dialog and the Trash; then it runs as a job with the live log. A plan the engine refuses is shown as a warning, with no Remove button | `apps --json`, `uninstall ID --dry-run --json`, `uninstall ID -y --leftovers ...` or `--keep-leftovers` |
 | Apps: suggestions | above the list, each app an agent suggested: the link, where updates would come from and who publishes it (as the engine read them), a line that Penjing has not checked who made it, See the publisher, Dismiss, and Install, which asks first and runs as a job with the live log. Looked at again every 20 seconds while Apps is open | `suggestions --json`, `suggestions accept ID -y`, `suggestions dismiss ID` |
 | Cleanup | checklist; the button names the selection ("Clean 4 items, 1.1 GB", "Nothing selected"); Select all and Select none act on the rows shown, and Select all never ticks a `permanent` row; `default:false` and `permanent` start unticked; the Trash asks first; `info` rows have no checkbox and are not counted | `clean --dry-run --json`, `clean -y ID...` |
-| Storage | free space; one Look for big and duplicate files and big app data; Trash, Show in folder; Clear for caches, asks first | `files --json`, `appdata --json`, `trash PATH -y`, `appdata clear ID -y` |
+| Storage | free space; one Look for big and duplicate files and big app data; old downloads and screenshots (Move all to the Trash for screenshots, asks first); Trash, Show in folder; Clear for caches, asks first | `files --json`, `appdata --json`, `trash PATH -y`, `trash --old screenshots -y`, `appdata clear ID -y` |
 | Memory | memory in use; apps with a bar and Stop, asks first | `care --json` (memory), `stop ID -y` |
 | Startup | a switch per app or job | `care --json` (startup), `set ID on/off` |
 | Battery | power mode, charge limit with Apply; another tool that sets the limit too as a warning, and the system's own setting (when on) instead of the slider; hidden without a battery | `care --json` (power, battery), `set ...` |
@@ -133,7 +133,7 @@ canned JSON in the real shapes and only prints what an action would do. With `PE
 it remembers actions. Use a throwaway `XDG_CONFIG_HOME` if you try Save snapshot or the style.
 
 For screenshots and tests: `PENJING_CUI_WELCOME=1|2|3` (the welcome at that step, not remembered; a screenshot hook such as `PENJING_CUI_PAGE` skips the welcome, so does a link or file argument), `PENJING_CUI_PAGE=updates|apps|cleanup|storage|memory|startup|battery|health|backup`,
-`PENJING_CUI_PREFS=general|sources|about`, the fake engine's `PENJING_FAKE_NEWER=1` (a newer Penjing was seen), `PENJING_FAKE_BATTERY=conflict|system` (TLP sets the limit too; GNOME's setting is on), `PENJING_FAKE_ICONS=drawn` (the drawn stand-ins even where this computer has the apps' own icons, which the fake engine otherwise uses for its sample apps), `PENJING_CUI_LOOK=1`, `PENJING_CUI_LOG=1`, `PENJING_CUI_ADD=LINK`, `PENJING_CUI_UNINSTALL=ID` (opens that app's uninstall dialog),
+`PENJING_CUI_PREFS=general|sources|about`, the fake engine's `PENJING_FAKE_NEWER=1` (a newer Penjing was seen), `PENJING_FAKE_BATTERY=conflict|system` (TLP sets the limit too; GNOME's setting is on), `PENJING_FAKE_ICONS=drawn` (the drawn stand-ins even where this computer has the apps' own icons, which the fake engine otherwise uses for its sample apps), `PENJING_CUI_LOOK=1`, `PENJING_CUI_LOG=1`, `PENJING_CUI_ADD=LINK`, `PENJING_CUI_UNINSTALL=ID` (opens that app's uninstall dialog), `PENJING_CUI_MOTION=reduced|full` (overrides the desktop's reduce-animations setting), `PENJING_CUI_SYSTEM_FRAME=1` (the desktop's own title bar instead of the window's frame), `PENJING_TRAY_BIN=PATH` (where `penjing-tray` is),
 `PENJING_CUI_DISK=/`, `PENJING_CUI_FRAMES=1` (frame times on stderr), and CUI's own `CUI_THEME=light|dark`, `CUI_SCALE`, `CUI_RENDERER=software`.
 
 ## Screenshots
@@ -196,7 +196,7 @@ and when System is picked). Windows and macOS: CUI has the backends; `build.rs` 
 - `src/desktop.rs`: one window, the file chooser, show in folder. The launcher: the root `install.sh`.
 - `src/main.rs`: state, polling the engine, the sidebar, Preferences, confirmations, the log, the frame.
 - `src/ask.rs`: the words of every question before a change.
-- `src/pages.rs`: the sections. `src/apps.rs`: Apps and its uninstall dialog. `src/add.rs`: Add an app. `src/look.rs`: the glass, style, system dark,
+- `src/pages.rs`: the sections. `src/storage.rs` and `src/rows.rs`: Storage, and the rows and cards the sections share. `src/welcome.rs`: the welcome. `src/tray.rs`: the top bar icon. `src/apps.rs`: Apps and its uninstall dialog. `src/add.rs`: Add an app. `src/look.rs`: the glass, style, system dark,
   Persian font. `src/model.rs`: the engine's JSON. `src/engine.rs`: running the engine. `src/util.rs`: helpers.
 - `src/cui/`: the wrapper, `bindings.rs` (generated) and `wrapper.h`.
 - `assets/bonsai-144.rgba`: the icon as 144x144 RGBA, from the prototype's `bonsai.h`.
