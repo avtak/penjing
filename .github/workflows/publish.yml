@@ -1,6 +1,6 @@
 # From a published release to the stores. Publishing a release on GitHub starts it, and nothing goes out before that.
 # Each store has a job of its own: one that fails does not stop the others, and "Re-run failed jobs" repeats it alone.
-# By hand: Actions -> Stores -> Run workflow (the latest release again), or `gh workflow run publish.yml`.
+# By hand: Actions -> Stores -> Run workflow (the latest release again), or `gh workflow run publish.yml -f only=apt`.
 #
 # A store is off until its repository variable is set (Settings -> Secrets and variables -> Actions -> Variables):
 #   COPR_PROJECT  the COPR project, like avtak/penjing. COPR builds from our source and signs (packaging/copr/).
@@ -20,6 +20,12 @@ on:
   release:
     types: [released]
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Which store"
+        type: choice
+        options: [all, copr, apt, aur]
+        default: all
 permissions:
   contents: read
 concurrency:
@@ -89,7 +95,7 @@ jobs:
   copr:
     name: Fedora COPR
     needs: files
-    if: needs.files.outputs.go == 'yes' && vars.COPR_PROJECT != ''
+    if: needs.files.outputs.go == 'yes' && vars.COPR_PROJECT != '' && contains(fromJSON('["", "all", "copr"]'), inputs.only || '')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: copr
@@ -154,7 +160,7 @@ jobs:
   apt:
     name: The apt repository, signed
     needs: files
-    if: needs.files.outputs.go == 'yes' && vars.APT == 'on'
+    if: needs.files.outputs.go == 'yes' && vars.APT == 'on' && contains(fromJSON('["", "all", "apt"]'), inputs.only || '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: apt
@@ -262,7 +268,7 @@ jobs:
   aur:
     name: AUR
     needs: [files, aur-check]
-    if: needs.files.outputs.go == 'yes' && vars.AUR == 'on'
+    if: needs.files.outputs.go == 'yes' && vars.AUR == 'on' && contains(fromJSON('["", "all", "aur"]'), inputs.only || '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: aur
