@@ -66,8 +66,8 @@ cargo build --release --frozen --offline
 bad=0
 cargo test --release --frozen --offline --no-fail-fast -- --skip the_proxy_refuses_local_destinations \
   --skip a_bad_inrelease_falls_back_to_a_good_release_pair_only || bad=1
-# That one makes a signing key with gpg, whose agent once did not answer in a build chroot (Fedora 44, 19.12.2026), before
-# anything of Penjing ran. It gets three tries; a real fault fails all three.
+# That one makes a signing key with gpg. In a fresh Fedora 44 gpg's agent does not answer the first time (COPR and the VM
+# round, 19.12.2026), and does the second. Penjing itself only checks signatures, which needs no agent. So: three tries.
 signed=no
 for try in 1 2 3; do
   if cargo test --release --frozen --offline --test apt_signature; then signed=yes; break; fi
