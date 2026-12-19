@@ -4,7 +4,9 @@
 #
 # How to make one: set the new version in Cargo.toml (both crates), write docs/releases/v<version>.md and the CHANGELOG,
 # push, then run this workflow (Actions -> Release -> Run workflow, or `gh workflow run release.yml`). It tags the
-# commit it built. Pushing a tag v<version> by hand still works too, and gives a draft.
+# commit it built. Pushing a tag v<version> by hand still works too, and gives a draft. Publishing a draft makes its tag,
+# which starts this workflow again: it stops at "plan", as the version is out. (On 19.12.2026 it built 0.3.5 again and
+# replaced the published files, so the checksums noted elsewhere no longer matched.)
 #
 # Three jobs, so the one that runs other people's code (rustup's installer, build scripts, tests) cannot write to the
 # repository: "plan" reads the version and checks it is new; "dist" only reads and hands over the files; "publish" has
@@ -35,6 +37,7 @@ jobs:
       contents: read
     outputs:
       tag: ${{ steps.v.outputs.tag }}
+      build: ${{ steps.v.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,13 +53,24 @@ jobs:
           tag="v$ver"
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             [ "$tag" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml $ver"; exit 1; }
+            # Only a published release answers here, a draft does not. Anything but "there is none" stops the run:
+            # files people may have downloaded are never replaced.
+            if answer="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .html_url 2>&1)"; then
+              echo "::notice::$tag is published already ($answer): nothing to build."
+              echo "build=no" >> "$GITHUB_OUTPUT"
+              exit 0
+            elif ! grep -q "HTTP 404" <<<"$answer"; then
+              echo "could not ask whether $tag is published: $answer"; exit 1
+            fi
           elif gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
             echo "$tag exists already. Older versions stay as they are: set a new version in Cargo.toml first."; exit 1
           fi
           [ -f "docs/releases/$tag.md" ] || { echo "docs/releases/$tag.md is missing: the release page's text"; exit 1; }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "build=yes" >> "$GITHUB_OUTPUT"
   dist:
     needs: plan
+    if: needs.plan.outputs.build == 'yes'
     runs-on: ubuntu-24.04
     container: debian:12
     permissions:
