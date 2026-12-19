@@ -76,7 +76,19 @@
 
 ## Install
 
-### Pick the file for your system
+### Fedora 44 and 45
+
+From the project's own [COPR repository](https://copr.fedorainfracloud.org/coprs/avtak/penjing/): the package is
+signed, and new versions come with your normal system updates.
+
+```bash
+sudo dnf copr enable avtak/penjing
+sudo dnf install penjing
+```
+
+dnf says that COPR is not part of Fedora and asks first. 64-bit PCs (x86_64) only.
+
+### Every other system: pick the file
 
 From the [Releases page](../../releases), download the one file for your system (64-bit PCs, x86_64; ARM64 is
 planned). The newest is **0.3.5**.
@@ -84,14 +96,18 @@ Download it, and `SHA256SUMS` if you want to check it first: `sha256sum -c --ign
 
 | Your system | Download | Install it |
 |---|---|---|
-| **Fedora, openSUSE** | `penjing-<version>-1.x86_64.rpm` | `sudo dnf install ./penjing-*.rpm`<br>openSUSE: `sudo zypper install --allow-unsigned-rpm ./penjing-*.rpm` |
-| **Ubuntu 24.04 or newer, Debian 12 or newer**, and systems based on them | `penjing_<version>_amd64.deb` | `sudo apt install ./penjing_*.deb` |
+| **openSUSE**, or Fedora without COPR | `penjing-<version>-1.x86_64.rpm` | `sudo zypper install --allow-unsigned-rpm ./penjing-*.rpm`<br>Fedora: `sudo dnf install ./penjing-*.rpm` |
+| **Ubuntu 24.04, Debian 12 and 13**, and systems based on them | `penjing_<version>_amd64.deb` | `sudo apt install ./penjing_*.deb` |
 | **Arch, or anything else**, or just for you without root | `penjing-<version>-x86_64-linux.tar.gz` | `tar -xzf penjing-*.tar.gz`, then `cd` into its folder and run `./install.sh` (it installs in `~/.local`) |
 
 The packages install system-wide in `/usr`, with **Penjing** in your apps menu, and remove cleanly with
 `sudo dnf remove penjing` or `sudo apt remove penjing`. The tarball installs for you alone; keep its folder, since
 `make uninstall` runs from it. Use one way at a time: a copy in `~/.local` comes first and hides a package.
-The packages are not signed yet (that comes with the Fedora COPR repository), so check `SHA256SUMS`. Releases from
+
+**Ubuntu 26.04 is not supported yet.** It replaced the tool Penjing updates system packages with (`pkcon`) by a new one
+(`pkgcli`), so the `.deb` does not install there, and the tarball cannot update system packages.
+
+The files on the Releases page are not signed (the COPR package is), so check `SHA256SUMS`. Releases from
 0.2.0 on also carry a build provenance attestation, which shows that GitHub's release workflow built the file
 from this repository. With the [GitHub CLI](https://cli.github.com):
 `gh attestation verify penjing_<version>_amd64.deb --repo avtak/penjing` (or the `.rpm` or tarball you downloaded).
@@ -132,7 +148,7 @@ in the dialog, and you can choose to allow the battery limit and clearing the pa
 packages, old kernels, logs and crash dumps always asks):
 
 ```bash
-sudo /usr/share/penjing/helper/install.sh          # installed from a .rpm or .deb
+sudo /usr/share/penjing/helper/install.sh          # installed from COPR, a .rpm or a .deb
 sudo ~/.local/share/penjing/helper/install.sh      # installed from the tarball or from source
 ```
 
@@ -281,7 +297,8 @@ update reminders, turning them off in Preferences first is tidy (`make uninstall
 package removed with the reminders on leaves a timer that does nothing without Penjing). Then:
 
 ```bash
-sudo dnf remove penjing                          # installed from the .rpm (openSUSE: sudo zypper remove penjing)
+sudo dnf remove penjing                          # installed from COPR or the .rpm (openSUSE: sudo zypper remove penjing)
+sudo dnf copr remove avtak/penjing               # the COPR repository too
 sudo apt remove penjing                          # installed from the .deb
 make uninstall                                   # tarball or source, from its folder; settings and history stay
 make purge                                       # also removes ~/.config/penjing and ~/.local/state/penjing
@@ -343,8 +360,7 @@ The aim: one careful caretaker for a Linux laptop, current, clean and healthy, t
 that lets AI agents help without being able to do harm.
 
 - **Now, 0.3:** everything above, on Linux only. Every version keeps its own page on the Releases page.
-- **Next:** a signed Fedora COPR repository (being prepared), then the
-  AUR and openSUSE's Build Service; ARM64 builds; updates held back by a missing dependency explained on apt and zypper
+- **Next:** the AUR and openSUSE's Build Service; ARM64 builds; updates held back by a missing dependency explained on apt and zypper
   too (dnf has it).
 - **Later:** interface languages, screen readers and native Wayland for the window, macOS (the engine with a
   Homebrew source), and backing up your files, not only the list of what is installed.
