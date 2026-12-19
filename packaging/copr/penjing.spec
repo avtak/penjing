@@ -1,0 +1,87 @@
+# Penjing for COPR (Fedora). Made by packaging/copr/srpm.sh, which vendors the Rust crates of both crates into
+# penjing-<version>-vendor.tar.xz. The build needs no network. The installed files are those of tools/pkg.sh's .rpm.
+# Raise this (only) for a packaging fix of the same version: 1, then 2, ... The release tag's version comes from the
+# build, not from this file.
+%global release_number 1
+%global debug_package %{nil}
+%global _build_id_links none
+# As tools/pkg.sh: the programs are copied as built (no stripping, no byte-compiled plugins).
+%global __os_install_post %{nil}
+
+Name:           penjing
+Version:        %{penjing_version}
+Release:        %{release_number}%{?dist}
+Summary:        Update everything on your laptop, and look after it
+# Penjing and the programs it contains: GPL-3.0-or-later. The crates (MIT or Apache-2.0, Unlicense, Unicode-3.0),
+# CUI (MIT), the fonts (OFL-1.1) and the icons (ISC): the list is in THIRD-PARTY-NOTICES.
+License:        GPL-3.0-or-later AND MIT AND Apache-2.0 AND ISC AND OFL-1.1 AND Unicode-3.0 AND Unlicense
+URL:            https://github.com/avtak/penjing
+Source0:        penjing-%{version}.tar.gz
+Source1:        penjing-%{version}-vendor.tar.xz
+
+BuildRequires:  cargo >= 1.89
+BuildRequires:  rust >= 1.89
+BuildRequires:  gcc
+BuildRequires:  libX11-devel
+
+Requires:       python3 >= 3.11
+Requires:       /usr/bin/pkcon
+Requires:       /usr/bin/pkexec
+Requires:       /usr/bin/curl
+Requires:       /usr/bin/gpg
+Requires:       /usr/bin/gio
+Recommends:     /usr/bin/jq
+Recommends:     python3-gobject
+Recommends:     /usr/bin/notify-send
+Suggests:       gnome-shell-extension-appindicator
+
+%description
+Penjing updates a Linux laptop from every source in one list: system
+packages, Flatpak, Snap, developer tools, apps from GitHub releases and
+vendor feeds, and firmware. It also looks after it: cleanup with a dry run
+first, storage, memory, startup apps, the battery charge limit, health
+checks and a backup check. A window, a command (penjing) and an MCP server
+for AI agents. The optional root helper: sudo /usr/share/penjing/helper/install.sh
+
+%prep
+%setup -q -n penjing-%{version} -a 1
+
+%build
+cargo build --release --frozen --offline
+(cd ui-cui-rs && cargo build --release --frozen --offline)
+
+%check
+# No network and no display in a COPR build. One test starts a local proxy and connects to 127.0.0.1, which needs
+# the loopback interface up: a build chroot has it down. It is skipped here and runs in the tests of the repository.
+cargo test --release --frozen --offline -- --skip the_proxy_refuses_local_destinations
+(cd ui-cui-rs && cargo test --release --frozen --offline)
+
+%install
+./install.sh --no-build --prefix %{buildroot}/usr >/dev/null
+# Paths written into files name the build root: make them /usr. Drop the install list and the caches the desktop
+# tools wrote there (the packaging makes the real ones).
+sed -i "s#%{buildroot}##g" %{buildroot}/usr/share/applications/app.penjing.Penjing.desktop \
+  %{buildroot}/usr/lib/systemd/user/penjing-remind.*
+rm -f %{buildroot}/usr/share/penjing/installed-files %{buildroot}/usr/share/applications/mimeinfo.cache \
+  %{buildroot}/usr/share/icons/hicolor/icon-theme.cache
+if grep -rlI -- "%{buildroot}" %{buildroot}; then
+  echo "a file still names the build root" >&2
+  exit 1
+fi
+install -d %{buildroot}/usr/share/doc/penjing
+install -m 644 README.md CHANGELOG.md SECURITY.md TRADEMARKS.md THIRD-PARTY-NOTICES LICENSE %{buildroot}/usr/share/doc/penjing/
+install -m 644 ui-cui-rs/third_party/cui/LICENSE %{buildroot}/usr/share/doc/penjing/LICENSE.CUI
+
+%files
+/usr/bin/penjing
+/usr/bin/penjing-cui
+/usr/bin/penjing-tray
+/usr/share/penjing
+/usr/share/applications/app.penjing.Penjing.desktop
+/usr/share/icons/hicolor/scalable/apps/app.penjing.Penjing.svg
+/usr/share/metainfo/app.penjing.Penjing.metainfo.xml
+/usr/lib/systemd/user/penjing-remind.service
+/usr/lib/systemd/user/penjing-remind.timer
+%doc /usr/share/doc/penjing
+
+%changelog

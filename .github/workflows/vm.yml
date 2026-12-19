@@ -14,6 +14,14 @@ on:
         description: "Also build the .deb and .rpm and install them in fresh containers"
         type: boolean
         default: true
+      copr:
+        description: "Also the COPR source package, and its binary build with no network, in fedora:45 (packaging/copr)"
+        type: boolean
+        default: false
+      copr_tag:
+        description: "The release tag the COPR source package is made from"
+        type: string
+        default: "v0.3.5"
 permissions:
   contents: read
 jobs:
@@ -94,3 +102,42 @@ jobs:
       - run: docker run --rm -v "$PWD:/src:ro" "$IMAGE" bash /src/test/distros/pkgtest.sh /src/dist
         env:
           IMAGE: ${{ matrix.image }}
+  # COPR's path, by hand: the source package the way COPR makes it (make srpm, with network), then its binary build in
+  # a container with no network, then the install and pkgtest.sh there. The build container's dependencies are
+  # installed once (network) and saved as an image, so the build itself runs with --network none.
+  copr:
+    if: inputs.copr
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COPR_TAG: ${{ inputs.copr_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # the tags: the source package is made from $COPR_TAG
+      - name: The source package, as COPR makes it (network), and the build dependencies saved as an image
+        run: |
+          mkdir -p "$RUNNER_TEMP/copr"
+          docker run --name copr-deps -e PENJING_COPR_TAG="$COPR_TAG" -v "$PWD:/src:ro" -v "$RUNNER_TEMP/copr:/out" fedora:45 bash -c '
+            set -e
+            dnf -y install --setopt=install_weak_deps=False make git
+            cp -a /src /work && cd /work
+            git config --global --add safe.directory "*"
+            make -f .copr/Makefile srpm outdir=/out spec=packaging/copr/penjing.spec
+            dnf -y builddep /out/penjing-*.src.rpm
+            dnf clean all'
+          docker commit copr-deps penjing-copr-deps >/dev/null
+          docker rm copr-deps >/dev/null
+          ls -la "$RUNNER_TEMP/copr"
+      - name: The binary package, built with no network
+        run: |
+          docker run --rm --network none -v "$RUNNER_TEMP/copr:/out" penjing-copr-deps bash -c '
+            set -e
+            rpmbuild --rebuild --define "_topdir /tmp/rpm" --define "_sourcedir /out" /out/penjing-*.src.rpm
+            mkdir -p /out/rpms && cp /tmp/rpm/RPMS/x86_64/penjing-*.rpm /out/rpms/'
+          ls -la "$RUNNER_TEMP/copr/rpms"
+      - name: Install it, run it, remove it (pkgtest.sh)
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/copr/rpms:/rpms:ro" penjing-copr-deps bash /src/test/distros/pkgtest.sh /rpms | tee "$RUNNER_TEMP/copr-round.txt"
+          ! grep '^FAIL' "$RUNNER_TEMP/copr-round.txt" && grep -q '^PASS nothing of it left' "$RUNNER_TEMP/copr-round.txt"

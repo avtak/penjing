@@ -1,0 +1,35 @@
+# Penjing on COPR
+
+COPR builds and signs packages for Fedora that are not in Fedora itself. Not live yet.
+
+## How it works
+
+- COPR clones `main` and runs `.copr/Makefile`, which runs `srpm.sh`. The recipe (`srpm.sh`, `penjing.spec`) always
+  comes from `main`.
+- The source is the newest published release, or `PENJING_COPR_TAG=vX.Y.Z`. Drafts and pre-releases never count.
+- `srpm.sh` fetches the Rust crates into the source package, so the build itself has no network.
+- `.github/workflows/publish.yml` starts a build for each release, through the project's custom webhook.
+
+## The project's settings on COPR
+
+- Project `penjing`, chroots `fedora-45-x86_64` and `fedora-44-x86_64`, internet access during builds off.
+- Package `penjing`, type SCM: clone URL `https://github.com/avtak/penjing.git`, committish `main`, spec file
+  `packaging/copr/penjing.spec`, subdirectory empty, method `make srpm`. Auto-rebuild off: a push is not a release.
+- The webhook address (Settings, Integrations, "Custom webhook", with `penjing/` at its end) is a key: anyone who has
+  it can start a build. It is kept only as a secret on GitHub (`publish.yml` says where).
+
+## A fix of the package, same version
+
+Raise `release_number` in `penjing.spec`, push, and rebuild. A new version needs no change here.
+
+## Compared with the .rpm on the release page
+
+The same files in the same places. Built with Fedora's Rust and GCC instead of in Debian 12, and the licence field also
+names the bundled code. `0.3.5-1.fc45` sorts above `0.3.5-1`, so `dnf upgrade` moves from the one to the other.
+One test is left out of `%check`: `the_proxy_refuses_local_destinations` needs the loopback network, which a build
+chroot has down.
+
+## Test it
+
+`gh workflow run vm.yml -f distro=none -f packages=false -f copr=true`: makes the source package in Fedora 45, builds it
+with no network, installs it, checks it and removes it.

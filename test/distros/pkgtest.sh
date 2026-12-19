@@ -24,7 +24,8 @@ else
   check "install the .rpm" dnf install -y -q --nogpgcheck "$dir"/penjing-*.x86_64.rpm
   remove=(dnf remove -y -q penjing)
 fi
-want="$(basename "$(ls "$dir"/penjing_*_amd64.deb)" | cut -d_ -f2)"
+if ls "$dir"/penjing_*_amd64.deb >/dev/null 2>&1; then want="$(basename "$(ls "$dir"/penjing_*_amd64.deb)" | cut -d_ -f2)"
+else want="$(basename "$(ls "$dir"/penjing-*.x86_64.rpm)" | sed 's/^penjing-\([^-]*\)-.*/\1/')"; fi   # the version: the .deb's, or the rpm's (COPR's has .fc45 in it)
 says_version() { penjing --version; penjing --version | grep -qF "$want"; }
 check "penjing says $want" says_version
 check "sources are listed" penjing plugins
