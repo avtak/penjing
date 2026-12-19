@@ -8,9 +8,11 @@ import {FPS, H, W, fontsReady, sec} from '../src/lib';
 import {K, Leaf, ease} from './kit';
 import {Agent, Cleanup, End, Light, Opening, Sources, Storage, Terminal, Updates, Wall} from './scenes';
 
-export const SCENES: [string, React.FC, number][] = [['Opening', Opening, 5.2], ['Sources', Sources, 6.7], ['Updates', Updates, 10.0], ['Storage', Storage, 14.6],
-  ['Cleanup', Cleanup, 11.2], ['Wall', Wall, 7.2], ['Terminal', Terminal, 5.7], ['Agent', Agent, 9.7], ['Light', Light, 6.2], ['End', End, 5.7]];
-const X = 0.8;
+// On the music's grid: 96 beats a minute, a bar is 2.5 s, and the middle of every change is the first beat of a bar.
+const X = 0.8, BAR = 2.5;
+export const SCENES: [string, React.FC, number][] = ([['Opening', Opening, 2], ['Sources', Sources, 2], ['Updates', Updates, 4], ['Storage', Storage, 5],
+  ['Cleanup', Cleanup, 4], ['Wall', Wall, 3], ['Terminal', Terminal, 2], ['Agent', Agent, 4], ['Light', Light, 2], ['End', End, 2]] as [string, React.FC, number][])
+  .map(([n, S, bars], i) => [n, S, bars * BAR + X]);
 // The old scene fades out first, then the new one fades in: two texts never lie on each other.
 const Turn: React.FC<TransitionPresentationComponentProps<Record<string, never>>> = ({children, presentationDirection, presentationProgress: p}) => (
   <AbsoluteFill style={{opacity: presentationDirection === 'exiting' ? 1 - Math.min(1, p / 0.5) : Math.max(0, (p - 0.45) / 0.55)}}>{children}</AbsoluteFill>

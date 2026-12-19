@@ -23,13 +23,13 @@ const SRC: [string, string, string][] = [['System packages', 'PACKAGE', K.green]
   ['uv and pipx', 'CODE', K.amber], ['npm', 'CODE', K.red], ['cargo', 'BOX', K.violet], ['Apps from GitHub', 'DOWNLOAD', K.ink], ['Firmware', 'CPU', K.mint]];
 export const Sources: React.FC = () => {
   const t = useT();
-  const g = ease(t, 2.5, 4.0);                                       // scattered, then one list in two columns
+  const g = ease(t, 2.0, 3.3);                                       // scattered, then one list in two columns
   const loose = [[210, 190], [1430, 210], [620, 760], [1370, 780], [130, 560], [1000, 850], [800, 100], [1500, 610]];
   return (
     <Paper a={K.blue} b={K.amber}>
-      <Say lines={['Every source.']} x={0} width={W} center y={455} size={150} at={0.1} out={2.2} dot={K.blue} />
-      <div style={{...card, left: 640, top: 150, width: 1190, height: 780, opacity: ease(t, 2.9, 4.0)}} />
-      <Say lines={['One list.']} x={110} y={455} size={116} at={3.5} dot={K.green} />
+      <Say lines={['Every source.']} x={0} width={W} center y={455} size={150} at={0.1} out={1.7} dot={K.blue} />
+      <div style={{...card, left: 640, top: 150, width: 1190, height: 780, opacity: ease(t, 2.3, 3.2)}} />
+      <Say lines={['One list.']} x={110} y={455} size={116} at={2.5} dot={K.green} />
       {SRC.map(([name, icon, c], i) => {
         const a = ease(t, 0.5 + 0.12 * i, 1.4 + 0.12 * i);
         const x = lerp(loose[i][0], 700 + (i % 2) * 590, g), y = lerp(loose[i][1] + 6 * Math.sin(t * 0.9 + i), 208 + Math.floor(i / 2) * 176, g);
@@ -68,17 +68,17 @@ const BAR: [string, string, number, number, string][] = [['App caches', K.mint, 
 export const Storage: React.FC = () => {
   const t = useT();
   // A big bar on paper becomes the bar in the window: the drawn one lies exactly on the window's own.
-  const cam = [[0, 0.79, 1376, 655], [7.4, 0.79, 1376, 655], [8.8, 0.79, 1376, 860]];
+  const cam = [[0, 0.79, 1376, 655], [6.7, 0.79, 1376, 655], [8.2, 0.79, 1376, 860]];
   const [z, cx, cy] = path(cam, t);
   const by = lerp(H / 2, H / 2 + (325 - cy) * z, ease(t, 2.9, 4.0));
   const px = (x: number) => W / 2 + (x - cx) * z;
   const th = lerp(130, 26 * 0.79, ease(t, 2.9, 4.0)), vis = 1 - ease(t, 4.1, 4.4);
-  const fan = (i: number) => ease(t, 9.6 + 0.16 * i, 11.0 + 0.16 * i);
-  const back = ease(t, 9.4, 10.6);
+  const fan = (i: number) => ease(t, 8.7 + 0.16 * i, 10.0 + 0.16 * i);
+  const back = ease(t, 8.5, 9.6);
   return (
     <Paper a={K.violet} b={K.blue}>
       <div style={{position: 'absolute', inset: 0, opacity: ease(t, 3.4, 4.2) * (1 - back)}}>
-        <Win x={(W - 1240) / 2} y={60} w={1240} h={960} shots={[['storage', 0], ['storage-shots', 7.5]]} cam={cam} />
+        <Win x={(W - 1240) / 2} y={60} w={1240} h={960} shots={[['storage', 0], ['storage-shots', 7.0]]} cam={cam} />
       </div>
       {vis > 0 ? BAR.map(([n, c, a, b, v], i) => {
         const g = ease(t, 0.9 + 0.35 * i, 1.9 + 0.35 * i);
@@ -91,7 +91,7 @@ export const Storage: React.FC = () => {
         </React.Fragment>;
       }) : null}
       <Say lines={['Where did the space go?']} x={0} width={W} center y={250} size={112} at={0.1} out={2.7} dot={K.violet} />
-      <Say lines={['Old screenshots, as pictures.']} x={0} width={W} center y={120} size={92} at={10.2} dot={K.violet} small="You look. You choose. They go to the Trash." />
+      <Say lines={['Old screenshots, as pictures.']} x={0} width={W} center y={120} size={92} at={9.3} dot={K.violet} small="You look. You choose. They go to the Trash." />
       {[0, 1, 2, 3].map((i) => {
         const f = fan(i);
         if (f <= 0) return null;
@@ -118,7 +118,7 @@ export const Cleanup: React.FC = () => {
     <Paper a={K.amber} b={K.mint}>
       <Say lines={['Clean up without fear.']} x={0} width={W} center y={130} size={112} at={0.1} out={4.4} dot={K.amber} />
       {KINDS.map(([n, d, s, c, ic], i) => {
-        const e = ease(t, 0.8 + 0.5 * i, 1.7 + 0.5 * i);
+        const e = ease(t, 0.8 + 0.625 * i, 1.6 + 0.625 * i);
         return <div key={n} style={{...card, left: 130 + i * 565, top: 360, width: 530, height: 490, opacity: e * (1 - o), translate: `0px ${(1 - e) * 40}px`, overflow: 'hidden'}}>
           <div style={{height: 16, background: c}} />
           <div style={{padding: '44px 46px'}}><Tile icon={ic} color={c} size={96} />
@@ -127,10 +127,10 @@ export const Cleanup: React.FC = () => {
             <div style={{fontFamily: FONT.display, fontSize: 48, color: c === K.mint ? K.green : c === K.amber ? '#9a6210' : K.red, marginTop: 12}}>{s}</div></div></div>;
       })}
       <div style={{position: 'absolute', inset: 0, opacity: o}}>
-        <Win x={70} y={90} w={1150} h={900} shots={[['cleanup', 0], ['cleanup-open', 6.0]]} cam={[[0, 0.73, 1380, 620], [6.4, 0.73, 1380, 620]]} />
-        {t > 7.2 ? <Lift shot="cleanup-open" box={[790, 702, 800, 232]} from={[70 + 575 - 590 * 0.73, 90 + 450 + 82 * 0.73, 0.73]} to={[105, 440, 1.35]} p={ease(t, 7.2, 8.6)} /> : null}
+        <Win x={70} y={90} w={1150} h={900} shots={[['cleanup', 0], ['cleanup-open', 5.6]]} cam={[[0, 0.73, 1380, 620], [6.4, 0.73, 1380, 620]]} />
+        {t > 6.6 ? <Lift shot="cleanup-open" box={[790, 702, 800, 232]} from={[70 + 575 - 590 * 0.73, 90 + 450 + 82 * 0.73, 0.73]} to={[105, 440, 1.35]} p={ease(t, 6.6, 7.9)} /> : null}
       </div>
-      <Say lines={['What you', 'lose. How to', 'get it back.']} x={1300} width={600} y={370} size={84} at={6.6} dot={K.amber} small="In every row, before you clean." />
+      <Say lines={['What you', 'lose. How to', 'get it back.']} x={1300} width={600} y={370} size={84} at={6.1} dot={K.amber} small="In every row, before you clean." />
     </Paper>
   );
 };
@@ -184,12 +184,12 @@ export const Agent: React.FC = () => {
   return (
     <Paper a={K.violet} b={K.mint}>
       <Say lines={['Your AI agent', 'can help.']} x={110} y={380} size={100} at={0.1} out={4.9} dot={K.violet} small="Through Penjing's MCP server." />
-      <Say lines={['You keep', 'the keys.']} x={110} y={380} size={100} at={5.5} dot={K.violet} small="What cannot be undone stays yours." />
+      <Say lines={['You keep', 'the keys.']} x={110} y={380} size={100} at={5.4} dot={K.violet} small="What cannot be undone stays yours." />
       <div style={{position: 'absolute', left: 820, top: 0, width: 1100, height: H}}>
         {msg(1.0, true, 150, 'What can I clean up?', K.green, '#fff')}
         {msg(2.2, false, 290, <>{tool('list_cleanup', K.green)}1.1 GB is safe to clean.</>, '#fff', K.ink)}
         {msg(4.4, true, 500, 'Empty the Trash too.', K.green, '#fff')}
-        {msg(5.6, false, 640, <>{tool('clean · refused', K.red)}The Trash is yours to clean.</>, '#fdeeea', K.red)}
+        {msg(5.2, false, 640, <>{tool('clean · refused', K.red)}The Trash is yours to clean.</>, '#fdeeea', K.red)}
       </div>
     </Paper>
   );
@@ -202,7 +202,7 @@ export const Light: React.FC = () => {
     <Paper a={K.amber} b={K.mint}>
       <Say lines={['Small, like a bonsai.']} x={0} width={W} center y={130} size={112} at={0.1} dot={K.amber} />
       {FACTS.map(([v, d, ic, c], i) => {
-        const e = ease(t, 0.8 + 0.5 * i, 1.6 + 0.5 * i);
+        const e = ease(t, 0.8 + 0.625 * i, 1.6 + 0.625 * i);
         return <div key={d} style={{position: 'absolute', left: 130 + i * 565, top: 400, width: 530, textAlign: 'center', opacity: e, translate: `0px ${(1 - e) * 30}px`}}>
           <div style={{display: 'flex', justifyContent: 'center'}}><Tile icon={ic} color={c} size={120} /></div>
           <div style={{fontFamily: FONT.display, fontSize: 150, letterSpacing: -4, color: K.ink, marginTop: 24}}>{v}</div>
