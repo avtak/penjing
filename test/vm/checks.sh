@@ -125,6 +125,9 @@ if PENJING_CALLER=agent penjing suggest https://github.com/sharkdp/fd --json >~/
   else fail "suggest" "no id in: $(head -c 300 ~/checks/suggest.log)"; fi
 elif grep -q "archive that Penjing cannot set up\|FILL IN" ~/checks/suggest.err; then
   note "suggest" "fd's archive has no file penjing knows to start, so it is not suggested (as add asks for its FILL IN lines)"
+elif grep -q "GitHub refused for now" ~/checks/suggest.err; then
+  # An agent's suggestion is looked up without a login, and GitHub's machines share an address: not a fault of penjing.
+  note "suggest" "not tested: GitHub's hourly limit for this address is used up"
 else fail "suggest" "$(tail -2 ~/checks/suggest.err | tr '\n' ';')"; fi
 
 # A network fault of the machine looks like a fault of add and suggest: say where GitHub's name led.
