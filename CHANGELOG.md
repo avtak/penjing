@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A cleanup goes on when a row is already gone.** Claude Code can remove its own old version between the list and
+  your click; Penjing then stopped with "failed" and cleaned nothing. It now skips that row, says so, and cleans the
+  rest.
+- **An image one of your commands starts is no longer called unused.** Penjing looks in your own commands
+  (`~/.local/bin`, `~/bin`), shell start files and user services for the image's name, and then says "Keep it" and
+  which file uses it.
 - **No second icon in the dock.** The menu entry Penjing makes for an unpacked Electron app now names the app's
   windows, so the dock matches them to its icon. If your own menu entry no longer fits after an update (Antigravity
   2.42.0 renamed its windows to `antigravity-app`), the update note says which line to set. Penjing does not change

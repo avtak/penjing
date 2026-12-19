@@ -181,7 +181,11 @@ struct Item {
 /// A row shown for information only (`"info": true`): big, but not safe to offer. Never cleaned. Fails closed: any
 /// `info` that is present and not false or null (`"true"`, `1`) counts.
 fn info(i: &Item) -> bool {
-    !matches!(i.v.get("info"), None | Some(Value::Null) | Some(Value::Bool(false)))
+    is_info(&i.v)
+}
+
+fn is_info(v: &Value) -> bool {
+    !matches!(v.get("info"), None | Some(Value::Null) | Some(Value::Bool(false)))
 }
 
 /// How long a prune whose size is unknown (`bytes` null: uv, pnpm) stays unticked after it ran.
@@ -237,6 +241,20 @@ fn dry_run(only: Option<&str>) -> Result<Vec<Item>, String> {
     Ok(items)
 }
 
+/// The names that are in the list, and those that are not any more: a row can go between the list the user ticked and
+/// the clean (Claude Code removed its own old version, and the clean stopped with nothing done, 19.12.2026). Those are
+/// skipped and the rest is cleaned. None left, as with a mistyped name, or a row that is only information: an error.
+fn still_listed(rows: &[&Value], names: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
+    let (here, gone): (Vec<String>, Vec<String>) = names.iter().cloned().partition(|n| rows.iter().any(|v| v["id"] == json!(n)));
+    if let Some(n) = here.iter().find(|n| rows.iter().any(|v| v["id"] == json!(n) && is_info(v))) {
+        return Err(format!("{n}: shown for information only; penjing does not clean it"));
+    }
+    if here.is_empty() && !gone.is_empty() {
+        return Err(format!("{}: nothing to clean by that name now. See: penjing clean --dry-run", gone.join(", ")));
+    }
+    Ok((here, gone))
+}
+
 /// Whether an agent may clean these names from this list. Every row with a named ID is checked, not only the first:
 /// the clean takes all rows with that ID (two plugins may use the same one), so one permanent row among them refuses.
 fn agent_may_clean(rows: &[&Value], names: &[String]) -> Result<(), String> {
@@ -268,12 +286,11 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
         out(json!({ "items": rows }).to_string());
         return Ok(true);
     }
-    for n in names {
-        match items.iter().find(|i| i.v["id"] == json!(n)) {
-            None => return Err(format!("{n}: nothing to clean by that name now. See: penjing clean --dry-run")),
-            Some(i) if info(i) => return Err(format!("{n}: shown for information only; penjing does not clean it")),
-            Some(_) => {}
-        }
+    let (names, gone) = still_listed(&items.iter().map(|i| &i.v).collect::<Vec<_>>(), names)?;
+    let names = names.as_slice();
+    for n in &gone {
+        eprintln!("-> Skipped {n}: it is not in the list any more.");
+        crate::history::note(format!("penjing: skipped {n}, not in the list any more"));
     }
     // An agent (penjing mcp) names what it cleans, and only items that can be had again: marked "permanent":
     // false, and not "default": false (unused packages, old kernels: the user's to choose). Checked here, on the
@@ -630,6 +647,18 @@ mod agent_tests {
         assert!(agent_may_clean(&[&safe, &off], &names).is_err());
         assert!(agent_may_clean(&[&safe], &[]).is_err());
         assert!(agent_may_clean(&[&safe], &["other".to_string()]).is_err());
+    }
+
+    #[test]
+    fn a_row_that_went_by_itself_is_skipped_and_the_rest_is_cleaned() {
+        let (a, vm) = (json!({"id": "a"}), json!({"id": "vm", "info": true}));
+        let rows = [&a, &vm];
+        let n = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(still_listed(&rows, &n(&["gone", "a"])).unwrap(), (n(&["a"]), n(&["gone"])));
+        assert_eq!(still_listed(&rows, &[]).unwrap(), (vec![], vec![]));
+        // Never an empty list of names where some were given: that would mean "clean everything".
+        assert!(still_listed(&rows, &n(&["gone"])).unwrap_err().contains("gone: nothing to clean"));
+        assert!(still_listed(&rows, &n(&["a", "vm"])).unwrap_err().contains("information only"));
     }
 }
 

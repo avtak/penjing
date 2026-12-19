@@ -316,6 +316,35 @@ fn containers_untick_and_mark_for_good_what_podman_rm_and_rmi_cannot_give_back()
     let _ = std::fs::remove_dir_all(&home);
 }
 
+#[test]
+fn an_image_a_command_of_the_users_starts_is_not_called_unused() {
+    let home = temp_home("image-cmd");
+    sh(&home, r#"
+        mkdir -p ~/.local/bin ~/.config/containers/systemd
+        printf '#!/bin/bash\nexec podman run --rm localhost/divan-tex:latest lualatex "$@"\n' > ~/.local/bin/lualatex
+        printf 'docker run tool-x:2 a\nFROM=alpine\n' > ~/.local/bin/tool
+        printf '[Container]\nImage=docker.io/library/redis:7\n' > ~/.config/containers/systemd/r.container
+        printf 'echo divan-tex2 other\n' > ~/.local/bin/no-engine
+    "#);
+    let code = "import sys; sys.path.insert(0, sys.argv[1]); import containers as c\n\
+                for t in sys.argv[2:]: print(t, c.started_by([t]))";
+    let o = Command::new("python3")
+        .args(["-c", code, plugin("containers", "").to_str().unwrap()])
+        .args(["localhost/divan-tex:latest", "localhost/divan:latest", "localhost/divan-tex:old", "localhost/tool-x:2"])
+        .args(["localhost/tool-x:latest", "docker.io/library/alpine:latest", "docker.io/library/redis:7", "localhost/other:latest"])
+        .env("HOME", &home)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "localhost/divan-tex:latest ['~/.local/bin/lualatex']\nlocalhost/divan:latest []\nlocalhost/divan-tex:old []\n\
+         localhost/tool-x:2 ['~/.local/bin/tool']\nlocalhost/tool-x:latest []\ndocker.io/library/alpine:latest ['~/.local/bin/tool']\n\
+         docker.io/library/redis:7 ['~/.config/containers/systemd/r.container']\nlocalhost/other:latest []\n"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 /// Runs a plugin's dry run with fake tools first on PATH (`name` -> script text), on a throwaway home.
 fn dry_run_with_fakes(home: &Path, exe: &Path, fakes: &[(&str, &str)]) -> Vec<serde_json::Value> {
     use std::os::unix::fs::PermissionsExt;

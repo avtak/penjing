@@ -292,6 +292,56 @@ def project_of(tags):
     return None
 
 
+_scripts = None
+
+
+def commands():
+    """[(name to show, text)] of the user's own small files that may start an image: scripts in ~/.local/bin and ~/bin,
+    the shell's start files, systemd user units and podman's Quadlet files. Read only, and only those that name podman,
+    docker or an Image=."""
+    global _scripts
+    if _scripts is None:
+        _scripts = []
+        paths = [os.path.join(HOME, f) for f in (".bashrc", ".bash_aliases", ".bash_profile", ".profile", ".zshrc", ".config/fish/config.fish")]
+        for d in (".local/bin", "bin", ".bashrc.d", ".config/systemd/user", ".config/containers/systemd"):
+            try:
+                paths += sorted(e.path for e in os.scandir(os.path.join(HOME, d)))
+            except OSError:
+                pass
+        for p in paths:
+            try:
+                if not os.path.isfile(p) or os.path.getsize(p) > 256 * 1024:
+                    continue
+                with open(p, "rb") as f:
+                    b = f.read()
+            except OSError:
+                continue
+            if b"\0" not in b and re.search(rb"podman|docker|^Image=", b, re.M):
+                _scripts.append((tilde(p), b.decode("utf-8", "replace")))
+    return _scripts
+
+
+def started_by(tags):
+    """The files of commands() that name one of these tags: with its tag, or without one when it is "latest". No
+    container is there between two runs of `podman run --rm`, so only the command tells that the image is in use
+    (localhost/divan-tex, which ~/.local/bin/lualatex runs, was shown as "nothing uses it now", 19.12.2026)."""
+    out = []
+    for tag in tags:
+        name, _, ver = tag.rpartition(":")
+        if not name or "/" in ver:
+            name, ver = tag, "latest"
+        for pre in ("localhost/", "docker.io/library/", "docker.io/"):
+            if name.startswith(pre):
+                name, opt = name[len(pre):], f"(?:{re.escape(pre)})?"
+                break
+        else:
+            opt = ""
+        end = f":{re.escape(ver)}" + (r"|(?!:)" if ver == "latest" else "")
+        rx = re.compile(rf"(?<![\w./-]){opt}{re.escape(name)}(?:{end})(?![\w/-]|\.\w)")
+        out += [p for p, text in commands() if p not in out and rx.search(text)]
+    return out
+
+
 def tags_of(img):
     return [x for x in img.get("RepoTags") or [] if not x.endswith("<none>:<none>") and x != "<none>"]
 
@@ -494,6 +544,8 @@ def survey(tool, sizes=True):
         if not tags or iid in used or children.get(iid):
             continue
         built = built_here(img)
+        by = started_by(tags)
+        cmd = ", ".join(by[:2]) + (f" and {len(by) - 2} more" if len(by) > 2 else "")
         regs = sorted({registry(x, t) for x in tags if not x.startswith("localhost/")})
         size, mine = img.get("Size"), (frees([iid]) if sizes else None)
         when = ago(img.get("Created"))
@@ -509,25 +561,27 @@ def survey(tool, sizes=True):
         items[f"{t}-image-{iid[:12]}"] = {
             "id": f"{t}-image-{iid[:12]}", "name": f"{T} image {tags[0]}" + (f" (+{len(tags) - 1})" if len(tags) > 1 else ""),
             "bytes": mine if mine is not None else size,
-            "detail": (f"{names}, made {when or 'at an unknown time'}. No container uses it. {where} {freed} "
+            "detail": (f"{names}, made {when or 'at an unknown time'}. No container uses it{f' now, but {cmd} names it' if by else ''}. {where} {freed} "
                        f"`{t} rmi` removes each name; the image goes with the last."),
             "root": False, "permanent": built, "default": False,
-            "summary": ("Built on this computer; nothing uses it now" if built else "Downloaded; nothing uses it now"),
-            "advice": ("Keep it if the project is not finished, or a paper depends on it." if built else
+            "summary": (("Built on this computer" if built else "Downloaded") + ("; a command of yours uses it" if by else "; nothing uses it now")),
+            "advice": (f"Keep it: {cmd} uses it." if by else
+                       "Keep it if the project is not finished, or a paper depends on it." if built else
                        "Fine to remove. The next use downloads it again." if all(x.startswith("docker.io/library/") for x in tags) else
                        "Fine to remove, unless you built it yourself and never uploaded it."),
             "from": ((f"Probably your project {guess} (it has the same name)." if (guess := project_of(tags)) else
                       "Built on this computer. Penjing can't tell by which project.") if built else f"Downloaded from {', '.join(regs)}."),
-            "lose": ("A ready-made system, and anything changed only inside it. Your project folder stays." if built else "Only the download."),
+            "lose": ((f"What {cmd} does stops working until the image is there again. " if by else "") +
+                     ("A ready-made system, and anything changed only inside it. Your project folder stays." if built else "Only the download.")),
             "back": (("Build it again from the project, which may give a newer result." +
                       (f" {', '.join(regs)} may have a copy." if regs else "")) if built else
                      "Download it again, if this version is still offered."),
             **({"modified": ts} if (ts := when_unix(img.get("Created"))) else {}),
-            "_kind": "image", "_iid": iid, "_tags": tags, "_mine": mine, "_built": built, "_created": img.get("Created")}
+            "_kind": "image", "_iid": iid, "_tags": tags, "_mine": mine, "_by": by, "_built": built, "_created": img.get("Created")}
 
     # Images that free nothing on their own (every layer is shared with another image) are one row, not dozens of 0 B
     # rows: removed together they free the layers only they share.
-    alone = [k for k, it in items.items() if it["_kind"] == "image" and it["_mine"] == 0]
+    alone = [k for k, it in items.items() if it["_kind"] == "image" and it["_mine"] == 0 and not it["_by"]]
     if len(alone) > 1:
         members = [items.pop(k) for k in alone]
         together = frees([m["_iid"] for m in members])
