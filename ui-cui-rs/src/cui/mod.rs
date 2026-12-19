@@ -665,6 +665,17 @@ impl Ui<'_> {
         r
     }
 
+    /// Everything inside gets ids under `key`, for rows known by a name.
+    pub fn key_scope<R>(&self, key: &str, f: impl FnOnce(&Self) -> R) -> R {
+        let k = self.s(key);
+        // SAFETY: live context; the string lives in the frame arena; popped below.
+        unsafe { ffi::cui_push_id(self.ctx, k) };
+        let r = f(self);
+        // SAFETY: pops the id pushed above.
+        unsafe { ffi::cui_pop_id(self.ctx) };
+        r
+    }
+
     /// `cui_accordion(ui, title, open) { f }`: the body runs only while it is open.
     pub fn accordion(&self, title: &str, open: &mut bool, f: impl FnOnce(&Self)) {
         let t = self.s(title);

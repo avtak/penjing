@@ -303,7 +303,7 @@ fn by_hand_card(ui: &Ui, d: &Data, v: &mut View, names: &[String]) {
             if !crate::rows::fold(ui, &mut v.folds, "by-hand", "You update these yourself", &sub, sign, |_| {}) {
                 return;
             }
-            crate::rows::inside(ui, |ui| {
+            crate::rows::inside(ui, "by-hand", |ui| {
                 muted(ui, "Your own scripts are fine here. For a tool from the internet, Watch it lets Penjing look for its updates again.", 12.5);
                 for (i, n) in names.iter().enumerate() {
                     ui.id_scope(i, |ui| {
@@ -830,7 +830,7 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
                 if !open {
                     continue;
                 }
-                inside(ui, |ui| {
+                inside(ui, &key, |ui| {
                     let sized: Vec<(&str, f64, Color)> = p.envs.iter().filter_map(|e| Some((e.label.as_str(), e.bytes.filter(|b| *b > 0.0)?, lang(&e.kind, &e.label).2))).take(5).collect();
                     if sized.len() > 1 {
                         ui.column(L::new().w(FILL).pad_y(6.0).gap(10.0), |ui| {
@@ -903,7 +903,7 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
                 if !open {
                     continue;
                 }
-                inside(ui, |ui| {
+                inside(ui, &key, |ui| {
                     for (path, project) in e.used_by.iter().map(|p| (p, true)).chain(e.users.iter().map(|p| (p, false))) {
                         ui.row(L::new().w(FILL).pad_y(4.0).gap(10.0).align(Align::Center), |ui| {
                             ui.icon(if project { icon::FOLDER } else { icon::SQUARE_TERMINAL }, 15.0, color::TEXT_MUTED);

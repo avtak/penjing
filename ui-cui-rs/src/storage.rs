@@ -254,7 +254,7 @@ fn big_files(ui: &Ui, d: &Data, v: &mut View, big: &[FileEntry], root: &str, q: 
     let sum: f64 = list.iter().map(|b| b.bytes).sum();
     let sub = format!("{} over 100 MB each", crate::ask::plural(list.len(), "file", "files"));
     if fold(ui, &mut v.folds, "big", "Big files", &sub, |ui| tile(ui, icon::DATABASE, AMBER, 38.0), |ui| size_text(ui, &human(sum))) {
-        inside(ui, |ui| {
+        inside(ui, "big", |ui| {
             for (i, b) in list.iter().enumerate() {
                 ui.id_scope(i, |ui| file_row(ui, d, v, b, root, None));
             }
@@ -280,7 +280,7 @@ fn old_group(ui: &Ui, d: &Data, v: &mut View, g: &OldGroup, root: &str, q: &str)
     if !fold(ui, &mut v.folds, &key, title, &sub, |ui| tile(ui, i, c, 38.0), |ui| size_text(ui, &human(bytes))) {
         return true;
     }
-    inside(ui, |ui| {
+    inside(ui, &key, |ui| {
         ui.row(L::new().w(FILL).pad_bottom(6.0).gap(12.0).align(Align::Center), |ui| {
             ui.column(L::new().w(FILL), |ui| {
                 let more = if g.count > g.items.len() as f64 { format!(" The {} oldest are shown.", g.items.len()) } else { String::new() };
@@ -354,7 +354,7 @@ fn copies(ui: &Ui, d: &Data, v: &mut View, dups: &[Dup], root: &str, q: &str) ->
     if !fold(ui, &mut v.folds, "copies", "Copies of the same file", &sub, |ui| tile(ui, icon::COPY, VIOLET, 38.0), |ui| size_text(ui, &format!("{} could go", human(could)))) {
         return true;
     }
-    inside(ui, |ui| {
+    inside(ui, "copies", |ui| {
         for (g, left) in &groups {
             let first = left[0];
             let key = format!("copy:{}", first.path);
@@ -367,7 +367,7 @@ fn copies(ui: &Ui, d: &Data, v: &mut View, dups: &[Dup], root: &str, q: &str) ->
                 None => tile(ui, i, c, 34.0),
             }, |ui| size_text(ui, &format!("{} could go", human(g.bytes * (left.len() - 1) as f64))));
             if open {
-                inside(ui, |ui| {
+                inside(ui, &key, |ui| {
                     muted(ui, "The same file, byte for byte. Keep one; the others can go to the Trash.", 12.0);
                     for (i, p) in left.iter().enumerate() {
                         ui.id_scope(i, |ui| file_row(ui, d, v, p, root, Some(i == 0)));
@@ -480,7 +480,7 @@ fn app_row(ui: &Ui, d: &Data, v: &mut View, a: &AppEntry, biggest: f64) {
     if !open {
         return;
     }
-    inside(ui, |ui| {
+    inside(ui, &key, |ui| {
         let sum = |k: &str| a.folders.iter().filter(|f| part_look(&f.kind).0 == k).map(|f| f.bytes).sum::<f64>();
         let kinds: Vec<(&str, f64, Color)> = ["cache", "settings", "data"]
             .iter()

@@ -146,7 +146,9 @@ pub fn fold(ui: &Ui, st: &mut Folds, key: &str, title: &str, sub: &str, sign: im
     let glow = ui.animate(&format!("{key}-glow"), if st.hover == key { 1.0 } else { 0.0 });
     let wash = alpha_of(ui.token_color(Token::TextMuted), 0.10 * glow);
     let mut flip = false;
-    ui.boxed(Dir::Stack, L::new().w(FILL), |ui| {
+    // Its own ids: a button is known by its icon and tooltip, so without them every arrow on the page was one button, and
+    // one click opened all rows (19.12.2026).
+    ui.key_scope(key, |ui| ui.boxed(Dir::Stack, L::new().w(FILL), |ui| {
         let (over, _, clicked) = ui.canvas_click(&format!("{key}-hit"), FILL, FILL, wash, |p, r, c| p.rect(r, 12.0, *c));
         if over {
             st.hover = key.to_string();
@@ -166,7 +168,7 @@ pub fn fold(ui: &Ui, st: &mut Folds, key: &str, title: &str, sub: &str, sign: im
             let (arrow, tip) = if open { (icon::CHEVRON_UP, "Show less") } else { (icon::CHEVRON_DOWN, "Show what is in it") };
             flip |= ui.icon_button(arrow, B::new().tooltip(tip).sm());
         });
-    });
+    }));
     if flip {
         open = !open;
         st.flip(key);
@@ -174,9 +176,10 @@ pub fn fold(ui: &Ui, st: &mut Folds, key: &str, title: &str, sub: &str, sign: im
     open
 }
 
-/// The inside of an open row, a little to the right of its head.
-pub fn inside(ui: &Ui, f: impl FnOnce(&Ui)) {
-    ui.column(L::new().w(FILL).pad_left(12.0).pad_right(8.0).pad_top(2.0).pad_bottom(12.0).gap(4.0), f);
+/// The inside of the open row `key`, a little to the right of its head. It has ids of its own too: a button in one open
+/// row must never answer for the same button in another (the Trash, Clear).
+pub fn inside(ui: &Ui, key: &str, f: impl FnOnce(&Ui)) {
+    ui.key_scope(&format!("{key}/in"), |ui| ui.column(L::new().w(FILL).pad_left(12.0).pad_right(8.0).pad_top(2.0).pad_bottom(12.0).gap(4.0), f));
 }
 
 pub fn tool(ui: &Ui, i: Icon, tip: &str, loading: bool) -> bool {
