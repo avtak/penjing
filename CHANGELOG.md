@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.5
 
 - **One password for a cleanup.** The package cache and the items that always ask (old kernels, logs, crash dumps,
   unused packages) used two password dialogs; together they now use one. Needs the root helper installed again.
