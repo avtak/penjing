@@ -6,7 +6,7 @@
 #   COPR_PROJECT  the COPR project, like avtak/penjing. COPR builds from our source and signs (packaging/copr/).
 #   AUR           on. The AUR package downloads our tarball from the release (packaging/aur/).
 # Their keys are secrets of an environment of their own, named as the store, so no other job can read them:
-#   copr: COPR_WEBHOOK  the project's "custom webhook" address with the package name. It can only start a build.
+#   copr: COPR_WEBHOOK  the project's "custom webhook" address (Settings, Integrations). It can only start a build.
 #   aur:  AUR_SSH_KEY   the private half of a key made only for this.
 # Only a job that does nothing but hand over gets a key: the jobs that run a package's code have none.
 #
@@ -100,11 +100,18 @@ jobs:
           COPR_WEBHOOK: ${{ secrets.COPR_WEBHOOK }}
         run: |
           [ -n "$COPR_WEBHOOK" ] || { echo "the environment copr has no secret COPR_WEBHOOK"; exit 1; }
+          # As COPR shows it, with or without a package name (or its placeholder) at the end.
+          if [[ "$COPR_WEBHOOK" =~ https://copr\.fedorainfracloud\.org/webhooks/custom/([0-9]+)/([0-9a-fA-F-]{36})(/|$|[[:space:]]) ]]; then
+            hook="https://copr.fedorainfracloud.org/webhooks/custom/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/penjing/"
+            echo "::add-mask::${BASH_REMATCH[2]}"
+          else
+            echo "COPR_WEBHOOK is not a custom webhook address (https://copr.fedorainfracloud.org/webhooks/custom/...)"; exit 1
+          fi
           api="https://copr.fedorainfracloud.org/api_3/package?ownername=${PROJECT%%/*}&projectname=${PROJECT#*/}&packagename=penjing&with_latest_build=True"
           latest() { curl -fsS --retry 5 --retry-all-errors "$api" | jq -r '.builds.latest | "\(.id // 0) \(.state // "none") \(.source_package.version // "-")"'; }
           read -r before _ <<<"$(latest)"
           # The address is the key: it comes from a file, and nothing of the answer is shown.
-          curl -fsS -o /dev/null -X POST -K - <<<"url = \"$COPR_WEBHOOK\"" || { echo "COPR did not take the call"; exit 1; }
+          curl -fsS -o /dev/null -X POST -K - <<<"url = \"$hook\"" || { echo "COPR did not take the call"; exit 1; }
           while sleep 30; do
             read -r id state built <<<"$(latest)" || continue
             if [ "${id:-0}" -le "$before" ]; then echo "waiting for COPR to take it"; continue; fi
