@@ -184,12 +184,13 @@ Open a row for the whole explanation. Search finds a row by any word in it; the 
 - A **lock** marks an item that needs root. The system's password dialog asks once for all of them. The
   package cache alone asks not at all if you turned the password off in Preferences > General and installed the root
   helper. Unused packages, old kernels, system logs and crash dumps always ask, as they cannot be undone or are never
-  ticked by default. With the root helper of Penjing 0.3.1 or older it can ask twice: install it again. With a root helper from an older Penjing, those four say "Update the
-  helper" and are not cleaned until you install it again.
-- Each row has one coloured tag. **Safe** (green): ticked, and it comes back by itself (a cache, a download). **Look
-  first** (yellow): left unticked, as it may hold something you want. **Can't undo** (red): gone once cleaned, not to the Trash (emptying the Trash,
-  a leftover git worktree); it starts unticked, and the question names it ("Cannot be undone"). **Information only**
-  (blue): big but not safe to offer, with no box, and the Clean button never sends it.
+  ticked by default. With the root helper of
+  Penjing 0.3.1 or older it can ask twice: install it again. With a much older one, those four say "Update the helper"
+  and are not cleaned until you do.
+- The rows are in four cards. **Safe** (green): ticked, and it comes back by itself (a cache, a download). **Look
+  first** (yellow): left unticked, as it may hold something you want. **Can't undo** (red): gone once cleaned, not to
+  the Trash (emptying the Trash, a leftover git worktree); it starts unticked, and the question names it ("Cannot be
+  undone"). **Information only** (blue): big but not safe to offer, with no box, and the Clean button never sends it.
 - Broken and duplicate **menu entries** (an entry whose program is gone, which can hide the system's
   own; two entries starting the same app), dead links in `~/.local/bin`, and **leftovers of removed apps**: their cache,
   settings and data, only when Penjing can prove the app is gone (its uninstall, or the package manager's removal log),
@@ -228,12 +229,13 @@ Nothing here asks for a password. To free the space, empty the Trash under Clean
 ![Projects](../ui-cui-rs/screenshots/projects-light.png)
 
 Your projects (git repositories in your home folder) and the environments they use, both ways. **Shared
-environments** lists each Python, Node version, Rust toolchain and Conda environment with what uses it: projects (a
+by your projects** lists each Python, Node version, Rust toolchain and Conda environment with what uses it: projects (a
 venv built on it, `.python-version`, `.nvmrc`, `rust-toolchain`), Jupyter kernels, scripts in `~/.local/bin` and your
 own services. **In use** (green) means something names it; **Default** (blue) is the one your system or tool starts by
 default; **No link found** (yellow) means no file names it, which is not the same as unused: a script may still pick
 it when it runs. Each says the one command that brings it back. **Projects** lists each project, newest change first,
-with its environments, their size and number of packages, and whether it has a remote. Penjing only reads files here;
+with its languages and size; **Only here** means it has no copy on a server such as GitHub. Open a project for its
+environments and its folder. Penjing only reads files here;
 nothing is changed or offered for deletion.
 
 ## Memory
@@ -247,7 +249,7 @@ asking. Unsaved work in it may be lost. No password.
 
 ![Startup](../ui-cui-rs/screenshots/startup-light.png)
 
-Apps and background jobs that start when you log in. A switch turns each on or off, at once. No password.
+Apps that open when you log in, and work in the background. A switch turns each on or off, at once. No password.
 
 ## Battery
 

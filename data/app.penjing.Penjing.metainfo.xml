@@ -77,7 +77,7 @@
   <releases>
     <release version="0.3.5" date="2026-12-19" type="stable">
       <description>
-        <p>Storage lists downloads and screenshots older than 30 days. A cleanup asks for your password once, goes on when a row is already gone, and says which of your commands uses a container image.</p>
+        <p>A clearer window: every app shows its logo, rows open to say what they are, and Storage shows where your space goes. Storage also lists downloads and screenshots older than 30 days. A cleanup asks for your password once, goes on when a row is already gone, and says which of your commands uses a container image.</p>
       </description>
     </release>
     <release version="0.3.1" date="2026-12-18" type="stable">

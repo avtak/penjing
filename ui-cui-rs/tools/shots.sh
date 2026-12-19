@@ -60,6 +60,7 @@ shot() {
     rm -f "$sandbox/state.json"
     env PENJING_FAKE_STATE="$sandbox/state.json" "$@" "$bin" >/dev/null 2>&1 &
     pid=$!
+    xdotool mousemove 2 2   # out of the way: no row lit up, no tooltip
     sleep "$wait"
     # SIZE=WxH shot ...: the window resized to that (640x560 is the smallest), the picture cut to it.
     if [ -n "${SIZE:-}" ]; then
@@ -172,7 +173,7 @@ if [ "${PENJING_SHOTS_ONLY:-}" = lists ]; then
     done
     narrow_shots
     SIZE=760x560 shot "projects-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=projects
-    clicked confirm-clean-light 760x560 'xdotool mousemove 330 238 click 1; sleep 0.4; xdotool type 312; sleep 0.6; xdotool mousemove 126 336 click 1; sleep 0.5; xdotool mousemove 232 183 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
+    clicked confirm-clean-light 760x560 'xdotool mousemove 330 238 click 1; sleep 0.4; xdotool type 312; sleep 0.6; xdotool mousemove 111 380 click 1; sleep 0.5; xdotool mousemove 232 175 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
     exit 0
 fi
 if [ "${PENJING_SHOTS_ONLY:-}" = battery ]; then
@@ -274,7 +275,7 @@ wait "$pid" 2>/dev/null || true
 # ticked (for good), a source's Set up over Preferences, and the charge limit.
 clicked confirm-update-light 760x560 'xdotool mousemove 662 82 click 1' CUI_THEME=light
 clicked confirm-update-one-light 760x560 'xdotool mousemove 677 212 click 1' CUI_THEME=light
-clicked confirm-clean-light 760x560 'xdotool mousemove 330 238 click 1; sleep 0.4; xdotool type 312; sleep 0.6; xdotool mousemove 126 336 click 1; sleep 0.5; xdotool mousemove 232 183 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
+clicked confirm-clean-light 760x560 'xdotool mousemove 330 238 click 1; sleep 0.4; xdotool type 312; sleep 0.6; xdotool mousemove 111 380 click 1; sleep 0.5; xdotool mousemove 232 175 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
 clicked confirm-setup-light 760x560 'xdotool mousemove 606 337 click 1' CUI_THEME=light PENJING_CUI_PREFS=sources
 clicked confirm-battery-light 760x560 'xdotool mousemove 498 430 click 1; sleep 0.3; xdotool key Left Left Left Left Left; sleep 0.5; xdotool mousemove 677 420 click 1' CUI_THEME=light PENJING_CUI_PAGE=battery
 

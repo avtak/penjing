@@ -674,7 +674,6 @@ fn clean_row(ui: &Ui, d: &Data, v: &mut View, items: &[crate::model::CleanItem],
                 }
                 if it.root {
                     ui.icon(icon::LOCK, 13.0, color::TEXT_MUTED);
-                    ui.tooltip("Needs the password");
                 }
                 ui.row(L::new().w(px(112.0)).justify(Justify::End), |ui| size_text(ui, &size));
             });
@@ -818,7 +817,6 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
                 }, |ui| {
                     if !p.remote {
                         ui.badge("Only here", None, ControlSize::Sm, Tone::Warning);
-                        ui.tooltip("It has no copy on a server such as GitHub");
                     }
                     ui.column(L::new().w(px(96.0)).gap(6.0).align(Align::End), |ui| {
                         if bytes > 0.0 {
@@ -837,6 +835,9 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
                             split_bar(ui, &format!("{key}-parts"), &sized.iter().map(|(_, b, c)| (*b, *c)).collect::<Vec<_>>(), bytes, 8.0);
                             legend(ui, &sized);
                         });
+                    }
+                    if !p.remote {
+                        muted(ui, "Only on this computer: it has no copy on a server such as GitHub.", 12.5);
                     }
                     if p.envs.is_empty() {
                         muted(ui, "No environment found in its files: nothing was installed for it, or it needs nothing.", 12.5);
