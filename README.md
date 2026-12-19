@@ -88,6 +88,21 @@ sudo dnf install penjing
 
 dnf says that COPR is not part of Fedora and asks first. 64-bit PCs (x86_64) only.
 
+### Ubuntu 24.04 or newer, Debian 12 or newer
+
+From the project's own signed apt repository, so new versions come with your normal system updates. Once:
+
+```bash
+sudo install -d /etc/apt/keyrings
+sudo curl -fsSL -o /etc/apt/keyrings/penjing.asc https://avtak.github.io/penjing/apt/penjing.asc
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/penjing.asc] https://avtak.github.io/penjing/apt stable main" | sudo tee /etc/apt/sources.list.d/penjing.list
+sudo apt update
+sudo apt install penjing
+```
+
+The key signs only this repository. Its fingerprint: `B0CF 73EC BFF5 745D 84AD A005 C4CD 7815 F640 2CD3`
+(`gpg --show-keys /etc/apt/keyrings/penjing.asc`). No `curl` yet: `sudo apt install curl`. 64-bit PCs (x86_64) only.
+
 ### Every other system: pick the file
 
 From the [Releases page](../../releases), download the one file for your system (64-bit PCs, x86_64; ARM64 is
@@ -97,7 +112,7 @@ Download it, and `SHA256SUMS` if you want to check it first: `sha256sum -c --ign
 | Your system | Download | Install it |
 |---|---|---|
 | **openSUSE**, or Fedora without COPR | `penjing-<version>-1.x86_64.rpm` | `sudo zypper install --allow-unsigned-rpm ./penjing-*.rpm`<br>Fedora: `sudo dnf install ./penjing-*.rpm` |
-| **Ubuntu 24.04 or newer, Debian 12 or newer**, and systems based on them | `penjing_<version>_amd64.deb` | `sudo apt install ./penjing_*.deb` |
+| **Ubuntu, Debian** without the repository, and systems based on them | `penjing_<version>_amd64.deb` | `sudo apt install ./penjing_*.deb` |
 | **Arch, or anything else**, or just for you without root | `penjing-<version>-x86_64-linux.tar.gz` | `tar -xzf penjing-*.tar.gz`, then `cd` into its folder and run `./install.sh` (it installs in `~/.local`) |
 
 The packages install system-wide in `/usr`, with **Penjing** in your apps menu, and remove cleanly with
@@ -106,7 +121,7 @@ The packages install system-wide in `/usr`, with **Penjing** in your apps menu, 
 
 **Ubuntu 26.04** needs Penjing 0.3.6 or newer: it replaced the tool Penjing updates system packages with.
 
-The files on the Releases page are not signed (the COPR package is), so check `SHA256SUMS`. Releases from
+The files on the Releases page are not signed (the COPR and apt repositories are), so check `SHA256SUMS`. Releases from
 0.2.0 on also carry a build provenance attestation, which shows that GitHub's release workflow built the file
 from this repository. With the [GitHub CLI](https://cli.github.com):
 `gh attestation verify penjing_<version>_amd64.deb --repo avtak/penjing` (or the `.rpm` or tarball you downloaded).
@@ -147,7 +162,7 @@ in the dialog, and you can choose to allow the battery limit and clearing the pa
 packages, old kernels, logs and crash dumps always asks):
 
 ```bash
-sudo /usr/share/penjing/helper/install.sh          # installed from COPR, a .rpm or a .deb
+sudo /usr/share/penjing/helper/install.sh          # installed from a repository, a .rpm or a .deb
 sudo ~/.local/share/penjing/helper/install.sh      # installed from the tarball or from source
 ```
 
@@ -278,7 +293,7 @@ entries in `ldd`'s list (version 51.1, checked 19.12.2026).
 | Ubuntu 24.04 | KDE Plasma 5.27 (X11) | The window, and system updates through KDE's password dialog |
 
 The `.rpm` was installed, run and removed on Fedora 45 and openSUSE Tumbleweed, the `.deb` on Debian 12, Debian 13,
-Ubuntu 24.04 and 26.04, the COPR package on Fedora 44 and 45, and the tarball on Fedora 45 and Ubuntu 24.04. The VM round is in [`test/vm/`](test/vm/): anyone with KVM can run it. Not verified yet: the root helper's password
+Ubuntu 24.04 and 26.04 (on all four also from the apt repository), the COPR package on Fedora 44 and 45, and the tarball on Fedora 45 and Ubuntu 24.04. The VM round is in [`test/vm/`](test/vm/): anyone with KVM can run it. Not verified yet: the root helper's password
 dialog on desktops other than GNOME, a real firmware update, the window on HiDPI screens. If you run Penjing
 somewhere else, an issue saying how it went helps.
 
@@ -299,7 +314,8 @@ package removed with the reminders on leaves a timer that does nothing without P
 ```bash
 sudo dnf remove penjing                          # installed from COPR or the .rpm (openSUSE: sudo zypper remove penjing)
 sudo dnf copr remove avtak/penjing               # the COPR repository too
-sudo apt remove penjing                          # installed from the .deb
+sudo apt remove penjing                          # installed from the apt repository or the .deb
+sudo rm /etc/apt/sources.list.d/penjing.list /etc/apt/keyrings/penjing.asc   # the apt repository too
 make uninstall                                   # tarball or source, from its folder; settings and history stay
 make purge                                       # also removes ~/.config/penjing and ~/.local/state/penjing
 ```
