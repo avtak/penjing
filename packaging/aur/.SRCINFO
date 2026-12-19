@@ -1,6 +1,6 @@
 pkgbase = penjing-bin
 	pkgdesc = Update everything on your laptop, and look after it
-	pkgver = 0.3.1
+	pkgver = 0.3.5
 	pkgrel = 1
 	url = https://github.com/avtak/penjing
 	arch = x86_64
@@ -24,9 +24,9 @@ pkgbase = penjing-bin
 	conflicts = penjing
 	options = !strip
 	options = !debug
-	source = https://github.com/avtak/penjing/releases/download/v0.3.1/penjing-0.3.1-x86_64-linux.tar.gz
-	source = SHA256SUMS-0.3.1::https://github.com/avtak/penjing/releases/download/v0.3.1/SHA256SUMS
-	sha256sums = 97210999c5aa7b9e7f92640d9b4014dd71b58020d824ade9c9fc9f3226362203
-	sha256sums = ad9f8d55c6b720c7a9c4e0aecf6870a5e60bbe1ec4387d63731468a5e2f037a1
+	source = https://github.com/avtak/penjing/releases/download/v0.3.5/penjing-0.3.5-x86_64-linux.tar.gz
+	source = SHA256SUMS-0.3.5::https://github.com/avtak/penjing/releases/download/v0.3.5/SHA256SUMS
+	sha256sums = d25717dde84f4d4fcc148cf84829a8f0025a908ee3620bc347d17a13a5233f6e
+	sha256sums = 3dc4cca39068e0f917bcb5da185fe28398520942a600262412cd4225b9bfd185
 
 pkgname = penjing-bin
