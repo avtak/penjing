@@ -1,7 +1,7 @@
 # Weekly update proposals: the actions (pinned by commit, so they only move when this opens a pull request) and the
 # Rust crates of both crates (the engine at the root, the window in ui-cui-rs/). One pull request per group.
-# A Cargo.lock change also needs THIRD-PARTY-NOTICES written again (python3 tools/notices.py, committed in the
-# same pull request): CI checks it, so a crate update fails CI until that commit is added.
+# A Cargo.lock change also needs THIRD-PARTY-NOTICES written again (python3 tools/notices.py), merged together with it:
+# CI only says so on the pull request, and fails on main without it.
 version: 2
 updates:
   - package-ecosystem: github-actions

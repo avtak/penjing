@@ -68,6 +68,8 @@ qemu-system-x86_64 -enable-kvm -cpu host -m 3072 -smp "${PENJING_VM_CPUS:-4}" -d
   -nic "user,model=virtio,hostfwd=tcp:127.0.0.1:$port-:22" -display none -daemonize -pidfile "$run/vm.pid" \
   -smbios "type=1,serial=ds=nocloud;s=http://10.0.2.2:$seedport/"
 ssh_vm() { ssh -q -i "$key" -p "$port" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 tester@127.0.0.1 "$@"; }
+# A download that fails because of its server is tried three times.
+again() { "$@" || { sleep 30; "$@"; } || { sleep 60; "$@"; }; }
 echo "[$distro] booting; waiting for cloud-init (packages) ..."
 for _ in $(seq 180); do ssh_vm test -e /var/tmp/penjing-ready 2>/dev/null && break; sleep 10; done
 ssh_vm test -e /var/tmp/penjing-ready || { echo "[$distro] the VM did not get ready in 30 min" >&2; exit 1; }
@@ -76,9 +78,9 @@ echo "[$distro] the README's steps: build dependencies, Rust, make install"
 git -C "$repo" archive --prefix=penjing-src/ HEAD | ssh_vm tar -x -C '~'
 # The tree as it is now (uncommitted changes included), over the committed one.
 (cd "$repo" && tar --exclude=./target --exclude=./ui-cui-rs/target --exclude=.git --exclude=./.claude -cf - .) | ssh_vm "tar -x -C ~/penjing-src"
-ssh_vm "$deps" > "$run/deps.log" 2>&1 || { echo "[$distro] build dependencies failed (deps.log)"; }
+again ssh_vm "$deps" > "$run/deps.log" 2>&1 || { echo "[$distro] build dependencies failed (deps.log)"; }
 if [ "$rustup" = 1 ]; then
-  ssh_vm "curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal" > "$run/rustup.log" 2>&1 || echo "[$distro] rustup failed (rustup.log)"
+  again ssh_vm "curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal" > "$run/rustup.log" 2>&1 || echo "[$distro] rustup failed (rustup.log)"
 fi
 ssh_vm 'export PATH=$HOME/.cargo/bin:$PATH; cd ~/penjing-src && make install' > "$run/install.log" 2>&1 \
   && echo "[$distro] make install: done" || { echo "[$distro] make install FAILED"; tail -15 "$run/install.log"; exit 1; }

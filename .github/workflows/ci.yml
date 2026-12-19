@@ -3,8 +3,10 @@
 # The distribution matrix runs in VMs (test/vm/), not on every push: on a maintainer's machine, or by hand with vm.yml.
 # Once a week it runs again on its own, because a new advisory can appear without any change here.
 name: CI
+# Dependabot's branches run once, as a pull request, not also as a push.
 on:
   push:
+    branches-ignore: ["dependabot/**"]
   pull_request:
   schedule:
     - cron: "23 5 * * 1"
@@ -39,8 +41,15 @@ jobs:
           appstreamcli validate --no-net --explain "$root/share/metainfo/app.penjing.Penjing.metainfo.xml"
           desktop-file-validate "$root/share/applications/app.penjing.Penjing.desktop"
       - name: Licence notices are current
+        # Dependabot cannot write them, so its proposals only say that they are due: the merge brings them along, and
+        # on main the check is strict.
         if: matrix.rust == 'stable'
-        run: python3 tools/notices.py --check
+        env:
+          PROPOSAL: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
+        run: |
+          python3 tools/notices.py --check && exit 0
+          [ "$PROPOSAL" = true ] || exit 1
+          echo "::notice::Before merging: python3 tools/notices.py, committed with this update."
       - name: Clippy
         if: matrix.rust == 'stable'
         run: |
@@ -64,18 +73,5 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: shellcheck
-        run: |
-          files=$( { git ls-files '*.sh' helper/penjing-root helper/install.sh; grep -rlE '^#!.*(ba)?sh' plugins | grep -v '\.py$'; } | sort -u)
-          shellcheck -S warning $files
-      - name: Plugin programs are executable in git
-        # A plugin's exec file committed without its execute bit fails on every install (0.1.2: app-leftovers).
-        run: |
-          bad=0
-          for t in plugins/*/plugin.toml; do
-            f="$(dirname "$t")/$(sed -n 's/^exec *= *"\(.*\)"/\1/p' "$t")"
-            [ "$(git ls-files -s "$f" | cut -c1-6)" = 100755 ] || { echo "not executable in git: $f"; bad=1; }
-          done
-          exit $bad
-      - name: Python syntax
-        run: python3 -m py_compile $(git ls-files 'plugins/*.py' 'plugins/**/*.py')
+      - name: shellcheck, execute bits, Python syntax (make lint)
+        run: make lint

@@ -3,7 +3,7 @@
 # root's own Rust and leave root-owned files in target/).
 PREFIX ?= $(HOME)/.local
 
-.PHONY: build install uninstall purge helper test dist packages
+.PHONY: build install uninstall purge helper test lint dist packages
 build:
 	cargo build --release
 	cd ui-cui-rs && cargo build --release
@@ -18,6 +18,8 @@ helper:
 test:
 	cargo test --release
 	cd ui-cui-rs && cargo test --release
+lint:
+	tools/lint.sh
 dist: build
 	tools/dist.sh
 packages: dist

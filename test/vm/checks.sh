@@ -99,7 +99,9 @@ if run helper sudo "$HOME/.local/share/penjing/helper/install.sh" --yes; then
   fi
 else fail "root helper install" "$(tail -2 ~/checks/helper.log | tr '\n' ';')"; fi
 
-# An app from GitHub: the draft, then saved (it installs into the home folder).
+# An app from GitHub: the draft, then saved (it installs into the home folder). First up to two minutes for GitHub's API
+# to answer from this new VM (rate_limit costs no call).
+for _ in $(seq 12); do curl -sf -m 10 -o /dev/null https://api.github.com/rate_limit && break; sleep 10; done
 run add-draft penjing add https://github.com/BurntSushi/ripgrep --json
 if grep -q '"toml"' ~/checks/add-draft.log && ! grep -q '"error"' ~/checks/add-draft.log; then
   pass "add: draft from a GitHub link"

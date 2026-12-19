@@ -11,12 +11,15 @@ set -u
 dir="${PENJING_VM_DIR:-$HOME/.local/share/penjing-vm}/images"
 mkdir -p "$dir" && cd "$dir" || exit 1
 
+# A mirror that answers badly for a moment is asked again, for about two minutes.
+dl() { curl -sfL --connect-timeout 20 --retry 6 --retry-all-errors --retry-delay 20 "$@"; }
+
 get() { # name url checksum-url algorithm
   local name=$1 url=$2 sumurl=$3 algo=$4 want have
   [ -f "$name.ok" ] && { echo "$name: have it"; return; }
-  curl -sfL --retry 3 -o "$name.part" "$url" || { echo "$name: download failed"; rm -f "$name.part"; return 1; }
+  dl -o "$name.part" "$url" || { echo "$name: download failed"; rm -f "$name.part"; return 1; }
   # The checksum file lists several files: take the hash on the line that names this one.
-  want="$(curl -sfL "$sumurl" | grep -F "$(basename "$url")" | grep -oE '[0-9a-f]{64,128}' | head -1)"
+  want="$(dl "$sumurl" | grep -F "$(basename "$url")" | grep -oE '[0-9a-f]{64,128}' | head -1)"
   have="$("${algo}sum" "$name.part" | cut -d' ' -f1)"
   if [ -n "$want" ] && [ "$want" = "$have" ]; then
     mv "$name.part" "$name" && touch "$name.ok" && echo "$name: OK"
