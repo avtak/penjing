@@ -28,7 +28,7 @@ set -euo pipefail
 # The user's own display is never used: remember it only to refuse it, then unset it for the whole script.
 user_display=${DISPLAY:-}
 icons=${PENJING_VIDEO_ICONS-}
-unset DISPLAY WAYLAND_DISPLAY
+unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 bin=$here/target/release/penjing-cui
@@ -65,11 +65,12 @@ if [ -n "${PENJING_VIDEO_WORK:-}" ]; then
 else
     work=$(mktemp -d "${TMPDIR:-/tmp}/penjing-video-XXXX")
 fi
-xvfb='' app='' ff='' WIN='' REC='' T0=''
+xvfb='' app='' ff='' WIN='' REC='' T0='' runs=()
 cleanup() {
     [ -n "$app" ] && kill "$app" 2>/dev/null || true
     [ -n "$ff" ] && kill "$ff" 2>/dev/null || true
     [ -n "$xvfb" ] && kill "$xvfb" 2>/dev/null || true
+    local d; for d in "${runs[@]}"; do [[ "$d" == /tmp/pjv-run.* ]] && rm -rf "$d"; done
     if [ -n "${PENJING_VIDEO_KEEP:-}" ]; then echo "recordings kept in $work"; else rm -rf "$work"; fi
 }
 trap cleanup EXIT
@@ -112,14 +113,18 @@ find_window() {
 }
 
 # start_window ENV...: the window with the fake engine, a fresh throwaway home and a stub xdg-open; sets app, WIN.
+# Its own runtime folder: the window allows one copy, found there, and a real one that is open would be raised instead.
+# The window ignores a runtime folder with a path of 70 characters or more (src/desktop.rs), so it is not in $work.
 start_window() {
     local sb; sb=$(mktemp -d "$work/home.XXXX")
     mkdir -p "$sb/home/.config/penjing" "$sb/bin"
+    local rt; rt=$(mktemp -d /tmp/pjv-run.XXXXXX)      # mktemp makes it 0700
+    runs+=("$rt")
     printf '[window]\nwelcomed=1\n' > "$sb/home/.config/penjing/window.ini"
     printf '#!/bin/sh\necho "$*" >> %s/opened.log\n' "$sb" > "$sb/bin/xdg-open"
     chmod +x "$sb/bin/xdg-open"
     env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS HOME="$sb/home" XDG_CONFIG_HOME="$sb/home/.config" \
-        PATH="$sb/bin:$PATH" CUI_RENDERER=software CUI_SCALE="$SCALE" CUI_THEME=light \
+        XDG_RUNTIME_DIR="$rt" PATH="$sb/bin:$PATH" CUI_RENDERER=software CUI_SCALE="$SCALE" CUI_THEME=light \
         PENJING_BIN="$here/fake/penjing" PENJING_TRAY_BIN="$here/fake/penjing-tray" PENJING_FAKE_DELAY=0.3 \
         PENJING_FAKE_ICONS="$icons" PENJING_FAKE_STATE="$sb/state.json" "$@" nice -n 19 "$bin" >/dev/null 2>&1 &
     app=$!
