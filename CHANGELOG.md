@@ -1,10 +1,12 @@
 # Changelog
 
-## 0.3.6 (not released yet)
+## 0.3.6
 
 - **Ubuntu 26.04 works.** It ships PackageKit's new command, `pkgcli`, and no longer the old one, `pkcon`. Penjing lists,
   updates, installs and removes system packages with either, under the same rules: the password dialog is the system's,
   and a change that would remove another package is refused. The `.deb` installs there too.
+- **Fedora: a COPR repository.** `sudo dnf copr enable avtak/penjing`, then `sudo dnf install penjing`: signed, and new
+  versions come with the system's updates. Each release goes there by itself.
 
 ## 0.3.5
 

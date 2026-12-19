@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.6" date="2026-12-19" type="stable">
+      <description>
+        <p>Penjing works on Ubuntu 26.04: it updates, installs and removes system packages with PackageKit's new command. Fedora users can install Penjing from its own COPR repository.</p>
+      </description>
+    </release>
     <release version="0.3.5" date="2026-12-19" type="stable">
       <description>
         <p>A clearer window: every app shows its logo, rows open to say what they are, and Storage shows where your space goes. Storage also lists downloads and screenshots older than 30 days. A cleanup asks for your password once, goes on when a row is already gone, and says which of your commands uses a container image.</p>

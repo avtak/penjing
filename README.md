@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/avtak/penjing/actions/workflows/ci.yml"><img src="https://github.com/avtak/penjing/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="../../releases"><img src="https://img.shields.io/badge/version-0.3.5-2e7d32" alt="Version 0.3.5"></a>
+  <a href="../../releases"><img src="https://img.shields.io/badge/version-0.3.6-2e7d32" alt="Version 0.3.6"></a>
   <img src="https://img.shields.io/badge/platform-Linux-1f6feb" alt="Linux">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-555" alt="GPL-3.0 licence"></a>
 </p>
@@ -91,7 +91,7 @@ dnf says that COPR is not part of Fedora and asks first. 64-bit PCs (x86_64) onl
 ### Every other system: pick the file
 
 From the [Releases page](../../releases), download the one file for your system (64-bit PCs, x86_64; ARM64 is
-planned). The newest is **0.3.5**.
+planned). The newest is **0.3.6**.
 Download it, and `SHA256SUMS` if you want to check it first: `sha256sum -c --ignore-missing SHA256SUMS`.
 
 | Your system | Download | Install it |
@@ -270,14 +270,15 @@ entries in `ldd`'s list (version 51.1, checked 19.12.2026).
 | System | Desktop | What was checked |
 |---|---|---|
 | Fedora 45 | GNOME (Wayland) | Used every day: every section, the window, the root helper, MCP |
+| Ubuntu 26.04 | headless VM | Install, a real update, a package installed and one refused that would remove another, the root helper, adding an app, MCP, uninstall, all with `pkgcli` |
 | Ubuntu 24.04 | headless VM | Install, a real update, the root helper, adding an app, MCP, uninstall (other unused packages stay) |
 | Debian 13 | headless VM | Install, a cleanup through the root helper, adding an app, MCP, uninstall |
 | openSUSE Tumbleweed | headless VM | Install, a real update, the root helper, adding an app, MCP, uninstall (also right after a zypper install) |
 | Arch | headless VM | Install, a full upgrade through the root helper (one that would replace a package is refused), adding an app from an archive, MCP, uninstall with PackageKit 1.4's `pkgcli` |
 | Ubuntu 24.04 | KDE Plasma 5.27 (X11) | The window, and system updates through KDE's password dialog |
 
-The `.rpm` was installed, run and removed on Fedora 45 and openSUSE Tumbleweed, the `.deb` on Debian 12, Debian 13
-and Ubuntu 24.04, and the tarball on Fedora 45 and Ubuntu 24.04. The VM round is in [`test/vm/`](test/vm/): anyone with KVM can run it. Not verified yet: the root helper's password
+The `.rpm` was installed, run and removed on Fedora 45 and openSUSE Tumbleweed, the `.deb` on Debian 12, Debian 13,
+Ubuntu 24.04 and 26.04, the COPR package on Fedora 44 and 45, and the tarball on Fedora 45 and Ubuntu 24.04. The VM round is in [`test/vm/`](test/vm/): anyone with KVM can run it. Not verified yet: the root helper's password
 dialog on desktops other than GNOME, a real firmware update, the window on HiDPI screens. If you run Penjing
 somewhere else, an issue saying how it went helps.
 
