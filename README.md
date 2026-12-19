@@ -226,27 +226,27 @@ Penjing works next to these tools, not instead of them. What each is for, and wh
 
 ## Light by design
 
-Penjing is small, and it stays out of the way when you are not using it. Measured on a Fedora 45 laptop
-(19.11.2026), the window on a private X server (Xvfb, 1120x760) with a stand-in engine that only prints what an
-action would do, and the real engine's list of 49 apps:
+Penjing is small, and it stays out of the way when you are not using it. Measured with Penjing 0.3.5
+on a Fedora 45 laptop (19.12.2026), the window on a private X server (Xvfb, 1120x760) with a stand-in engine that only
+prints what an action would do, and the real engine's list of 50 apps:
 
 | | Penjing |
 |---|---|
 | Download | about 2 MB (`.deb`) to 3 MB (`.rpm` or tarball) |
-| Installed | about 5.4 MB: the command (3.3 MB), the window (1.6 MB), plugins, data and licence texts (0.6 MB) |
+| Installed | about 7.3 MB: the command (3.8 MB), the window (1.9 MB), the top bar icon (0.9 MB), plugins, data and licence texts (0.7 MB) |
 | Libraries it needs | the window: the C library, X11 and what X11 needs, 8 in `ldd`'s list; the command: 4 |
-| Memory, window open, software drawing | 14 to 15 MB on Updates; 21 MB on Apps, with the 49 apps and their icons |
-| Memory, window open, default drawing | 63 to 101 MB, on a display with no graphics card (see how it was measured) |
-| CPU when idle | 0 to 1 tick in 30 seconds: the window draws only when something changes |
-| First frame on screen | 150 ms (17.11.2026) |
+| Memory, window open, software drawing | 14 MB on Updates; 18 to 19 MB on Storage; 26 to 27 MB on Apps, with the 50 apps and their icons |
+| Memory, window open, default drawing | 99 to 108 MB, on a display with no graphics card (see how it was measured) |
+| CPU when idle | 0 to 2 ticks (hundredths of a second) in 30 seconds: the window draws only when something changes |
+| First frame on screen | about 0.2 s (0.13 to 0.17 s with software drawing) |
 
 How it was measured, and what "default drawing" means: [docs/DETAILS.md](docs/DETAILS.md#how-light-it-is).
 
 No browser engine, no Electron, no bundled runtime: the window is drawn with [CUI](https://github.com/yappologistic/CUI),
 a small C library, and the plugins are short scripts run by the Python and shell every Linux desktop already has.
-Nothing runs in the background: Penjing works when you open it or run a command, and the optional update reminder
-looks once a day. For comparison, GNOME Software on the same laptop is a 13.5 MB package whose program has 137
-entries in `ldd`'s list (checked 19.11.2026).
+Nothing runs in the background unless you switch it on: Penjing works when you open it or run a command. The optional
+update reminder looks once a day, and the optional top bar icon stays while you use it. For comparison, GNOME Software on the same laptop is a 13.5 MB package whose program has 137
+entries in `ldd`'s list (version 51.1, checked 19.12.2026).
 
 ## Tested on
 

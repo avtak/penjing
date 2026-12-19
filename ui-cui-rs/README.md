@@ -151,7 +151,8 @@ and `PENJING_SHOTS_ONLY=welcome` the welcome and the colours.
 
 ## Measurements
 
-17.11.2026, a Fedora 45 laptop, Xvfb 1120x760, fake engine, three to six runs each; the C prototype's build measured the
+The first version of this window against the C prototype it replaced; the numbers of today's version are in
+[docs/DETAILS.md](../docs/DETAILS.md#how-light-it-is). 17.11.2026, a Fedora 45 laptop, Xvfb 1120x760, fake engine, three to six runs each; the C prototype's build measured the
 same way, at the same time.
 
 | | Rust (this crate) | C prototype |

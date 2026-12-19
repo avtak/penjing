@@ -372,9 +372,9 @@ which also opens downloaded `.rpm`, `.deb` and AppImage files. Building needs th
 
 ### How light it is
 
-The README's numbers were measured on a Fedora 45 laptop on 19.11.2026. The window ran on a private X server (Xvfb,
+The README's numbers were measured with Penjing 0.3.5 on a Fedora 45 laptop on 19.12.2026. The window ran on a private X server (Xvfb,
 1120x760) with a throwaway home folder and a stand-in engine that only prints what an action would do, given the
-real engine's list of 49 apps.
+real engine's list of 50 apps.
 
 The window was left alone for 25 seconds, then its resident memory was read from `/proc/PID/status` (`VmRSS`). The
 CPU is the change in its user and system time over the next 30 seconds. Three runs each; the memory is the lowest
@@ -382,9 +382,11 @@ to the highest run.
 
 "Software drawing" is `CUI_RENDERER=software`. "Default" is how you start it: the window first tries OpenGL. An Xvfb
 display has no graphics card, so there OpenGL means Mesa's software renderer (llvmpipe), which brings its own
-threads and buffers: that is the 63 to 101 MB. On a laptop with a graphics card the default was not measured.
+threads and buffers: that is the 99 to 108 MB (31 to 41 MB of it private to Penjing). On a laptop with a graphics card the default was not measured.
 
-The first frame was measured the same way on 17.11.2026; [ui-cui-rs/README.md](../ui-cui-rs/README.md) has the
-method and the other numbers. GNOME Software, for comparison, was counted the same way on the same laptop
-(19.11.2026): its package is 13.5 MB (`rpm -q --qf '%{SIZE}' gnome-software`), and its program has 137 entries in
+The first frame is the time from the start until the first picture of the window is drawn and saved
+(`CUI_SCREENSHOT_FRAMES=1`), seven runs each: 196 to 229 ms by default, 128 to 167 ms with software drawing.
+[ui-cui-rs/README.md](../ui-cui-rs/README.md) has older numbers beside the first C prototype's. The installed size is
+what `install.sh` puts in an empty folder (7,259,362 bytes). GNOME Software, for comparison, was counted the same way on the same laptop
+(19.12.2026, version 51.1): its package is 13.5 MB (`rpm -q --qf '%{SIZE}' gnome-software`), and its program has 137 entries in
 `ldd`'s list.
