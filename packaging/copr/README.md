@@ -31,5 +31,5 @@ chroot has down.
 
 ## Test it
 
-`gh workflow run vm.yml -f distro=none -f packages=false -f copr=true`: makes the source package in Fedora 45, builds it
-with no network, installs it, checks it and removes it.
+`gh workflow run vm.yml -f distro=none -f packages=false -f copr=true`: makes the source package in Fedora 44 and 45,
+builds it with no network, installs it, checks it and removes it.

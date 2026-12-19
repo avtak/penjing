@@ -15,7 +15,7 @@ on:
         type: boolean
         default: true
       copr:
-        description: "Also the COPR source package, and its binary build with no network, in fedora:45 (packaging/copr)"
+        description: "Also the COPR source package, and its binary build with no network, in each Fedora of the COPR project (packaging/copr)"
         type: boolean
         default: false
       copr_tag:
@@ -109,7 +109,12 @@ jobs:
     if: inputs.copr
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ["44", "45"]   # the chroots of the COPR project
     env:
+      FEDORA: ${{ matrix.fedora }}
       COPR_TAG: ${{ inputs.copr_tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -119,7 +124,7 @@ jobs:
       - name: The source package, as COPR makes it (network), and the build dependencies saved as an image
         run: |
           mkdir -p "$RUNNER_TEMP/copr"
-          docker run --name copr-deps -e PENJING_COPR_TAG="$COPR_TAG" -v "$PWD:/src:ro" -v "$RUNNER_TEMP/copr:/out" fedora:45 bash -c '
+          docker run --name copr-deps -e PENJING_COPR_TAG="$COPR_TAG" -v "$PWD:/src:ro" -v "$RUNNER_TEMP/copr:/out" "fedora:$FEDORA" bash -c '
             set -e
             dnf -y install --setopt=install_weak_deps=False make git
             cp -a /src /work && cd /work

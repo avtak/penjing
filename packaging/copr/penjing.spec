@@ -61,7 +61,16 @@ cargo build --release --frozen --offline
 # the loopback interface up: a build chroot has it down. It is skipped here and runs in the tests of the repository.
 # Both sets run to their end, so one build log names everything that fails.
 bad=0
-cargo test --release --frozen --offline --no-fail-fast -- --skip the_proxy_refuses_local_destinations || bad=1
+cargo test --release --frozen --offline --no-fail-fast -- --skip the_proxy_refuses_local_destinations \
+  --skip a_bad_inrelease_falls_back_to_a_good_release_pair_only || bad=1
+# That one makes a signing key with gpg, whose agent once did not answer in a build chroot (Fedora 44, 19.12.2026), before
+# anything of Penjing ran. It gets three tries; a real fault fails all three.
+signed=no
+for try in 1 2 3; do
+  if cargo test --release --frozen --offline --test apt_signature; then signed=yes; break; fi
+  echo "apt_signature: try $try failed"; sleep 5
+done
+[ "$signed" = yes ] || bad=1
 (cd ui-cui-rs && cargo test --release --frozen --offline --no-fail-fast) || bad=1
 [ "$bad" = 0 ]
 
