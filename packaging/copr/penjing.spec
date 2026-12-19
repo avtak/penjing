@@ -2,8 +2,11 @@
 # penjing-<version>-vendor.tar.xz. The build needs no network. The installed files are those of tools/pkg.sh's .rpm.
 # Raise this (only) for a packaging fix of the same version: 1, then 2, ... The release tag's version comes from the
 # build, not from this file.
-%global release_number 1
+%global release_number 2
 %global debug_package %{nil}
+# Fedora's RUSTFLAGS would override the release profiles of both Cargo.toml files: debug data kept, optimised for speed.
+# That made 88 MB of 7 (the first COPR build, 19.12.2026). The C code keeps Fedora's flags.
+%global build_rustflags %{nil}
 %global _build_id_links none
 # As tools/pkg.sh: the programs are copied as built (no stripping, no byte-compiled plugins).
 %global __os_install_post %{nil}

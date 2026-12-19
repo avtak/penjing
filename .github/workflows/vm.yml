@@ -141,6 +141,9 @@ jobs:
             rpmbuild --rebuild --define "_topdir /tmp/rpm" --define "_sourcedir /out" /out/penjing-*.src.rpm
             mkdir -p /out/rpms && cp /tmp/rpm/RPMS/x86_64/penjing-*.rpm /out/rpms/'
           ls -la "$RUNNER_TEMP/copr/rpms"
+          size="$(docker run --rm -v "$RUNNER_TEMP/copr/rpms:/rpms:ro" penjing-copr-deps bash -c 'rpm -qp --qf "%{SIZE}" /rpms/penjing-*.x86_64.rpm')"
+          echo "installed: $size bytes"
+          [ "$size" -lt 12000000 ] || { echo "too big: were the programs stripped?"; exit 1; }
       - name: Install it, run it, remove it (pkgtest.sh)
         run: |
           docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/copr/rpms:/rpms:ro" penjing-copr-deps bash /src/test/distros/pkgtest.sh /rpms | tee "$RUNNER_TEMP/copr-round.txt"
