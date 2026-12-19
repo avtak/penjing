@@ -26,7 +26,7 @@ pkgbase = penjing-bin
 	options = !debug
 	source = https://github.com/avtak/penjing/releases/download/v0.3.5/penjing-0.3.5-x86_64-linux.tar.gz
 	source = SHA256SUMS-0.3.5::https://github.com/avtak/penjing/releases/download/v0.3.5/SHA256SUMS
-	sha256sums = d25717dde84f4d4fcc148cf84829a8f0025a908ee3620bc347d17a13a5233f6e
-	sha256sums = 3dc4cca39068e0f917bcb5da185fe28398520942a600262412cd4225b9bfd185
+	sha256sums = f1e1e46852bb1637c7ed9d1c8f99b3bb493ae164271b782392519f86137fc08c
+	sha256sums = eb788a409c530f318cd77bffaceee7c45ef665735b9adefb8c24ff1b87fa583f
 
 pkgname = penjing-bin
