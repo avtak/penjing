@@ -22,6 +22,10 @@ on:
         description: "The release tag the COPR source package is made from (empty: the latest release)"
         type: string
         default: ""
+      apt:
+        description: "Also the apt repository (packaging/apt), with a throwaway key, in fresh Debian and Ubuntu containers"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -148,3 +152,41 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/copr/rpms:/rpms:ro" penjing-copr-deps bash /src/test/distros/pkgtest.sh /rpms | tee "$RUNNER_TEMP/copr-round.txt"
           ! grep '^FAIL' "$RUNNER_TEMP/copr-round.txt" && grep -q '^PASS nothing of it left' "$RUNNER_TEMP/copr-round.txt"
+  # The apt repository of the latest release's own .deb, signed with a key made for this run, served on this machine.
+  apt:
+    if: inputs.apt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:24.04", "ubuntu:26.04"]
+    env:
+      IMAGE: ${{ matrix.image }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The repository, and a copy with a changed list
+        run: |
+          command -v apt-ftparchive >/dev/null || { sudo apt-get update -q; sudo apt-get install -y -q apt-utils; }
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key 'Throwaway <test@invalid>' ed25519 sign 1d
+          gpg --armor --export > "$RUNNER_TEMP/key.asc"
+          gh release download -p '*_amd64.deb' -D "$RUNNER_TEMP/deb" -R "$GITHUB_REPOSITORY"
+          packaging/apt/repo.sh "$RUNNER_TEMP/site/good" "$RUNNER_TEMP/key.asc" "$RUNNER_TEMP"/deb/*.deb
+          cp -a "$RUNNER_TEMP/site/good" "$RUNNER_TEMP/site/changed"
+          # Same size, another version, under every name apt may ask for.
+          cd "$RUNNER_TEMP/site/changed/dists/stable/main/binary-amd64"
+          plain="$(sha256sum < Packages | cut -d' ' -f1)"; gz="$(sha256sum < Packages.gz | cut -d' ' -f1)"; xz="$(sha256sum < Packages.xz | cut -d' ' -f1)"
+          sed -i 's/^Version: ./Version: 9/' Packages
+          gzip -9knf Packages; xz -9kf Packages
+          cp Packages "by-hash/SHA256/$plain"; cp Packages.gz "by-hash/SHA256/$gz"; cp Packages.xz "by-hash/SHA256/$xz"
+      - name: Added, installed, run and removed as a user does; the changed copy refused
+        run: |
+          python3 -m http.server 8000 -d "$RUNNER_TEMP/site" > "$RUNNER_TEMP/http.log" 2>&1 &
+          version="$(basename "$RUNNER_TEMP"/deb/*.deb | cut -d_ -f2)"
+          docker run --rm --add-host repo.test:host-gateway -v "$PWD/test/distros:/t:ro" "$IMAGE" \
+            bash /t/apttest.sh http://repo.test:8000/good "$version" http://repo.test:8000/changed | tee "$RUNNER_TEMP/apt-round.txt"
+          ! grep '^FAIL' "$RUNNER_TEMP/apt-round.txt" && grep -q '^PASS nothing of it left' "$RUNNER_TEMP/apt-round.txt"

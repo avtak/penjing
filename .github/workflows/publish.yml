@@ -4,9 +4,12 @@
 #
 # A store is off until its repository variable is set (Settings -> Secrets and variables -> Actions -> Variables):
 #   COPR_PROJECT  the COPR project, like avtak/penjing. COPR builds from our source and signs (packaging/copr/).
+#   APT           on. The apt repository for Debian and Ubuntu on this repository's GitHub Pages: the release's own .deb,
+#                 with lists signed here (packaging/apt/).
 #   AUR           on. The AUR package downloads our tarball from the release (packaging/aur/).
 # Their keys are secrets of an environment of their own, named as the store, so no other job can read them:
 #   copr: COPR_WEBHOOK  the project's "custom webhook" address (Settings, Integrations). It can only start a build.
+#   apt:  APT_SIGNING_KEY  the secret key of packaging/apt/penjing.asc (gpg --armor --export-secret-keys).
 #   aur:  AUR_SSH_KEY   the private half of a key made only for this.
 # Only a job that does nothing but hand over gets a key: the jobs that run a package's code have none.
 #
@@ -148,6 +151,86 @@ jobs:
           grep -qF "$VERSION" <<<"$out"
           penjing plugins >/dev/null
 
+  apt:
+    name: The apt repository, signed
+    needs: files
+    if: needs.files.outputs.go == 'yes' && vars.APT == 'on'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: apt
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      VERSION: ${{ needs.files.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The release's .deb, checked
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir deb && cd deb
+          for f in "penjing_${VERSION}_amd64.deb" SHA256SUMS; do
+            curl -fsSL --retry 5 --retry-all-errors -O "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$f"
+          done
+          sha256sum -c --ignore-missing --strict SHA256SUMS
+          gh attestation verify ./*.deb --repo "$GITHUB_REPOSITORY"
+          command -v apt-ftparchive >/dev/null || { sudo apt-get update -q; sudo apt-get install -y -q apt-utils; }
+      - name: Sign
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          [ -n "$APT_SIGNING_KEY" ] || { echo "the environment apt has no secret APT_SIGNING_KEY"; exit 1; }
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -m 700 "$GNUPGHOME"
+          trap 'gpgconf --kill all; rm -r -- "$GNUPGHOME"' EXIT
+          gpg --batch --quiet --import <<<"$APT_SIGNING_KEY"
+          mkdir site
+          packaging/apt/repo.sh site/apt packaging/apt/penjing.asc deb/*.deb
+          cp packaging/apt/index.html site/
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+  apt-deploy:
+    name: The apt repository, online
+    needs: [files, apt]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: github-pages
+    permissions:
+      pages: write
+      id-token: write   # Pages checks with it which workflow this is
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  apt-check:
+    name: With apt in ${{ matrix.image }}
+    needs: [files, apt-deploy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:24.04", "ubuntu:26.04"]
+    permissions:
+      contents: read
+    env:
+      IMAGE: ${{ matrix.image }}
+      VERSION: ${{ needs.files.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installed as a user does
+        run: |
+          url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/apt"
+          # Pages' web cache keeps the old lists for about ten minutes.
+          for try in $(seq 30); do curl -fsSL "$url/dists/stable/main/binary-amd64/Packages" | grep -qx "Version: $VERSION" && break; sleep 30; done
+          docker run --rm -v "$PWD/test/distros:/t:ro" "$IMAGE" bash /t/apttest.sh "$url" "$VERSION" | tee round.txt
+          ! grep '^FAIL' round.txt && grep -q '^PASS nothing of it left' round.txt
+
   aur-check:
     name: The AUR package in Arch
     needs: files
@@ -213,14 +296,15 @@ jobs:
 
   report:
     name: What each store shows
-    needs: [files, copr, aur]
+    needs: [files, copr, apt-deploy, aur]
     if: always() && needs.files.outputs.go == 'yes'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     permissions: {}
     env:
       VERSION: ${{ needs.files.outputs.version }}
       COPR_PROJECT: ${{ vars.COPR_PROJECT }}
+      APT: ${{ vars.APT }}
       AUR: ${{ vars.AUR }}
     steps:
       - name: Ask them
@@ -228,10 +312,11 @@ jobs:
           get() { curl -fsS --retry 5 --retry-all-errors "$1"; }
           copr() { get "https://copr.fedorainfracloud.org/api_3/package?ownername=${COPR_PROJECT%%/*}&projectname=${COPR_PROJECT#*/}&packagename=penjing&with_latest_succeeded_build=True" | jq -r '.builds.latest_succeeded.source_package.version // "nothing"'; }
           aur() { get 'https://aur.archlinux.org/rpc/v5/info?arg%5B%5D=penjing-bin' | jq -r '.results[0].Version // "nothing"'; }
+          apt() { get "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/apt/dists/stable/main/binary-amd64/Packages" | awk '$1 == "Version:" { print $2; exit }'; }
           bad=0
           row() { # store, switch, function
             if [ -z "$2" ]; then echo "| $1 | off |" >> "$GITHUB_STEP_SUMMARY"; return; fi
-            for try in 1 2 3 4 5 6; do
+            for try in $(seq 36); do   # Pages' web cache: about ten minutes
               shown="$($3 || echo 'no answer')"
               [ "${shown%%-*}" = "$VERSION" ] && break
               sleep 20
@@ -241,5 +326,6 @@ jobs:
           }
           printf '## Penjing %s\n\n| Store | Shows |\n|---|---|\n' "$VERSION" >> "$GITHUB_STEP_SUMMARY"
           row "Fedora COPR" "$COPR_PROJECT" copr
+          row "apt (Debian, Ubuntu)" "$APT" apt
           row "AUR" "$AUR" aur
           exit "$bad"
