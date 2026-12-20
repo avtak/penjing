@@ -75,7 +75,8 @@ const AFTER: &str = "PENJING_CUI_AFTER";
 
 /// Starts a new window the way this one was started (the same program, arguments and environment) that waits
 /// for this one to be gone, so that it does not hand its start to this window. The caller closes this window.
-pub fn restart() -> Result<(), String> {
+/// `again`: with the same arguments too, so a link it was started with is asked about again; else on Updates.
+pub fn restart(again: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // The file was replaced while this window ran (Penjing updated itself): Linux says "... (deleted)".
     let exe = match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
@@ -83,7 +84,7 @@ pub fn restart() -> Result<(), String> {
         None => exe,
     };
     let mut child = Command::new(&exe)
-        .args(std::env::args_os().skip(1))
+        .args(std::env::args_os().skip(if again { 1 } else { usize::MAX }))
         .env(AFTER, std::process::id().to_string())
         .stdin(Stdio::null())
         .spawn()

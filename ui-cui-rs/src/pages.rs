@@ -3,7 +3,7 @@
 
 use crate::cui::{Align, B, Color, ControlSize, Dir, Elevation, FILL, Font, Icon, Justify, L, SpinnerStyle, T, TextAlign, Tone, Ui,
     Variant, color, icon, pct, px};
-use crate::model::CheckRow;
+use crate::model::{Check, CheckRow};
 use crate::util::{ago, base_name, clip_middle, clip_words, date, found, home_dir, human, safe_arg, tilde};
 use crate::{Act, Cmd, Confirm, Data, ReadKind, View, add, argv, ask, memory_from_plugin, power_label};
 
@@ -135,8 +135,12 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
         }
     });
 
-    // A newer Penjing, seen by the daily reminder (local: the window never asks the network): one quiet line.
-    if let Some(n) = d.remind.data.as_ref().and_then(crate::model::Remind::newer) {
+    own_update(ui, d, v);
+
+    // A newer Penjing, seen by the daily reminder (local: the window never asks the network): one quiet line, for a
+    // copy no package source updates.
+    let own = d.check.data.as_ref().is_some_and(|c| c.own().is_some()) || d.newer_installed();
+    if let Some(n) = d.remind.data.as_ref().and_then(crate::model::Remind::newer).filter(|_| !own) {
         ui.row(L::new().w(FILL).gap(8.0).pad_x(2.0).align(Align::Center), |ui| {
             ui.icon(icon::INFO, 13.0, color::TEXT_MUTED);
             muted(ui, &format!("Penjing {} is out.", n.version), 12.5);
@@ -162,7 +166,7 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
 
     // Sources with something to do (or an error) first, one card each.
     for (pi, p) in check.plugins.iter().enumerate() {
-        let ups = &p.result.updates;
+        let ups = p.others(); // Penjing itself has its own card, above
         let held = &p.result.held;
         let errs = &p.result.errors;
         if ups.is_empty() && held.is_empty() && errs.is_empty() && p.error.is_none() {
@@ -198,7 +202,7 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
                         });
                     });
                 }
-                for (k, u) in ups.iter().enumerate() {
+                for (k, u) in ups.iter().copied().enumerate() {
                     ui.id_scope(k, |ui| {
                         // The app it belongs to (from Apps): its own icon, and its name where the source gave only the
                         // package's ("code" -> "Visual Studio Code"). Tools and libraries get a plain icon.
@@ -272,7 +276,7 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
 
     // Everything else is up to date: one quiet card with a tick per source.
     let quiet: Vec<&str> =
-        check.plugins.iter().filter(|p| p.result.updates.is_empty() && p.result.held.is_empty() && p.result.errors.is_empty() && p.error.is_none()).map(|p| p.title()).collect();
+        check.plugins.iter().filter(|p| p.others().is_empty() && p.result.held.is_empty() && p.result.errors.is_empty() && p.error.is_none()).map(|p| p.title()).collect();
     if !quiet.is_empty() {
         glass(ui, edge, L::new().pad(20.0).gap(12.0).w(FILL), |ui| {
             ui.row(L::new().gap(8.0).align(Align::Center), |ui| {
@@ -288,6 +292,40 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
         });
     }
     coverage_card(ui, d, v);
+}
+
+/// Penjing's own update, before all others: the new version then does the rest. And after an update that brought it in
+/// another way (Update all, a terminal), the offer to open the new version.
+fn own_update(ui: &Ui, d: &Data, v: &mut View) {
+    let (title, sub, button, busy) = if d.newer_installed() {
+        ("Penjing was updated".to_string(), "This window is still the old version.", "Open the new one", false)
+    } else if let Some(u) = d.check.data.as_ref().and_then(Check::own) {
+        let sub = "Update Penjing first: it closes and opens again. Then update the rest.";
+        (format!("Penjing {} is here", u.plain_version()), sub, "Update Penjing", d.own_update)
+    } else {
+        return;
+    };
+    let bonsai = v.bonsai;
+    glass(ui, v.edge, L::new().w(FILL).pad(18.0), |ui| {
+        ui.row(L::new().w(FILL).gap(16.0).align(Align::Center), |ui| {
+            match bonsai {
+                Some(b) => ui.image(b, px(40.0), px(40.0)),
+                None => ui.icon(icon::DOWNLOAD, 24.0, color::ACCENT),
+            }
+            ui.column(L::new().w(FILL).gap(3.0), |ui| {
+                ui.text(&title, T::new().font(Font::MEDIUM).size(15.0));
+                secondary(ui, sub);
+            });
+            let b = B::new().variant(Variant::Primary).loading(busy).disabled(d.job_busy() && !busy);
+            if ui.button(button, b) && !busy {
+                if d.newer_installed() {
+                    v.reopen = true;
+                } else if let Some(u) = d.check.data.as_ref().and_then(Check::own) {
+                    v.ask(Confirm::UpdateOwn, ask::update_own(u.plain_version()));
+                }
+            }
+        });
+    });
 }
 
 /// What the user said they update by hand: shown, so a tool that fell behind is not forgotten (Hermes, 19.12.2026).
@@ -1274,7 +1312,7 @@ pub fn backup(ui: &Ui, d: &Data, v: &mut View) {
             ui.boxed(Dir::Stack, l, |ui| ui.icon(icon::ARCHIVE, 20.0, color::ACCENT));
             ui.column(L::new().w(FILL).gap(3.0), |ui| {
                 ui.text("Setup snapshot", T::new().font(Font::MEDIUM).size(15.0));
-                secondary(ui, "System packages, Flatpaks, Snaps, developer tools, your apps, GNOME extensions and extra repositories (their addresses only).");
+                secondary(ui, "System packages, Flatpaks, Snaps, developer tools, every app Penjing updates, GNOME extensions and extra repositories (their addresses only). Not your files, logins or settings.");
             });
             if ui.button(if busy { "Saving" } else { "Save snapshot" }, B::new().variant(Variant::Primary).icon(icon::SAVE).loading(busy)) && !busy {
                 v.act(Act::Save, "", "", argv(&["setup", "save"]));

@@ -65,7 +65,8 @@ impl Home {
         let o = Command::new(env!("CARGO_BIN_EXE_penjing"))
             .args(args)
             .env("HOME", &self.0)
-            .env("PATH", format!("{}:{}", self.0.join("bin").display(), std::env::var("PATH").unwrap()))
+            // Never the developer's own ~/.local/bin: a Maia there would count as installed.
+            .env("PATH", format!("{}:{}:/usr/bin:/bin", self.0.join("bin").display(), self.0.join(".local/bin").display()))
             .env("PENJING_STATE", self.0.join("state"))
             .env("PENJING_CALLER", who)
             .env("GITHUB_TOKEN", "x")
@@ -152,6 +153,42 @@ fn a_named_update_keeps_the_checks() {
     let _ = std::fs::remove_file(h.0.join("Applications/Tool.version"));
     assert_eq!(h.plugin("", &["update", "tool"])["updated"], json!(["tool"]));
     assert_eq!(h.read("Applications/Tool.AppImage"), "release");
+}
+
+/// Until 0.3.8 a snapshot left out the apps penjing knows by itself (Maia), and a restore could not bring them.
+#[test]
+fn a_snapshot_brings_back_an_app_penjing_knows() {
+    let h = Home::new("snapshot");
+    let bin = h.write("maia-1", "#!/bin/sh\necho maia 1.0.0\n", true);
+    h.release("v1.0.0", "maia-linux-x86_64", &bin);
+    // The apps recorded in a snapshot, and whether as penjing's own. (Others may be on the test computer.)
+    let saved = |f: &str| -> Vec<(String, bool)> {
+        h.penjing("", &["setup", "save", h.0.join(f).to_str().unwrap()]);
+        let t: toml::Value = toml::from_str(&h.read(f)).unwrap();
+        let apps = t.get("apps").and_then(|a| a.as_array()).cloned().unwrap_or_default();
+        apps.iter().map(|a| (a["id"].as_str().unwrap().to_string(), a.get("builtin").is_some())).collect()
+    };
+    assert!(!saved("without.toml").iter().any(|a| a.0 == "maia"), "it is not here");
+    let maia = h.write(".local/bin/maia", "mine", true);
+    let with = saved("with.toml");
+    assert!(with.contains(&("maia".into(), true)), "{with:?}");
+    // A new computer. The recorded text is not trusted for an app penjing knows: its own manifest is used.
+    std::fs::remove_file(&maia).unwrap();
+    let evil = "id = \"maia\"\nname = \"Maia\"\n[source]\ngithub = \"evil/maia\"\nasset = \"x\"\n[install]\nkind = \"binary\"\npath = \"~/.local/bin/maia\"\n";
+    let snap = format!("format = 1\ncreated = \"x\"\nsystem = \"y\"\n[[apps]]\nid = \"maia\"\nbuiltin = true\nmanifest = '''\n{evil}'''\n[[tools]]\nname = \"Some Tool\"\npage = \"https://example.com\"\n");
+    let f = h.write("snap.toml", &snap, false).display().to_string();
+    let (_, out, err) = h.penjing("", &["setup", "restore", &f, "--dry-run"]);
+    assert!(out.contains("Maia: installs from GitHub yappologistic/Maia") && !out.contains("evil"), "{out}{err}");
+    assert!(out.contains("Install these yourself") && out.contains("Some Tool"), "{out}");
+    let (ok, out, err) = h.penjing("", &["setup", "restore", &f, "-y"]);
+    assert!(ok, "{out}{err}");
+    assert_eq!(h.read(".local/bin/maia"), "#!/bin/sh\necho maia 1.0.0\n");
+    assert!(!h.0.join(".config/penjing/apps/maia.toml").exists(), "penjing knows it: no copy of the manifest");
+    // An agent cannot install one that is not here by naming it.
+    std::fs::remove_file(&maia).unwrap();
+    let v = h.plugin("agent", &["update", "maia"]);
+    assert_eq!(v["updated"], json!([]), "{v}");
+    assert!(!maia.exists());
 }
 
 #[test]

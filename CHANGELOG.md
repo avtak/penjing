@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Penjing's own update comes first.** When Penjing is installed with dnf or apt and a new version is waiting, Updates
+  shows it at the top with one button. Penjing installs it, closes and opens again, and the rest of the list is still
+  there. After an update that brought a new Penjing in another way, the window offers to open it.
+- **A setup snapshot holds every app Penjing updates.** Apps Penjing knows by itself (Maia, Claude Desktop, T3 Code)
+  were left out, and nothing said so; now they are saved, and a restore installs them. Tools with their own installer
+  (Claude Code, Hermes Agent) are listed by name, for you to install.
+
 ## 0.3.7
 
 A review of the whole code (20.12.2026). Nothing here is known to have harmed anyone; each point could have.

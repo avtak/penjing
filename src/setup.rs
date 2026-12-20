@@ -22,6 +22,9 @@ pub struct Snapshot {
     packages: Vec<Section>,
     #[serde(default)]
     apps: Vec<AppEntry>,
+    /// Tools with an installer of their own (Claude Code): named, so they are not forgotten. Penjing does not install them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tools: Vec<ToolEntry>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -50,7 +53,17 @@ struct SourceEntry {
 #[derive(Serialize, Deserialize)]
 struct AppEntry {
     id: String,
+    /// One penjing ships the manifest of: where penjing still knows it, its own current manifest is used, not this text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    builtin: bool,
     manifest: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ToolEntry {
+    name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    page: String,
 }
 
 /// Text from a snapshot, made safe to print: no newlines or terminal escapes to fake other lines.
@@ -107,7 +120,7 @@ pub fn save(file: Option<&str>) -> Result<bool, String> {
         Some(f) => PathBuf::from(f),
         None => default_path()?,
     };
-    let mut snap = Snapshot { format: FORMAT, created: today(), system: os_release(), packages: vec![], apps: vec![] };
+    let mut snap = Snapshot { format: FORMAT, created: today(), system: os_release(), packages: vec![], apps: vec![], tools: vec![] };
     let mut ok = true;
     for p in setup_plugins()? {
         if let Err(why) = p.usable() {
@@ -159,9 +172,24 @@ pub fn save(file: Option<&str>) -> Result<bool, String> {
         }
     }
     for (id, manifest) in apps::user_manifests() {
-        snap.apps.push(AppEntry { id, manifest });
+        snap.apps.push(AppEntry { id, builtin: false, manifest });
     }
-    eprintln!("   {:<28} {} manifest(s)", "Apps (penjing add)", snap.apps.len());
+    let added = snap.apps.len();
+    // The apps penjing knows by itself (Maia, Claude Desktop): the ones on this machine. They were left out, without a
+    // word, until 0.3.8.
+    for (id, manifest) in apps::catalogue() {
+        if !snap.apps.iter().any(|a| a.id == id) && apps::recorded(&manifest).is_ok_and(|r| r.present) {
+            snap.apps.push(AppEntry { id, builtin: true, manifest });
+        }
+    }
+    eprintln!("   {:<28} {added} added by you, {} more Penjing knows", "Apps", snap.apps.len() - added);
+    if let Ok(p) = plugin::find("self-update")
+        && p.usable().is_ok()
+        && let Ok(v) = p.call("list", &[], true)
+    {
+        let text = |i: &Value, k: &str| i[k].as_str().unwrap_or("").to_string();
+        snap.tools = v["items"].as_array().into_iter().flatten().map(|i| ToolEntry { name: text(i, "name"), page: text(i, "homepage") }).filter(|t| !t.name.is_empty()).collect();
+    }
     let body = toml::to_string_pretty(&snap).map_err(|e| e.to_string())?;
     let text = format!(
         "# Penjing setup snapshot: what was installed on {}.\n\
@@ -184,7 +212,12 @@ pub fn save(file: Option<&str>) -> Result<bool, String> {
     std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))?;
     let n: usize = snap.packages.iter().map(|s| s.items.len()).sum::<usize>() + snap.apps.len();
-    out(format!("Saved {n} items to {}", path.display()));
+    if !snap.tools.is_empty() {
+        let names: Vec<String> = snap.tools.iter().map(|t| safe(&t.name)).collect();
+        eprintln!("   {:<28} {} (by name only: each has its own installer)", "Tools", names.join(", "));
+    }
+    let noted = if snap.tools.is_empty() { String::new() } else { format!(" (and {} tool{} by name only)", snap.tools.len(), if snap.tools.len() == 1 { "" } else { "s" }) };
+    out(format!("Saved {n} items{noted} to {}", path.display()));
     Ok(ok)
 }
 
@@ -325,8 +358,12 @@ struct AppStep {
 fn plan_apps(entries: &[AppEntry]) -> (Plan, Vec<AppStep>) {
     let mut plan = Plan::default();
     let mut steps = vec![];
+    let catalogue = if entries.iter().any(|e| e.builtin) { apps::catalogue() } else { vec![] };
     for e in entries {
-        let r = match apps::recorded(&e.manifest) {
+        // Penjing's own manifest of a known app, which may be newer than the recorded one; nothing is written for it.
+        let ours = catalogue.iter().find(|(id, _)| e.builtin && *id == e.id).map(|(_, t)| t);
+        let manifest = ours.unwrap_or(&e.manifest);
+        let r = match apps::recorded(manifest) {
             Ok(r) if r.id == e.id => r,
             Ok(r) => {
                 plan.skipped.push((e.id.clone(), format!("the manifest's id is \"{}\"", r.id)));
@@ -337,8 +374,16 @@ fn plan_apps(entries: &[AppEntry]) -> (Plan, Vec<AppStep>) {
                 continue;
             }
         };
+        if let Some(why) = r.wrong_system.as_ref().filter(|_| !r.present) {
+            plan.skipped.push((r.id.clone(), why.clone()));
+            continue;
+        }
         let path = apps::manifest_path(&r.id);
-        let same = std::fs::read_to_string(&path).ok().map(|t| t == e.manifest);
+        let same = match std::fs::read_to_string(&path) {
+            Ok(t) if ours.is_none() => Some(t == e.manifest),
+            _ if ours.is_some() => Some(true),
+            _ => None,
+        };
         match same {
             Some(false) => plan.skipped.push((r.id.clone(), format!("a different manifest with this id is in {}", path.display()))),
             Some(true) if r.present || r.updater => plan.have.push(r.id.clone()),
@@ -347,6 +392,8 @@ fn plan_apps(entries: &[AppEntry]) -> (Plan, Vec<AppStep>) {
                     format!("{}: adds the manifest only; penjing update will then run {}", r.name, r.source)
                 } else if r.present {
                     format!("{}: adds the manifest (the app is here already)", r.name)
+                } else if ours.is_some() {
+                    format!("{}: installs from {}", r.name, r.source)
                 } else if same == Some(true) {
                     format!("{}: installs from {} (the manifest is here already)", r.name, r.source)
                 } else {
@@ -358,7 +405,7 @@ fn plan_apps(entries: &[AppEntry]) -> (Plan, Vec<AppStep>) {
                     format!("; from then on penjing runs: {}", r.commands.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", "))
                 };
                 plan.install.push(format!("{} ({what}{runs})", r.id));
-                steps.push(AppStep { entry_id: r.id.clone(), manifest: e.manifest.clone(), write: same.is_none(), install: !r.present && !r.updater });
+                steps.push(AppStep { entry_id: r.id.clone(), manifest: manifest.clone(), write: same.is_none(), install: !r.present && !r.updater });
             }
         }
     }
@@ -401,7 +448,13 @@ pub fn restore(file: Option<&str>, dry_run: bool, yes: bool) -> Result<bool, Str
     }
     let (app_plan, app_steps) = plan_apps(&snap.apps);
     if !snap.apps.is_empty() {
-        print_plan("Apps (manifests from penjing add)", &app_plan, &[]);
+        print_plan("Apps", &app_plan, &[]);
+    }
+    if !snap.tools.is_empty() {
+        out("\nInstall these yourself: each has an installer of its own, which Penjing does not run.".into());
+        for t in &snap.tools {
+            out(format!("    {:<24} {}", safe(&t.name), safe(&t.page)));
+        }
     }
     let to_install: usize = planned.iter().map(|x| x.2.install.len()).sum::<usize>() + app_plan.install.len();
     let skipped: usize = planned.iter().map(|x| x.2.skipped.len()).sum::<usize>() + app_plan.skipped.len();
@@ -613,12 +666,17 @@ mod tests {
                 items: vec!["git".into(), "htop".into()],
                 sources: vec![SourceEntry { name: "docker".into(), url: "https://download.docker.com/linux/fedora".into(), kind: "dnf".into(), detail: String::new() }],
             }],
-            apps: vec![AppEntry { id: "t3code".into(), manifest: "id = \"t3code\"\nname = \"T3 Code\"\n".into() }],
+            tools: vec![ToolEntry { name: "Claude Code".into(), page: "https://claude.com/claude-code".into() }],
+            apps: vec![AppEntry { id: "t3code".into(), builtin: true, manifest: "id = \"t3code\"\nname = \"T3 Code\"\n".into() }],
         };
         let text = toml::to_string_pretty(&snap).unwrap();
         let back: Snapshot = toml::from_str(&text).unwrap();
         assert_eq!(back.packages[0].items, vec!["git", "htop"]);
         assert_eq!(back.packages[0].sources[0].url, "https://download.docker.com/linux/fedora");
         assert_eq!(back.apps[0].manifest, snap.apps[0].manifest);
+        assert!(back.apps[0].builtin && back.tools[0].name == "Claude Code");
+        // A snapshot from before 0.3.8 has neither.
+        let old: Snapshot = toml::from_str("format = 1\ncreated = \"x\"\nsystem = \"y\"\n[[apps]]\nid = \"a\"\nmanifest = \"m\"\n").unwrap();
+        assert!(!old.apps[0].builtin && old.tools.is_empty());
     }
 }

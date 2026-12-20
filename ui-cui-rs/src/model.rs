@@ -168,15 +168,35 @@ pub struct Update {
     pub homepage: Option<String>,
 }
 
+impl Update {
+    /// The new version as people say it: "0.3.8", not the package's "0.3.8-2.fc45".
+    pub fn plain_version(&self) -> &str {
+        let v = self.available.as_deref().unwrap_or("");
+        v.split('-').next().unwrap_or(v)
+    }
+}
+
 impl CheckPlugin {
     pub fn title(&self) -> &str {
         if self.name.is_empty() { &self.plugin } else { &self.name }
+    }
+    pub fn is_own(&self, u: &Update) -> bool {
+        self.plugin == "system" && u.id == "penjing"
+    }
+    /// What its card lists: everything but Penjing itself.
+    pub fn others(&self) -> Vec<&Update> {
+        self.result.updates.iter().filter(|u| !self.is_own(u)).collect()
     }
 }
 
 impl Check {
     /// Updates waiting (not counting sources with their own button, nor unsure ones), and whether a source
     /// failed.
+    /// Penjing's own update, when its package came from a repository (dnf, apt): it goes first, with a button of its own.
+    pub fn own(&self) -> Option<&Update> {
+        self.plugins.iter().find_map(|p| p.result.updates.iter().find(|u| p.is_own(u)))
+    }
+
     pub fn pending(&self) -> (usize, bool) {
         let failed = self.plugins.iter().any(|p| p.error.is_some() || !p.result.errors.is_empty());
         let n = self.plugins.iter().filter(|p| !p.manual).flat_map(|p| &p.result.updates).filter(|u| !u.unsure).count();
@@ -1070,6 +1090,20 @@ pub fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn penjings_own_update_stands_apart() {
+        let c: Check = parse(
+            br#"{"plugins":[{"plugin":"system","result":{"updates":[{"id":"firefox"},{"id":"penjing","installed":"0.3.7-2.fc45","available":"0.3.8-2.fc45"}]}},
+            {"plugin":"npm","result":{"updates":[{"id":"penjing","available":"9"}]}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(c.own().unwrap().plain_version(), "0.3.8");
+        assert_eq!(c.plugins[0].others().iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), ["firefox"]);
+        assert_eq!(c.plugins[1].others().len(), 1, "another program of that name is a row like any other");
+        assert_eq!(c.pending().0, 3, "it still counts");
+        assert!(parse::<Check>(br#"{"plugins":[{"plugin":"system","result":{"updates":[{"id":"firefox"}]}}]}"#).unwrap().own().is_none());
+    }
 
     #[test]
     fn remind_status() {

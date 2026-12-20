@@ -75,6 +75,19 @@ pub fn update_one(plugin: &str, name: &str) -> Words {
     }
 }
 
+/// Penjing itself.
+pub fn update_own(version: &str) -> Words {
+    Words {
+        title: format!("Update Penjing to {version}?"),
+        happens: "Penjing installs its new version, then closes and opens again. Your other updates stay in the list.".into(),
+        asks: password(false).into(),
+        undo: "Your settings, your apps and the history stay.".into(),
+        final_: false,
+        danger: false,
+        action: "Update and reopen".into(),
+    }
+}
+
 /// The Clean button says what is ticked: "Clean 4 items, 2.1 GB", or "Nothing selected".
 pub fn clean_label(picked: &[&CleanItem]) -> String {
     let bytes: f64 = picked.iter().filter_map(|i| i.bytes).sum();
@@ -366,6 +379,7 @@ mod tests {
         let all = [
             update_all(&check()),
             update_one("system", "Firefox"),
+            update_own("0.3.8"),
             clean(&[&item("journal", 1e9, true, false)]),
             add_repo("anydesk", "AnyDesk", "anydesk", false),
             add_repo("anydesk", "AnyDesk", "anydesk", true),

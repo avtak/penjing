@@ -82,8 +82,12 @@ running job with **Show the log**. Hide it with the x or Ctrl+L. It is the place
 
 One card for each source that has something to install: system packages, Flatpak, Snap, developer tools (uv,
 pipx, npm, pnpm, Bun, cargo), apps you added from GitHub or a vendor, and firmware. Each row shows the app's own icon
-(from the Apps list, where Penjing knows the app), the version you have and the new one. When a newer
-Penjing is out and reminders are on, a quiet line under the title says so.
+(from the Apps list, where Penjing knows the app), the version you have and the new one.
+
+**Penjing's own update** stands at the top, when Penjing was installed with dnf or apt. **Update Penjing** asks first,
+installs it, closes the window and opens the new version; the rest of the list is still there. A copy installed from the
+download is updated by installing the new download over it: with reminders on, a quiet line under the title says when one
+is out.
 
 | Button | What it does | Password |
 |---|---|---|
@@ -291,8 +295,11 @@ USB-C port). A tick means nothing was found where it looked, not that all is wel
 
 ![Backup](../ui-cui-rs/screenshots/backup-light.png)
 
-**Save snapshot** records what is installed (system packages, Flatpaks, Snaps, developer tools, your apps, GNOME
-extensions and the addresses of extra repositories) in one file, to set up a new laptop the same way. It shows when
+**Save snapshot** records what is installed (system packages, Flatpaks, Snaps, developer tools, every app Penjing
+updates, GNOME extensions and the addresses of extra repositories) in one file, to set up a new laptop the same way.
+Tools with an installer of their own (Claude Code, Hermes) are in it by name and page only: a restore lists them for
+you to install. Your files, logins and settings are not in it, nor what Updates shows under "Not updated by anything".
+Keep a copy of the file somewhere else: on this laptop alone it is lost with it. It shows when
 and where it was last saved. Restoring stays on the command line: the page shows the two commands to copy, a dry
 run first. Restore only your own snapshots.
 

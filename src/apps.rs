@@ -1655,7 +1655,14 @@ pub fn main(args: &[String]) -> i32 {
     let ms = manifests();
     let sub = args.first().map(String::as_str).unwrap_or("");
     let ids: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
-    let pick = |id: &str| ms.iter().find(|m| m.id == id);
+    // Named by the user (a setup restore): also an app penjing knows but that is not on this machine yet. Such an app
+    // is in no other list, and an agent never installs one.
+    let known: Vec<Manifest> = if sub == "update" && !crate::history::agent() && ids.iter().any(|i| !ms.iter().any(|m| m.id == *i)) {
+        catalogue().into_iter().filter_map(|(_, t)| toml::from_str(&t).ok()).collect()
+    } else {
+        vec![]
+    };
+    let pick = |id: &str| ms.iter().chain(&known).find(|m| m.id == id);
     let out = match sub {
         "list" => json!({"items": ms.iter().map(|m| {
             let v = if m.install.kind == "updater" {
@@ -2663,10 +2670,30 @@ pub fn user_manifests() -> Vec<(String, String)> {
         .collect()
 }
 
+/// The manifests penjing ships with, as written, by id: the ones in the first folder that has them win.
+pub fn catalogue() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    for dir in catalogue_dirs() {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
+        files.sort();
+        for text in files.iter().filter_map(|f| std::fs::read_to_string(f).ok()) {
+            if let Ok(m) = toml::from_str::<Manifest>(&text)
+                && names_ok(&m).is_ok()
+                && !out.iter().any(|(id, _)| *id == m.id)
+            {
+                out.push((m.id, text));
+            }
+        }
+    }
+    out
+}
+
 /// What `penjing setup restore` needs to know about a recorded manifest.
 pub struct Recorded {
     pub id: String,
     pub name: String,
+    /// Why this system cannot install it (a .rpm app on Ubuntu), if so.
+    pub wrong_system: Option<String>,
     /// Where new versions come from, in a few words; an updater command is always named.
     pub source: String,
     /// The app updates through its own command; penjing does not run it on a restore.
@@ -2720,7 +2747,12 @@ pub fn recorded(toml: &str) -> Result<Recorded, String> {
     } else {
         m.source.format.clone().unwrap_or_else(|| "no source".into())
     };
-    Ok(Recorded { updater: m.install.kind == "updater", commands, present: on_disk(&m), id: m.id, name: m.name, source })
+    let wrong_system = match (m.install.kind.as_str(), apt_system()) {
+        ("rpm", true) => Some("it comes as an .rpm, and this system uses .deb".to_string()),
+        ("deb", false) => Some("it comes as a .deb, and this system uses .rpm".to_string()),
+        _ => None,
+    };
+    Ok(Recorded { wrong_system, updater: m.install.kind == "updater", commands, present: on_disk(&m), id: m.id, name: m.name, source })
 }
 
 #[cfg(test)]

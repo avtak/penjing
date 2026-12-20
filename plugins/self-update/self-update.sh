@@ -24,6 +24,15 @@ covers() {
   s "$(command -v "$1")"
   [ "$1" != hermes ] || for c in hermes-agent hermes-acp; do command -v "$c" >/dev/null && { printf ','; s "$(command -v "$c")"; }; done
 }
+# The page to install a tool from, for the list a setup snapshot keeps (src/setup.rs).
+page() {
+  case "$1" in
+    claude) echo https://claude.com/claude-code ;;
+    agy) echo https://antigravity.google ;;
+    bun) echo https://bun.sh ;;
+    hermes) echo https://hermes-agent.nousresearch.com ;;
+  esac
+}
 # Is the command here, and the one meant?
 here() { command -v "$1" >/dev/null && { [ "$1" != hermes ] || [ -n "$(ver hermes)" ]; }; }
 # The newest version a tool's own updater would install, read without installing it; nothing when it cannot be
@@ -73,7 +82,7 @@ case "${1:-}" in
     for t in "${TOOLS[@]}"; do
       cmd="${t%%|*}"; rest="${t#*|}"; label="${rest%%|*}"; sub="${rest#*|}"
       here "$cmd" || continue
-      rows+=("{\"id\":$(s "$cmd"),\"name\":$(s "$label"),\"version\":$(s "$(ver "$cmd")"),\"covers\":[$(covers "$cmd")]}")
+      rows+=("{\"id\":$(s "$cmd"),\"name\":$(s "$label"),\"version\":$(s "$(ver "$cmd")"),\"homepage\":$(s "$(page "$cmd")"),\"covers\":[$(covers "$cmd")]}")
     done
     echo "{\"items\":[$(join "${rows[@]}")]}" ;;
   check)

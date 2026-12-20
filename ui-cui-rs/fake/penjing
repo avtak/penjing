@@ -70,6 +70,8 @@ UPDATES = {
         {"id": "system-firmware", "name": "System Firmware", "installed": "1.24.0", "available": "1.26.1"},
     ],
 }
+if os.environ.get("PENJING_FAKE_OWN"):  # Penjing's own update, from its package repository
+    UPDATES["system"].append({"id": "penjing", "name": "penjing", "installed": "0.1.0-2.fc45", "available": "0.2.0-2.fc45"})
 SOURCES = [
     ("system", "System packages", False), ("flatpak", "Flatpak apps", False), ("uv", "uv tools", False),
     ("npm", "npm global packages", False), ("cargo", "Rust tools (cargo install)", False),
@@ -816,7 +818,7 @@ def main():
     cmd = a[0] if a else "help"
     rest = a[1:]
     if cmd in ("--version", "-V", "version"):
-        print("penjing 0.1.0 (fake)")
+        print("penjing 0.2.0 (fake)" if "system:penjing" in ST["updated"] else "penjing 0.1.0 (fake)")
     elif cmd == "remind":
         # `remind status --json`, `remind on`, `remind off`; PENJING_FAKE_NEWER=1 says a newer Penjing was seen.
         if rest[:1] == ["status"]:
@@ -934,7 +936,7 @@ def main():
             path = os.path.join(cfg, "penjing", "setup.toml")
             with open(path, "w") as fh:
                 fh.write("# fake snapshot\n")
-        print(f"Saved 1881 items to {path}")
+        print(f"Saved 1881 items (and 2 tools by name only) to {path}")
     else:
         print(f"fake penjing: {' '.join(a)} is not faked", file=sys.stderr)
         sys.exit(2)

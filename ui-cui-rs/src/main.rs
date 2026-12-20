@@ -138,6 +138,8 @@ pub enum Confirm {
     Clean { ids: Vec<String> },
     UpdateAll,
     UpdateOne { plugin: String, id: String, name: String },
+    /// Penjing itself: the window opens again when it is done.
+    UpdateOwn,
     AddRepo { id: String, name: String },
     SetupSource { id: String, name: String, note: String },
     ChargeLimit { value: String },
@@ -175,7 +177,12 @@ pub struct Data {
     /// Apps an agent suggested, waiting for the user (`penjing suggestions --json`: a local file, quick).
     pub suggestions: Slot<model::Suggestions>,
     version_task: Option<Task>,
+    /// The engine's version when this window opened.
     pub version: String,
+    /// And the one that is installed now: asked again after each job, as an update may have brought another.
+    version_now: String,
+    /// The running job is Penjing's own update.
+    pub own_update: bool,
     pub checked_at: Option<i64>,
     pub appdata_progress: String,
     /// One long job at a time (update, clean, install), its output in the log.
@@ -196,6 +203,10 @@ pub struct Data {
 }
 
 impl Data {
+    /// Another Penjing is installed than the one this window belongs to.
+    pub fn newer_installed(&self) -> bool {
+        !self.version.is_empty() && !self.version_now.is_empty() && self.version != self.version_now
+    }
     pub fn job_busy(&self) -> bool {
         self.job.is_some()
     }
@@ -259,6 +270,8 @@ pub struct View {
     pub q: Vec<Cmd>,
     pub edge: Color,
     pub bonsai: Option<Texture>,
+    /// Close this window and open the version that is installed now.
+    pub reopen: bool,
     /// Ctrl+F asked for the page's search field.
     pub find: pages::Find,
     /// When the window closes: keep the icon in the top bar; and start it at login. Whether the desktop can show
@@ -515,9 +528,17 @@ fn poll(ui: &Ui, app: &mut App) {
     d.suggestions.take("suggestions");
     if d.version_task.as_ref().is_some_and(Task::done)
         && let Some(t) = d.version_task.take()
-        && t.ok()
     {
-        d.version = t.last_stdout();
+        if t.ok() {
+            d.version_now = t.last_stdout();
+            if d.version.is_empty() {
+                d.version = d.version_now.clone();
+            }
+        }
+        // Its own update is done and the new version answers: open it, as the question said.
+        if std::mem::take(&mut d.own_update) && d.newer_installed() {
+            v.reopen = true;
+        }
     }
 
     for (err, line) in d.eng.drain_log() {
@@ -536,6 +557,8 @@ fn poll(ui: &Ui, app: &mut App) {
     {
         let ok = t.ok();
         let note = d.job_note.take();
+        d.own_update &= ok; // a failed one: the toast and the log say so, and the window stays
+        d.version_task = Some(d.eng.run(&["--version"], false, None));
         log_line(v, ui, if ok { LogLevel::Info } else { LogLevel::Error }, if ok { "=== done" } else { "=== failed" });
         // A cleanup ends with what it freed, measured on the disk ("-> Freed about 1.2 GB."): that is the toast.
         let freed = (label == "Cleanup")
@@ -640,9 +663,20 @@ fn poll(ui: &Ui, app: &mut App) {
     add::poll(d, v);
 }
 
+/// The name of the job that updates Penjing itself.
+const OWN_JOB: &str = "Update Penjing";
+
 /// Runs what the frame's widgets asked for.
 fn exec(ui: &Ui, app: &mut App) {
     let (d, v) = (&mut app.d, &mut app.v);
+    // Not while something the user started still runs: it finishes first.
+    if v.reopen && d.job.is_none() && d.acts.is_empty() {
+        v.reopen = false;
+        match desktop::restart(false) {
+            Ok(()) => cui::frame::close(),
+            Err(e) => ui.toast(&format!("Could not start the new version: {e}. Close Penjing and open it again."), None, Tone::Danger),
+        }
+    }
     for c in std::mem::take(&mut v.q) {
         match c {
             Cmd::Read(k) => start_read(d, v, k),
@@ -658,6 +692,7 @@ fn exec(ui: &Ui, app: &mut App) {
                 }
                 log_line(v, ui, LogLevel::Info, "");
                 log_line(v, ui, LogLevel::Info, &format!("=== {label}: penjing {}", args.join(" ")));
+                d.own_update = label == OWN_JOB;
                 d.job = Some((d.eng.run(&args, true, input), label));
                 d.job_note = note;
                 v.log_open = true;
@@ -1125,7 +1160,7 @@ fn text_size_row(ui: &Ui, d: &Data, v: &mut View, sub: Option<&str>) {
             ui.spacer();
             let busy = d.job_busy();
             if ui.button("Restart now", B::new().sm().variant(Variant::Primary).disabled(busy)) {
-                match desktop::restart() {
+                match desktop::restart(true) {
                     Ok(()) => cui::frame::close(),
                     Err(e) => v.toast(format!("Could not start a new window: {e}")),
                 }
@@ -1552,6 +1587,7 @@ fn confirmation(ui: &Ui, v: &mut View) {
             }
             Confirm::UpdateAll => v.job("Update all", argv(&["update", "-y", "--no-summary"]), None),
             Confirm::UpdateOne { plugin, id, name } => v.job(name.clone(), argv(&["update", "-p", plugin, "-y", "--no-summary", id]), None),
+            Confirm::UpdateOwn => v.job(OWN_JOB, argv(&["update", "-p", "system", "-y", "--no-summary", "penjing"]), None),
             Confirm::AddRepo { id, name } => {
                 v.add.open = false;
                 let note = format!("{name}'s official repository is added. It now updates with System packages.");
@@ -1898,6 +1934,8 @@ fn main() {
         suggestions: Slot::new(),
         version_task: Some(eng.run(&["--version"], false, None)),
         version: String::new(),
+        version_now: String::new(),
+        own_update: false,
         checked_at: None,
         appdata_progress: String::new(),
         job: None,
@@ -1943,6 +1981,7 @@ fn main() {
         trashed: HashSet::new(),
         cleared: HashSet::new(),
         question: None,
+        reopen: false,
         confirm_open: false,
         welcome_open: false,
         welcome_step: 0,
