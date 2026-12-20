@@ -163,6 +163,10 @@ fn old_versions_keeps_the_newest_backup_and_needed_browsers() {
         mk $S/app; mk $S/app.bak-1.0-$(st '30 days ago'); mk $S/app.bak-1.1-$(st '20 days ago'); mk $S/app.bak-mine
         mk $S/fresh; mk $S/fresh.bak-1.0-$(st '2 days ago'); mk $S/fresh.bak-1.1-$(st '1 day ago')
         mk $S/gone.bak-1.0-$(st '60 days ago'); mk $S/gone.bak-1.1-$(st '50 days ago')
+        # An app of the same name in ~/.local/opt, where archive apps go since 0.3.7, and one no manifest names.
+        O=~/.local/opt; printf '[install]\npath = "~/.local/opt/app"\n' > ~/apps/app2.toml
+        mk $O/app; mk $O/app.bak-3.0-$(st '30 days ago'); mk $O/app.bak-3.1-$(st '20 days ago')
+        mk $O/mine; mk $O/mine.bak-1.0-$(st '30 days ago'); mk $O/mine.bak-1.1-$(st '20 days ago')
         P=~/.cache/ms-playwright; for d in chromium-1000 chromium-1100 firefox-500 firefox-600 mcp-chrome-111 mcp-chrome-222; do mk $P/$d; done
         touch $P/chromium-1100/INSTALLATION_COMPLETE $P/firefox-600/INSTALLATION_COMPLETE
         mkdir -p $P/.links ~/pw/playwright-core
@@ -171,9 +175,9 @@ fn old_versions_keeps_the_newest_backup_and_needed_browsers() {
     "#);
     let found = items(&home, &exe);
     let names: Vec<&str> = found.iter().map(|i| i["name"].as_str().unwrap()).collect();
-    assert_eq!(found.len(), 2, "{names:?}");
-    assert!(names[0].starts_with("Old app 1.0 "), "{names:?}");
-    assert!(found[1]["detail"].as_str().unwrap().contains("more: chromium-1000."), "{}", found[1]);
+    assert_eq!(found.len(), 3, "{names:?}");
+    assert!(names[0].starts_with("Old app 3.0 ") && names[1].starts_with("Old app 1.0 "), "{names:?}");
+    assert!(found[2]["detail"].as_str().unwrap().contains("more: chromium-1000."), "{}", found[2]);
     let _ = std::fs::remove_dir_all(&home);
 }
 

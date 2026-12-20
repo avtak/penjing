@@ -329,7 +329,7 @@ unticked, `npm cache clean --force`, which empties the whole cache, never while 
 folders (`caches/<ver>`, `wrapper/dists/gradle-<ver>-*`) older than the newest version a `gradle-wrapper.properties` under
 home names (linked folders followed), named by none, not a `gradle` command's or sdkman's version, unused for 30 days,
 never while Gradle runs; `pip cache purge`; `go clean -cache`.
-`plugins/old-versions`: older backups github-release left for apps a manifest installs into `~/.local/share`
+`plugins/old-versions`: older backups github-release left for apps a manifest installs into `~/.local/opt` or `~/.local/share`
 (`<app>.bak-<version>-<stamp>`; the newest of each app stays; an older one once the current install has run since it,
 remembered in the state folder, or after 7 days; never without a current install or while one runs from it), and
 Playwright revisions of its own browser names (never a profile folder like `mcp-chrome-*`) that a newer, completely

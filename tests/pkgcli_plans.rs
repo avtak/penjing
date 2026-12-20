@@ -122,6 +122,49 @@ fn an_update_is_not_done_when_the_list_cannot_be_read_afterwards() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// The same on Ubuntu and Debian, where the list is apt's own (`apt list --upgradable`).
+#[test]
+fn with_apt_a_list_that_cannot_be_read_is_not_an_empty_one() {
+    // `works` looks at the list succeed, then apt fails. The list after the update is empty when `emptied` says so.
+    let ubuntu = |tag: &str, works: u32, pkgcli: &str| {
+        let d = lab(tag, pkgcli);
+        std::fs::remove_file(d.join("bin/zypper")).unwrap();
+        stub(&d, "apt-get", "exit 0");
+        stub(&d, "dpkg-query", "exit 1");
+        stub(&d, "apt", &format!(
+            "L={}\ncase \"$*\" in *--upgradable*) n=$(cat $L/looks 2>/dev/null || echo 0); n=$((n+1)); echo $n > $L/looks\n  [ $n -le {works} ] || exit 100\n  echo 'Listing...'; [ -e $L/emptied ] || echo 'curl/noble-updates 8.5.0-2 amd64 [upgradable from: 8.5.0-1]' ;; esac",
+            d.display()));
+        d
+    };
+    let json = |out: &str, err: &str| -> serde_json::Value { serde_json::from_str(out).unwrap_or_else(|e| panic!("{e}: {out} {err}")) };
+    // The second look fails: not "updated".
+    let d = ubuntu("apt-after", 1, "");
+    let (_, out, err) = plugin(&d, &["update", "curl"]);
+    let v = json(&out, &err);
+    assert_eq!(v["updated"], serde_json::json!([]), "{out}");
+    assert!(v["failed"][0]["error"].as_str().unwrap().contains("could not look again"), "{out}");
+    let _ = std::fs::remove_dir_all(&d);
+    // The plan is refused: nothing was installed, even if the list is empty afterwards.
+    let d = ubuntu("apt-refused", 9, &format!("{REFUSED_PLAN}; touch $L/emptied"));
+    let (_, out, err) = plugin(&d, &["update", "curl"]);
+    let v = json(&out, &err);
+    assert_eq!(v["updated"], serde_json::json!([]), "{out}");
+    assert!(v["failed"][0]["error"].as_str().unwrap().contains("not done"), "{out}");
+    let _ = std::fs::remove_dir_all(&d);
+    // The very first look fails: an error, for the check and for the update.
+    for args in [&["check"][..], &["update", "curl"]] {
+        let d = ubuntu("apt-first", 0, "");
+        let (code, out, err) = plugin(&d, args);
+        assert!(code != 0 && out.is_empty() && !err.is_empty(), "{args:?}: {out} {err}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+    // And an update that works still counts.
+    let d = ubuntu("apt-good", 9, "case \"$*\" in *update*) [ \"${*#*list-updates}\" = \"$*\" ] && touch $L/emptied ;; esac");
+    let (_, out, err) = plugin(&d, &["update", "curl"]);
+    assert_eq!(json(&out, &err)["updated"], serde_json::json!(["curl"]), "{out} {err}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn a_null_field_in_pkgcli_json_is_a_missing_one_and_no_rpm_text_is_a_version() {
     let d = lab("null", "case \"$*\" in *list-updates*) echo '{\"name\":\"curl\",\"version\":\"8.18.0-1\",\"arch\":null,\"repo\":\"ubuntu\",\"state\":\"normal\"}' ;; esac");

@@ -347,6 +347,29 @@ print(repr(a.trash(os.path.join(os.environ['HOME'], 'work/session'))))";
 }
 
 #[test]
+fn files_trash_leaves_a_folder_with_a_disk_mounted_inside() {
+    let home = temp_home("files-mount");
+    let folder = home.join("Downloads/unpacked");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("keep"), "x").unwrap();
+    let code = "import sys, os; sys.path.insert(0, sys.argv[1]); import files as f\n\
+p = os.path.join(os.path.realpath(os.environ['HOME']), 'Downloads/unpacked')\n\
+f.old_items = lambda group: (None, [(p, 0, 0, True)])\n\
+f.mounts_within = lambda p: ['/fake/mount']\n\
+f.trash([p])\n\
+f.mounts_within = lambda p: []\n\
+f.trash([p])";
+    let o = py_with_fake_gio(&home, plugin("files", "").to_str().unwrap(), code);
+    let out = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert!(lines[0]["failed"][0]["error"].as_str().unwrap().contains("mounted") && lines[0]["trashed"] == serde_json::json!([]), "{out}");
+    assert_eq!(lines[1]["trashed"].as_array().unwrap().len(), 1, "without a mount it goes: {out}");
+    assert!(!folder.exists());
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
 fn downloads_duplicate_check_takes_an_unreadable_installed_copy_as_no_proof() {
     use std::os::unix::fs::PermissionsExt;
     if Command::new("id").arg("-u").output().map(|o| o.stdout == b"0\n").unwrap_or(true) {

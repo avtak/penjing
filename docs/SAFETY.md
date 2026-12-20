@@ -35,7 +35,7 @@ asks, and what it never does.
 | `~/.config/systemd/user/timers.target.wants/` | a link to the reminder's timer, only while you have reminders on |
 | `~/.config/autostart/app.penjing.Tray.desktop` | starts the top bar icon at login, only while **Start in the top bar at login** is on; removed when it is switched off, when **Quit** is chosen, and by `install.sh --uninstall` for the user who runs it. Removing the .deb, .rpm or AUR package cannot reach each user's home: the entry stays, but its `TryExec` makes the desktop skip it once `penjing-tray` is gone, and you can delete it |
 | `$XDG_RUNTIME_DIR/penjing-tray.lock` | held while the top bar icon runs: one icon per user, and the reminder reads it so as not to repeat the icon's count |
-| apps you added | where their manifest says (`~/Applications`, `~/.local/share/<app>`); the previous version is kept beside the new one |
+| apps you added | where their manifest says (`~/Applications`, `~/.local/opt/<app>`, or `~/.local/share/<app>` for apps added before 0.3.7); the previous version is kept beside the new one |
 
 ## The root helper (optional)
 

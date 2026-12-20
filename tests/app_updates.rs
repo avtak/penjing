@@ -140,6 +140,11 @@ fn a_named_update_keeps_the_checks() {
         refused(who, Some("1.0.0+local"), "v2.0.0", if who.is_empty() { "local build" } else { "no update" });
     }
     refused("agent", None, "v1.0.0", "the user's to do");
+    // Nor by naming nothing: "everything" is what is installed.
+    let v = h.plugin("agent", &["update"]);
+    assert_eq!((&v["updated"], &v["failed"]), (&json!([]), &json!([])), "{v}");
+    assert!(v["notes"][0].as_str().unwrap().contains("the user's to do"), "{v}");
+    assert!(!h.0.join("Applications/Tool.AppImage").exists());
     refused("agent", Some("my-build"), "v1.0.0", "the user's to choose");
     refused("agent", Some("1.0.0"), "v1.0.0", "no update");
     // The user may install it for the first time.

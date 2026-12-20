@@ -92,14 +92,16 @@ rpm_updates() {
 # combined "name-version" safely (both may hold hyphens), so not from pkcon's list.
 # Line: "curl/noble-updates,noble-security 8.5.0-2ubuntu10.16 amd64 [upgradable from: 8.5.0-2ubuntu10]"
 apt_updates() {
-  local rows=() name rest new have
+  local rows=() name rest new have out
+  # apt's own word on whether it could read its lists: a failure is not "nothing is waiting" (review 20.12.2026).
+  out="$(LANG=C apt list --upgradable 2>/dev/null)" || return 1
   while read -r name rest; do
     [[ "$name" == */* ]] || continue
     new="${rest%% *}"
     have="$(sed -n 's/.*\[upgradable from: \(.*\)\]$/\1/p' <<<"$rest")"
     [ -n "$have" ] && have="$(s "$have")" || have=null
     rows+=("{\"id\":$(s "${name%%/*}"),\"name\":$(s "${name%%/*}"),\"installed\":$have,\"available\":$(s "$new")}")
-  done < <(LANG=C apt list --upgradable 2>/dev/null)
+  done <<<"$out"
   echo "{\"updates\":[$(join "${rows[@]}")]}"
 }
 
@@ -307,7 +309,7 @@ case "${1:-}" in
     if [ "${PENJING_NO_PROMPT:-0}" != 1 ]; then
       r="$(pk refresh force 2>&1)" || { echo "$r" >&2; exit 1; }
     fi
-    if [ "$PM" = apt ]; then apt_updates; exit 0; fi
+    if [ "$PM" = apt ]; then apt_updates || { echo "apt could not read its package lists (apt list --upgradable)" >&2; exit 1; }; exit 0; fi
     j="$(rpm_updates)" || exit 1
     # dnf: updates PackageKit leaves out because they cannot be installed yet, with dnf's reason (dnf_held.py).
     if [ "$PM" = dnf ] && python3 -c 'import gi' 2>/dev/null; then
@@ -338,7 +340,7 @@ print(json.dumps(a))' "$j" "$held"
       if printf '%s\n' "${before[@]}" | grep -qxF -- "$n"; then go+=("$n")
       else failed+=("{\"id\":$(s "$n"),\"error\":\"no update is waiting for it\"}"); fi
     done
-    out=""
+    out=""; rc=0
     if [ ${#go[@]} -gt 0 ]; then
       # No names when everything waiting is wanted: one transaction, as PackageKit plans it.
       # Not `pkcon -y`: that also forbids the password dialog (pkcon_ask.py says why).
@@ -348,13 +350,16 @@ print(json.dumps(a))' "$j" "$held"
         listed="$(pk_json list-updates 2>/dev/null)"
         ids=(); for n in "${go[@]}"; do ids+=("$(awk -F'\t' -v n="$n" '$1 == n {print $3; exit}' <<<"$listed")"); done
         for i in "${!ids[@]}"; do [ -n "${ids[i]}" ] || ids[i]="${go[i]}"; done
-        out="$(python3 "$HERE/pkcon_ask.py" update "${ids[@]}" </dev/null 2>&1)"
-      elif [ $# -gt 0 ]; then out="$(python3 "$HERE/pkcon_ask.py" update "${go[@]}" </dev/null 2>&1)"; else out="$(python3 "$HERE/pkcon_ask.py" update </dev/null 2>&1)"; fi
+        out="$(python3 "$HERE/pkcon_ask.py" update "${ids[@]}" </dev/null 2>&1)"; rc=$?
+      elif [ $# -gt 0 ]; then out="$(python3 "$HERE/pkcon_ask.py" update "${go[@]}" </dev/null 2>&1)"; rc=$?
+      else out="$(python3 "$HERE/pkcon_ask.py" update </dev/null 2>&1)"; rc=$?; fi
     fi
     if after_txt="$(pending_ids)"; then after_ok=1; else after_ok=0; fi
     after=(); while IFS= read -r n; do [ -n "$n" ] && after+=("$n"); done <<<"$after_txt"
     for n in "${go[@]}"; do
-      if [ "$after_ok" = 0 ]; then failed+=("{\"id\":$(s "$n"),\"error\":\"could not look again after the update; see the log\"}")
+      # 3: pkcon_ask.py said no to the plan, so nothing was installed, whatever the list says now.
+      if [ "$rc" = 3 ]; then failed+=("{\"id\":$(s "$n"),\"error\":\"not done: PackageKit's plan would have changed other packages too, or asked something; see the log\"}")
+      elif [ "$after_ok" = 0 ]; then failed+=("{\"id\":$(s "$n"),\"error\":\"could not look again after the update; see the log\"}")
       elif printf '%s\n' "${after[@]}" | grep -qxF -- "$n"; then failed+=("{\"id\":$(s "$n"),\"error\":\"still waiting after the update; see the log\"}")
       else ok+=("$(s "$n")"); fi
     done

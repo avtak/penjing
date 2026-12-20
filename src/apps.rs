@@ -977,8 +977,12 @@ fn took(m: &Manifest, tag: &str, before: Option<&str>, st: std::process::ExitSta
 }
 
 fn arrived(tag: &str, before: Option<&str>, now: Option<&str>) -> bool {
-    use std::cmp::Ordering::{Equal, Less};
-    now.is_some_and(|n| matches!(order(tag, n), Some(Less | Equal)) || before != Some(n))
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    now.is_some_and(|n| match order(tag, n) {
+        Some(Less | Equal) => true,
+        Some(Greater) => false, // an older version is there, wherever it came from
+        None => before != Some(n),
+    })
 }
 
 fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
@@ -1157,9 +1161,17 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             // refused without even a dialog (Spotifast 0.17.2, twice, 17.11.2026). Settings in ~/.var/app
             // are the same for both, and flatpak runs the user's copy first.
             let id = m.install.flatpak.as_deref().ok_or("no install.flatpak")?;
+            // Flatpak names what is installed by its commit; a version is only what the app says of itself, if anything.
+            let commit = || run_text("flatpak", &["info", "--user", "--show-commit", id]);
+            let before = commit();
             sh("flatpak", &["install", "--user", "-y", "--noninteractive", "--reinstall", "--bundle", &file.to_string_lossy()])?;
-            if run_text("flatpak", &["info", "--user", id]).is_none() {
+            let now = commit();
+            if now.is_none() {
                 return Err(format!("the install did not take: {id} is not among your user's Flatpaks. Kept {}.", file.display()));
+            }
+            // The same commit as before, and the app calls itself older than this release: nothing was installed.
+            if now == before && installed(m).is_some_and(|v| order(&r.tag, &v) == Some(std::cmp::Ordering::Greater)) {
+                return Err(format!("the install did not take: {} is the version it was. Kept {}.", m.name, file.display()));
             }
             let _ = std::fs::remove_file(&file);
             let mut note = format!("{}: now on {}, installed for your user.", m.name, r.tag);
@@ -1676,12 +1688,25 @@ pub fn main(args: &[String]) -> i32 {
                 eprintln!("github-release: cannot make {}: {e}", state.display());
                 return 1;
             }
+            let (mut done, mut failed, mut notes) = (vec![], vec![], vec![]);
+            let agent = crate::history::agent();
             let todo: Vec<&Manifest> = if ids.is_empty() {
-                ms.iter().filter(|m| matches!(check_one(m), Ok(Some(r)) if sure(&r))).collect()
+                let mut go = vec![];
+                for m in &ms {
+                    match check_one(m) {
+                        // An app the user added but never installed is in the list of updates (its first install). That
+                        // is the user's click: for an agent "everything" is what is installed (review 20.12.2026).
+                        Ok(Some(r)) if sure(&r) && agent && r["installed"].is_null() => {
+                            notes.push(format!("{} is not installed yet; installing it is the user's to do.", m.name));
+                        }
+                        Ok(Some(r)) if sure(&r) => go.push(m),
+                        _ => {}
+                    }
+                }
+                go
             } else {
                 ids.iter().filter_map(|i| pick(i)).collect()
             };
-            let (mut done, mut failed, mut notes) = (vec![], vec![], vec![]);
             for m in todo {
                 if running(m) {
                     failed.push(json!({"id": m.id, "error": format!("{} is open. Close it first.", m.name)}));
@@ -1689,7 +1714,7 @@ pub fn main(args: &[String]) -> i32 {
                 }
                 // Named by someone: what `check` would have left alone is still left alone.
                 if !ids.is_empty()
-                    && let Err(e) = may_update(m, crate::history::agent())
+                    && let Err(e) = may_update(m, agent)
                 {
                     failed.push(json!({"id": m.id, "error": e}));
                     continue;
@@ -3036,6 +3061,7 @@ mod tests {
         assert!(arrived("nightly-abc", Some("7"), Some("8")), "another version than before");
         assert!(!arrived("v1.2.0", Some("1.1.0"), Some("1.1.0")), "PackageKit said yes and nothing changed");
         assert!(!arrived("v1.2.0", None, None));
+        assert!(!arrived("v2.0.0", None, Some("1.0.0")), "an older one is not this one");
         assert!(arrived("v1.2.0", Some("1.2.0"), Some("1.2.0")), "the same version again");
     }
 

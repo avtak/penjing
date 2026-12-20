@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What updaters leave behind:
-- Older app backups Penjing's github-release plugin made in ~/.local/share (`<app>.bak-<version>-<YYYYMMDD>-<HHMMSS>`,
+- Older app backups Penjing's github-release plugin made in ~/.local/opt and ~/.local/share (`<app>.bak-<version>-<YYYYMMDD>-<HHMMSS>`,
   src/apps.rs). The newest backup of each app always stays: it is the way back if the current version fails. An
   older one is offered when the current version has started since that newest backup was made (a process runs from
   the current install, started after it; each sighting is remembered in Penjing's state folder), or when it is older
@@ -26,27 +26,35 @@ from care_common import HOME, DAY, Processes, day, emit, human, inside, mounts_w
 
 BACKUP_DAYS = 7
 SHARE = os.path.join(HOME, ".local", "share")
+# Where a Penjing manifest puts an app from an archive: ~/.local/opt since 0.3.7, ~/.local/share before.
+PLACES = (os.path.join(HOME, ".local", "opt"), SHARE)
 
 
 # --- app backups ---------------------------------------------------------------------------------------------------
 
 def penjing_apps():
-    """Folder names in ~/.local/share that a Penjing app manifest installs to (src/apps.rs search_path)."""
+    """The folders in PLACES that a Penjing app manifest installs to (src/apps.rs search_path)."""
     cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
     dirs = [d for d in os.environ.get("PENJING_APPS_PATH", "").split(":") if d]
     dirs += [os.path.join(cfg, "penjing", "apps"), "/usr/share/penjing/apps",
              os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "apps")]
-    names = set()
+    found = set()
     for d in dirs:
         for f in glob.glob(os.path.join(glob.escape(d), "*.toml")):
             try:
                 path = tomllib.load(open(f, "rb")).get("install", {}).get("path", "")
             except (OSError, tomllib.TOMLDecodeError, AttributeError):
                 continue
-            path = os.path.expanduser(path) if isinstance(path, str) else ""
-            if path and os.path.dirname(path.rstrip("/")) == SHARE:
-                names.add(os.path.basename(path.rstrip("/")))
-    return names
+            path = os.path.expanduser(path).rstrip("/") if isinstance(path, str) else ""
+            if path and os.path.dirname(path) in PLACES:
+                found.add(path)
+    return found
+
+
+def seen_key(current):
+    """An app's name in the state file: its folder's name in ~/.local/share, as always, else the whole path."""
+    return os.path.basename(current) if os.path.dirname(current) == SHARE else current
+
 
 def backup_stamp(name):
     """(app folder name, version, time made) for a name Penjing gives a backup, else None (src/apps.rs backup_stamp)."""
@@ -66,7 +74,7 @@ def state_file():
 
 
 def seen_running(procs, apps):
-    """{app: latest start of a process running from its current install}: what runs now, merged with what earlier
+    """{seen_key: latest start of a process running from its current install}: what runs now, merged with what earlier
     looks saw (kept in Penjing's state folder, so closing the app between the list and Clean changes nothing). A
     later update makes a newer backup, so an older sighting no longer counts."""
     try:
@@ -74,8 +82,8 @@ def seen_running(procs, apps):
     except (OSError, ValueError, TypeError, AttributeError):
         seen = {}
     changed = False
-    for app in apps:
-        current = os.path.join(SHARE, app)
+    for current in apps:
+        app = seen_key(current)
         if not os.path.isdir(current) or os.path.islink(current):
             continue
         real = os.path.realpath(current)
@@ -96,21 +104,23 @@ def seen_running(procs, apps):
 def backups(procs, now):
     """[(path, app, version, made, why it may go)] for backups that can go, [(path, why kept)] for the rest."""
     by_app, ours = {}, penjing_apps()
-    for p in glob.glob(os.path.join(glob.escape(SHARE), "*.bak-*")):
-        got = backup_stamp(os.path.basename(p))
-        if got and got[0] in ours and os.path.isdir(p) and not os.path.islink(p):
-            by_app.setdefault(got[0], []).append((got[2], p, got[1]))
+    for place in PLACES:
+        for p in glob.glob(os.path.join(glob.escape(place), "*.bak-*")):
+            got = backup_stamp(os.path.basename(p))
+            current = os.path.join(place, got[0]) if got else None
+            if current in ours and os.path.isdir(p) and not os.path.islink(p):
+                by_app.setdefault(current, []).append((got[2], p, got[1]))
     go, keep = [], []
     seen = seen_running(procs, by_app)
-    for app, baks in sorted(by_app.items()):
+    for current, baks in sorted(by_app.items()):
         baks.sort()  # oldest first
-        current = os.path.join(SHARE, app)
+        app = os.path.basename(current)
         newest_made, newest_path, _v = baks[-1]
         keep.append((newest_path, "the newest backup: the way back if the current version fails"))
         if not os.path.isdir(current) or os.path.islink(current):
             keep += [(p, f"no current install at {tilde(current)}") for _m, p, _v in baks[:-1]]
             continue
-        started = seen.get(app, 0) > newest_made
+        started = seen.get(seen_key(current), 0) > newest_made
         for made, p, ver in baks[:-1]:
             busy = procs.why_busy(p)
             if busy:

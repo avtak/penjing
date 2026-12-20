@@ -492,7 +492,7 @@ pub fn removable_install(path: &Path, home: &Path) -> Result<(), String> {
         return Err(format!("{} is a link; penjing does not follow it", path.display()));
     }
     const SHARED: &[&str] =
-        &[".config", ".cache", ".local", ".local/share", ".local/bin", ".local/state", ".ssh", ".gnupg", ".mozilla", "Applications", "Documents", "Downloads", "Desktop", "Pictures", "Music", "Videos", "Public", "Templates", "bin", "opt", "snap", ".var", ".var/app"];
+        &[".config", ".cache", ".local", ".local/share", ".local/opt", ".local/lib", ".local/bin", ".local/state", ".ssh", ".gnupg", ".mozilla", "Applications", "Documents", "Downloads", "Desktop", "Pictures", "Music", "Videos", "Public", "Templates", "bin", "opt", "snap", ".var", ".var/app"];
     if md.is_dir() && SHARED.contains(&parts.join("/").as_str()) {
         return Err(format!("{} is a folder that holds other things", path.display()));
     }
@@ -1010,13 +1010,14 @@ mod tests {
     fn an_install_path_that_holds_other_things_is_refused() {
         let home = std::env::temp_dir().join(format!("penjing-install-path-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
-        for d in ["Documents", "Applications", ".local/share/app", "elsewhere"] {
+        for d in ["Documents", "Applications", ".local/share/app", ".local/opt/app", "elsewhere"] {
             std::fs::create_dir_all(home.join(d)).unwrap();
         }
         std::fs::write(home.join("Applications/T3.AppImage"), "x").unwrap();
         assert!(removable_install(&home.join("Applications/T3.AppImage"), &home).is_ok());
         assert!(removable_install(&home.join(".local/share/app"), &home).is_ok());
-        for bad in [home.clone(), home.join("Documents"), home.join("Applications"), home.join(".local/share"), home.join("Documents/../Documents"), PathBuf::from("/usr/bin/ls")] {
+        assert!(removable_install(&home.join(".local/opt/app"), &home).is_ok());
+        for bad in [home.clone(), home.join("Documents"), home.join("Applications"), home.join(".local/share"), home.join(".local/opt"), home.join("Documents/../Documents"), PathBuf::from("/usr/bin/ls")] {
             assert!(removable_install(&bad, &home).is_err(), "{}", bad.display());
         }
         std::os::unix::fs::symlink(home.join("Documents"), home.join("link")).unwrap();
