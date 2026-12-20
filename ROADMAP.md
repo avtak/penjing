@@ -12,9 +12,8 @@ you to install. 0.2 was the first public version; the 0.1 versions before it wer
 
 - Going back to an app's previous version with one button, for apps from GitHub and vendors (the old copy is kept now).
 - Smooth window corners on every wallpaper (today the window's outline is cut pixel by pixel).
-- ARM64 (aarch64), with 0.4: Raspberry Pi 5, Snapdragon laptops, Asahi Linux. The .deb, .rpm and ready-built download
-  are made and tested on GitHub's ARM machines, and the apps Penjing knows take their ARM files. Marked as little tested
-  until someone uses it on a real ARM laptop.
+- ARM (aarch64) on real laptops: Raspberry Pi 5, Snapdragon, Asahi Linux. The packages are there since 0.3.9, tested on
+  GitHub's ARM machines; they stay marked as little tested until people have used them.
 - Packages: the AUR (the PKGBUILD is ready in `packaging/aur/`, new accounts are paused there), then openSUSE's Build
   Service for more distributions. Fedora has its COPR repository; COPR publishes no AppStream data at the moment, so
   GNOME Software and Discover cannot list Penjing from there yet.

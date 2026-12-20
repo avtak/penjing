@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.9
 
 - **The window opens at once** with what the last check found and says when that was ("Checked 3 hours ago"), instead of
   after every source has answered. It checks again by itself when that is older than most of a day, or when packages

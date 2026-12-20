@@ -1,6 +1,6 @@
 [package]
 name = "penjing-cui"
-version = "0.3.8"
+version = "0.3.9"
 edition = "2024"
 rust-version = "1.89"
 description = "Penjing's window, drawn with CUI (vendored C library) and driven from Rust"
