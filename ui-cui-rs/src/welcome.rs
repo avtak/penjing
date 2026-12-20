@@ -59,12 +59,23 @@ fn step_choices(ui: &Ui, d: &Data, v: &mut View) {
         reminder_switch(ui, d, v);
         ui.separator();
         ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
-            pages::row_text(ui, "Root helper (optional)", Some("It adds the battery limit, root cleanups, vendor repositories and Arch upgrades."));
+            pages::row_text(
+                ui,
+                "Root helper (optional)",
+                Some("It adds the battery limit, root cleanups, vendor repositories and Arch upgrades."),
+            );
             match d.helper.data.as_ref() {
-                Some(h) if h.installed && h.current => ui.badge("Installed", None, crate::cui::ControlSize::Sm, crate::cui::Tone::Neutral),
-                Some(h) if h.installed => ui.badge("Older one installed", None, crate::cui::ControlSize::Sm, crate::cui::Tone::Neutral),
+                Some(h) if h.installed && h.current => {
+                    ui.badge("Installed", None, crate::cui::ControlSize::Sm, crate::cui::Tone::Neutral)
+                }
+                Some(h) if h.installed => {
+                    ui.badge("Older one installed", None, crate::cui::ControlSize::Sm, crate::cui::Tone::Neutral)
+                }
                 Some(_) => ui.badge("Not installed", None, crate::cui::ControlSize::Sm, crate::cui::Tone::Neutral),
-                None => ui.text(if d.helper.busy() { "Looking ..." } else { "" }, T::new().size(12.5).color(color::TEXT_MUTED)),
+                None => ui.text(
+                    if d.helper.busy() { "Looking ..." } else { "" },
+                    T::new().size(12.5).color(color::TEXT_MUTED),
+                ),
             }
         });
         if let Some(h) = d.helper.data.as_ref().filter(|h| !h.current) {

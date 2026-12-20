@@ -86,7 +86,10 @@ pub struct System {
 fn on_path(prog: &str) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).any(|d| d.join(prog).metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)))
+        .map(|p| {
+            std::env::split_paths(&p)
+                .any(|d| d.join(prog).metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+        })
         .unwrap_or(false)
 }
 
@@ -112,7 +115,8 @@ pub fn system() -> Option<System> {
     let mut os: Vec<String> = vec![get("ID")];
     os.extend(get("ID_LIKE").split_whitespace().map(String::from));
     os.retain(|x| !x.is_empty());
-    let codename = [get("UBUNTU_CODENAME"), get("VERSION_CODENAME")].into_iter().find(|c| !c.is_empty()).unwrap_or_default();
+    let codename =
+        [get("UBUNTU_CODENAME"), get("VERSION_CODENAME")].into_iter().find(|c| !c.is_empty()).unwrap_or_default();
     let machine = if pm == "apt" { run_text("dpkg", &["--print-architecture"]) } else { run_text("uname", &["-m"]) }
         .unwrap_or_default()
         .trim()
@@ -147,7 +151,11 @@ impl Def {
     }
     pub fn key_file(&self) -> String {
         let id = &self.vendor.id;
-        if self.pm == "apt" { format!("/etc/apt/keyrings/penjing-{id}.gpg") } else { format!("/etc/pki/rpm-gpg/penjing-{id}.asc") }
+        if self.pm == "apt" {
+            format!("/etc/apt/keyrings/penjing-{id}.gpg")
+        } else {
+            format!("/etc/pki/rpm-gpg/penjing-{id}.asc")
+        }
     }
 }
 
@@ -156,7 +164,12 @@ pub fn resolve(v: &Vendor, s: &System) -> Result<Def, String> {
     let fits: Vec<&Repo> = v.repo.iter().filter(|r| r.pm == s.pm).collect();
     if fits.is_empty() {
         let have: Vec<&str> = v.repo.iter().map(|r| r.pm.as_str()).collect();
-        return Err(format!("{} publishes an official repository for {} only, not for {}", v.name, have.join(" and "), s.pm));
+        return Err(format!(
+            "{} publishes an official repository for {} only, not for {}",
+            v.name,
+            have.join(" and "),
+            s.pm
+        ));
     }
     let r = fits
         .into_iter()
@@ -167,7 +180,10 @@ pub fn resolve(v: &Vendor, s: &System) -> Result<Def, String> {
     }
     let needs = [&r.url, &r.suite, &r.key_url].iter().any(|x| x.contains("{codename}"));
     if needs && !(!s.codename.is_empty() && s.codename.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())) {
-        return Err(format!("{}'s repository is per release, and this system names no release (VERSION_CODENAME)", v.name));
+        return Err(format!(
+            "{}'s repository is per release, and this system names no release (VERSION_CODENAME)",
+            v.name
+        ));
     }
     let fill = |x: &str| x.replace("{codename}", &s.codename);
     Ok(Def {
@@ -227,12 +243,14 @@ pub fn file_package(path: &Path) -> Option<(String, String, String)> {
     let p = path.to_str().filter(|p| p.starts_with('/'))?;
     let lower = p.to_lowercase();
     if lower.ends_with(".rpm") {
-        let out = run_text("rpm", &["-qp", "--nosignature", "--nodigest", "--qf", "%{NAME}\\n%{VERSION}\\n%{URL}\\n", p])?;
+        let out =
+            run_text("rpm", &["-qp", "--nosignature", "--nodigest", "--qf", "%{NAME}\\n%{VERSION}\\n%{URL}\\n", p])?;
         let mut l = out.lines().map(str::trim);
         Some((l.next()?.to_string(), l.next().unwrap_or("").to_string(), l.next().unwrap_or("").to_string()))
     } else if lower.ends_with(".deb") {
         let out = run_text("dpkg-deb", &["-f", p, "Package", "Version", "Homepage"])?;
-        let field = |k: &str| out.lines().find_map(|l| l.strip_prefix(k)).map(|v| v.trim().to_string()).unwrap_or_default();
+        let field =
+            |k: &str| out.lines().find_map(|l| l.strip_prefix(k)).map(|v| v.trim().to_string()).unwrap_or_default();
         Some((field("Package:"), field("Version:"), field("Homepage:")))
     } else {
         None
@@ -253,7 +271,9 @@ pub fn installed_version(pm: &str, package: &str) -> Option<String> {
         let out = run_text("dpkg-query", &["-W", "-f", "${db:Status-Status} ${Version}", "--", package])?;
         out.strip_prefix("installed ").map(|v| v.trim().to_string())
     } else {
-        run_text("rpm", &["-q", "--qf", "%{VERSION}", "--", package]).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+        run_text("rpm", &["-q", "--qf", "%{VERSION}", "--", package])
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
     }
 }
 
@@ -274,8 +294,12 @@ fn norm_url(u: &str, machine: &str) -> String {
 /// gpgcheck line, its default), apt .list (deb lines; not [trusted=yes] or allow-insecure) and .sources (URIs: in a
 /// stanza that is not Enabled: no; not Trusted: yes or Allow-Insecure: yes).
 fn repo_urls(name: &str, text: &str, zypper: bool) -> Vec<(String, bool)> {
-    let yes = |v: &str| matches!(v.trim().trim_start_matches('=').trim().to_lowercase().as_str(), "1" | "yes" | "true" | "on");
-    let no = |v: &str| matches!(v.trim().trim_start_matches('=').trim().to_lowercase().as_str(), "0" | "no" | "false" | "off");
+    let yes = |v: &str| {
+        matches!(v.trim().trim_start_matches('=').trim().to_lowercase().as_str(), "1" | "yes" | "true" | "on")
+    };
+    let no = |v: &str| {
+        matches!(v.trim().trim_start_matches('=').trim().to_lowercase().as_str(), "0" | "no" | "false" | "off")
+    };
     let mut out = vec![];
     if name.ends_with(".repo") {
         // (urls, enabled, gpgcheck) per section
@@ -302,7 +326,11 @@ fn repo_urls(name: &str, text: &str, zypper: bool) -> Vec<(String, bool)> {
     } else if name.ends_with(".sources") {
         for stanza in text.split("\n\n") {
             let lines: Vec<&str> = stanza.lines().map(str::trim).filter(|l| !l.starts_with('#')).collect();
-            let field = |k: &str| lines.iter().find_map(|l| l.split_once(':').filter(|(a, _)| a.trim().eq_ignore_ascii_case(k)).map(|(_, b)| b.trim()));
+            let field = |k: &str| {
+                lines.iter().find_map(|l| {
+                    l.split_once(':').filter(|(a, _)| a.trim().eq_ignore_ascii_case(k)).map(|(_, b)| b.trim())
+                })
+            };
             if field("Enabled").is_some_and(no) {
                 continue;
             }
@@ -358,11 +386,19 @@ fn other_repo_files(d: &Def) -> Vec<(String, Vec<(String, bool)>)> {
         };
         for f in files {
             let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            if name.starts_with("penjing-") || !(name.ends_with(".repo") || name.ends_with(".list") || name.ends_with(".sources") || name == "sources.list") {
+            if name.starts_with("penjing-")
+                || !(name.ends_with(".repo")
+                    || name.ends_with(".list")
+                    || name.ends_with(".sources")
+                    || name == "sources.list")
+            {
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(&f) else { continue };
-            let urls = repo_urls(&name, &text, d.pm == "zypper").into_iter().map(|(u, signed)| (norm_url(&u, &d.machine), signed)).collect();
+            let urls = repo_urls(&name, &text, d.pm == "zypper")
+                .into_iter()
+                .map(|(u, signed)| (norm_url(&u, &d.machine), signed))
+                .collect();
             out.push((f.display().to_string(), urls));
         }
     }
@@ -375,7 +411,11 @@ type RepoFile = (String, Vec<(String, bool)>);
 /// Enabled dnf repositories not written by penjing: (file, [(normalized base URL, package signatures checked)]).
 /// None when dnf5 cannot answer, so the caller falls back to reading the files.
 fn dnf_enabled_repos(d: &Def) -> Option<Vec<RepoFile>> {
-    let o = std::process::Command::new("dnf5").args(["-q", "repo", "info", "--enabled", "--json"]).stderr(std::process::Stdio::null()).output().ok()?;
+    let o = std::process::Command::new("dnf5")
+        .args(["-q", "repo", "info", "--enabled", "--json"])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
     if !o.status.success() {
         return None;
     }
@@ -387,7 +427,13 @@ fn dnf_enabled_repos(d: &Def) -> Option<Vec<RepoFile>> {
             continue;
         }
         let signed = r["pkg_gpgcheck"].as_bool().unwrap_or(false);
-        let urls = r["base_url"].as_array().into_iter().flatten().filter_map(|u| u.as_str()).map(|u| (norm_url(u, &d.machine), signed)).collect();
+        let urls = r["base_url"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|u| u.as_str())
+            .map(|u| (norm_url(u, &d.machine), signed))
+            .collect();
         out.push((file, urls));
     }
     Some(out)
@@ -402,7 +448,12 @@ fn url_host(u: &str) -> &str {
 pub fn existing(d: &Def) -> Option<(String, bool)> {
     let want = norm_url(&d.url, &d.machine);
     let files = other_repo_files(d);
-    let with = |signed: bool| files.iter().find(|(_, urls)| urls.iter().any(|(u, s)| *u == want && *s == signed)).map(|(f, _)| (f.clone(), signed));
+    let with = |signed: bool| {
+        files
+            .iter()
+            .find(|(_, urls)| urls.iter().any(|(u, s)| *u == want && *s == signed))
+            .map(|(f, _)| (f.clone(), signed))
+    };
     with(true).or_else(|| with(false))
 }
 
@@ -410,7 +461,11 @@ pub fn existing(d: &Def) -> Option<(String, bool)> {
 fn vendor_files(d: &Def) -> Vec<String> {
     let want = norm_url(&d.url, &d.machine);
     let host = url_host(&want);
-    other_repo_files(d).into_iter().filter(|(_, urls)| urls.iter().any(|(u, _)| url_host(u) == host)).map(|(f, _)| f).collect()
+    other_repo_files(d)
+        .into_iter()
+        .filter(|(_, urls)| urls.iter().any(|(u, _)| url_host(u) == host))
+        .map(|(f, _)| f)
+        .collect()
 }
 
 /// Whether the root helper is installed (root-owned), and whether its catalogue is the same as penjing's.
@@ -432,7 +487,10 @@ pub fn draft(d: &Def) -> Value {
     let there = added(d);
     let mut notes = vec![format!(
         "{} publishes an official signed repository. penjing checks its signing key against the fingerprint pinned in penjing, adds it as {}, and installs {} from it. After that, {} updates with System packages.",
-        v.name, d.file(), v.package, v.name
+        v.name,
+        d.file(),
+        v.package,
+        v.name
     )];
     let found = if there { None } else { existing(d) };
     // A file with this repository but no signature check is never installed through, and penjing adds no second
@@ -455,14 +513,21 @@ pub fn draft(d: &Def) -> Value {
     if (other.is_some() || blocked.is_some()) && !there {
         // the helper is not needed
     } else if !helper {
-        notes.push(format!("The root helper adds the repository, and it is not installed. Run once in a terminal: {}", install_cmd()));
+        notes.push(format!(
+            "The root helper adds the repository, and it is not installed. Run once in a terminal: {}",
+            install_cmd()
+        ));
     } else if !same {
         notes.push(format!("The root helper does not have this penjing's list of vendors yet, so it may refuse. Run again in a terminal: {}", install_cmd()));
     }
     match (there, &have) {
-        (true, Some(ver)) => notes.push(format!("Added already, and {} {ver} is installed: it updates with System packages.", v.package)),
+        (true, Some(ver)) => {
+            notes.push(format!("Added already, and {} {ver} is installed: it updates with System packages.", v.package))
+        }
         (true, None) => notes.push("The repository is added already; penjing installs the app from it.".into()),
-        (false, Some(ver)) if other.is_none() => notes.push(format!("{} {ver} is installed already; adding the repository keeps it up to date.", v.package)),
+        (false, Some(ver)) if other.is_none() => {
+            notes.push(format!("{} {ver} is installed already; adding the repository keeps it up to date.", v.package))
+        }
         _ => {}
     }
     json!({
@@ -576,7 +641,8 @@ fn check_before(d: &Def, work: &Path) -> Result<PathBuf, String> {
     // The metadata as the package manager will see it, signed with exactly those keys.
     let (data, sig) = if d.pm == "apt" {
         let base = d.url.trim_end_matches('/');
-        let dir = if d.components.is_empty() { format!("{base}/{}", d.suite) } else { format!("{base}/dists/{}/", d.suite) };
+        let dir =
+            if d.components.is_empty() { format!("{base}/{}", d.suite) } else { format!("{base}/dists/{}/", d.suite) };
         // InRelease, or Release with Release.gpg when there is no InRelease (apt takes either).
         if fetch(&format!("{dir}InRelease"), &work.join("probe")).is_ok() {
             (format!("{dir}InRelease"), None)
@@ -630,7 +696,10 @@ fn pkexec(args: &[&str]) -> Result<bool, String> {
 
 fn find(id: &str) -> Result<(System, Def), String> {
     let s = system().ok_or("penjing adds repositories with dnf, apt or zypper, and this system has none of them")?;
-    let v = vendors().into_iter().find(|v| v.id == id).ok_or_else(|| format!("{id} is not in penjing's list of vendors (penjing repo list)"))?;
+    let v = vendors()
+        .into_iter()
+        .find(|v| v.id == id)
+        .ok_or_else(|| format!("{id} is not in penjing's list of vendors (penjing repo list)"))?;
     let d = resolve(&v, &s)?;
     Ok((s, d))
 }
@@ -654,9 +723,19 @@ pub fn add(id: &str, yes: bool) -> Result<bool, String> {
     }
     if !added(&d) && other.is_none() {
         if !helper_state().0 {
-            return Err(format!("the root helper adds the repository, and it is not installed. Run once: {}", install_cmd()));
+            return Err(format!(
+                "the root helper adds the repository, and it is not installed. Run once: {}",
+                install_cmd()
+            ));
         }
-        eprintln!("{}: official signed repository {}\n  key {} ({})\n  as {}", v.name, d.url, d.key_url, d.fingerprints.join(", "), d.file());
+        eprintln!(
+            "{}: official signed repository {}\n  key {} ({})\n  as {}",
+            v.name,
+            d.url,
+            d.key_url,
+            d.fingerprints.join(", "),
+            d.file()
+        );
         if !yes && !ask(&format!("Add it and install {}?", v.package)) {
             println!("Nothing changed. Run again with -y to add it without asking.");
             return Ok(false);
@@ -724,12 +803,17 @@ pub fn add(id: &str, yes: bool) -> Result<bool, String> {
     // Where the installed version came from: a package of that name in another enabled repository (the
     // distribution's, say) would satisfy "installed" too (safety review).
     match installed_from(&d) {
-        Origin::Ours => println!("{} {ver} is installed from its official repository. It now updates with System packages.", v.name),
+        Origin::Ours => {
+            println!("{} {ver} is installed from its official repository. It now updates with System packages.", v.name)
+        }
         Origin::Elsewhere(from) => println!(
             "{} {ver} is installed, but not from {}'s repository ({from}). Its official repository is set up; updates come from whichever repository has the newest version.",
             v.package, v.name
         ),
-        Origin::Unknown => println!("{} {ver} is installed, and its official repository is set up: it updates with System packages.", v.package),
+        Origin::Unknown => println!(
+            "{} {ver} is installed, and its official repository is set up: it updates with System packages.",
+            v.package
+        ),
     }
     Ok(true)
 }
@@ -747,10 +831,15 @@ fn installed_from(d: &Def) -> Origin {
     let ours = format!("penjing-{}", d.vendor.id);
     match d.pm.as_str() {
         "dnf" => {
-            let Some(out) = run_text("dnf", &["-q", "repoquery", "--installed", "--qf", "%{from_repo}\\n", pkg]) else { return Origin::Unknown };
+            let Some(out) = run_text("dnf", &["-q", "repoquery", "--installed", "--qf", "%{from_repo}\\n", pkg]) else {
+                return Origin::Unknown;
+            };
             let from = out.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string();
             let theirs = existing(d).and_then(|(f, _)| std::fs::read_to_string(f).ok()).unwrap_or_default();
-            let vendor_ids: Vec<String> = theirs.lines().filter_map(|l| l.trim().strip_prefix('[')?.strip_suffix(']').map(String::from)).collect();
+            let vendor_ids: Vec<String> = theirs
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix('[')?.strip_suffix(']').map(String::from))
+                .collect();
             if from.is_empty() {
                 Origin::Unknown
             } else if from == ours || vendor_ids.contains(&from) {
@@ -782,11 +871,14 @@ fn installed_from(d: &Def) -> Origin {
                 Origin::Elsewhere(sources.into_iter().filter(|u| !u.starts_with('/')).collect::<Vec<_>>().join(", "))
             }
         }
-        "zypper" => match run_text("zypper", &["-n", "-q", "search", "-s", "-r", &ours, "--match-exact", "-t", "package", pkg]) {
-            Some(out) if out.lines().any(|l| l.starts_with('i')) => Origin::Ours,
-            Some(_) => Origin::Elsewhere("a version not in penjing's repository".into()),
-            None => Origin::Unknown,
-        },
+        "zypper" => {
+            match run_text("zypper", &["-n", "-q", "search", "-s", "-r", &ours, "--match-exact", "-t", "package", pkg])
+            {
+                Some(out) if out.lines().any(|l| l.starts_with('i')) => Origin::Ours,
+                Some(_) => Origin::Elsewhere("a version not in penjing's repository".into()),
+                None => Origin::Unknown,
+            }
+        }
         _ => Origin::Unknown,
     }
 }
@@ -797,7 +889,10 @@ pub fn remove(id: &str) -> Result<bool, String> {
         return Err(format!("not a repository id: {id}"));
     }
     if !helper_state().0 {
-        return Err(format!("the root helper removes the repository, and it is not installed. Run once: {}", install_cmd()));
+        return Err(format!(
+            "the root helper removes the repository, and it is not installed. Run once: {}",
+            install_cmd()
+        ));
     }
     if !pkexec(&["remove-repo", id])? {
         return Err("the root helper did not remove it (see above, or the password dialog was closed).".into());
@@ -847,7 +942,11 @@ pub fn list(as_json: bool) -> Result<bool, String> {
         } else {
             match (r["added"] == json!(true), r["version"].as_str()) {
                 (false, v) if r["existing"].is_string() => {
-                    format!("set up in {}{}", r["existing"].as_str().unwrap_or(""), v.map(|v| format!(", {v} installed")).unwrap_or_default())
+                    format!(
+                        "set up in {}{}",
+                        r["existing"].as_str().unwrap_or(""),
+                        v.map(|v| format!(", {v} installed")).unwrap_or_default()
+                    )
                 }
                 (true, Some(v)) => format!("added, {v} installed"),
                 (true, None) => "added".into(),
@@ -865,11 +964,20 @@ mod tests {
     use super::*;
 
     fn sys(pm: &str, os: &[&str], codename: &str, machine: &str) -> System {
-        System { pm: pm.into(), os: os.iter().map(|s| s.to_string()).collect(), codename: codename.into(), machine: machine.into(), releasever: "45".into() }
+        System {
+            pm: pm.into(),
+            os: os.iter().map(|s| s.to_string()).collect(),
+            codename: codename.into(),
+            machine: machine.into(),
+            releasever: "45".into(),
+        }
     }
 
     fn id_ok(s: &str) -> bool {
-        !s.is_empty() && s.len() <= 41 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !s.starts_with('-')
+        !s.is_empty()
+            && s.len() <= 41
+            && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            && !s.starts_with('-')
     }
 
     /// The same rule as the helper's: https, then a host, then a plain path ($ for dnf's variables).
@@ -889,11 +997,25 @@ mod tests {
         for v in &vs {
             assert!(id_ok(&v.id), "{}: bad id", v.id);
             assert!(ids.insert(v.id.clone()), "{}: twice", v.id);
-            assert!(!v.name.is_empty() && v.name.len() <= 61 && v.name.chars().all(|c| c.is_ascii_alphanumeric() || " ().+-".contains(c)), "{}: name", v.id);
-            assert!(v.package.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+.-".contains(&b)), "{}: package", v.id);
+            assert!(
+                !v.name.is_empty()
+                    && v.name.len() <= 61
+                    && v.name.chars().all(|c| c.is_ascii_alphanumeric() || " ().+-".contains(c)),
+                "{}: name",
+                v.id
+            );
+            assert!(
+                v.package.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+.-".contains(&b)),
+                "{}: package",
+                v.id
+            );
             assert!(!v.links.is_empty(), "{}: links", v.id);
             for l in &v.links {
-                assert!(l == &l.to_lowercase() && !l.contains("://") && l.split('/').next().unwrap().contains('.'), "{}: link {l}", v.id);
+                assert!(
+                    l == &l.to_lowercase() && !l.contains("://") && l.split('/').next().unwrap().contains('.'),
+                    "{}: link {l}",
+                    v.id
+                );
             }
             assert!(!v.repo.is_empty(), "{}: no repository", v.id);
             for r in &v.repo {
@@ -903,20 +1025,33 @@ mod tests {
                 assert!(url_ok(&r.key_url.replace("{codename}", "noble")), "{}: key_url {}", v.id, r.key_url);
                 assert!(!r.fingerprints.is_empty() && r.fingerprints.len() <= 8, "{}: fingerprints", v.id);
                 for f in &r.fingerprints {
-                    assert!(f.len() == 40 && f.bytes().all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b)), "{}: fingerprint {f}", v.id);
+                    assert!(
+                        f.len() == 40 && f.bytes().all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b)),
+                        "{}: fingerprint {f}",
+                        v.id
+                    );
                 }
                 assert!(!r.arch.is_empty(), "{}: arch", v.id);
-                assert!(["", "0", "1"].contains(&r.repo_gpgcheck.as_str()) && (r.repo_gpgcheck.is_empty() || r.pm == "dnf"), "{}: repo_gpgcheck", v.id);
+                assert!(
+                    ["", "0", "1"].contains(&r.repo_gpgcheck.as_str()) && (r.repo_gpgcheck.is_empty() || r.pm == "dnf"),
+                    "{}: repo_gpgcheck",
+                    v.id
+                );
                 if r.pm == "apt" {
                     assert!(!r.suite.is_empty(), "{}: apt needs a suite", v.id);
-                    assert!(r.components.is_empty() == r.suite.ends_with('/'), "{}: a flat suite ends with / and has no components", v.id);
+                    assert!(
+                        r.components.is_empty() == r.suite.ends_with('/'),
+                        "{}: a flat suite ends with / and has no components",
+                        v.id
+                    );
                     assert!(!r.url.contains('$'), "{}: apt does not expand $ variables", v.id);
                     assert!(r.arch.iter().all(|a| !a.contains('_')), "{}: dpkg names (amd64), not x86_64", v.id);
                 } else {
                     assert!(r.suite.is_empty() && r.components.is_empty(), "{}: suite is for apt", v.id);
                     assert!(r.arch.iter().all(|a| a != "amd64"), "{}: uname names (x86_64), not amd64", v.id);
                 }
-                let chars = |s: &str| s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"./- {}".contains(&b));
+                let chars =
+                    |s: &str| s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"./- {}".contains(&b));
                 assert!(chars(&r.suite) && chars(&r.components), "{}: suite or components", v.id);
             }
         }
@@ -1027,18 +1162,32 @@ mod tests {
         let repo = "[a]\nbaseurl=https://packages.microsoft.com/yumrepos/vscode\nenabled=1\ngpgcheck=1\n[b]\nenabled=0\nbaseurl=https://x.example/off\n[c]\nbaseurl=https://y.example\ngpgcheck=0\n[d]\nbaseurl=https://z.example\n";
         assert_eq!(
             u("vscode.repo", repo, false),
-            vec![("https://packages.microsoft.com/yumrepos/vscode".into(), true), ("https://y.example".into(), false), ("https://z.example".into(), false)]
+            vec![
+                ("https://packages.microsoft.com/yumrepos/vscode".into(), true),
+                ("https://y.example".into(), false),
+                ("https://z.example".into(), false)
+            ]
         );
         // zypper checks signatures unless told not to.
         assert_eq!(u("z.repo", "[d]\nbaseurl=https://z.example\n", true), vec![("https://z.example".into(), true)]);
         let list = "# deb https://no.example/ x main\ndeb [arch=amd64 signed-by=/k.gpg] https://dl.google.com/linux/chrome/deb/ stable main\ndeb [trusted=yes] https://a.example b c\ndeb [ arch=amd64 allow-insecure=yes ] https://b.example s c\n";
         assert_eq!(
             u("google-chrome.list", list, false),
-            vec![("https://dl.google.com/linux/chrome/deb/".into(), true), ("https://a.example".into(), false), ("https://b.example".into(), false)]
+            vec![
+                ("https://dl.google.com/linux/chrome/deb/".into(), true),
+                ("https://a.example".into(), false),
+                ("https://b.example".into(), false)
+            ]
         );
         let sources = "Types: deb\nURIs: https://deb.anydesk.com\nSuites: all\n\nEnabled: no\nURIs: https://off.example\n\nURIs: https://t.example\nTrusted: yes\n";
-        assert_eq!(u("anydesk.sources", sources, false), vec![("https://deb.anydesk.com".into(), true), ("https://t.example".into(), false)]);
-        assert_eq!(norm_url("https://brave-browser-rpm-release.s3.brave.com/$basearch/", "x86_64"), norm_url("https://Brave-browser-rpm-release.s3.brave.com/x86_64", "x86_64"));
+        assert_eq!(
+            u("anydesk.sources", sources, false),
+            vec![("https://deb.anydesk.com".into(), true), ("https://t.example".into(), false)]
+        );
+        assert_eq!(
+            norm_url("https://brave-browser-rpm-release.s3.brave.com/$basearch/", "x86_64"),
+            norm_url("https://Brave-browser-rpm-release.s3.brave.com/x86_64", "x86_64")
+        );
     }
 
     #[test]

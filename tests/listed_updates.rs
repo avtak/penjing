@@ -10,7 +10,10 @@ fn lab(tag: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(d.join("bin")).unwrap();
     // Only the stand-ins and these basics are on PATH: a real claude, agy or bun is never run.
-    for t in ["bash", "sh", "env", "python3", "cat", "grep", "sed", "awk", "head", "tail", "sort", "dirname", "readlink", "timeout"] {
+    for t in [
+        "bash", "sh", "env", "python3", "cat", "grep", "sed", "awk", "head", "tail", "sort", "dirname", "readlink",
+        "timeout",
+    ] {
         if let Some(p) = std::env::var("PATH").unwrap().split(':').map(|d| Path::new(d).join(t)).find(|p| p.is_file()) {
             std::os::unix::fs::symlink(p, d.join("bin").join(t)).unwrap();
         }
@@ -35,7 +38,8 @@ fn plugin(lab: &Path, file: &str, args: &[&str]) -> serde_json::Value {
         .env_remove("CLAUDE_CONFIG_DIR")
         .output()
         .unwrap();
-    serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+    serde_json::from_slice(&o.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
 }
 
 #[test]
@@ -51,8 +55,16 @@ fn bug_fix_updates_are_listed() {
          printf 'Bug fix passt-0^20261204.ga39d958-1.fc45.x86_64 (updates)\\nSecurity    \\tgtk4-devel-4.22-1.fc45.x86_64 (updates)\\n'",
     );
     let v = plugin(&d, "system/system.sh", &["check"]);
-    let got: Vec<(&str, &str)> = v["updates"].as_array().unwrap().iter().map(|u| (u["id"].as_str().unwrap(), u["available"].as_str().unwrap())).collect();
-    assert_eq!(got, [("gettext", "1.0-5.fc45"), ("passt", "0^20261204.ga39d958-1.fc45"), ("gtk4-devel", "4.22-1.fc45")]);
+    let got: Vec<(&str, &str)> = v["updates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| (u["id"].as_str().unwrap(), u["available"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        got,
+        [("gettext", "1.0-5.fc45"), ("passt", "0^20261204.ga39d958-1.fc45"), ("gtk4-devel", "4.22-1.fc45")]
+    );
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -61,7 +73,11 @@ fn claude_code_is_listed_and_only_what_is_listed_updates() {
     let d = lab("claude");
     let h = d.display();
     std::fs::write(d.join("version"), "2.1.337\n").unwrap();
-    stub(&d, "claude", &format!("case \"$1\" in --version) cat {h}/version ;; update) echo 2.1.339 > {h}/version ;; esac"));
+    stub(
+        &d,
+        "claude",
+        &format!("case \"$1\" in --version) cat {h}/version ;; update) echo 2.1.339 > {h}/version ;; esac"),
+    );
     // agy is at its newest: it must not be needed for Claude Code to update, nor be updated along with it.
     stub(&d, "agy", &format!("case \"$1\" in --version) echo 1.5.26 ;; update) echo ran > {h}/agy-ran ;; esac"));
     stub(
@@ -71,7 +87,10 @@ fn claude_code_is_listed_and_only_what_is_listed_updates() {
     );
     let check = || plugin(&d, "self-update/self-update.sh", &["check"]);
     let v = check();
-    assert_eq!(v["updates"], serde_json::json!([{"id": "claude", "name": "Claude Code", "installed": "2.1.337", "available": "2.1.339"}]));
+    assert_eq!(
+        v["updates"],
+        serde_json::json!([{"id": "claude", "name": "Claude Code", "installed": "2.1.337", "available": "2.1.339"}])
+    );
     assert_eq!(v["errors"], serde_json::json!([]));
     // On the stable channel the newer "latest" is not offered.
     std::fs::create_dir_all(d.join(".claude")).unwrap();
@@ -96,7 +115,13 @@ fn hermes_is_asked_by_its_own_check_and_another_hermes_is_left_alone() {
         stub(&d, other, "exit 1");
     }
     let says = |answer: &str| {
-        stub(&d, "hermes", &format!("case \"$*\" in --version) echo \"Hermes Agent v$(cat {h}/v) (2026.9.24) · stable\" ;; 'update --check') echo '→ Update channel: stable'; echo '{answer}' ;; update) echo 1.0.7 > {h}/v ;; esac"));
+        stub(
+            &d,
+            "hermes",
+            &format!(
+                "case \"$*\" in --version) echo \"Hermes Agent v$(cat {h}/v) (2026.9.24) · stable\" ;; 'update --check') echo '→ Update channel: stable'; echo '{answer}' ;; update) echo 1.0.7 > {h}/v ;; esac"
+            ),
+        );
         std::fs::write(d.join("v"), "1.0.4\n").unwrap();
         let v = plugin(&d, "self-update/self-update.sh", &["check"]);
         let of = |k: &str| v[k].as_array().unwrap().iter().filter(|u| u["id"] == "hermes").cloned().collect::<Vec<_>>();
@@ -104,10 +129,20 @@ fn hermes_is_asked_by_its_own_check_and_another_hermes_is_left_alone() {
     };
     let row = serde_json::json!({"id": "hermes", "name": "Hermes Agent", "installed": "1.0.4", "available": "1.0.7"});
     assert_eq!(says("✓ Up to date with the latest release (stable v1.0.4)."), (vec![], 0));
-    assert_eq!(says("→ Holding at this build: stable v1.0.7 predates the gateway runtime your sessions use."), (vec![], 0));
-    assert_eq!(says("✗ Could not resolve the stable source channel: no network"), (vec![], 1), "no answer is not up to date");
+    assert_eq!(
+        says("→ Holding at this build: stable v1.0.7 predates the gateway runtime your sessions use."),
+        (vec![], 0)
+    );
+    assert_eq!(
+        says("✗ Could not resolve the stable source channel: no network"),
+        (vec![], 1),
+        "no answer is not up to date"
+    );
     assert_eq!(says("→ Selected release available: stable v1.0.7 (364f6582025d)"), (vec![row], 0));
-    assert_eq!(plugin(&d, "self-update/self-update.sh", &["update", "hermes"])["updated"], serde_json::json!(["hermes"]));
+    assert_eq!(
+        plugin(&d, "self-update/self-update.sh", &["update", "hermes"])["updated"],
+        serde_json::json!(["hermes"])
+    );
     // A JavaScript engine has the same name: never asked, never updated.
     stub(&d, "hermes", &format!("echo ran >> {h}/other; echo 'LLVM (http://llvm.org/):'"));
     let v = plugin(&d, "self-update/self-update.sh", &["update", "hermes"]);

@@ -17,7 +17,8 @@ use std::time::Duration;
 static REFUSED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Names that only mean something inside a home or office network.
-const LOCAL_SUFFIXES: [&str; 10] = ["localhost", "local", "localdomain", "internal", "lan", "home", "home.arpa", "corp", "intranet", "private"];
+const LOCAL_SUFFIXES: [&str; 10] =
+    ["localhost", "local", "localdomain", "internal", "lan", "home", "home.arpa", "corp", "intranet", "private"];
 
 /// A public internet address: not this computer, not a local network, not a range set aside for something else.
 pub fn is_public(ip: IpAddr) -> bool {
@@ -68,14 +69,19 @@ pub fn https_host(link: &str) -> Result<String, String> {
     // Printable ASCII only: no letters that look like others, no direction marks, nothing a manifest would have to
     // escape. A link with other letters is written with %-escapes, as a browser's address bar copies it.
     if link.len() > 2048 || !link.bytes().all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\') {
-        return Err("That is not a link penjing accepts: too long, or it has spaces, quotes or letters beyond plain ASCII.".into());
+        return Err(
+            "That is not a link penjing accepts: too long, or it has spaces, quotes or letters beyond plain ASCII."
+                .into(),
+        );
     }
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     if authority.contains('@') {
         return Err("A link with a user name or password in it is not accepted.".into());
     }
     if authority.contains(':') || authority.contains('[') {
-        return Err("A link with a port number or a numeric address is not accepted: give the app's web address.".into());
+        return Err(
+            "A link with a port number or a numeric address is not accepted: give the app's web address.".into()
+        );
     }
     let host = authority.trim_end_matches('.').to_ascii_lowercase();
     name_ok(&host)?;
@@ -85,16 +91,24 @@ pub fn https_host(link: &str) -> Result<String, String> {
 /// A public-looking name: letters, digits, dots and dashes, a top-level domain of letters, and not a name that
 /// only means something inside a local network. Numbers alone ("2130706433", "0x7f.1") can be read as addresses.
 fn name_ok(host: &str) -> Result<(), String> {
-    if host.is_empty() || host.len() > 253 || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
-        return Err(format!("{host:?} is not a web address penjing accepts (plain letters, digits, dots and dashes only)."));
+    if host.is_empty() || host.len() > 253 || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+    {
+        return Err(format!(
+            "{host:?} is not a web address penjing accepts (plain letters, digits, dots and dashes only)."
+        ));
     }
     let labels: Vec<&str> = host.split('.').collect();
     let tld = labels.last().copied().unwrap_or("");
-    if labels.len() < 2 || labels.iter().any(|l| l.is_empty() || l.len() > 63) || !(tld.bytes().all(|b| b.is_ascii_alphabetic()) || tld.starts_with("xn--")) {
+    if labels.len() < 2
+        || labels.iter().any(|l| l.is_empty() || l.len() > 63)
+        || !(tld.bytes().all(|b| b.is_ascii_alphabetic()) || tld.starts_with("xn--"))
+    {
         return Err(format!("{host} is not a public web address."));
     }
     if LOCAL_SUFFIXES.iter().any(|s| host == *s || host.ends_with(&format!(".{s}"))) {
-        return Err(format!("{host} is a name inside a local network. Penjing does not look at links there for an agent."));
+        return Err(format!(
+            "{host} is a name inside a local network. Penjing does not look at links there for an agent."
+        ));
     }
     Ok(())
 }
@@ -103,7 +117,8 @@ fn name_ok(host: &str) -> Result<(), String> {
 /// name that also points into a local network is refused as a whole.
 pub fn resolve(host: &str) -> Result<Vec<SocketAddr>, String> {
     name_ok(host)?;
-    let addrs: Vec<SocketAddr> = (host, 443).to_socket_addrs().map_err(|_| format!("Cannot find {host} on the internet."))?.collect();
+    let addrs: Vec<SocketAddr> =
+        (host, 443).to_socket_addrs().map_err(|_| format!("Cannot find {host} on the internet."))?.collect();
     if addrs.is_empty() {
         return Err(format!("Cannot find {host} on the internet."));
     }
@@ -230,10 +245,41 @@ mod tests {
 
     #[test]
     fn only_public_addresses() {
-        for a in ["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.9.9", "192.168.1.1", "169.254.1.1", "100.64.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255", "192.0.2.5", "::1", "::", "fe80::1", "fd00::1", "fc00::5", "ff02::1", "::ffff:192.168.1.1", "::ffff:8.8.8.8", "64:ff9b::a00:1", "2002:c0a8:101::1", "2001:db8::1"] {
+        for a in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "172.31.9.9",
+            "192.168.1.1",
+            "169.254.1.1",
+            "100.64.0.1",
+            "0.0.0.0",
+            "224.0.0.1",
+            "255.255.255.255",
+            "192.0.2.5",
+            "::1",
+            "::",
+            "fe80::1",
+            "fd00::1",
+            "fc00::5",
+            "ff02::1",
+            "::ffff:192.168.1.1",
+            "::ffff:8.8.8.8",
+            "64:ff9b::a00:1",
+            "2002:c0a8:101::1",
+            "2001:db8::1",
+        ] {
             assert!(!is_public(a.parse().unwrap()), "{a}");
         }
-        for a in ["8.8.8.8", "140.82.121.4", "172.32.0.1", "100.128.0.1", "2a00:1450:4001:80b::200e", "64:ff9b::808:808", "2606:4700::1111"] {
+        for a in [
+            "8.8.8.8",
+            "140.82.121.4",
+            "172.32.0.1",
+            "100.128.0.1",
+            "2a00:1450:4001:80b::200e",
+            "64:ff9b::808:808",
+            "2606:4700::1111",
+        ] {
             assert!(is_public(a.parse().unwrap()), "{a}");
         }
     }

@@ -24,7 +24,12 @@ fn sh(home: &Path, script: &str) {
         .env("GIT_COMMITTER_EMAIL", "t@t")
         .output()
         .unwrap();
-    assert!(o.status.success(), "script failed:\n{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert!(
+        o.status.success(),
+        "script failed:\n{}\n{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
 }
 
 fn map(home: &Path) -> serde_json::Value {
@@ -59,7 +64,12 @@ printf '{"argv": ["%s/.pyenv/versions/3.11.9/bin/python", "-m", "ipykernel"]}' "
 }
 
 fn env<'a>(v: &'a serde_json::Value, label: &str) -> &'a serde_json::Value {
-    v["environments"].as_array().unwrap().iter().find(|e| e["label"].as_str().unwrap().contains(label)).unwrap_or_else(|| panic!("no env {label}: {v}"))
+    v["environments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["label"].as_str().unwrap().contains(label))
+        .unwrap_or_else(|| panic!("no env {label}: {v}"))
 }
 
 fn project<'a>(v: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {

@@ -52,8 +52,12 @@ fn stubs(home: &Path, with: &[&str]) -> String {
     // Only the stubs and the system tools the plugins need; a real uv, pnpm or npm must not be found.
     let tools = home.join("tools");
     std::fs::create_dir_all(&tools).unwrap();
-    for t in ["bash", "env", "du", "cut", "nice", "timeout", "numfmt", "python3", "ps", "sh", "cat", "dirname", "head", "sort", "tr", "find", "stat", "readlink"] {
-        let _ = sh(home, &format!("p=$(command -v {t} || true); [ -z \"$p\" ] || ln -sf \"$p\" {}/{t}", tools.display()));
+    for t in [
+        "bash", "env", "du", "cut", "nice", "timeout", "numfmt", "python3", "ps", "sh", "cat", "dirname", "head",
+        "sort", "tr", "find", "stat", "readlink",
+    ] {
+        let _ =
+            sh(home, &format!("p=$(command -v {t} || true); [ -z \"$p\" ] || ln -sf \"$p\" {}/{t}", tools.display()));
     }
     format!("{h}/bin:{h}/tools")
 }

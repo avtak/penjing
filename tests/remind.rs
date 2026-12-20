@@ -25,7 +25,8 @@ fn shipped_ids() -> Vec<String> {
     let mut ids = vec![];
     for d in fs::read_dir(root).unwrap().flatten() {
         if let Ok(t) = fs::read_to_string(d.path().join("plugin.toml"))
-            && let Some(id) = t.lines().find_map(|l| l.strip_prefix("id = ")).map(|v| v.trim().trim_matches('"').to_string())
+            && let Some(id) =
+                t.lines().find_map(|l| l.strip_prefix("id = ")).map(|v| v.trim().trim_matches('"').to_string())
         {
             ids.push(id);
         }
@@ -59,7 +60,10 @@ impl Lab {
         // notify-send: knows actions; writes each notification down (and prints no click).
         write_exec(
             &d.join("bin/notify-send"),
-            &format!("#!/bin/sh\nif [ \"$1\" = --help ]; then echo '  -A, --action=[NAME=]Text'; exit 0; fi\nprintf '%s\\n' \"$*\" >> {}/notify.log\n", d.display()),
+            &format!(
+                "#!/bin/sh\nif [ \"$1\" = --help ]; then echo '  -A, --action=[NAME=]Text'; exit 0; fi\nprintf '%s\\n' \"$*\" >> {}/notify.log\n",
+                d.display()
+            ),
         );
         // gdbus: the notification server's capabilities (buttons); with a file `no-server`, no server answers.
         write_exec(
@@ -162,22 +166,39 @@ fn with_no_notification_server_nothing_waits_for_a_click() {
 #[test]
 fn the_switch_turns_the_timer_on_and_off_and_the_newest_version_is_asked_once_a_day() {
     let lab = Lab::new("switch");
-    let status = |lab: &Lab| -> serde_json::Value { serde_json::from_slice(&lab.penjing(&["remind", "status", "--json"]).stdout).unwrap() };
+    let status = |lab: &Lab| -> serde_json::Value {
+        serde_json::from_slice(&lab.penjing(&["remind", "status", "--json"]).stdout).unwrap()
+    };
     assert_eq!(status(&lab)["on"], false);
     assert_eq!(status(&lab)["available"], true);
 
     let o = lab.penjing(&["remind", "on"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(lab.read("systemctl.log").contains("--user enable --now penjing-remind.timer"), "{}", lab.read("systemctl.log"));
+    assert!(
+        lab.read("systemctl.log").contains("--user enable --now penjing-remind.timer"),
+        "{}",
+        lab.read("systemctl.log")
+    );
     assert_eq!(status(&lab)["on"], true);
-    assert!(lab.read("home/.config/penjing/config.toml").contains("[reminders]"), "{}", lab.read("home/.config/penjing/config.toml"));
-    assert!(lab.history().contains("\"remind\"") && lab.history().contains("\"on\""), "the switch is a change: {}", lab.history());
+    assert!(
+        lab.read("home/.config/penjing/config.toml").contains("[reminders]"),
+        "{}",
+        lab.read("home/.config/penjing/config.toml")
+    );
+    assert!(
+        lab.history().contains("\"remind\"") && lab.history().contains("\"on\""),
+        "the switch is a change: {}",
+        lab.history()
+    );
 
     // On: the run asks GitHub once, names the newer version in the notification, and remembers it.
     lab.penjing(&["remind"]);
     let curl = lab.read("curl.log");
     assert_eq!(curl.lines().count(), 1, "{curl}");
-    assert!(curl.contains("https://api.github.com/repos/avtak/penjing/releases/latest") && curl.contains("--proto =https"), "{curl}");
+    assert!(
+        curl.contains("https://api.github.com/repos/avtak/penjing/releases/latest") && curl.contains("--proto =https"),
+        "{curl}"
+    );
     assert!(lab.read("notify.log").contains("Penjing 9.9.9 is out."), "{}", lab.read("notify.log"));
     let st = status(&lab);
     assert_eq!(st["latest"]["version"], "9.9.9");
@@ -196,7 +217,11 @@ fn the_switch_turns_the_timer_on_and_off_and_the_newest_version_is_asked_once_a_
     assert_eq!(notes.matches("9.9.9").count(), 1, "named once: {notes}");
 
     // A reply that is not a release of this project is not trusted.
-    fs::write(lab.dir.join("release.json"), r#"{"tag_name":"v10.0.0","html_url":"https://example.com/x","draft":false}"#).unwrap();
+    fs::write(
+        lab.dir.join("release.json"),
+        r#"{"tag_name":"v10.0.0","html_url":"https://example.com/x","draft":false}"#,
+    )
+    .unwrap();
     let mut v = lab.state();
     v["latest"]["asked"] = 0.into();
     v["latest"]["version"] = "".into();

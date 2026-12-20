@@ -40,7 +40,18 @@ pub struct AppsView {
 
 impl AppsView {
     pub fn new() -> Self {
-        Self { search: crate::cui::TextBuf::new(200), sort: crate::look::load_sort("apps_sort").min(SORTS.len() - 1), textures: HashMap::new(), loaded_this_frame: 0, target: None, open: false, ticks: vec![], ticks_for: String::new(), env_done: false, suggestions_at: f64::NEG_INFINITY }
+        Self {
+            search: crate::cui::TextBuf::new(200),
+            sort: crate::look::load_sort("apps_sort").min(SORTS.len() - 1),
+            textures: HashMap::new(),
+            loaded_this_frame: 0,
+            target: None,
+            open: false,
+            ticks: vec![],
+            ticks_for: String::new(),
+            env_done: false,
+            suggestions_at: f64::NEG_INFINITY,
+        }
     }
 
     /// The picture for an icon file, loaded when first asked for; a few per frame, so a long list does not stall one.
@@ -103,7 +114,13 @@ pub fn icon_or(ui: &Ui, view: &mut AppsView, path: Option<&str>, size: f32, glyp
         ui.image(t, px(size), px(size));
         return;
     }
-    let l = L::new().w(px(size)).h(px(size)).bg(color::ACCENT_SUBTLE).radius(size * 0.25).align(Align::Center).justify(Justify::Center);
+    let l = L::new()
+        .w(px(size))
+        .h(px(size))
+        .bg(color::ACCENT_SUBTLE)
+        .radius(size * 0.25)
+        .align(Align::Center)
+        .justify(Justify::Center);
     ui.column(l, |ui| ui.icon(glyph, size * 0.5, color::ACCENT));
 }
 
@@ -248,7 +265,11 @@ pub fn page(ui: &Ui, d: &Data, v: &mut View) {
     sort_rows(&mut shown, v.apps.sort);
     if shown.is_empty() {
         ui.column(L::new().w(FILL).pad_x(4.0), |ui| {
-            let msg = if apps.apps.is_empty() { "No apps with a launcher found.".to_string() } else { format!("No app matches \"{}\".", q.trim()) };
+            let msg = if apps.apps.is_empty() {
+                "No apps with a launcher found.".to_string()
+            } else {
+                format!("No app matches \"{}\".", q.trim())
+            };
             ui.text(&msg, T::new().color(color::TEXT_SECONDARY));
         });
         return;
@@ -285,10 +306,18 @@ fn suggestion(ui: &Ui, d: &Data, v: &mut View, s: &Suggestion) {
             icon_or(ui, &mut v.apps, None, 40.0, icon::SPARKLES);
             ui.column(L::new().w(FILL).gap(3.0), |ui| {
                 ui.text(&visible(&s.name), T::new().font(Font::MEDIUM).size(17.0));
-                ui.text(&format!("{} {}", by_whom(&s.by), ago(s.unix)), T::new().size(12.5).color(color::TEXT_SECONDARY));
+                ui.text(
+                    &format!("{} {}", by_whom(&s.by), ago(s.unix)),
+                    T::new().size(12.5).color(color::TEXT_SECONDARY),
+                );
             });
             if s.kind == "repository" {
-                ui.badge("Official signed repository", Some(icon::CIRCLE_CHECK), crate::cui::ControlSize::Sm, Tone::Neutral);
+                ui.badge(
+                    "Official signed repository",
+                    Some(icon::CIRCLE_CHECK),
+                    crate::cui::ControlSize::Sm,
+                    Tone::Neutral,
+                );
             }
         });
         crate::add::field(ui, "Link", &visible(&s.link), false);
@@ -304,22 +333,34 @@ fn suggestion(ui: &Ui, d: &Data, v: &mut View, s: &Suggestion) {
         };
         ui.text(warn, T::new().size(12.5).color(color::TEXT_SECONDARY));
         if s.installed {
-            ui.text("It is installed already: Penjing would keep it up to date.", T::new().size(12.5).color(color::TEXT_SECONDARY));
+            ui.text(
+                "It is installed already: Penjing would keep it up to date.",
+                T::new().size(12.5).color(color::TEXT_SECONDARY),
+            );
         }
         let busy = d.job_busy();
         let dismissing = d.act_running(Act::Dismiss, Some(&s.id));
         ui.row(L::new().w(FILL).gap(10.0).align(Align::Center).justify(Justify::End), |ui| {
-            if s.owner_link.starts_with("https://") && ui.button("See the publisher", B::new().variant(Variant::Ghost).sm().tooltip(&visible(&s.owner_link))) {
+            if s.owner_link.starts_with("https://")
+                && ui
+                    .button("See the publisher", B::new().variant(Variant::Ghost).sm().tooltip(&visible(&s.owner_link)))
+            {
                 v.q.push(crate::Cmd::MoreInfo { appstream: None, homepage: Some(s.owner_link.clone()) });
             }
             ui.spacer();
-            if ui.button("Dismiss", B::new().sm().loading(dismissing).disabled(busy)) && !dismissing && safe_arg(&s.id) {
+            if ui.button("Dismiss", B::new().sm().loading(dismissing).disabled(busy)) && !dismissing && safe_arg(&s.id)
+            {
                 v.act(Act::Dismiss, &s.id, &s.name, argv(&["suggestions", "dismiss", &s.id]));
             }
             let label = if s.installed { "Keep it updated" } else { "Install" };
-            if ui.button(label, B::new().sm().variant(Variant::Primary).icon(icon::DOWNLOAD).disabled(busy)) && safe_arg(&s.id) {
+            if ui.button(label, B::new().sm().variant(Variant::Primary).icon(icon::DOWNLOAD).disabled(busy))
+                && safe_arg(&s.id)
+            {
                 let (name, source, owner) = (visible(&s.name), visible(&s.source), visible(&s.owner));
-                v.ask(Confirm::Suggested { id: s.id.clone(), name: name.clone() }, ask::suggested(&name, &source, &owner, s.installed, s.kind == "repository"));
+                v.ask(
+                    Confirm::Suggested { id: s.id.clone(), name: name.clone() },
+                    ask::suggested(&name, &source, &owner, s.installed, s.kind == "repository"),
+                );
             }
         });
     });
@@ -390,7 +431,9 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
     let title = format!("Remove {}?", label(&name));
     ui.dialog(&title, &mut open, None, 560.0, |ui| {
         match &plan {
-            None if !d.plan.err.is_empty() => ui.alert("Could not look at what removing it takes", &d.plan.err, Tone::Danger),
+            None if !d.plan.err.is_empty() => {
+                ui.alert("Could not look at what removing it takes", &d.plan.err, Tone::Danger)
+            }
             None => glass(ui, edge, L::new().w(FILL).pad(18.0).gap(12.0), |ui| {
                 ui.text("Looking at what removing it takes ...", T::new().color(color::TEXT_SECONDARY));
                 ui.skeleton(pct(70.0), 12.0);
@@ -410,7 +453,12 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
             }
             let ready = plan.as_ref().is_some_and(|p| p.refused.is_none());
             // Only while it is really open and the plan is here: a click while it fades out does nothing.
-            if ui.button("Remove", B::new().variant(Variant::Danger).icon(icon::TRASH_2).disabled(!ready || d.job_busy())) && was_open && ready {
+            if ui.button(
+                "Remove",
+                B::new().variant(Variant::Danger).icon(icon::TRASH_2).disabled(!ready || d.job_busy()),
+            ) && was_open
+                && ready
+            {
                 go = true;
                 close = true;
             }
@@ -418,7 +466,8 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
     });
     v.apps.open = open && !close;
     if go && let Some(p) = &plan {
-        let ids: Vec<&str> = p.leftovers.iter().zip(&v.apps.ticks).filter(|(_, t)| **t).map(|(l, _)| l.id.as_str()).collect();
+        let ids: Vec<&str> =
+            p.leftovers.iter().zip(&v.apps.ticks).filter(|(_, t)| **t).map(|(l, _)| l.id.as_str()).collect();
         // Each id comes from the plan's rows; one that could be read as an option is not passed.
         if safe_arg(&p.id) && ids.iter().all(|i| safe_arg(i) && !i.contains(',')) {
             let mut args = crate::argv(&["uninstall", &p.id, "-y"]);
@@ -443,11 +492,17 @@ fn plan_body(ui: &Ui, v: &mut View, p: &Plan, edge: Color) {
                     ui.row(L::new().w(FILL).gap(8.0).align(Align::Center), |ui| {
                         ui.text(&i.name, T::new().size(13.5).nowrap(true));
                         if i.role == "unused" {
-                            ui.text("not used by anything else", T::new().size(12.0).color(color::TEXT_MUTED).nowrap(true));
+                            ui.text(
+                                "not used by anything else",
+                                T::new().size(12.0).color(color::TEXT_MUTED).nowrap(true),
+                            );
                         }
                         ui.spacer();
                         if let Some(b) = i.bytes {
-                            ui.text(&human(b), T::new().size(12.5).color(color::TEXT_SECONDARY).tabular(true).nowrap(true));
+                            ui.text(
+                                &human(b),
+                                T::new().size(12.5).color(color::TEXT_SECONDARY).tabular(true).nowrap(true),
+                            );
                         }
                     });
                 }
@@ -483,7 +538,13 @@ mod tests {
     use super::*;
 
     fn row(name: &str, package: &str, source: &str) -> AppRow {
-        AppRow { id: format!("{source}:{package}"), name: name.into(), source: source.into(), package: package.into(), ..AppRow::default() }
+        AppRow {
+            id: format!("{source}:{package}"),
+            name: name.into(),
+            source: source.into(),
+            package: package.into(),
+            ..AppRow::default()
+        }
     }
 
     #[test]
@@ -524,8 +585,20 @@ mod tests {
 
     #[test]
     fn an_update_finds_its_apps_icon() {
-        let app = |source: &str, package: &str| AppRow { source: source.into(), package: package.into(), icon: Some(format!("/i/{package}.png")), ..AppRow::default() };
-        let apps = Apps { apps: vec![app("system", "firefox"), app("flatpak", "com.stremio.Stremio"), app("penjing", "t3code"), app("snap", "spotify")] };
+        let app = |source: &str, package: &str| AppRow {
+            source: source.into(),
+            package: package.into(),
+            icon: Some(format!("/i/{package}.png")),
+            ..AppRow::default()
+        };
+        let apps = Apps {
+            apps: vec![
+                app("system", "firefox"),
+                app("flatpak", "com.stremio.Stremio"),
+                app("penjing", "t3code"),
+                app("snap", "spotify"),
+            ],
+        };
         let a = Some(&apps);
         let icon_for_update = |a, p, i| app_for_update(a, p, i).and_then(|r| r.icon.as_deref());
         assert_eq!(icon_for_update(a, "system", "firefox"), Some("/i/firefox.png"));
@@ -544,10 +617,16 @@ mod tests {
         let mut p = Plan { how: "packagekit".into(), password: true, ..Plan::default() };
         assert_eq!(how_lines(&p), ["The app is removed with your system's password dialog."]);
         p.leftovers.push(crate::model::Leftover { ticked: true, ..crate::model::Leftover::default() });
-        assert_eq!(how_lines(&p), ["The app is removed with your system's password dialog.", "Files go to the Trash: you can restore them."]);
+        assert_eq!(
+            how_lines(&p),
+            ["The app is removed with your system's password dialog.", "Files go to the Trash: you can restore them."]
+        );
         // The app's data is offered unticked, and the dialog says so.
         p.leftovers.push(crate::model::Leftover::default());
-        assert_eq!(how_lines(&p).last(), Some(&"Your own data in it (profiles, messages, a library) is not ticked: tick it to remove it too."));
+        assert_eq!(
+            how_lines(&p).last(),
+            Some(&"Your own data in it (profiles, messages, a library) is not ticked: tick it to remove it too.")
+        );
         let t = Plan { how: "trash".into(), ..Plan::default() };
         assert_eq!(how_lines(&t), ["Files go to the Trash: you can restore them."]);
     }

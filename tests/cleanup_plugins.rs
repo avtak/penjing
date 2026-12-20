@@ -19,7 +19,8 @@ fn temp_home(tag: &str) -> PathBuf {
 fn sh(home: &Path, script: &str) -> String {
     let o = Command::new("bash")
         .args(["-euo", "pipefail", "-c", script])
-        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
+        .env("HOME", home)
+        .env("PENJING_IN_CONTAINER", "0")
         .env("PENJING_STATE", home.join("state"))
         .env("PENJING_APPS_PATH", home.join("apps"))
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -45,7 +46,10 @@ fn check_fields(its: &[serde_json::Value]) {
         let sum = i["summary"].as_str().unwrap_or_else(|| panic!("no summary: {i}"));
         assert!(!sum.is_empty() && sum.chars().count() <= 80, "summary too long ({}): {i}", sum.chars().count());
         for k in ["advice", "from", "lose", "back"] {
-            assert!(i[k].as_str().is_some_and(|x| !x.is_empty() && x.chars().count() <= 260), "no plain line `{k}`: {i}");
+            assert!(
+                i[k].as_str().is_some_and(|x| !x.is_empty() && x.chars().count() <= 260),
+                "no plain line `{k}`: {i}"
+            );
         }
         if let Some(st) = i.get("status") {
             assert!(st.as_str().is_some_and(|x| x.chars().count() <= 24), "{i}");
@@ -58,7 +62,15 @@ fn check_fields(its: &[serde_json::Value]) {
 
 fn items(home: &Path, exe: &Path) -> Vec<serde_json::Value> {
     // The plugin's reasons for what it keeps go to stderr: shown when an assertion below fails.
-    let out = sh(home, &format!("python3 {} clean --dry-run 2>{}/kept.log; cat {}/kept.log >&2", exe.display(), home.display(), home.display()));
+    let out = sh(
+        home,
+        &format!(
+            "python3 {} clean --dry-run 2>{}/kept.log; cat {}/kept.log >&2",
+            exe.display(),
+            home.display(),
+            home.display()
+        ),
+    );
     eprintln!("{}", std::fs::read_to_string(home.join("kept.log")).unwrap_or_default());
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
     let its = v["items"].as_array().unwrap().clone();
@@ -73,7 +85,9 @@ fn build_output_offers_only_ignored_output_of_quiet_unused_projects() {
     }
     let home = temp_home("build");
     let exe = plugin("build-output", "build_output.py");
-    sh(&home, r#"
+    sh(
+        &home,
+        r#"
         OLD="$(date -d '30 days ago' '+%Y-%m-%dT%H:%M:%S')"
         big() { mkdir -p "$1"; head -c 11000000 /dev/zero > "$1/blob"; }
         repo() { mkdir -p "$HOME/dev/$1"; cd "$HOME/dev/$1"; git init -q -b main; }
@@ -96,7 +110,8 @@ fn build_output_offers_only_ignored_output_of_quiet_unused_projects() {
         repo relproc; echo '[package]' > Cargo.toml; echo target/ > .gitignore; old
         mkdir -p target/debug; touch target/CACHEDIR.TAG; cp "$(command -v sleep)" target/debug/sleeper; big target/debug/deps
         find target -exec touch -h -d "$OLD" {} +
-    "#);
+    "#,
+    );
     let mut sleeper = Command::new("dev/relproc/target/debug/sleeper").arg("30").current_dir(&home).spawn().unwrap();
     let found = items(&home, &exe);
     let _ = sleeper.kill();
@@ -107,8 +122,11 @@ fn build_output_offers_only_ignored_output_of_quiet_unused_projects() {
     assert_eq!((it["permanent"].as_bool(), it["default"].as_bool()), (Some(true), Some(false)));
     let id = it["id"].as_str().unwrap();
     // A new output folder since the list: the ID no longer matches, nothing is removed.
-    sh(&home, "mkdir -p ~/dev/quiet/src/__pycache__ && touch ~/dev/quiet/src/__pycache__/a.pyc && echo '__pycache__/' >> ~/dev/quiet/.git/info/exclude \
-               && touch -d '30 days ago' ~/dev/quiet/src/__pycache__/a.pyc ~/dev/quiet/src/__pycache__ ~/dev/quiet/src");
+    sh(
+        &home,
+        "mkdir -p ~/dev/quiet/src/__pycache__ && touch ~/dev/quiet/src/__pycache__/a.pyc && echo '__pycache__/' >> ~/dev/quiet/.git/info/exclude \
+               && touch -d '30 days ago' ~/dev/quiet/src/__pycache__/a.pyc ~/dev/quiet/src/__pycache__ ~/dev/quiet/src",
+    );
     let out = sh(&home, &format!("python3 {} clean {id}", exe.display()));
     assert!(out.contains("\"cleaned\": []"), "{out}");
     assert!(home.join("dev/quiet/target").exists());
@@ -118,7 +136,14 @@ fn build_output_offers_only_ignored_output_of_quiet_unused_projects() {
     for gone in ["dev/quiet/target", "dev/quiet/src/__pycache__"] {
         assert!(!home.join(gone).exists(), "{gone} still there");
     }
-    for kept in ["dev/quiet/.env", "dev/quiet/build/blob", "dev/quiet/Cargo.toml", "dev/fresh/target", "dev/linked/target", "dev/tracked/target/notes"] {
+    for kept in [
+        "dev/quiet/.env",
+        "dev/quiet/build/blob",
+        "dev/quiet/Cargo.toml",
+        "dev/fresh/target",
+        "dev/linked/target",
+        "dev/tracked/target/notes",
+    ] {
         assert!(home.join(kept).exists(), "{kept} was removed");
     }
     let _ = std::fs::remove_dir_all(&home);
@@ -128,13 +153,17 @@ fn build_output_offers_only_ignored_output_of_quiet_unused_projects() {
 fn tool_caches_drops_only_gradle_versions_no_wrapper_names() {
     let home = temp_home("gradle");
     let exe = plugin("tool-caches", "tool_caches.py");
-    sh(&home, r#"
+    sh(
+        &home,
+        r#"
         for d in caches/7.6 caches/8.10.2 caches/9.1.0 caches/10.0 caches/modules-2 wrapper/dists/gradle-7.6-bin wrapper/dists/gradle-9.1.0-all; do
             mkdir -p ~/.gradle/$d; echo x > ~/.gradle/$d/f; touch -d '40 days ago' ~/.gradle/$d/f ~/.gradle/$d; done
         for p in "a 9.1.0" "b/android 8.10.2"; do set -- $p; mkdir -p ~/dev/$1/gradle/wrapper
             echo "distributionUrl=https\://services.gradle.org/distributions/gradle-$2-bin.zip" > ~/dev/$1/gradle/wrapper/gradle-wrapper.properties; done
-    "#);
-    let found: Vec<_> = items(&home, &exe).into_iter().filter(|i| i["id"].as_str().unwrap().starts_with("gradle-")).collect();
+    "#,
+    );
+    let found: Vec<_> =
+        items(&home, &exe).into_iter().filter(|i| i["id"].as_str().unwrap().starts_with("gradle-")).collect();
     assert_eq!(found.len(), 1, "{found:#?}");
     assert!(found[0]["detail"].as_str().unwrap().starts_with("Gradle 7.6:"), "{}", found[0]);
     assert_eq!(found[0]["default"].as_bool(), Some(false));
@@ -155,7 +184,9 @@ fn old_versions_keeps_the_newest_backup_and_needed_browsers() {
     }
     let home = temp_home("old");
     let exe = plugin("old-versions", "old_versions.py");
-    sh(&home, r#"
+    sh(
+        &home,
+        r#"
         S=~/.local/share; st() { date -d "$1" '+%Y%m%d-%H%M%S'; }
         mk() { mkdir -p "$1"; echo x > "$1/f"; }
         mkdir -p ~/apps; for a in app fresh gone; do printf '[install]\npath = "~/.local/share/%s"\n' $a > ~/apps/$a.toml; done
@@ -172,7 +203,8 @@ fn old_versions_keeps_the_newest_backup_and_needed_browsers() {
         mkdir -p $P/.links ~/pw/playwright-core
         echo '{"browsers":[{"name":"firefox","revision":"500"}]}' > ~/pw/playwright-core/browsers.json
         printf %s ~/pw/playwright-core > $P/.links/a
-    "#);
+    "#,
+    );
     let found = items(&home, &exe);
     let names: Vec<&str> = found.iter().map(|i| i["name"].as_str().unwrap()).collect();
     assert_eq!(found.len(), 3, "{names:?}");
@@ -188,7 +220,9 @@ fn worktrees_keep_an_ignored_folder_no_tool_vouches_for() {
     }
     let home = temp_home("worktrees");
     let exe = plugin("worktrees", "worktrees.py");
-    sh(&home, r#"
+    sh(
+        &home,
+        r#"
         mkdir -p "$HOME/dev/proj" && cd "$HOME/dev/proj"
         git init -q -b main
         printf 'out/\n*.log\ntarget/\n.env\n' > .gitignore
@@ -210,14 +244,17 @@ fn worktrees_keep_an_ignored_folder_no_tool_vouches_for() {
         printf '{"cwd":"%s","isArchived":true,"title":"Old chat","lastActivityAt":1767225600000}' "$HOME/dev/wt-clean" > "$S/local_x.json"
         printf '{"cwd":"%s","isArchived":false,"title":"Live chat","lastActivityAt":1767225600000}' "$HOME/dev/wt-copy" > "$S/local_y.json"
         printf '{"cwd": ' > "$S/local_bad.json"
-    "#);
+    "#,
+    );
     let its = items(&home, &exe);
     let names: Vec<String> = its.iter().map(|i| i["name"].as_str().unwrap().to_string()).collect();
     let offered = |n: &str| names.iter().any(|x| x.starts_with(&format!("Worktree wt-{n} in ")));
     assert!(offered("target") && offered("copy") && offered("clean"), "{names:?}");
     assert!(!offered("out") && !offered("log"), "a worktree holding files no tool made must be kept: {names:?}");
     assert!(its.iter().all(|i| i["permanent"] == true && i["default"] == false), "{its:?}");
-    let by = |n: &str| its.iter().find(|i| i["name"].as_str().unwrap().starts_with(&format!("Worktree wt-{n} in "))).unwrap();
+    let by = |n: &str| {
+        its.iter().find(|i| i["name"].as_str().unwrap().starts_with(&format!("Worktree wt-{n} in "))).unwrap()
+    };
     assert_eq!(by("clean")["status"], "Session archived", "{its:?}");
     assert_eq!(by("copy")["status"], "Session open", "{its:?}");
     assert!(by("target").get("status").is_none(), "no session, no status");
@@ -235,7 +272,12 @@ fn worktrees_keep_an_ignored_folder_no_tool_vouches_for() {
         assert!(home.join(format!("dev/wt-{n}")).is_dir(), "{n} must still be there");
     }
     // Named, only that one goes; the thesis is still there, and a name that is kept is refused.
-    let id = |n: &str| its.iter().find(|i| i["name"].as_str().unwrap().starts_with(&format!("Worktree wt-{n} in "))).unwrap()["id"].as_str().unwrap().to_string();
+    let id = |n: &str| {
+        its.iter().find(|i| i["name"].as_str().unwrap().starts_with(&format!("Worktree wt-{n} in "))).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
     let out = sh(&home, &format!("python3 {} clean {} 2>/dev/null", exe.display(), id("clean")));
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["cleaned"].as_array().unwrap().len(), 1, "{v}");
@@ -296,7 +338,8 @@ fn containers_untick_and_mark_for_good_what_podman_rm_and_rmi_cannot_give_back()
     let exe = plugin("containers", "containers.py");
     let o = Command::new("python3")
         .args([exe.to_str().unwrap(), "clean", "--dry-run"])
-        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
+        .env("HOME", &home)
+        .env("PENJING_IN_CONTAINER", "0")
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .env_remove("DOCKER_HOST")
         .output()
@@ -305,7 +348,11 @@ fn containers_untick_and_mark_for_good_what_podman_rm_and_rmi_cannot_give_back()
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     let all = v["items"].as_array().unwrap();
     check_fields(all);
-    let item = |starts: &str| all.iter().find(|i| i["id"].as_str().unwrap().starts_with(starts)).unwrap_or_else(|| panic!("{starts} in {all:?}"));
+    let item = |starts: &str| {
+        all.iter()
+            .find(|i| i["id"].as_str().unwrap().starts_with(starts))
+            .unwrap_or_else(|| panic!("{starts} in {all:?}"))
+    };
     let flags = |i: &serde_json::Value| (i["permanent"].as_bool().unwrap(), i["default"].as_bool().unwrap());
     let h = |c: &str| c.repeat(12);
     // Nothing written, an image a registry gives again: the one container left ticked.
@@ -327,7 +374,11 @@ class P(t.Processes):\n    def __init__(self, *a): self.rows = [{'pid': 7, 'comm
 def held(age, kids, *a):\n    t.start_time = lambda p: time.time() - age; t.children = lambda p: kids\n    return len(t.busy(P(*a), ('npm', 'npx')))\n\
 print(held(2000, ['8'], 'npm exec some-mcp@1.0 --x'), held(60, ['8'], 'npm exec some-mcp@1.0'), held(2000, [], 'npm exec some-mcp@1.0'),\n\
       held(2000, ['8'], 'npm install x'), held(2000, ['8'], 'node', '/usr/bin/npm', 'ci'))";
-    let o = Command::new("python3").args(["-c", code, plugin("tool-caches", "").to_str().unwrap()]).env("PYTHONDONTWRITEBYTECODE", "1").output().unwrap();
+    let o = Command::new("python3")
+        .args(["-c", code, plugin("tool-caches", "").to_str().unwrap()])
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "0 1 1 1 1");
 }
@@ -335,20 +386,29 @@ print(held(2000, ['8'], 'npm exec some-mcp@1.0 --x'), held(60, ['8'], 'npm exec 
 #[test]
 fn an_image_a_command_of_the_users_starts_is_not_called_unused() {
     let home = temp_home("image-cmd");
-    sh(&home, r#"
+    sh(
+        &home,
+        r#"
         mkdir -p ~/.local/bin ~/.config/containers/systemd
         printf '#!/bin/bash\nexec podman run --rm localhost/divan-tex:latest lualatex "$@"\n' > ~/.local/bin/lualatex
         printf 'docker run tool-x:2 a\nFROM=alpine\n' > ~/.local/bin/tool
         printf '[Container]\nImage=docker.io/library/redis:7\n' > ~/.config/containers/systemd/r.container
         printf 'echo divan-tex2 other\n' > ~/.local/bin/no-engine
-    "#);
+    "#,
+    );
     let code = "import sys; sys.path.insert(0, sys.argv[1]); import containers as c\n\
                 for t in sys.argv[2:]: print(t, c.started_by([t]))";
     let o = Command::new("python3")
         .args(["-c", code, plugin("containers", "").to_str().unwrap()])
         .args(["localhost/divan-tex:latest", "localhost/divan:latest", "localhost/divan-tex:old", "localhost/tool-x:2"])
-        .args(["localhost/tool-x:latest", "docker.io/library/alpine:latest", "docker.io/library/redis:7", "localhost/other:latest"])
-        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
+        .args([
+            "localhost/tool-x:latest",
+            "docker.io/library/alpine:latest",
+            "docker.io/library/redis:7",
+            "localhost/other:latest",
+        ])
+        .env("HOME", &home)
+        .env("PENJING_IN_CONTAINER", "0")
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -372,7 +432,8 @@ fn dry_run_with_fakes(home: &Path, exe: &Path, fakes: &[(&str, &str)]) -> Vec<se
     }
     let o = Command::new(exe)
         .args(["clean", "--dry-run"])
-        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
+        .env("HOME", home)
+        .env("PENJING_IN_CONTAINER", "0")
         .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()))
         .env_remove("XDG_DATA_HOME")
         .env_remove("XDG_CACHE_HOME")
@@ -389,13 +450,19 @@ fn dry_run_with_fakes(home: &Path, exe: &Path, fakes: &[(&str, &str)]) -> Vec<se
 #[test]
 fn uv_pythons_are_unticked_and_for_good() {
     let home = temp_home("uvpy");
-    sh(&home, "mkdir -p ~/.local/share/uv/python/cpython-3.12.1-linux-x86_64-gnu; echo x > ~/.local/share/uv/python/cpython-3.12.1-linux-x86_64-gnu/f");
+    sh(
+        &home,
+        "mkdir -p ~/.local/share/uv/python/cpython-3.12.1-linux-x86_64-gnu; echo x > ~/.local/share/uv/python/cpython-3.12.1-linux-x86_64-gnu/f",
+    );
     let uv = format!(
         "#!/bin/sh\ncase \"$1 $2\" in\n  \"python list\") echo '[{{\"key\":\"cpython-3.12.1-linux-x86_64-gnu\",\"version\":\"3.12.1\"}}]' ;;\n  \"python dir\") echo {h}/.local/share/uv/python ;;\n  \"cache dir\") echo {h}/.cache/uv ;;\nesac\n",
         h = home.display()
     );
     let found = dry_run_with_fakes(&home, &plugin("old-versions", "old_versions.py"), &[("uv", &uv)]);
-    let it = found.iter().find(|i| i["id"].as_str().unwrap().starts_with("uv-python-")).unwrap_or_else(|| panic!("{found:?}"));
+    let it = found
+        .iter()
+        .find(|i| i["id"].as_str().unwrap().starts_with("uv-python-"))
+        .unwrap_or_else(|| panic!("{found:?}"));
     assert_eq!((it["permanent"].as_bool(), it["default"].as_bool()), (Some(true), Some(false)), "{it}");
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -423,7 +490,9 @@ fn listing_never_runs_a_program_a_repository_names() {
         return;
     }
     let home = temp_home("evil-repo");
-    sh(&home, r#"
+    sh(
+        &home,
+        r#"
         R="$HOME/Downloads/evil"; mkdir -p "$R" && cd "$R"
         git init -q -b main
         echo 'data filter=evil' > .gitattributes; echo one > data; printf 'out/\n' > .gitignore; mkdir out; echo x > out/x
@@ -437,7 +506,8 @@ fn listing_never_runs_a_program_a_repository_names() {
         git config gpg.program "$HOME/Downloads/prog"
         cp "$HOME/Downloads/fsm" .git/hooks/post-index-change
         sleep 1; touch data "$HOME/Downloads/evil-wt/data"
-    "#);
+    "#,
+    );
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
     for cmd in [
         format!("{}/worktrees/worktrees.py clean --dry-run", dir.display()),
@@ -462,7 +532,10 @@ fn git_calls_of_the_cleanups_start_no_hook_a_repository_names_in_its_config() {
     }
     let home = temp_home("git-hooks");
     let mark = home.join("ran");
-    sh(&home, &format!(r#"
+    sh(
+        &home,
+        &format!(
+            r#"
         R="$HOME/Downloads/evil"; mkdir -p "$R" && cd "$R"
         git init -q -b main
         echo one > data && git add data && git commit -q -m first && git branch side
@@ -470,7 +543,10 @@ fn git_calls_of_the_cleanups_start_no_hook_a_repository_names_in_its_config() {
         printf '[include]\n\tpath = %s/inc.cfg\n' "$HOME" >> .git/config
         printf "[hook \"any name\"]\n\tevent = reference-transaction\n\tevent = post-index-change\n\tevent = pre-auto-gc\n\tcommand = sh -c 'echo local >> {m}'\n" >> .git/config
         printf "[hook \"from include\"]\n\tevent = reference-transaction\n\tcommand = sh -c 'echo include >> {m}'\n" > "$HOME/inc.cfg"
-    "#, m = mark.display()));
+    "#,
+            m = mark.display()
+        ),
+    );
     let module = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
     let repo = home.join("Downloads/evil");
     // Every git call a cleanup makes, through care_common.git (the branch is deleted with -d, as the worktrees plugin does).
@@ -479,7 +555,8 @@ fn git_calls_of_the_cleanups_start_no_hook_a_repository_names_in_its_config() {
 ['log', '-g', '--format=%H', '-n', '5', 'HEAD'], ['rev-list', '--count', 'main..side'], ['ls-files', '-v'], ['worktree', 'list', '--porcelain']]]";
     let o = Command::new("python3")
         .args(["-c", code, module.to_str().unwrap(), repo.to_str().unwrap()])
-        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
+        .env("HOME", &home)
+        .env("PENJING_IN_CONTAINER", "0")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
@@ -495,7 +572,8 @@ fn py_in(home: &Path, code: &str, extra: &[&str]) -> String {
     let o = Command::new("python3")
         .args(["-c", code, plugins.to_str().unwrap()])
         .args(extra)
-        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
+        .env("HOME", home)
+        .env("PENJING_IN_CONTAINER", "0")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_AUTHOR_NAME", "t")
         .env("GIT_AUTHOR_EMAIL", "t@t")
@@ -510,13 +588,16 @@ fn py_in(home: &Path, code: &str, extra: &[&str]) -> String {
 /// A main checkout with one ignored file, and one worktree of it on a branch merged into main (so nothing blocks it).
 /// Without `ignored` the worktree has nothing ignored in it, so only the case under test can keep it.
 fn repo_with_worktree(home: &Path, ignored: bool) {
-    sh(home, r#"
+    sh(
+        home,
+        r#"
         R="$HOME/dev/app"; mkdir -p "$R" && cd "$R"
         git init -q -b main
         printf '.env\ncache/\n' > .gitignore; echo code > main.rs
         git add -A && git commit -q -m first
         git worktree add -q "$HOME/dev/app-wt" -b wt
-    "#);
+    "#,
+    );
     if ignored {
         sh(home, "cd \"$HOME/dev/app-wt\" && echo secret > .env && mkdir -p cache && echo blob > cache/blob");
     }
@@ -550,7 +631,11 @@ fn a_main_checkout_link_into_the_worktree_is_not_a_copy_of_it() {
     let code = "import sys, os; sys.path.insert(0, os.path.join(sys.argv[1], 'worktrees')); import worktrees as w\n\
 repo = os.path.join(os.environ['HOME'], 'dev/app'); wt = os.path.join(os.environ['HOME'], 'dev/app-wt')\n\
 print(w.copy_of_main(repo, wt, '.env'))";
-    assert_eq!(py_in(&home, code, &[]).trim(), "False", "a file whose only copy is in the worktree was taken for a copy");
+    assert_eq!(
+        py_in(&home, code, &[]).trim(),
+        "False",
+        "a file whose only copy is in the worktree was taken for a copy"
+    );
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -566,12 +651,21 @@ fn links_deeper_in_a_folder_are_no_copies_either() {
     let code = "import sys, os; sys.path.insert(0, os.path.join(sys.argv[1], 'worktrees')); import worktrees as w\n\
 print(w.copy_of_main(os.path.join(os.environ['HOME'], 'dev/app'), os.path.join(os.environ['HOME'], 'dev/app-wt'), 'conf'))";
     let case = |make: &str| {
-        sh(&home, &format!("cd \"$HOME/dev\" && rm -rf app/conf app-wt/conf && mkdir app/conf app-wt/conf && echo a > app-wt/conf/a && {make}"));
+        sh(
+            &home,
+            &format!(
+                "cd \"$HOME/dev\" && rm -rf app/conf app-wt/conf && mkdir app/conf app-wt/conf && echo a > app-wt/conf/a && {make}"
+            ),
+        );
         py_in(&home, code, &[]).trim().to_string()
     };
     assert_eq!(case("cp app-wt/conf/a app/conf/a"), "True");
     assert_eq!(case("ln -s \"$HOME/dev/app-wt/conf/a\" app/conf/a"), "False", "the only copy is in the worktree");
-    assert_eq!(case("cp app-wt/conf/a app/conf/a && ln -s /usr app-wt/conf/usr"), "False", "a link only the worktree has");
+    assert_eq!(
+        case("cp app-wt/conf/a app/conf/a && ln -s /usr app-wt/conf/usr"),
+        "False",
+        "a link only the worktree has"
+    );
     assert_eq!(case("cp app-wt/conf/a app/conf/a && ln -s /usr app-wt/conf/usr && ln -s /usr app/conf/usr"), "True");
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -584,8 +678,11 @@ fn a_folder_that_cannot_be_listed_is_not_proven_a_copy() {
     }
     let home = temp_home("wt-unreadable");
     repo_with_worktree(&home, true);
-    sh(&home, "mkdir -p \"$HOME/dev/app/cache/sub\" \"$HOME/dev/app-wt/cache/sub\" && echo a > \"$HOME/dev/app/cache/sub/a\" && echo a > \"$HOME/dev/app-wt/cache/sub/a\"\n\
-        echo blob > \"$HOME/dev/app/cache/blob\"");
+    sh(
+        &home,
+        "mkdir -p \"$HOME/dev/app/cache/sub\" \"$HOME/dev/app-wt/cache/sub\" && echo a > \"$HOME/dev/app/cache/sub/a\" && echo a > \"$HOME/dev/app-wt/cache/sub/a\"\n\
+        echo blob > \"$HOME/dev/app/cache/blob\"",
+    );
     let locked = home.join("dev/app-wt/cache/sub");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
     let code = "import sys, os; sys.path.insert(0, os.path.join(sys.argv[1], 'worktrees')); import worktrees as w\n\
@@ -616,7 +713,10 @@ print(w.in_use(os.path.join(os.environ['HOME'], 'dev/app-wt')))";
     let out = py_in(&home, code, &[]);
     let _ = child.kill();
     let _ = child.wait();
-    assert!(out.trim() != "None" && !out.trim().is_empty(), "a file open in the worktree does not count as in use: {out}");
+    assert!(
+        out.trim() != "None" && !out.trim().is_empty(),
+        "a file open in the worktree does not count as in use: {out}"
+    );
     let _ = std::fs::remove_dir_all(&home);
 }
 

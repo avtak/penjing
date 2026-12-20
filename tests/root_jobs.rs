@@ -18,7 +18,9 @@ impl Drop for Sys {
 
 impl Sys {
     fn new(name: &str) -> Sys {
-        let t = std::fs::canonicalize(std::env::temp_dir()).unwrap().join(format!("test-penjing-root-{name}-{}", std::process::id()));
+        let t = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("test-penjing-root-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
         let s = Sys(t);
         for d in ["run", "etc/apt/sources.list.d", "etc/yum.repos.d", "var/lib", "bin", "home"] {
@@ -41,10 +43,14 @@ impl Sys {
         }
         s.write("helper", &h);
         for tool in [
-            "bash", "sh", "sed", "awk", "grep", "tr", "sort", "paste", "cut", "head", "cat", "mkdir", "mktemp", "rm", "mv", "cp", "ln", "install", "realpath", "readlink", "dirname", "basename", "gpg", "timeout", "find", "wc",
+            "bash", "sh", "sed", "awk", "grep", "tr", "sort", "paste", "cut", "head", "cat", "mkdir", "mktemp", "rm",
+            "mv", "cp", "ln", "install", "realpath", "readlink", "dirname", "basename", "gpg", "timeout", "find", "wc",
             "uname", "env", "touch",
         ] {
-            let real = std::env::split_paths(&std::env::var_os("PATH").unwrap()).map(|d| d.join(tool)).find(|p| p.is_file()).unwrap_or_else(|| panic!("{tool} is not here"));
+            let real = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+                .map(|d| d.join(tool))
+                .find(|p| p.is_file())
+                .unwrap_or_else(|| panic!("{tool} is not here"));
             std::os::unix::fs::symlink(real, s.p("bin").join(tool)).unwrap();
         }
         // Everything here counts as root's; the caller is "user 0" with a home in the folder.
@@ -84,7 +90,11 @@ impl Sys {
         self.p(rel).display().to_string()
     }
     fn catalogue(&self) {
-        let repo = |pm: &str, more: &str| format!("\n[[vendor.repo]]\npm = \"{pm}\"\nurl = \"https://pkg.demo.test/{pm}\"\n{more}arch = [\"x86_64\", \"amd64\", \"aarch64\", \"arm64\"]\nkey_url = \"https://pkg.demo.test/key\"\nfingerprints = [\"{PINNED}\"]\n");
+        let repo = |pm: &str, more: &str| {
+            format!(
+                "\n[[vendor.repo]]\npm = \"{pm}\"\nurl = \"https://pkg.demo.test/{pm}\"\n{more}arch = [\"x86_64\", \"amd64\", \"aarch64\", \"arm64\"]\nkey_url = \"https://pkg.demo.test/key\"\nfingerprints = [\"{PINNED}\"]\n"
+            )
+        };
         self.write(
             "usr/local/share/penjing/vendors.toml",
             &format!("# a comment\n[[vendor]]\nid = \"demo\"\nname = \"Demo App\"\npackage = \"demo\"\nlinks = [\"demo.test\"]\n{}{}", repo("dnf", ""), repo("apt", "suite = \"{codename}\"\ncomponents = \"main\"\n")),
@@ -94,7 +104,8 @@ impl Sys {
     /// What lies in the system folders, without the stand-ins.
     fn written(&self) -> Vec<String> {
         let o = Command::new("find").args(["etc", "var", "run", "-type", "f"]).current_dir(&self.0).output().unwrap();
-        let mut v: Vec<String> = String::from_utf8_lossy(&o.stdout).lines().map(String::from).filter(|l| l != "etc/os-release").collect();
+        let mut v: Vec<String> =
+            String::from_utf8_lossy(&o.stdout).lines().map(String::from).filter(|l| l != "etc/os-release").collect();
         v.sort();
         v
     }
@@ -107,7 +118,10 @@ fn debian(name: &str) -> Sys {
     let s = Sys::new(name);
     s.catalogue();
     s.tool("apt-get", "[ -e \"$T/broken\" ] && echo 'E: The repository is not signed.'; exit 0");
-    s.tool("apt-cache", "[ -e \"$T/empty\" ] || echo 'demo | 1.0 | https://pkg.demo.test/apt tester/main amd64 Packages'");
+    s.tool(
+        "apt-cache",
+        "[ -e \"$T/empty\" ] || echo 'demo | 1.0 | https://pkg.demo.test/apt tester/main amd64 Packages'",
+    );
     s.tool("dpkg", "echo amd64");
     s
 }
@@ -121,9 +135,15 @@ fn a_vendors_repository_is_added_and_removed_with_apt() {
     let t = s.0.display();
     assert_eq!(
         s.read("etc/apt/sources.list.d/penjing-demo.sources"),
-        format!("Types: deb\nURIs: https://pkg.demo.test/apt\nSuites: tester\nComponents: main\nArchitectures: amd64\nSigned-By: {t}/etc/apt/keyrings/penjing-demo.gpg\n")
+        format!(
+            "Types: deb\nURIs: https://pkg.demo.test/apt\nSuites: tester\nComponents: main\nArchitectures: amd64\nSigned-By: {t}/etc/apt/keyrings/penjing-demo.gpg\n"
+        )
     );
-    assert_eq!(s.written(), ["etc/apt/keyrings/penjing-demo.gpg", "etc/apt/sources.list.d/penjing-demo.sources"], "and no temporary folder is left");
+    assert_eq!(
+        s.written(),
+        ["etc/apt/keyrings/penjing-demo.gpg", "etc/apt/sources.list.d/penjing-demo.sources"],
+        "and no temporary folder is left"
+    );
     for f in s.written() {
         assert_eq!(std::fs::metadata(s.p(&f)).unwrap().permissions().mode() & 0o777, 0o644, "{f}");
     }
@@ -178,14 +198,18 @@ fn a_repository_that_is_not_exactly_the_pinned_one_is_refused() {
     no(&["demo", url, PINNED, &key], "is not in the new repository");
     // A catalogue others can write to is not root's word.
     std::fs::remove_file(s.p("empty")).unwrap();
-    std::fs::set_permissions(s.p("usr/local/share/penjing/vendors.toml"), std::fs::Permissions::from_mode(0o666)).unwrap();
+    std::fs::set_permissions(s.p("usr/local/share/penjing/vendors.toml"), std::fs::Permissions::from_mode(0o666))
+        .unwrap();
     no(&["demo", url, PINNED, &key], "not root's");
 }
 
 fn fedora(name: &str) -> Sys {
     let s = Sys::new(name);
     s.catalogue();
-    s.tool("dnf5", "case \"$*\" in *repoquery*) [ -e \"$T/empty\" ] || echo demo ;; *makecache*) [ ! -e \"$T/broken\" ] ;; esac");
+    s.tool(
+        "dnf5",
+        "case \"$*\" in *repoquery*) [ -e \"$T/empty\" ] || echo demo ;; *makecache*) [ ! -e \"$T/broken\" ] ;; esac",
+    );
     // rpm 6: a key is named by its full fingerprint.
     s.tool(
         "rpm",
@@ -211,7 +235,11 @@ fn with_dnf_the_key_goes_with_the_repository_that_brought_it() {
     // A repository dnf cannot read: the key it brought goes too.
     s.write("broken", "");
     let (ok, out) = s.run(&add);
-    assert!(!ok && out.contains("Nothing kept") && s.written().is_empty() && s.read("keys").is_empty(), "{out} {:?}", s.written());
+    assert!(
+        !ok && out.contains("Nothing kept") && s.written().is_empty() && s.read("keys").is_empty(),
+        "{out} {:?}",
+        s.written()
+    );
     std::fs::remove_file(s.p("broken")).unwrap();
     // A key that was trusted before is not penjing's to take away.
     s.write("keys", &format!("{}-1\n", PINNED.to_lowercase()));
@@ -256,7 +284,9 @@ fn the_arch_upgrade_runs_only_with_a_plan_that_was_read() {
     let (ok, out) = s.run(&["system-upgrade"]);
     assert!(ok && upgraded(&s), "{out}");
     // The plan, or what a package replaces, could not be read: never taken for "nothing is replaced".
-    for (name, plan, info) in [("noplan", "exit 1", none), ("noinfo", "echo new", "exit 1"), ("emptyinfo", "echo new", ":")] {
+    for (name, plan, info) in
+        [("noplan", "exit 1", none), ("noinfo", "echo new", "exit 1"), ("emptyinfo", "echo new", ":")]
+    {
         let s = arch(name, plan, info, "exit 1");
         let (ok, out) = s.run(&["system-upgrade"]);
         assert!(!ok && out.contains("could not read pacman's plan") && !upgraded(&s), "{name}: {out}");
@@ -285,7 +315,12 @@ fn only_old_crash_dumps_go() {
     let link = format!("core.app.1000.{id}.14.1700000000000000.zst");
     std::os::unix::fs::symlink(s.p("outside"), s.p(d).join(&link)).unwrap();
     for f in [&old[..]].into_iter().chain(others) {
-        std::fs::File::options().write(true).open(s.p(d).join(f)).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(9 * 86_400)).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(s.p(d).join(f))
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(9 * 86_400))
+            .unwrap();
     }
     let (ok, out) = s.run(&["remove-old", "coredumps"]);
     assert!(ok && out.contains("removed 1 crash dump"), "{out}");

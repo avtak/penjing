@@ -33,8 +33,12 @@ fn is_root() -> bool {
 fn the_kernel_log_check_says_when_the_account_cannot_read_the_journal() {
     let home = temp_home("health-journal");
     let bin = home.join("fakebin");
-    fake(&bin, "journalctl", "#!/bin/sh\ncase \" $* \" in\n  *\" -q \"*) ;;\n  \
-*) echo 'Hint: You are currently not seeing messages from other users and the system.' >&2 ;;\nesac\nexit 0\n");
+    fake(
+        &bin,
+        "journalctl",
+        "#!/bin/sh\ncase \" $* \" in\n  *\" -q \"*) ;;\n  \
+*) echo 'Hint: You are currently not seeing messages from other users and the system.' >&2 ;;\nesac\nexit 0\n",
+    );
     let code = "import sys; sys.path.insert(0, sys.argv[1]); import health\nprint(health.fs_errors()['state'])";
     let o = Command::new("python3")
         .args(["-c", code, plugin("health", "").to_str().unwrap()])
@@ -71,7 +75,11 @@ fn an_apt_package_with_no_size_stays_in_the_unused_list() {
         .output()
         .unwrap();
     let out = String::from_utf8_lossy(&o.stdout).to_string();
-    assert!(out.lines().any(|l| l == "metapkg 0"), "the package without a size is missing: {out}\n{}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        out.lines().any(|l| l == "metapkg 0"),
+        "the package without a size is missing: {out}\n{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
     assert!(out.lines().any(|l| l == "sized 2097152"), "{out}");
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -93,7 +101,8 @@ fn a_preview_that_stays_is_reported_not_cleaned() {
         .output()
         .unwrap();
     std::fs::set_permissions(&thumbs, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&o.stdout)));
+    let v: serde_json::Value =
+        serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&o.stdout)));
     assert_eq!(v["cleaned"], serde_json::json!([]), "a preview that stayed was reported as cleaned: {v}");
     assert_eq!(v["failed"][0]["id"], "thumbnails", "{v}");
     let _ = std::fs::remove_dir_all(&home);
@@ -115,7 +124,8 @@ fn the_trash_is_never_ticked_by_default() {
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .output()
         .unwrap();
-    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&o.stdout)));
+    let v: serde_json::Value =
+        serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&o.stdout)));
     let trash = v["items"].as_array().unwrap().iter().find(|i| i["id"] == "trash").unwrap_or_else(|| panic!("{v}"));
     assert_eq!((trash["permanent"].as_bool(), trash["default"].as_bool()), (Some(true), Some(false)), "{trash}");
     let _ = std::fs::remove_dir_all(&home);

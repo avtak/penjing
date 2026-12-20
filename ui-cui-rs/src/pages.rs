@@ -1,8 +1,10 @@
 //! The eight sections. Drawing reads `Data`, keeps its own state in
 //! `View`, and queues what it wants done (`View::job`, `View::act`, `View::read`, ...).
 
-use crate::cui::{Align, B, Color, ControlSize, Dir, Elevation, FILL, Font, Icon, Justify, L, SpinnerStyle, T, TextAlign, Tone, Ui,
-    Variant, color, icon, pct, px};
+use crate::cui::{
+    Align, B, Color, ControlSize, Dir, Elevation, FILL, Font, Icon, Justify, L, SpinnerStyle, T, TextAlign, Tone, Ui,
+    Variant, color, icon, pct, px,
+};
 use crate::model::{Check, CheckRow};
 use crate::util::{ago, base_name, clip_middle, clip_words, date, found, home_dir, human, safe_arg, tilde};
 use crate::{Act, Cmd, Confirm, Data, ReadKind, View, add, argv, ask, memory_from_plugin, power_label};
@@ -14,7 +16,13 @@ pub const CARD_RADIUS: f32 = 18.0;
 
 /// A glass surface without padding, for lists whose rows carry their own (a CUI card treats pad 0 as 24).
 pub fn panel<R>(ui: &Ui, edge: Color, f: impl FnOnce(&Ui) -> R) -> R {
-    let l = L::new().w(FILL).bg(color::SURFACE).border(1.0).border_color(edge).radius(CARD_RADIUS).elevation(Elevation::Raised);
+    let l = L::new()
+        .w(FILL)
+        .bg(color::SURFACE)
+        .border(1.0)
+        .border_color(edge)
+        .radius(CARD_RADIUS)
+        .elevation(Elevation::Raised);
     ui.column(l, f)
 }
 
@@ -69,7 +77,10 @@ fn usage_bar_head(ui: &Ui, label: &str, used: f64, total: f64) {
     ui.row(L::new().w(FILL).gap(8.0).align(Align::Center), |ui| {
         ui.text(label, T::new().font(Font::MEDIUM));
         ui.spacer();
-        ui.text(&format!("{} of {}", human(used), human(total)), T::new().size(12.5).color(color::TEXT_SECONDARY).tabular(true));
+        ui.text(
+            &format!("{} of {}", human(used), human(total)),
+            T::new().size(12.5).color(color::TEXT_SECONDARY).tabular(true),
+        );
     });
 }
 
@@ -122,12 +133,19 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
         if ui.icon_button(icon::PLUS, B::new().tooltip("Add an app").disabled(d.job_busy() || v.add.busy())) {
             add::open(v, None);
         }
-        if ui.icon_button(icon::REFRESH_CW, B::new().tooltip("Check again").shortcut("Ctrl R").loading(d.check.busy()).disabled(d.job_busy())) {
+        if ui.icon_button(
+            icon::REFRESH_CW,
+            B::new().tooltip("Check again").shortcut("Ctrl R").loading(d.check.busy()).disabled(d.job_busy()),
+        ) {
             v.read(ReadKind::Check);
         }
         let all = d.job_label() == Some("Update all");
         let label = if n > 0 { format!("Update all ({n})###all") } else { "Update all###all".into() };
-        let b = B::new().variant(Variant::Primary).icon(icon::DOWNLOAD).disabled(n == 0 || (d.job_busy() && !all)).loading(all);
+        let b = B::new()
+            .variant(Variant::Primary)
+            .icon(icon::DOWNLOAD)
+            .disabled(n == 0 || (d.job_busy() && !all))
+            .loading(all);
         if ui.button(&label, b)
             && let Some(c) = &d.check.data
         {
@@ -155,8 +173,10 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
             if d.check.busy() {
                 ui.spinner(40.0, SpinnerStyle::Radar, Some(color::ACCENT));
                 ui.text("Checking every source", T::new().font(Font::MEDIUM).size(16.0));
-                ui.text("System packages, Flatpak and Snap, your tools and apps, and firmware. This takes a few seconds.",
-                    T::new().color(color::TEXT_SECONDARY).align(TextAlign::Center));
+                ui.text(
+                    "System packages, Flatpak and Snap, your tools and apps, and firmware. This takes a few seconds.",
+                    T::new().color(color::TEXT_SECONDARY).align(TextAlign::Center),
+                );
             } else if ui.empty_state("The check failed", icon::CIRCLE_ALERT, &d.check.err, Some("Try again")) {
                 v.read(ReadKind::Check);
             }
@@ -174,25 +194,34 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
         }
         ui.id_scope(pi, |ui| {
             panel(ui, edge, |ui| {
-                ui.row(L::new().w(FILL).pad_x(20.0).pad_top(16.0).pad_bottom(6.0).gap(10.0).align(Align::Center), |ui| {
-                    ui.text(p.title(), T::new().font(Font::MEDIUM).size(15.0));
-                    if !ups.is_empty() {
-                        ui.badge(&ups.len().to_string(), None, ControlSize::Sm, Tone::Neutral);
-                    }
-                    ui.spacer();
-                    if p.manual {
-                        muted(ui, "Update all skips this. Use Update below.", 12.0);
-                    }
-                });
+                ui.row(
+                    L::new().w(FILL).pad_x(20.0).pad_top(16.0).pad_bottom(6.0).gap(10.0).align(Align::Center),
+                    |ui| {
+                        ui.text(p.title(), T::new().font(Font::MEDIUM).size(15.0));
+                        if !ups.is_empty() {
+                            ui.badge(&ups.len().to_string(), None, ControlSize::Sm, Tone::Neutral);
+                        }
+                        ui.spacer();
+                        if p.manual {
+                            muted(ui, "Update all skips this. Use Update below.", 12.0);
+                        }
+                    },
+                );
                 if let Some(e) = &p.error {
-                    ui.column(L::new().w(FILL).pad_x(20.0).pad_y(8.0), |ui| ui.alert("The check failed", e, Tone::Danger));
+                    ui.column(L::new().w(FILL).pad_x(20.0).pad_y(8.0), |ui| {
+                        ui.alert("The check failed", e, Tone::Danger)
+                    });
                 }
                 // An item that could not be looked up: said, so it is never taken for up to date.
                 // Many at once is one cause, most often no connection: one note, not a wall of them.
                 if errs.len() > 3 {
                     let names: Vec<&str> = errs.iter().map(|e| e.name.as_str()).collect();
                     ui.column(L::new().w(FILL).pad_x(20.0).pad_y(6.0), |ui| {
-                        ui.alert(&format!("Couldn't check {} apps", errs.len()), &format!("{}. Is this computer online?", names.join(", ")), Tone::Warning);
+                        ui.alert(
+                            &format!("Couldn't check {} apps", errs.len()),
+                            &format!("{}. Is this computer online?", names.join(", ")),
+                            Tone::Warning,
+                        );
                     });
                 }
                 for (k, e) in errs.iter().enumerate().filter(|_| errs.len() <= 3) {
@@ -213,27 +242,49 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
                             _ => &u.name,
                         };
                         ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(16.0).align(Align::Center), |ui| {
-                            crate::apps::icon_or(ui, &mut v.apps, app.and_then(|a| a.icon.as_deref()), 32.0, crate::apps::update_glyph(&p.plugin));
+                            crate::apps::icon_or(
+                                ui,
+                                &mut v.apps,
+                                app.and_then(|a| a.icon.as_deref()),
+                                32.0,
+                                crate::apps::update_glyph(&p.plugin),
+                            );
                             ui.column(L::new().w(FILL).gap(3.0), |ui| {
                                 ui.text(name, T::new().font(Font::MEDIUM).nowrap(true));
                                 ui.row(L::new().gap(6.0).align(Align::Center), |ui| {
                                     let t = T::new().size(12.5).tabular(true).nowrap(true);
-                                    ui.text(u.installed.as_deref().unwrap_or("not installed"), t.color(color::TEXT_SECONDARY));
+                                    ui.text(
+                                        u.installed.as_deref().unwrap_or("not installed"),
+                                        t.color(color::TEXT_SECONDARY),
+                                    );
                                     ui.icon(icon::ARROW_RIGHT, 12.0, color::TEXT_MUTED);
                                     ui.text(u.available.as_deref().unwrap_or("?"), t.color(color::ACCENT_STRONG));
                                     if u.unsure {
-                                        ui.badge("Order unknown", Some(icon::TRIANGLE_ALERT), ControlSize::Sm, Tone::Neutral);
+                                        ui.badge(
+                                            "Order unknown",
+                                            Some(icon::TRIANGLE_ALERT),
+                                            ControlSize::Sm,
+                                            Tone::Neutral,
+                                        );
                                     }
                                 });
                             });
                             if (u.appstream.is_some() || u.homepage.is_some())
-                                && ui.icon_button(icon::INFO, B::new().sm().variant(Variant::Ghost).tooltip("More info"))
+                                && ui
+                                    .icon_button(icon::INFO, B::new().sm().variant(Variant::Ghost).tooltip("More info"))
                             {
-                                v.q.push(Cmd::MoreInfo { appstream: u.appstream.clone(), homepage: u.homepage.clone() });
+                                v.q.push(Cmd::MoreInfo {
+                                    appstream: u.appstream.clone(),
+                                    homepage: u.homepage.clone(),
+                                });
                             }
                             if ui.button("Update", B::new().sm().disabled(d.job_busy())) {
                                 if safe_arg(&p.plugin) && safe_arg(&u.id) {
-                                    let what = Confirm::UpdateOne { plugin: p.plugin.clone(), id: u.id.clone(), name: name.clone() };
+                                    let what = Confirm::UpdateOne {
+                                        plugin: p.plugin.clone(),
+                                        id: u.id.clone(),
+                                        name: name.clone(),
+                                    };
                                     v.ask(what, ask::update_one(&p.plugin, name));
                                 } else {
                                     v.toast(format!("{name}: the engine named it oddly; update it from a terminal."));
@@ -252,7 +303,10 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
                     }
                     ui.row(L::new().w(FILL).pad_x(20.0).pad_top(10.0).gap(8.0).align(Align::Center), |ui| {
                         ui.icon(icon::CLOCK, 13.0, color::TEXT_MUTED);
-                        ui.text("Can't be installed yet", T::new().font(Font::MEDIUM).size(13.0).color(color::TEXT_SECONDARY));
+                        ui.text(
+                            "Can't be installed yet",
+                            T::new().font(Font::MEDIUM).size(13.0).color(color::TEXT_SECONDARY),
+                        );
                     });
                     for (k, h) in held.iter().enumerate() {
                         ui.id_scope(500 + k, |ui| {
@@ -264,7 +318,10 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
                                     ui.icon(icon::ARROW_RIGHT, 12.0, color::TEXT_MUTED);
                                     ui.text(h.available.as_deref().unwrap_or("?"), t);
                                 });
-                                ui.text(&format!("Waiting: {}. It installs once that arrives.", h.reason), T::new().size(12.5).color(color::TEXT_MUTED));
+                                ui.text(
+                                    &format!("Waiting: {}. It installs once that arrives.", h.reason),
+                                    T::new().size(12.5).color(color::TEXT_MUTED),
+                                );
                             });
                         });
                     }
@@ -275,8 +332,14 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
     }
 
     // Everything else is up to date: one quiet card with a tick per source.
-    let quiet: Vec<&str> =
-        check.plugins.iter().filter(|p| p.others().is_empty() && p.result.held.is_empty() && p.result.errors.is_empty() && p.error.is_none()).map(|p| p.title()).collect();
+    let quiet: Vec<&str> = check
+        .plugins
+        .iter()
+        .filter(|p| {
+            p.others().is_empty() && p.result.held.is_empty() && p.result.errors.is_empty() && p.error.is_none()
+        })
+        .map(|p| p.title())
+        .collect();
     if !quiet.is_empty() {
         glass(ui, edge, L::new().pad(20.0).gap(12.0).w(FILL), |ui| {
             ui.row(L::new().gap(8.0).align(Align::Center), |ui| {
@@ -390,8 +453,13 @@ fn uncovered_card(ui: &Ui, d: &Data, v: &mut View, cov: &crate::model::Coverage)
             let sub = match src {
                 Some(s) if s.link.is_some() => {
                     let check_it = s.confidence == "same name" || s.confidence == "same version";
-                    format!("{}. On GitHub: {} ({}){}", r.why, s.repo, s.confidence,
-                        if check_it { ". Check it is the right project before you add it." } else { "" })
+                    format!(
+                        "{}. On GitHub: {} ({}){}",
+                        r.why,
+                        s.repo,
+                        s.confidence,
+                        if check_it { ". Check it is the right project before you add it." } else { "" }
+                    )
                 }
                 Some(s) => format!("{}. {}", r.why, s.note),
                 None => r.why.clone(),
@@ -399,12 +467,20 @@ fn uncovered_card(ui: &Ui, d: &Data, v: &mut View, cov: &crate::model::Coverage)
             ui.id_scope(i, |ui| {
                 row_sep(ui);
                 ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(12.0).align(Align::Center), |ui| {
-                    let sign = if r.why.contains("command") { (icon::SQUARE_TERMINAL, crate::rows::SLATE) } else { (icon::PACKAGE, crate::rows::AMBER) };
-                    let app = crate::rows::app_of(d.apps.data.as_ref(), &r.name, &r.name).and_then(|a| a.icon.as_deref());
+                    let sign = if r.why.contains("command") {
+                        (icon::SQUARE_TERMINAL, crate::rows::SLATE)
+                    } else {
+                        (icon::PACKAGE, crate::rows::AMBER)
+                    };
+                    let app =
+                        crate::rows::app_of(d.apps.data.as_ref(), &r.name, &r.name).and_then(|a| a.icon.as_deref());
                     crate::rows::icon_or_tile(ui, &mut v.apps, app, sign, 34.0);
                     row_text(ui, &r.name, Some(&sub));
                     if let Some(link) = src.and_then(|s| s.link.as_deref())
-                        && ui.button("Add", B::new().sm().variant(Variant::Primary).disabled(d.job_busy() || v.add.busy()))
+                        && ui.button(
+                            "Add",
+                            B::new().sm().variant(Variant::Primary).disabled(d.job_busy() || v.add.busy()),
+                        )
                     {
                         add::open(v, Some(link));
                     }
@@ -419,7 +495,11 @@ fn uncovered_card(ui: &Ui, d: &Data, v: &mut View, cov: &crate::model::Coverage)
             ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(12.0).align(Align::Center), |ui| {
                 ui.icon(icon::TRIANGLE_ALERT, 16.0, color::WARNING);
                 let py = cov.system_python.as_deref().unwrap_or("?");
-                row_text(ui, &s.path, Some(&format!("{}: packages do not load on Python {py}. Rebuild it with uv.", s.why)));
+                row_text(
+                    ui,
+                    &s.path,
+                    Some(&format!("{}: packages do not load on Python {py}. Rebuild it with uv.", s.why)),
+                );
             });
         }
         ui.gap(8.0);
@@ -434,7 +514,10 @@ pub const CLEAN_SORTS: [&str; 5] = ["Suggested", "Biggest first", "Oldest first"
 pub fn first_sentence(t: &str) -> &str {
     let b = t.as_bytes();
     // "~/.claude", "e.g. x" are not ends: a sentence ends before a capital letter.
-    t.match_indices(". ").map(|(i, _)| i).find(|&i| i >= 20 && b.get(i + 2).is_some_and(u8::is_ascii_uppercase)).map_or(t, |i| &t[..=i])
+    t.match_indices(". ")
+        .map(|(i, _)| i)
+        .find(|&i| i >= 20 && b.get(i + 2).is_some_and(u8::is_ascii_uppercase))
+        .map_or(t, |i| &t[..=i])
 }
 
 /// The order Cleanup's rows are drawn in: indices into `items`, matching the search.
@@ -449,13 +532,20 @@ pub fn clean_order(items: &[crate::model::CleanItem], q: &str, sort: usize) -> V
     match sort {
         1 => idx.sort_by(|a, b| items[*b].bytes.unwrap_or(-1.0).total_cmp(&items[*a].bytes.unwrap_or(-1.0))),
         // Rows with no date go last either way.
-        2 => idx.sort_by(|a, b| items[*a].modified.unwrap_or(f64::MAX).total_cmp(&items[*b].modified.unwrap_or(f64::MAX))),
+        2 => idx
+            .sort_by(|a, b| items[*a].modified.unwrap_or(f64::MAX).total_cmp(&items[*b].modified.unwrap_or(f64::MAX))),
         3 => idx.sort_by(|a, b| items[*b].modified.unwrap_or(-1.0).total_cmp(&items[*a].modified.unwrap_or(-1.0))),
         4 => idx.sort_by_key(name),
         // As they come, but what is safe first, then what to look at, what cannot be undone, and information.
         _ => idx.sort_by_key(|&k| {
             let i = &items[k];
-            if i.info { 3 } else if i.permanent { 2 } else { u8::from(i.default == Some(false)) }
+            if i.info {
+                3
+            } else if i.permanent {
+                2
+            } else {
+                u8::from(i.default == Some(false))
+            }
         }),
     }
     idx
@@ -467,7 +557,8 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     v.clean_tick.resize(items.len(), false);
     let total: f64 = d.clean.data.as_ref().map_or(0.0, crate::model::Clean::bytes);
     let safe: f64 = d.clean.data.as_ref().map_or(0.0, crate::model::Clean::safe_bytes);
-    let picked: Vec<&crate::model::CleanItem> = items.iter().zip(&v.clean_tick).filter(|(i, t)| **t && !i.info).map(|(i, _)| i).collect();
+    let picked: Vec<&crate::model::CleanItem> =
+        items.iter().zip(&v.clean_tick).filter(|(i, t)| **t && !i.info).map(|(i, _)| i).collect();
     let failed = d.clean.data.is_none() && !d.clean.busy() && !d.clean.err.is_empty();
     let sub = if failed {
         "Penjing could not look. Try again with the round arrow.".to_string()
@@ -495,7 +586,11 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
         if refresh(ui, "Look again", d.clean.busy(), false) {
             v.read(ReadKind::Care);
         }
-        let b = B::new().variant(if for_good { Variant::Danger } else { Variant::Primary }).icon(icon::TRASH_2).disabled(n_picked == 0 || (d.job_busy() && !cleaning)).loading(cleaning);
+        let b = B::new()
+            .variant(if for_good { Variant::Danger } else { Variant::Primary })
+            .icon(icon::TRASH_2)
+            .disabled(n_picked == 0 || (d.job_busy() && !cleaning))
+            .loading(cleaning);
         if ui.button(&label, b) {
             if ids.iter().any(|i| !safe_arg(i)) {
                 v.toast("An item has an odd id; clean it from a terminal.");
@@ -515,7 +610,12 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     }
     if items.is_empty() {
         glass(ui, edge, L::new().w(FILL).pad(32.0), |ui| {
-            ui.empty_state("All clean", icon::SPARKLES, "Nothing to remove right now. Look again after the next updates.", None);
+            ui.empty_state(
+                "All clean",
+                icon::SPARKLES,
+                "Nothing to remove right now. Look again after the next updates.",
+                None,
+            );
         });
         return;
     }
@@ -564,7 +664,10 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     });
     if order.is_empty() {
         ui.column(L::new().w(FILL).pad_x(4.0), |ui| {
-            ui.text(&format!("Nothing matches \"{}\".", v.clean_search.text().trim()), T::new().color(color::TEXT_SECONDARY));
+            ui.text(
+                &format!("Nothing matches \"{}\".", v.clean_search.text().trim()),
+                T::new().color(color::TEXT_SECONDARY),
+            );
         });
     } else {
         // One card for each kind, the safe one first; the chosen order holds within each.
@@ -583,7 +686,11 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
 pub fn clean_sub(safe: f64, total: f64) -> String {
     let rest = (total - safe).max(0.0);
     let more = if rest >= 1e6 { format!(" {} more is yours to look at first.", human(rest)) } else { String::new() };
-    let lead = if safe >= 1e6 { format!("About {} is safe to clean.", human(safe)) } else { "Nothing safe to clean right now.".into() };
+    let lead = if safe >= 1e6 {
+        format!("About {} is safe to clean.", human(safe))
+    } else {
+        "Nothing safe to clean right now.".into()
+    };
     format!("{lead}{more} Nothing is removed until you press Clean.")
 }
 
@@ -623,12 +730,25 @@ impl Find {
 
 /// A page's search field (Ctrl+F focuses it).
 pub fn search_field(ui: &Ui, find: Find, id: &str, buf: &mut crate::cui::TextBuf, hint: &str) {
-    let o = crate::cui::InputOpts { placeholder: Some(hint), icon: Some(icon::SEARCH), autofocus: find.now, ..Default::default() };
+    let o = crate::cui::InputOpts {
+        placeholder: Some(hint),
+        icon: Some(icon::SEARCH),
+        autofocus: find.now,
+        ..Default::default()
+    };
     ui.input(&format!("{id}-search-{}", find.generation), buf, o);
 }
 
 /// A search field that fills the row, and the list's order beside it.
-pub fn search_bar(ui: &Ui, find: Find, id: &str, buf: &mut crate::cui::TextBuf, hint: &str, sorts: &[&str], sort: &mut usize) {
+pub fn search_bar(
+    ui: &Ui,
+    find: Find,
+    id: &str,
+    buf: &mut crate::cui::TextBuf,
+    hint: &str,
+    sorts: &[&str],
+    sort: &mut usize,
+) {
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
         ui.column(L::new().w(FILL), |ui| search_field(ui, find, id, buf, hint));
         if ui.select(&format!("{id}-sort"), sorts, sort, Some(150.0)) {
@@ -644,8 +764,14 @@ fn clean_sign(ui: &Ui, d: &Data, apps: &mut crate::apps::AppsView, it: &crate::m
     // "Old antigravity 2.41.1 (...)", "Claude Code 2.1.349, an older version": the app is in the name.
     let words: Vec<&str> = it.name.split([' ', '(', ',']).filter(|w| !w.is_empty()).collect();
     let app = match it.plugin.as_str() {
-        "agent-leftovers" => crate::rows::app_of(list, if it.name.starts_with("Claude") { "Claude" } else { words.first().copied().unwrap_or("") }, ""),
-        "old-versions" | "app-leftovers" | "flatpak-leftovers" | "downloads" => words.iter().find_map(|w| crate::rows::app_of(list, w, w)),
+        "agent-leftovers" => crate::rows::app_of(
+            list,
+            if it.name.starts_with("Claude") { "Claude" } else { words.first().copied().unwrap_or("") },
+            "",
+        ),
+        "old-versions" | "app-leftovers" | "flatpak-leftovers" | "downloads" => {
+            words.iter().find_map(|w| crate::rows::app_of(list, w, w))
+        }
         _ => None,
     };
     let has = |w: &str| it.id.contains(w);
@@ -706,21 +832,34 @@ fn clean_row(ui: &Ui, d: &Data, v: &mut View, items: &[crate::model::CleanItem],
                 _ => "size unknown".into(),
             };
             let when = it.modified.map(|m| format!("  ·  changed {}", ago(m))).unwrap_or_default();
-            open = crate::rows::fold(ui, folds, &key, &name, &format!("{short}{when}"), |ui| clean_sign(ui, d, apps, it, 36.0), |ui| {
-                if !it.status.is_empty() && !narrow {
-                    ui.badge(&it.status, None, ControlSize::Sm, status_tone(&it.status_tone));
-                }
-                if it.root {
-                    ui.icon(icon::LOCK, 13.0, color::TEXT_MUTED);
-                }
-                ui.row(L::new().w(px(112.0)).justify(Justify::End), |ui| size_text(ui, &size));
-            });
+            open = crate::rows::fold(
+                ui,
+                folds,
+                &key,
+                &name,
+                &format!("{short}{when}"),
+                |ui| clean_sign(ui, d, apps, it, 36.0),
+                |ui| {
+                    if !it.status.is_empty() && !narrow {
+                        ui.badge(&it.status, None, ControlSize::Sm, status_tone(&it.status_tone));
+                    }
+                    if it.root {
+                        ui.icon(icon::LOCK, 13.0, color::TEXT_MUTED);
+                    }
+                    ui.row(L::new().w(px(112.0)).justify(Justify::End), |ui| size_text(ui, &size));
+                },
+            );
         });
     });
     if !open {
         return;
     }
-    let plain = [("Advice", &it.advice, icon::CIRCLE_CHECK), ("From", &it.origin, icon::INFO), ("You lose", &it.lose, icon::TRIANGLE_ALERT), ("Get it back", &it.back, icon::REFRESH_CW)];
+    let plain = [
+        ("Advice", &it.advice, icon::CIRCLE_CHECK),
+        ("From", &it.origin, icon::INFO),
+        ("You lose", &it.lose, icon::TRIANGLE_ALERT),
+        ("Get it back", &it.back, icon::REFRESH_CW),
+    ];
     let has_plain = plain.iter().any(|(_, t, _)| !t.is_empty());
     ui.column(L::new().w(FILL).pad_left(98.0).pad_right(20.0).pad_top(2.0).pad_bottom(14.0).gap(8.0), |ui| {
         if narrow && !it.status.is_empty() {
@@ -735,7 +874,13 @@ fn clean_row(ui: &Ui, d: &Data, v: &mut View, items: &[crate::model::CleanItem],
         }
         let tech = format!("{key}#tech");
         let shown = v.folds.is_open(&tech);
-        if has_plain && !it.detail.is_empty() && ui.button(if shown { "Hide technical details" } else { "Technical details" }, B::new().variant(Variant::Link).sm()) {
+        if has_plain
+            && !it.detail.is_empty()
+            && ui.button(
+                if shown { "Hide technical details" } else { "Technical details" },
+                B::new().variant(Variant::Link).sm(),
+            )
+        {
             v.folds.flip(&tech);
         }
         if shown || !has_plain {
@@ -798,7 +943,11 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
         v.read(ReadKind::Projects);
     }
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
-        title_block(ui, "Projects", "Your projects and the environments they use, both ways. Penjing only reads files here.");
+        title_block(
+            ui,
+            "Projects",
+            "Your projects and the environments they use, both ways. Penjing only reads files here.",
+        );
         if refresh(ui, "Look again", d.projects.busy(), false) {
             v.read(ReadKind::Projects);
         }
@@ -817,7 +966,9 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
     let mut projs: Vec<&crate::model::Project> = pm
         .projects
         .iter()
-        .filter(|p| found(&q, &[&p.name, &p.path, &p.envs.iter().map(|e| e.label.as_str()).collect::<Vec<_>>().join(" ")]))
+        .filter(|p| {
+            found(&q, &[&p.name, &p.path, &p.envs.iter().map(|e| e.label.as_str()).collect::<Vec<_>>().join(" ")])
+        })
         .collect();
     let weight = |p: &crate::model::Project| p.envs.iter().filter_map(|e| e.bytes).sum::<f64>();
     let biggest = projs.iter().map(|p| weight(p)).fold(1.0, f64::max);
@@ -827,8 +978,16 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
     panel(ui, edge, |ui| {
         ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(8.0), |ui| {
             let local = pm.projects.iter().filter(|p| !p.remote).count();
-            let only = if local > 0 { format!(" {local} {} only on this computer.", if local == 1 { "exists" } else { "exist" }) } else { String::new() };
-            card_title(ui, "Projects", &format!("{} git repositories in your home folder, newest change first.{only}", pm.projects.len()));
+            let only = if local > 0 {
+                format!(" {local} {} only on this computer.", if local == 1 { "exists" } else { "exist" })
+            } else {
+                String::new()
+            };
+            card_title(
+                ui,
+                "Projects",
+                &format!("{} git repositories in your home folder, newest change first.{only}", pm.projects.len()),
+            );
         });
         if projs.is_empty() {
             ui.column(L::new().pad(20.0), |ui| ui.text("Nothing matches.", T::new().color(color::TEXT_SECONDARY)));
@@ -849,28 +1008,55 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
                 }
                 let bytes = weight(p);
                 let key = format!("project:{}", p.path);
-                let open = fold(ui, &mut v.folds, &key, &clip_words(&p.name, 36), &sub, |ui| match langs.first() {
-                    Some((ab, _, c)) => letters(ui, ab, *c, 38.0),
-                    None => tile(ui, icon::FOLDER, crate::rows::SLATE, 38.0),
-                }, |ui| {
-                    if !p.remote {
-                        ui.badge("Only here", None, ControlSize::Sm, Tone::Warning);
-                    }
-                    ui.column(L::new().w(px(96.0)).gap(6.0).align(Align::End), |ui| {
-                        if bytes > 0.0 {
-                            size_text(ui, &human(bytes));
-                            split_bar(ui, &format!("{key}-meter"), &[(bytes, langs.first().map_or(crate::rows::BLUE, |l| l.2))], biggest, 5.0);
+                let open = fold(
+                    ui,
+                    &mut v.folds,
+                    &key,
+                    &clip_words(&p.name, 36),
+                    &sub,
+                    |ui| match langs.first() {
+                        Some((ab, _, c)) => letters(ui, ab, *c, 38.0),
+                        None => tile(ui, icon::FOLDER, crate::rows::SLATE, 38.0),
+                    },
+                    |ui| {
+                        if !p.remote {
+                            ui.badge("Only here", None, ControlSize::Sm, Tone::Warning);
                         }
-                    });
-                });
+                        ui.column(L::new().w(px(96.0)).gap(6.0).align(Align::End), |ui| {
+                            if bytes > 0.0 {
+                                size_text(ui, &human(bytes));
+                                split_bar(
+                                    ui,
+                                    &format!("{key}-meter"),
+                                    &[(bytes, langs.first().map_or(crate::rows::BLUE, |l| l.2))],
+                                    biggest,
+                                    5.0,
+                                );
+                            }
+                        });
+                    },
+                );
                 if !open {
                     continue;
                 }
                 inside(ui, &key, |ui| {
-                    let sized: Vec<(&str, f64, Color)> = p.envs.iter().filter_map(|e| Some((e.label.as_str(), e.bytes.filter(|b| *b > 0.0)?, lang(&e.kind, &e.label).2))).take(5).collect();
+                    let sized: Vec<(&str, f64, Color)> = p
+                        .envs
+                        .iter()
+                        .filter_map(|e| {
+                            Some((e.label.as_str(), e.bytes.filter(|b| *b > 0.0)?, lang(&e.kind, &e.label).2))
+                        })
+                        .take(5)
+                        .collect();
                     if sized.len() > 1 {
                         ui.column(L::new().w(FILL).pad_y(6.0).gap(10.0), |ui| {
-                            split_bar(ui, &format!("{key}-parts"), &sized.iter().map(|(_, b, c)| (*b, *c)).collect::<Vec<_>>(), bytes, 8.0);
+                            split_bar(
+                                ui,
+                                &format!("{key}-parts"),
+                                &sized.iter().map(|(_, b, c)| (*b, *c)).collect::<Vec<_>>(),
+                                bytes,
+                                8.0,
+                            );
                             legend(ui, &sized);
                         });
                     }
@@ -878,7 +1064,11 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
                         muted(ui, "Only on this computer: it has no copy on a server such as GitHub.", 12.5);
                     }
                     if p.envs.is_empty() {
-                        muted(ui, "No environment found in its files: nothing was installed for it, or it needs nothing.", 12.5);
+                        muted(
+                            ui,
+                            "No environment found in its files: nothing was installed for it, or it needs nothing.",
+                            12.5,
+                        );
                     }
                     for e in &p.envs {
                         let (ab, _, c) = lang(&e.kind, &e.label);
@@ -910,7 +1100,11 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
         ui.gap(8.0);
     });
 
-    let envs: Vec<&crate::model::EnvRow> = pm.environments.iter().filter(|e| found(&q, &[&e.label, &e.path, &e.used_by.join(" "), &e.users.join(" ")])).collect();
+    let envs: Vec<&crate::model::EnvRow> = pm
+        .environments
+        .iter()
+        .filter(|e| found(&q, &[&e.label, &e.path, &e.used_by.join(" "), &e.users.join(" ")]))
+        .collect();
     if envs.is_empty() {
         return;
     }
@@ -924,28 +1118,41 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
                 let (ab, _, c) = lang(&e.kind, &e.label);
                 let n = e.used_by.len() + e.users.len();
                 let key = format!("env:{}", e.id);
-                let open = fold(ui, &mut v.folds, &key, &clip_words(&e.label, 40), &clip_words(&users_text(e), 40), |ui| letters(ui, ab, c, 38.0), |ui| {
-                    if e.default {
-                        ui.badge("Default", None, ControlSize::Sm, Tone::Info);
-                    } else if n == 0 {
-                        ui.badge("No link found", None, ControlSize::Sm, Tone::Warning);
-                    } else {
-                        ui.badge("In use", None, ControlSize::Sm, Tone::Success);
-                    }
-                    ui.column(L::new().w(px(84.0)).gap(6.0).align(Align::End), |ui| {
-                        if let Some(b) = e.bytes {
-                            size_text(ui, &human(b));
-                            split_bar(ui, &format!("{key}-meter"), &[(b, c)], biggest, 5.0);
+                let open = fold(
+                    ui,
+                    &mut v.folds,
+                    &key,
+                    &clip_words(&e.label, 40),
+                    &clip_words(&users_text(e), 40),
+                    |ui| letters(ui, ab, c, 38.0),
+                    |ui| {
+                        if e.default {
+                            ui.badge("Default", None, ControlSize::Sm, Tone::Info);
+                        } else if n == 0 {
+                            ui.badge("No link found", None, ControlSize::Sm, Tone::Warning);
+                        } else {
+                            ui.badge("In use", None, ControlSize::Sm, Tone::Success);
                         }
-                    });
-                });
+                        ui.column(L::new().w(px(84.0)).gap(6.0).align(Align::End), |ui| {
+                            if let Some(b) = e.bytes {
+                                size_text(ui, &human(b));
+                                split_bar(ui, &format!("{key}-meter"), &[(b, c)], biggest, 5.0);
+                            }
+                        });
+                    },
+                );
                 if !open {
                     continue;
                 }
                 inside(ui, &key, |ui| {
-                    for (path, project) in e.used_by.iter().map(|p| (p, true)).chain(e.users.iter().map(|p| (p, false))) {
+                    for (path, project) in e.used_by.iter().map(|p| (p, true)).chain(e.users.iter().map(|p| (p, false)))
+                    {
                         ui.row(L::new().w(FILL).pad_y(4.0).gap(10.0).align(Align::Center), |ui| {
-                            ui.icon(if project { icon::FOLDER } else { icon::SQUARE_TERMINAL }, 15.0, color::TEXT_MUTED);
+                            ui.icon(
+                                if project { icon::FOLDER } else { icon::SQUARE_TERMINAL },
+                                15.0,
+                                color::TEXT_MUTED,
+                            );
                             ui.text(&clip_middle(&tilde(path, &home_dir()), 60), T::new().size(13.0));
                         });
                     }
@@ -1012,7 +1219,10 @@ pub fn memory(ui: &Ui, d: &Data, v: &mut View) {
         let free = crate::cui::alpha_of(ui.token_color(crate::cui::Token::TextMuted), 0.45);
         usage_bar_head(ui, "In use", used, total);
         let full = total > 0.0 && used / total > 0.9;
-        let parts = [("Your apps", apps, if full { crate::rows::ROSE } else { TEAL }), ("The system and small apps", used - apps, if full { VIOLET } else { BLUE })];
+        let parts = [
+            ("Your apps", apps, if full { crate::rows::ROSE } else { TEAL }),
+            ("The system and small apps", used - apps, if full { VIOLET } else { BLUE }),
+        ];
         split_bar(ui, "memory", &parts.map(|(_, b, c)| (b, c)), total, 12.0);
         legend(ui, &[parts[0], parts[1], ("Free", (total - used).max(0.0), free)]);
     });
@@ -1032,7 +1242,9 @@ pub fn memory(ui: &Ui, d: &Data, v: &mut View) {
             card_title(ui, "Your apps", "Biggest first, over 20 MB. Stop closes an app at once, without saving.");
         });
         if res.items.is_empty() {
-            ui.column(L::new().pad(20.0), |ui| ui.text("No app uses more than 20 MB.", T::new().color(color::TEXT_SECONDARY)));
+            ui.column(L::new().pad(20.0), |ui| {
+                ui.text("No app uses more than 20 MB.", T::new().color(color::TEXT_SECONDARY))
+            });
         }
         for (k, it) in res.items.iter().enumerate() {
             let name = if it.name.is_empty() { &it.id } else { &it.name };
@@ -1071,7 +1283,11 @@ pub fn startup(ui: &Ui, d: &Data, v: &mut View) {
     v.startup_on.resize(settings.len(), false);
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
         let on = v.startup_on.iter().filter(|b| **b).count();
-        let sub = if d.care.data.is_some() { format!("{on} of {} start when you log in.", settings.len()) } else { "What starts when you log in.".into() };
+        let sub = if d.care.data.is_some() {
+            format!("{on} of {} start when you log in.", settings.len())
+        } else {
+            "What starts when you log in.".into()
+        };
         title_block(ui, "Startup", &sub);
         if refresh(ui, "Look again", d.care.busy(), false) {
             v.read(ReadKind::Care);
@@ -1105,7 +1321,11 @@ pub fn startup(ui: &Ui, d: &Data, v: &mut View) {
                 ui.id_scope(k, |ui| {
                     ui.row(L::new().w(FILL).pad_x(20.0).pad_y(10.0).gap(14.0).align(Align::Center), |ui| {
                         crate::rows::icon_or_tile(ui, &mut v.apps, s.icon.as_deref(), sign, 38.0);
-                        row_text_wrapped(ui, &clip_words(if s.name.is_empty() { &s.id } else { &s.name }, 40), &clip_words(&sub, 44));
+                        row_text_wrapped(
+                            ui,
+                            &clip_words(if s.name.is_empty() { &s.id } else { &s.name }, 40),
+                            &clip_words(&sub, 44),
+                        );
                         let busy = d.act_running(Act::Set, Some(&s.id));
                         if ui.switch("##on", &mut v.startup_on[k], busy) {
                             if safe_arg(&s.id) {
@@ -1152,7 +1372,9 @@ pub fn battery(ui: &Ui, d: &Data, v: &mut View) {
     let care = d.care.data.as_ref();
     let prof = care.and_then(|c| c.setting("power", "profile"));
     let lim = care.and_then(|c| c.setting("battery", "charge-limit"));
-    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| title_block(ui, "Battery", "How this laptop uses power, and where charging stops."));
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        title_block(ui, "Battery", "How this laptop uses power, and where charging stops.")
+    });
     if care.is_none() {
         skeletons(ui, edge, 3, |_| 70.0);
         return;
@@ -1186,14 +1408,18 @@ pub fn battery(ui: &Ui, d: &Data, v: &mut View) {
         });
     }
     if let Some(l) = lim {
-        let (min, max, step) = (l.min.unwrap_or(0.0) as f32, l.max.unwrap_or(100.0) as f32, l.step.unwrap_or(1.0) as f32);
+        let (min, max, step) =
+            (l.min.unwrap_or(0.0) as f32, l.max.unwrap_or(100.0) as f32, l.step.unwrap_or(1.0) as f32);
         let busy = d.act_running(Act::Set, Some("charge-limit"));
         let warnings = care.and_then(|c| c.result("battery")).map(|r| r.warnings.as_slice()).unwrap_or(&[]);
         glass(ui, edge, L::new().w(FILL).pad(20.0).gap(16.0), |ui| {
             ui.row(L::new().w(FILL).gap(16.0).align(Align::Start), |ui| {
                 card_title(ui, "Charge limit", &l.note);
                 let shown = if l.locked.is_empty() { v.charge } else { l.value_num().unwrap_or(0.0) as f32 };
-                ui.text(&format!("{:.0}{}", shown, l.unit), T::new().font(Font::DISPLAY).size(34.0).tabular(true).color(color::ACCENT));
+                ui.text(
+                    &format!("{:.0}{}", shown, l.unit),
+                    T::new().font(Font::DISPLAY).size(34.0).tabular(true).color(color::ACCENT),
+                );
             });
             // Two tools that both set the limit take turns: whichever wrote last wins. Say so, never fight them.
             for (i, w) in warnings.iter().enumerate() {
@@ -1210,7 +1436,9 @@ pub fn battery(ui: &Ui, d: &Data, v: &mut View) {
                 });
                 let same = (v.charge - v.charge_now).abs() < 0.5;
                 let label = if busy { "Waiting for the password" } else { "Apply" };
-                if ui.button(label, B::new().variant(Variant::Primary).sm().disabled(!busy && same).loading(busy)) && !busy {
+                if ui.button(label, B::new().variant(Variant::Primary).sm().disabled(!busy && same).loading(busy))
+                    && !busy
+                {
                     let value = format!("{:.0}", v.charge);
                     v.ask(Confirm::ChargeLimit { value: value.clone() }, ask::charge_limit(&value, &l.unit, max));
                 }
@@ -1219,7 +1447,10 @@ pub fn battery(ui: &Ui, d: &Data, v: &mut View) {
     }
     if prof.is_none() && lim.is_none() {
         glass(ui, edge, L::new().w(FILL).pad(32.0), |ui| {
-            let note = care.and_then(|c| c.result("battery")).and_then(|r| r.note.as_deref()).unwrap_or("This laptop offers no power mode or charge limit.");
+            let note = care
+                .and_then(|c| c.result("battery"))
+                .and_then(|r| r.note.as_deref())
+                .unwrap_or("This laptop offers no power mode or charge limit.");
             ui.empty_state("Nothing to set here", icon::BATTERY, note, None);
         });
     }
@@ -1272,7 +1503,9 @@ fn checks_card(ui: &Ui, d: &Data, edge: Color, plugin: &str, green: bool) {
         (_, Some(p)) if p.error.is_some() => {
             ui.alert("Could not look", p.error.as_deref().unwrap_or(""), Tone::Danger);
         }
-        _ if d.checks.busy() || data.is_none() && d.checks.err.is_empty() => skeletons(ui, edge, 4, |k| if k % 2 == 1 { 55.0 } else { 80.0 }),
+        _ if d.checks.busy() || data.is_none() && d.checks.err.is_empty() => {
+            skeletons(ui, edge, 4, |k| if k % 2 == 1 { 55.0 } else { 80.0 })
+        }
         _ if !d.checks.err.is_empty() => ui.alert("Could not look", &d.checks.err, Tone::Danger),
         _ => muted(ui, "This check is not installed or is switched off (Preferences > Sources).", 12.5),
     }
@@ -1282,7 +1515,11 @@ pub fn health(ui: &Ui, d: &Data, v: &mut View) {
     let edge = v.edge;
     let desc = d.checks.data.as_ref().and_then(|c| c.result("health")).and_then(|r| r.description.clone());
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
-        title_block(ui, "Health", desc.as_deref().unwrap_or("A few read-only checks. Nothing here changes the system."));
+        title_block(
+            ui,
+            "Health",
+            desc.as_deref().unwrap_or("A few read-only checks. Nothing here changes the system."),
+        );
         if refresh(ui, "Look again", d.checks.busy(), false) {
             v.read(ReadKind::Checks);
         }
@@ -1291,7 +1528,15 @@ pub fn health(ui: &Ui, d: &Data, v: &mut View) {
 }
 
 pub fn command_line(ui: &Ui, id: &str, cmd: &str) {
-    let l = L::new().w(FILL).gap(8.0).pad_left(14.0).pad_right(6.0).pad_y(6.0).radius(10.0).bg(color::SURFACE_MUTED).align(Align::Center);
+    let l = L::new()
+        .w(FILL)
+        .gap(8.0)
+        .pad_left(14.0)
+        .pad_right(6.0)
+        .pad_y(6.0)
+        .radius(10.0)
+        .bg(color::SURFACE_MUTED)
+        .align(Align::Center);
     ui.row(l, |ui| {
         ui.text("$", T::new().font(Font::MONO).size(12.5).color(color::TEXT_MUTED));
         ui.text(cmd, T::new().font(Font::MONO).size(12.5).width(FILL));
@@ -1322,7 +1567,10 @@ pub fn backup(ui: &Ui, d: &Data, v: &mut View) {
         ui.row(L::new().w(FILL).gap(24.0), |ui| {
             ui.column(L::new().gap(3.0), |ui| {
                 muted(ui, "Last saved", 12.0);
-                let when = d.backup_time.map_or_else(|| "Never".to_string(), |t| format!("{} at {}", date(t as f64), crate::util::clock(t as f64)));
+                let when = d.backup_time.map_or_else(
+                    || "Never".to_string(),
+                    |t| format!("{} at {}", date(t as f64), crate::util::clock(t as f64)),
+                );
                 ui.text(&when, T::new().font(Font::MEDIUM));
             });
             ui.column(L::new().w(FILL).gap(3.0), |ui| {
@@ -1339,7 +1587,8 @@ pub fn backup(ui: &Ui, d: &Data, v: &mut View) {
         card_title(
             ui,
             res.and_then(|r| r.group.as_deref()).unwrap_or("What else is backed up"),
-            res.and_then(|r| r.description.as_deref()).unwrap_or("Backup tools, and what in your home folder exists nowhere else."),
+            res.and_then(|r| r.description.as_deref())
+                .unwrap_or("Backup tools, and what in your home folder exists nowhere else."),
         );
         if refresh(ui, "Look again", d.checks.busy(), false) {
             v.read(ReadKind::Checks);
@@ -1347,12 +1596,20 @@ pub fn backup(ui: &Ui, d: &Data, v: &mut View) {
     });
     checks_card(ui, d, edge, "backup-check", false);
     glass(ui, edge, L::new().w(FILL).pad(20.0).gap(12.0), |ui| {
-        card_title(ui, "Restore on a new laptop", "Restoring stays on the command line. Look at what it would do first, then run it without --dry-run.");
+        card_title(
+            ui,
+            "Restore on a new laptop",
+            "Restoring stays on the command line. Look at what it would do first, then run it without --dry-run.",
+        );
         ui.gap(2.0);
         let quoted = shell_quote(&shown);
         command_line(ui, "copy-dry", &format!("penjing setup restore {quoted} --dry-run"));
         command_line(ui, "copy-real", &format!("penjing setup restore {quoted}"));
-        muted(ui, "A snapshot can name any package and app: restore your own snapshots, not one from someone else.", 12.0);
+        muted(
+            ui,
+            "A snapshot can name any package and app: restore your own snapshots, not one from someone else.",
+            12.0,
+        );
     });
 }
 
@@ -1378,7 +1635,10 @@ mod tests {
         assert!(s.starts_with("About ") && s.contains("is safe to clean."), "{s}");
         assert!(s.contains("37.6 GB more is yours to look at first"), "{s}");
         assert!(!s.contains("38.4"), "{s}");
-        assert_eq!(super::clean_sub(0.0, 0.0), "Nothing safe to clean right now. Nothing is removed until you press Clean.");
+        assert_eq!(
+            super::clean_sub(0.0, 0.0),
+            "Nothing safe to clean right now. Nothing is removed until you press Clean."
+        );
     }
 
     #[test]

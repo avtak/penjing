@@ -36,7 +36,8 @@ fn write(p: &Path, text: &str) {
 
 /// Every file and folder under `p` dated `when` (touch -d), links not followed.
 fn age(p: &Path, when: &str) {
-    let ok = Command::new("find").arg(p).args(["-exec", "touch", "-h", "-d", when, "{}", "+"]).status().unwrap().success();
+    let ok =
+        Command::new("find").arg(p).args(["-exec", "touch", "-h", "-d", when, "{}", "+"]).status().unwrap().success();
     assert!(ok);
 }
 
@@ -65,7 +66,10 @@ fn ids(v: &Value) -> Vec<String> {
 
 fn job(home: &Path, id: &str, state: &str, updated: &str) -> PathBuf {
     let j = home.join(".claude/jobs").join(id);
-    write(&j.join("state.json"), &format!(r#"{{"state":"{state}","updatedAt":"{updated}","cliVersion":"2.1.300","name":"job {id}"}}"#));
+    write(
+        &j.join("state.json"),
+        &format!(r#"{{"state":"{state}","updatedAt":"{updated}","cliVersion":"2.1.300","name":"job {id}"}}"#),
+    );
     write(&j.join("timeline.jsonl"), "{}\n");
     write(&j.join("tmp/venv/pyvenv.cfg"), "home = /usr/bin\n");
     write(&j.join("tmp/run.log"), "x");
@@ -113,11 +117,7 @@ fn agent_leftovers_offers_only_what_it_knows() {
     assert!(ok, "{err}");
     let mut got = ids(&v);
     got.sort();
-    assert_eq!(
-        got,
-        ["claude-code-1.0.2", "claude-desktop-vm", "claude-job-aaaaaaaa", "claude-job-abababab"],
-        "{v}"
-    );
+    assert_eq!(got, ["claude-code-1.0.2", "claude-desktop-vm", "claude-job-aaaaaaaa", "claude-job-abababab"], "{v}");
     // Plain line, date and state for the window; the date is the newest change, so never before the job's own record.
     let status = |id: &str| v["items"].as_array().unwrap().iter().find(|i| i["id"] == id).unwrap().clone();
     assert_eq!(status("claude-job-aaaaaaaa")["status"], "Job finished");
@@ -132,20 +132,40 @@ fn agent_leftovers_offers_only_what_it_knows() {
     }
     let vm = v["items"].as_array().unwrap().iter().find(|i| i["id"] == "claude-desktop-vm").unwrap();
     assert_eq!((vm["info"].as_bool(), vm["default"].as_bool()), (Some(true), Some(false)));
-    assert!(err.contains("bbbbbbbb: working") && err.contains("cccccccc: other files") && err.contains("eeeeeeee: pinned")
-        && err.contains("ffffffff: sleep"), "{err}");
+    assert!(
+        err.contains("bbbbbbbb: working")
+            && err.contains("cccccccc: other files")
+            && err.contains("eeeeeeee: pinned")
+            && err.contains("ffffffff: sleep"),
+        "{err}"
+    );
 
     // The engine never cleans an information row, even when named.
-    let (ok, _, err) = run(&h, Path::new(env!("CARGO_BIN_EXE_penjing")), &["clean", "-p", "agent-leftovers", "-y", "claude-desktop-vm"]);
+    let (ok, _, err) = run(
+        &h,
+        Path::new(env!("CARGO_BIN_EXE_penjing")),
+        &["clean", "-p", "agent-leftovers", "-y", "claude-desktop-vm"],
+    );
     assert!(!ok && err.contains("information only"), "{err}");
 
     // The plugin itself, asked to clean with no IDs, cleans nothing (never "everything it would offer").
     let (ok, v, err) = run(&h, &exe, &["clean"]);
     assert!(ok, "{err}");
-    assert_eq!((v["cleaned"].as_array().map(Vec::len), v["failed"].as_array().map(Vec::len)), (Some(0), Some(0)), "{v}");
+    assert_eq!(
+        (v["cleaned"].as_array().map(Vec::len), v["failed"].as_array().map(Vec::len)),
+        (Some(0), Some(0)),
+        "{v}"
+    );
     assert!(offered.join("tmp/run.log").is_file(), "a clean with no IDs removed something");
 
-    let all = ["claude-job-aaaaaaaa", "claude-job-abababab", "claude-code-1.0.0", "claude-code-1.0.2", "claude-desktop-vm", "claude-job-ffffffff"];
+    let all = [
+        "claude-job-aaaaaaaa",
+        "claude-job-abababab",
+        "claude-code-1.0.0",
+        "claude-code-1.0.2",
+        "claude-desktop-vm",
+        "claude-job-ffffffff",
+    ];
     // 1.0.0 is linked from ~/.local/bin: refused like the information row and the busy job.
     let mut args = vec!["clean"];
     args.extend(all);
@@ -163,14 +183,21 @@ fn agent_leftovers_offers_only_what_it_knows() {
         assert!(j.join("state.json").is_file() && j.join("timeline.jsonl").is_file());
         assert_eq!(std::fs::read_dir(j.join("tmp")).unwrap().count(), 0);
     }
-    let trashed: Vec<String> =
-        std::fs::read_dir(h.join(".local/share/Trash/files")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let trashed: Vec<String> = std::fs::read_dir(h.join(".local/share/Trash/files"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
     assert_eq!(trashed.len(), 3, "{trashed:?}");
     for v in ["1.0.0", "1.0.1", "1.0.3", "1.0.4", "1.0.10"] {
         assert!(vers.join(v).is_file(), "{v}");
     }
     assert!(!vers.join("1.0.2").exists());
-    assert!(busy.join("tmp/run.log").is_file() && extra.join("tmp/run.log").is_file() && pinned.join("tmp/run.log").is_file());
+    assert!(
+        busy.join("tmp/run.log").is_file()
+            && extra.join("tmp/run.log").is_file()
+            && pinned.join("tmp/run.log").is_file()
+    );
     assert!(h.join(".config/Claude/vm_bundles/claudevm.bundle/sessiondata.img").is_file());
 }
 
@@ -192,9 +219,17 @@ fn agent_leftovers_keeps_all_on_an_unknown_layout() {
 }
 
 fn git(dir: &Path, args: &[&str]) {
-    let o = Command::new("git").arg("-C").arg(dir).args(args)
-        .env("GIT_AUTHOR_NAME", "t").env("GIT_AUTHOR_EMAIL", "t@t").env("GIT_COMMITTER_NAME", "t").env("GIT_COMMITTER_EMAIL", "t@t")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null").output().unwrap();
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@t")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
     assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
 }
 
@@ -212,7 +247,13 @@ fn checks(v: &Value, plugin: &str) -> Vec<(String, String, String)> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|c| (c["id"].as_str().unwrap().into(), c["state"].as_str().unwrap().into(), c["detail"].as_str().unwrap().into()))
+        .map(|c| {
+            (
+                c["id"].as_str().unwrap().into(),
+                c["state"].as_str().unwrap().into(),
+                c["detail"].as_str().unwrap().into(),
+            )
+        })
         .collect()
 }
 
@@ -256,29 +297,44 @@ fn backup_check_names_what_exists_only_here() {
     assert_eq!(get("no-remote").1, "warn");
     // ~/dev/ahead's only remote is a folder on this computer: named as such, not as a remote elsewhere.
     assert!(get("no-remote").2.contains("1 of 2") && get("no-remote").2.contains("~/dev/lonely"), "{c:?}");
-    assert!(get("no-remote").2.contains("only a remote on this computer (a folder, not elsewhere): ~/dev/ahead"), "{c:?}");
+    assert!(
+        get("no-remote").2.contains("only a remote on this computer (a folder, not elsewhere): ~/dev/ahead"),
+        "{c:?}"
+    );
     assert_eq!(get("unpushed").1, "warn");
     assert!(get("unpushed").2.contains("~/dev/ahead (2 commits)"), "{c:?}");
     let ig = get("ignored-data");
     assert_eq!(ig.1, "warn");
-    assert!(ig.2.contains("~/dev/ahead/data_local") && ig.2.contains("~/dev/ahead/results") && !ig.2.contains("node_modules")
-        && !ig.2.contains(".claude"), "{ig:?}");
+    assert!(
+        ig.2.contains("~/dev/ahead/data_local")
+            && ig.2.contains("~/dev/ahead/results")
+            && !ig.2.contains("node_modules")
+            && !ig.2.contains(".claude"),
+        "{ig:?}"
+    );
     // No state says "safe": the words say what was looked at.
     assert!(c.iter().all(|x| x.1 != "ok" || !x.2.to_lowercase().contains("safe")));
 }
 
 #[test]
 fn health_answers_in_the_contract_shape() {
-    let (ok, v, err) = run(Path::new(&std::env::var("HOME").unwrap()), Path::new(env!("CARGO_BIN_EXE_penjing")), &["checks", "-p", "health", "--json"]);
+    let (ok, v, err) = run(
+        Path::new(&std::env::var("HOME").unwrap()),
+        Path::new(env!("CARGO_BIN_EXE_penjing")),
+        &["checks", "-p", "health", "--json"],
+    );
     assert!(ok, "{err}");
     let c = checks(&v, "health");
-    assert!(c.iter().any(|x| x.0 == "services") && c.iter().any(|x| x.0 == "boot") && c.iter().any(|x| x.0 == "fs-errors"));
+    assert!(
+        c.iter().any(|x| x.0 == "services") && c.iter().any(|x| x.0 == "boot") && c.iter().any(|x| x.0 == "fs-errors")
+    );
     for (id, state, detail) in &c {
         assert!(["ok", "warn", "bad", "unknown"].contains(&state.as_str()), "{id}: {state}");
         assert!(!detail.is_empty(), "{id}");
     }
     // `penjing care` leaves the checks out: they take seconds.
-    let (ok, v, _) = run(Path::new(&std::env::var("HOME").unwrap()), Path::new(env!("CARGO_BIN_EXE_penjing")), &["care", "--json"]);
+    let (ok, v, _) =
+        run(Path::new(&std::env::var("HOME").unwrap()), Path::new(env!("CARGO_BIN_EXE_penjing")), &["care", "--json"]);
     assert!(ok);
     assert!(v["plugins"].as_array().unwrap().iter().all(|p| p["plugin"] != "health" && p["plugin"] != "backup-check"));
 }
@@ -335,8 +391,14 @@ fn battery_names_every_other_tool_that_sets_the_limit() {
     let root = t.0.clone();
     let etc = root.join("etc");
     write(&root.join("sys/BAT1/charge_control_end_threshold"), "60\n");
-    write(&etc.join("systemd/system/asus-battery-threshold.service"), "[Service]\nExecStart=/bin/sh -c \"echo 80 > /sys/class/power_supply/BAT1/charge_control_end_threshold\"\n");
-    write(&etc.join("systemd/system/zz-other.service"), "[Service]\nExecStart=/bin/sh -c \"echo 90 > /sys/class/power_supply/BAT1/charge_control_end_threshold\"\n");
+    write(
+        &etc.join("systemd/system/asus-battery-threshold.service"),
+        "[Service]\nExecStart=/bin/sh -c \"echo 80 > /sys/class/power_supply/BAT1/charge_control_end_threshold\"\n",
+    );
+    write(
+        &etc.join("systemd/system/zz-other.service"),
+        "[Service]\nExecStart=/bin/sh -c \"echo 90 > /sys/class/power_supply/BAT1/charge_control_end_threshold\"\n",
+    );
     write(&etc.join("tlp.d/01-mine.conf"), "STOP_CHARGE_THRESH_BAT1=85\n");
     write(&root.join("bin/systemctl"), "#!/bin/sh\nexit 0\n");
     write(&root.join("bin/busctl"), "#!/bin/sh\necho \"b ${UPOWER_ON:-false}\"\n");
@@ -344,11 +406,19 @@ fn battery_names_every_other_tool_that_sets_the_limit() {
         assert!(Command::new("chmod").arg("+x").arg(root.join("bin").join(b)).status().unwrap().success());
     }
     let src = std::fs::read_to_string(plugins().join("battery/battery.sh")).unwrap();
-    let script = src.replace("/etc/", &format!("{}/", etc.display())).replace("/sys/class/power_supply/BAT*", &format!("{}/sys/BAT*", root.display()));
+    let script = src
+        .replace("/etc/", &format!("{}/", etc.display()))
+        .replace("/sys/class/power_supply/BAT*", &format!("{}/sys/BAT*", root.display()));
     write(&root.join("battery.sh"), &script);
     let path = format!("{}:{}", root.join("bin").display(), std::env::var("PATH").unwrap());
     let status = |upower_on: &str| -> Value {
-        let o = Command::new("bash").arg(root.join("battery.sh")).arg("status").env("PATH", &path).env("UPOWER_ON", upower_on).output().unwrap();
+        let o = Command::new("bash")
+            .arg(root.join("battery.sh"))
+            .arg("status")
+            .env("PATH", &path)
+            .env("UPOWER_ON", upower_on)
+            .output()
+            .unwrap();
         serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&o.stdout)))
     };
     let v = status("false");
@@ -360,7 +430,13 @@ fn battery_names_every_other_tool_that_sets_the_limit() {
     // The system's own setting on: Penjing shows it and does not set the limit.
     let v = status("true");
     assert!(v["settings"][0]["locked"].as_str().unwrap().contains("Preserve Battery Health"));
-    let o = Command::new("bash").arg(root.join("battery.sh")).args(["set", "charge-limit", "70"]).env("PATH", &path).env("UPOWER_ON", "true").output().unwrap();
+    let o = Command::new("bash")
+        .arg(root.join("battery.sh"))
+        .args(["set", "charge-limit", "70"])
+        .env("PATH", &path)
+        .env("UPOWER_ON", "true")
+        .output()
+        .unwrap();
     assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("Maximize Charge"));
     assert_eq!(std::fs::read_to_string(root.join("sys/BAT1/charge_control_end_threshold")).unwrap(), "60\n");
 }

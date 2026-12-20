@@ -43,7 +43,13 @@ fn version_in(text: &str) -> Option<String> {
 /// `tool --version`, at most a few seconds (a tool that asks a stuck daemon must not hold the page).
 fn tool_version(tool: &str, line: Option<&str>) -> Option<String> {
     use std::io::Read;
-    let mut child = Command::new(tool).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = Command::new(tool)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
     let mut out = child.stdout.take()?;
     // Read on a thread with a deadline: a tool that leaves a child holding its stdout, or prints without end,
     // must not hold the page (review, 17.11.2026). The first 64 KB are plenty for a version.
@@ -120,7 +126,9 @@ pub fn describe(p: &Plugin, usable: bool) -> Value {
     let tool = match info.tool.as_deref() {
         Some("") => None,
         Some(t) => Some(t.to_string()),
-        None if p.id == "system" => package_manager().map(|pm| if pm == "dnf" && on_path("dnf5") { "dnf5".into() } else { pm }),
+        None if p.id == "system" => {
+            package_manager().map(|pm| if pm == "dnf" && on_path("dnf5") { "dnf5".into() } else { pm })
+        }
         None => p.needs().first().cloned(),
     };
     let version = tool.as_deref().filter(|t| on_path(t)).and_then(|t| tool_version(t, info.version_line.as_deref()));
@@ -148,7 +156,10 @@ pub fn setup(id: &str, yes: bool) -> Result<bool, String> {
         return Ok(true);
     }
     let pkgs = setup_packages(&p).ok_or_else(|| match package_manager() {
-        None => format!("penjing cannot set up {} on this system: it installs through PackageKit with dnf, apt or zypper.", p.name),
+        None => format!(
+            "penjing cannot set up {} on this system: it installs through PackageKit with dnf, apt or zypper.",
+            p.name
+        ),
         Some(pm) => format!("penjing knows no {pm} package for {} (plugin.toml [source] setup).", p.name),
     })?;
     if !yes {
@@ -176,7 +187,10 @@ pub fn setup(id: &str, yes: bool) -> Result<bool, String> {
         Ok(()) => {
             println!("{} is set up: penjing checks it from now on.", p.name);
             if !installed_cleanly {
-                println!("The installer reported an error too (see above): if {} misbehaves, look there first.", p.name);
+                println!(
+                    "The installer reported an error too (see above): if {} misbehaves, look there first.",
+                    p.name
+                );
             }
             if let Some(n) = p.source.as_ref().and_then(|s| s.setup_note.as_deref()) {
                 println!("{n}");

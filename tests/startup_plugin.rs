@@ -37,7 +37,11 @@ fn switching_off_never_writes_through_a_link() {
     std::fs::write(apps.join("notes.desktop"), launcher).unwrap();
     std::os::unix::fs::symlink(apps.join("notes.desktop"), auto.join("notes.desktop")).unwrap();
     // A system entry, and a user entry that is a dangling link: switching off must not create the link's target.
-    std::fs::write(home.join("xdg/autostart/sync.desktop"), "[Desktop Entry]\nType=Application\nName=Sync\nExec=sync-app\n").unwrap();
+    std::fs::write(
+        home.join("xdg/autostart/sync.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Sync\nExec=sync-app\n",
+    )
+    .unwrap();
     std::os::unix::fs::symlink(home.join("elsewhere.desktop"), auto.join("sync.desktop")).unwrap();
 
     for id in ["app:notes.desktop", "app:sync.desktop"] {

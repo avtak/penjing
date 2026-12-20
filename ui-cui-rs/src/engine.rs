@@ -95,7 +95,14 @@ impl Engine {
     }
 }
 
-fn work(bin: &str, args: &[String], input: Option<String>, limit: Option<Duration>, sh: &Arc<Shared>, log: Option<&Arc<Mutex<Vec<LogLine>>>>) -> bool {
+fn work(
+    bin: &str,
+    args: &[String],
+    input: Option<String>,
+    limit: Option<Duration>,
+    sh: &Arc<Shared>,
+    log: Option<&Arc<Mutex<Vec<LogLine>>>>,
+) -> bool {
     let mut cmd = Command::new(bin);
     if limit.is_some() {
         // Its own process group, so that a stop reaches the plugins it started too.
@@ -103,7 +110,10 @@ fn work(bin: &str, args: &[String], input: Option<String>, limit: Option<Duratio
     }
     // The engine's history (penjing history) records who asked: this window.
     cmd.env("PENJING_CALLER", "window");
-    cmd.args(args).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(args)
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {

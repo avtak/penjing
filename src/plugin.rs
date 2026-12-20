@@ -118,7 +118,10 @@ impl Shadow {
 
 /// A path with the home folder as `~`.
 fn tilde(p: &Path) -> String {
-    match std::env::var_os("HOME").map(PathBuf::from).and_then(|h| p.strip_prefix(&h).ok().map(|r| r.display().to_string())) {
+    match std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .and_then(|h| p.strip_prefix(&h).ok().map(|r| r.display().to_string()))
+    {
         Some(r) if !r.is_empty() => format!("~/{r}"),
         _ => p.display().to_string(),
     }
@@ -135,7 +138,8 @@ pub fn discover_all() -> Result<(Vec<Plugin>, Vec<Shadow>), String> {
     let mut shadows: Vec<Shadow> = vec![];
     for root in search_path() {
         let Ok(rd) = std::fs::read_dir(&root) else { continue };
-        let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.join("plugin.toml").is_file()).collect();
+        let mut dirs: Vec<PathBuf> =
+            rd.flatten().map(|e| e.path()).filter(|p| p.join("plugin.toml").is_file()).collect();
         dirs.sort();
         for d in dirs {
             match load(&d) {
@@ -143,7 +147,11 @@ pub fn discover_all() -> Result<(Vec<Plugin>, Vec<Shadow>), String> {
                     None => out.push(p),
                     // The same folder twice on the path is not a shadow.
                     Some(q) if q.dir().and_then(|x| x.canonicalize().ok()) == d.canonicalize().ok() => {}
-                    Some(q) => shadows.push(Shadow { id: p.id, used: q.dir().map(Path::to_path_buf).unwrap_or_default(), hidden: d.clone() }),
+                    Some(q) => shadows.push(Shadow {
+                        id: p.id,
+                        used: q.dir().map(Path::to_path_buf).unwrap_or_default(),
+                        hidden: d.clone(),
+                    }),
                 },
                 Err(e) => eprintln!("penjing: skipped a plugin: {e}"),
             }
@@ -159,7 +167,8 @@ pub fn find(id: &str) -> Result<Plugin, String> {
 
 /// "a|b" is there when one of them is.
 pub fn on_path(cmd: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|p| cmd.split('|').any(|c| std::env::split_paths(&p).any(|d| d.join(c).is_file())))
+    std::env::var_os("PATH")
+        .is_some_and(|p| cmd.split('|').any(|c| std::env::split_paths(&p).any(|d| d.join(c).is_file())))
 }
 
 impl Plugin {
@@ -211,7 +220,8 @@ impl Plugin {
         if !out.status.success() {
             return Err(format!("`{sub}` exited with {}", out.status));
         }
-        let mut v = serde_json::from_slice(&out.stdout).map_err(|e| format!("`{sub}` did not print valid JSON: {e}"))?;
+        let mut v =
+            serde_json::from_slice(&out.stdout).map_err(|e| format!("`{sub}` did not print valid JSON: {e}"))?;
         no_controls(&mut v);
         Ok(v)
     }
@@ -221,7 +231,9 @@ impl Plugin {
 /// list above a question. Line breaks and tabs stay (checks use them).
 fn no_controls(v: &mut Value) {
     match v {
-        Value::String(s) if s.chars().any(|c| c.is_control() && c != '\n' && c != '\t') => s.retain(|c| !c.is_control() || c == '\n' || c == '\t'),
+        Value::String(s) if s.chars().any(|c| c.is_control() && c != '\n' && c != '\t') => {
+            s.retain(|c| !c.is_control() || c == '\n' || c == '\t')
+        }
         Value::Array(a) => a.iter_mut().for_each(no_controls),
         Value::Object(o) => o.values_mut().for_each(no_controls),
         _ => {}

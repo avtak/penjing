@@ -30,7 +30,11 @@ mkdir -p \"$HOME/fake-trash\" && mv -- \"$1\" \"$HOME/fake-trash/\"\n";
 /// Runs a plugin with HOME and PATH (the fake programs first, then the system's) set; `envs` are added.
 fn run(home: &Path, exe: &Path, args: &[&str], envs: &[(&str, String)]) -> Output {
     let mut c = Command::new("python3");
-    c.arg(exe).args(args).env("HOME", home).env("PENJING_IN_CONTAINER", "0").env("PATH", format!("{}:/usr/bin:/bin", home.join("fakebin").display()));
+    c.arg(exe)
+        .args(args)
+        .env("HOME", home)
+        .env("PENJING_IN_CONTAINER", "0")
+        .env("PATH", format!("{}:/usr/bin:/bin", home.join("fakebin").display()));
     for k in ["DOCKER_HOST", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "PENJING_APPS_PATH"] {
         c.env_remove(k);
     }
@@ -42,7 +46,8 @@ fn run(home: &Path, exe: &Path, args: &[&str], envs: &[(&str, String)]) -> Outpu
 
 fn json_of(o: &Output) -> serde_json::Value {
     assert!(o.status.success(), "{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-    serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("not JSON ({e}): {}", String::from_utf8_lossy(&o.stdout)))
+    serde_json::from_slice(&o.stdout)
+        .unwrap_or_else(|e| panic!("not JSON ({e}): {}", String::from_utf8_lossy(&o.stdout)))
 }
 
 fn dry_run(home: &Path, exe: &Path, envs: &[(&str, String)]) -> Vec<serde_json::Value> {
@@ -127,7 +132,8 @@ fn containers_clean_removes_only_the_images_the_list_showed() {
     let state = home.join("state.json");
     let alpine = image(&ha, &["docker.io/library/alpine:latest"], &["docker.io/library/alpine@sha256:1111"], &[]);
     let old = |h: &str, tag: &str| {
-        let (digest, name) = (format!("docker.io/library/alpine@sha256:{tag}"), format!("docker.io/library/alpine:{tag}"));
+        let (digest, name) =
+            (format!("docker.io/library/alpine@sha256:{tag}"), format!("docker.io/library/alpine:{tag}"));
         image(h, &[], &[digest.as_str()], &[name.as_str()])
     };
     write_state(&state, serde_json::json!({ &ha: alpine, &hc: old(&hc, "3.1") }));
@@ -136,7 +142,10 @@ fn containers_clean_removes_only_the_images_the_list_showed() {
 
     // The list shows one replaced image that nothing uses.
     let listed = dry_run(&home, &exe, &envs);
-    let bucket = listed.iter().find(|i| i["id"].as_str().unwrap().starts_with("podman-untagged-")).unwrap_or_else(|| panic!("{listed:?}"));
+    let bucket = listed
+        .iter()
+        .find(|i| i["id"].as_str().unwrap().starts_with("podman-untagged-"))
+        .unwrap_or_else(|| panic!("{listed:?}"));
     let shown = bucket["id"].as_str().unwrap().to_string();
 
     // Another replaced image appears after the list was shown. Cleaning what was shown must not take it.
@@ -148,7 +157,10 @@ fn containers_clean_removes_only_the_images_the_list_showed() {
 
     // Listed again, the bucket has both images, and cleaning it removes both.
     let listed = dry_run(&home, &exe, &envs);
-    let fresh = listed.iter().find(|i| i["id"].as_str().unwrap().starts_with("podman-untagged-")).unwrap()["id"].as_str().unwrap().to_string();
+    let fresh = listed.iter().find(|i| i["id"].as_str().unwrap().starts_with("podman-untagged-")).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert_ne!(fresh, shown, "a changed set must get a new id");
     let v = clean(&home, &exe, &[&fresh], &envs);
     assert_eq!(ids_of(&v), vec![fresh.clone()], "{v}");
@@ -171,7 +183,10 @@ fn downloads_clean_moves_only_the_disc_image_that_was_offered() {
     std::fs::write(dl.join("distro.iso"), &iso).unwrap();
     let exe = plugin("downloads", "downloads.py");
     let items = dry_run(&home, &exe, &[]);
-    let it = items.iter().find(|i| i["name"].as_str().unwrap().contains("distro.iso")).unwrap_or_else(|| panic!("{items:?}"));
+    let it = items
+        .iter()
+        .find(|i| i["name"].as_str().unwrap().contains("distro.iso"))
+        .unwrap_or_else(|| panic!("{items:?}"));
     let id = it["id"].as_str().unwrap().to_string();
     assert_eq!(it["default"], false, "a disc image is not ticked: {it}");
 
@@ -223,7 +238,11 @@ fn app_data_clear_moves_one_cache_folder_and_refuses_settings() {
     let exe = plugin("app-data", "app_data.py");
     let envs = [("PENJING_APPDATA_ROOT", home.display().to_string())];
     let o = run(&home, &exe, &["clear", ".local/share/someapp"], &envs);
-    assert!(!o.status.success() && home.join(".local/share/someapp/data").exists(), "{}", String::from_utf8_lossy(&o.stdout));
+    assert!(
+        !o.status.success() && home.join(".local/share/someapp/data").exists(),
+        "{}",
+        String::from_utf8_lossy(&o.stdout)
+    );
     let o = run(&home, &exe, &["clear", ".cache/somecache"], &envs);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(!home.join(".cache/somecache").exists() && home.join("fake-trash/somecache/blob").exists());
@@ -243,7 +262,8 @@ ad.mounts_within = lambda p: ['/fake/mount']\n\
 try:\n    ad.clear('.cache/share')\nexcept SystemExit as e:\n    print('exit', e.code)";
     let o = Command::new("python3")
         .args(["-c", code, plugin("app-data", "").to_str().unwrap()])
-        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
+        .env("HOME", &home)
+        .env("PENJING_IN_CONTAINER", "0")
         .env("PENJING_APPDATA_ROOT", &home)
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .output()
@@ -268,7 +288,11 @@ fn old_versions_clean_uninstalls_the_offered_uv_python_and_keeps_a_pinned_one() 
     std::fs::write(home.join("proj/.python-version"), "cpython-3.11.9-linux-x86_64-gnu\n").unwrap();
     let bin = home.join("fakebin");
     // A fake uv that lists and uninstalls inside the throwaway home only.
-    fake(&bin, "uv", &format!(r#"#!/usr/bin/env python3
+    fake(
+        &bin,
+        "uv",
+        &format!(
+            r#"#!/usr/bin/env python3
 import json, os, shutil, sys
 base = "{base}"
 a = sys.argv[1:]
@@ -282,11 +306,18 @@ elif a[:2] == ["python", "uninstall"] and len(a) == 3:
     shutil.rmtree(os.path.join(base, a[2]))
 else:
     sys.exit(1)
-"#, base = base.display(), home = home.display()));
+"#,
+            base = base.display(),
+            home = home.display()
+        ),
+    );
     let exe = plugin("old-versions", "old_versions.py");
     let items = dry_run(&home, &exe, &[]);
-    let offered: Vec<&serde_json::Value> = items.iter().filter(|i| i["id"].as_str().unwrap().starts_with("uv-python-")).collect();
-    let name_of = |v: &str| offered.iter().find(|i| i["name"].as_str().unwrap().contains(v)).map(|i| i["id"].as_str().unwrap().to_string());
+    let offered: Vec<&serde_json::Value> =
+        items.iter().filter(|i| i["id"].as_str().unwrap().starts_with("uv-python-")).collect();
+    let name_of = |v: &str| {
+        offered.iter().find(|i| i["name"].as_str().unwrap().contains(v)).map(|i| i["id"].as_str().unwrap().to_string())
+    };
     assert!(name_of("3.11.9").is_none(), "a pinned Python is offered: {offered:?}");
     let id = name_of("3.12.1").unwrap_or_else(|| panic!("{items:?}"));
     assert_eq!(offered.iter().find(|i| i["id"] == id.as_str()).unwrap()["default"], false, "uv pythons are not ticked");
@@ -295,7 +326,9 @@ else:
     assert!(ids_of(&v).is_empty() && base.join("cpython-3.12.1-linux-x86_64-gnu").exists(), "{v}");
     let v = clean(&home, &exe, &[&id], &[]);
     assert_eq!(ids_of(&v), vec![id.clone()], "{v}");
-    assert!(!base.join("cpython-3.12.1-linux-x86_64-gnu").exists() && base.join("cpython-3.11.9-linux-x86_64-gnu").exists());
+    assert!(
+        !base.join("cpython-3.12.1-linux-x86_64-gnu").exists() && base.join("cpython-3.11.9-linux-x86_64-gnu").exists()
+    );
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -305,7 +338,8 @@ fn py_with_fake_gio(home: &Path, plugin_dir: &str, code: &str) -> std::process::
     fake(&bin, "gio", FAKE_GIO);
     Command::new("python3")
         .args(["-c", code, plugin_dir])
-        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
+        .env("HOME", home)
+        .env("PENJING_IN_CONTAINER", "0")
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .output()
         .unwrap()
@@ -363,7 +397,11 @@ f.trash([p])";
     let out = String::from_utf8_lossy(&o.stdout).into_owned();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-    assert!(lines[0]["failed"][0]["error"].as_str().unwrap().contains("mounted") && lines[0]["trashed"] == serde_json::json!([]), "{out}");
+    assert!(
+        lines[0]["failed"][0]["error"].as_str().unwrap().contains("mounted")
+            && lines[0]["trashed"] == serde_json::json!([]),
+        "{out}"
+    );
     assert_eq!(lines[1]["trashed"].as_array().unwrap().len(), 1, "without a mount it goes: {out}");
     assert!(!folder.exists());
     let _ = std::fs::remove_dir_all(&home);
@@ -389,7 +427,8 @@ m = {'id': 'tool', 'name': 'Tool', 'install': {'kind': 'appimage', 'path': '~/ap
 print(d.appimage_match(sys.argv[2], st, [m]))";
     let o = Command::new("python3")
         .args(["-c", code, plugin("downloads", "").to_str().unwrap(), installer.to_str().unwrap()])
-        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
+        .env("HOME", &home)
+        .env("PENJING_IN_CONTAINER", "0")
         .output()
         .unwrap();
     std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -403,12 +442,19 @@ fn vm_disks_names_the_domain_to_virsh() {
     // A VM whose name begins with a dash must not be read by virsh as an option: the name follows --domain.
     let home = temp_home("virsh-domain");
     let bin = home.join("fakebin");
-    fake(&bin, "virsh", &format!("#!/bin/sh\necho \"$*\" >> {log}\ncase \"$*\" in *' list '*) echo '-odd';; esac\nexit 0\n",
-        log = home.join("virsh.log").display()));
+    fake(
+        &bin,
+        "virsh",
+        &format!(
+            "#!/bin/sh\necho \"$*\" >> {log}\ncase \"$*\" in *' list '*) echo '-odd';; esac\nexit 0\n",
+            log = home.join("virsh.log").display()
+        ),
+    );
     let code = "import sys; sys.path.insert(0, sys.argv[1]); import vm_disks as v\nv.domains()";
     let o = Command::new("python3")
         .args(["-c", code, plugin("vm-disks", "").to_str().unwrap()])
-        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
+        .env("HOME", &home)
+        .env("PENJING_IN_CONTAINER", "0")
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .output()
         .unwrap();

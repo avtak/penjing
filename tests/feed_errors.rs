@@ -22,7 +22,9 @@ fn an_unreadable_feed_is_an_error_not_up_to_date() {
     .unwrap();
     let run = |json: bool| {
         let mut c = Command::new(env!("CARGO_BIN_EXE_penjing"));
-        c.args(["check", "-p", "github-release"]).env("HOME", dir.join("home")).env("PENJING_APPS_PATH", dir.join("apps"));
+        c.args(["check", "-p", "github-release"])
+            .env("HOME", dir.join("home"))
+            .env("PENJING_APPS_PATH", dir.join("apps"));
         c.env_remove("XDG_STATE_HOME").env_remove("XDG_CONFIG_HOME").env_remove("XDG_DATA_HOME");
         if json {
             c.arg("--json");

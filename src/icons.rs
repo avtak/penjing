@@ -47,7 +47,10 @@ pub enum Converter {
 impl Roots {
     pub fn system() -> Roots {
         let home = crate::apps::home();
-        let data_home = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".local/share"));
+        let data_home = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home.join(".local/share"));
         let mut theme_dirs = vec![data_home.join("icons"), home.join(".icons")];
         for d in data_dirs() {
             theme_dirs.push(d.join("icons"));
@@ -55,7 +58,12 @@ impl Roots {
         theme_dirs.push("/var/lib/flatpak/exports/share/icons".into());
         theme_dirs.push(data_home.join("flatpak/exports/share/icons"));
         let mut appstream = vec![];
-        for base in ["/usr/share/swcatalog/icons", "/var/cache/swcatalog/icons", "/usr/share/app-info/icons", "/var/lib/app-info/icons"] {
+        for base in [
+            "/usr/share/swcatalog/icons",
+            "/var/cache/swcatalog/icons",
+            "/usr/share/app-info/icons",
+            "/var/lib/app-info/icons",
+        ] {
             appstream.extend(children(Path::new(base)));
         }
         for fp in ["/var/lib/flatpak/appstream".into(), data_home.join("flatpak/appstream")] {
@@ -71,7 +79,11 @@ impl Roots {
         }
         themes.push("hicolor".into());
         themes.dedup();
-        let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".cache")).join("penjing/icons");
+        let cache = std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home.join(".cache"))
+            .join("penjing/icons");
         let mut converters = vec![];
         if crate::plugin::on_path("rsvg-convert") {
             converters.push(Converter::RsvgConvert);
@@ -79,7 +91,15 @@ impl Roots {
         if crate::plugin::on_path("python3") {
             converters.push(Converter::GdkPixbuf);
         }
-        Roots { themes, theme_dirs, pixmaps: vec!["/usr/share/pixmaps".into(), "/usr/local/share/pixmaps".into()], appstream, snap_root: "/snap".into(), cache, converters }
+        Roots {
+            themes,
+            theme_dirs,
+            pixmaps: vec!["/usr/share/pixmaps".into(), "/usr/local/share/pixmaps".into()],
+            appstream,
+            snap_root: "/snap".into(),
+            cache,
+            converters,
+        }
     }
 }
 
@@ -95,14 +115,21 @@ pub(crate) fn data_dirs() -> Vec<PathBuf> {
 }
 
 fn children(dir: &Path) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
+        .unwrap_or_default();
     v.sort();
     v
 }
 
 /// The desktop's icon theme (GNOME's setting); None when it cannot be read.
 fn current_theme() -> Option<String> {
-    let o = Command::new("gsettings").args(["get", "org.gnome.desktop.interface", "icon-theme"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let o = Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "icon-theme"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     let t = String::from_utf8_lossy(&o.stdout).trim().trim_matches('\'').to_string();
     (o.status.success() && !t.is_empty() && !t.contains('/')).then_some(t)
 }
@@ -196,7 +223,10 @@ fn in_appstream(dir: &Path, name: &str) -> Option<(u32, PathBuf)> {
         {
             // apt names them "<package>_<icon>.png": the part after the first underscore must be the icon, exactly.
             found = rd.flatten().map(|e| e.path()).find(|p| {
-                is_picture(p) && p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.split_once('_').is_some_and(|(_, rest)| rest == name))
+                is_picture(p)
+                    && p.file_stem()
+                        .and_then(|s| s.to_str())
+                        .is_some_and(|s| s.split_once('_').is_some_and(|(_, rest)| rest == name))
             });
         }
         if let Some(p) = found {
@@ -231,7 +261,8 @@ fn convert(r: &Roots, svg: &Path) -> Option<PathBuf> {
         return None;
     }
     let md = std::fs::metadata(svg).ok()?;
-    let mtime = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    let mtime =
+        md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
     let key = fnv(&format!("{}|{}|{}", svg.display(), md.len(), mtime));
     let stem = svg.file_stem().and_then(|s| s.to_str()).unwrap_or("icon");
     let stem: String = stem.chars().filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c)).take(60).collect();
@@ -310,7 +341,11 @@ pub fn resolve(r: &Roots, icon: &str, snap: Option<&str>) -> Option<PathBuf> {
         }
         return svg.or_else(|| path.filter(|p| is_svg(p) && p.is_file())).and_then(|s| convert(r, &s));
     }
-    let name = Path::new(icon).extension().and_then(|e| e.to_str()).filter(|e| PICTURE.contains(e) || *e == "svg" || *e == "xpm").map_or(icon, |_| icon.rsplit_once('.').map_or(icon, |x| x.0));
+    let name = Path::new(icon)
+        .extension()
+        .and_then(|e| e.to_str())
+        .filter(|e| PICTURE.contains(e) || *e == "svg" || *e == "xpm")
+        .map_or(icon, |_| icon.rsplit_once('.').map_or(icon, |x| x.0));
     if name.is_empty() || name.contains('/') || name == "." || name == ".." {
         return None;
     }
@@ -434,7 +469,10 @@ mod tests {
             themes: vec!["Adwaita".into(), "hicolor".into()],
             theme_dirs: vec![root.join("home/icons"), root.join("usr/icons"), root.join("flatpak/icons")],
             pixmaps: vec![root.join("usr/pixmaps")],
-            appstream: vec![root.join("swcatalog/icons/fedora"), root.join("flatpak/appstream/flathub/x86_64/active/icons")],
+            appstream: vec![
+                root.join("swcatalog/icons/fedora"),
+                root.join("flatpak/appstream/flathub/x86_64/active/icons"),
+            ],
             snap_root: root.join("snap"),
             cache: root.join("cache"),
             converters: vec![],
@@ -512,7 +550,10 @@ mod tests {
         touch(&d, "swcatalog/icons/fedora/64x64/pkg_aptic.png"); // apt: <package>_<icon>
         let r = roots(&d);
         assert_eq!(resolve(&r, "gnome-foo", None).unwrap(), d.join("swcatalog/icons/fedora/64x64/gnome-foo.png"));
-        assert_eq!(resolve(&r, "org.y.App", None).unwrap(), d.join("flatpak/appstream/flathub/x86_64/active/icons/64x64/org.y.App.png"));
+        assert_eq!(
+            resolve(&r, "org.y.App", None).unwrap(),
+            d.join("flatpak/appstream/flathub/x86_64/active/icons/64x64/org.y.App.png")
+        );
         assert_eq!(resolve(&r, "aptic", None).unwrap(), d.join("swcatalog/icons/fedora/64x64/pkg_aptic.png"));
         assert!(resolve(&r, "ptic", None).is_none(), "a part of a name is not the name");
         let _ = std::fs::remove_dir_all(&d);

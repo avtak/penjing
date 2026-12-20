@@ -109,7 +109,13 @@ unsafe extern "C" {
     fn XCloseDisplay(d: *mut libc::c_void) -> libc::c_int;
     fn XDefaultRootWindow(d: *mut libc::c_void) -> libc::c_ulong;
     fn XInternAtom(d: *mut libc::c_void, name: *const libc::c_char, only_if_exists: libc::c_int) -> libc::c_ulong;
-    fn XSendEvent(d: *mut libc::c_void, w: libc::c_ulong, propagate: libc::c_int, mask: libc::c_long, ev: *mut XEvent) -> libc::c_int;
+    fn XSendEvent(
+        d: *mut libc::c_void,
+        w: libc::c_ulong,
+        propagate: libc::c_int,
+        mask: libc::c_long,
+        ev: *mut XEvent,
+    ) -> libc::c_int;
     fn XMapRaised(d: *mut libc::c_void, w: libc::c_ulong) -> libc::c_int;
     fn XSync(d: *mut libc::c_void, discard: libc::c_int) -> libc::c_int;
     fn XSetErrorHandler(h: Option<XErrorHandler>) -> Option<XErrorHandler>;
@@ -177,7 +183,18 @@ pub fn x11_raise(win: u64) -> bool {
         };
         XSendEvent(d, root, 0, SUBSTRUCTURE_REDIRECT_MASK | SUBSTRUCTURE_NOTIFY_MASK, &mut ev);
         let mut ex = XEvent { pad: [0; 24] };
-        ex.expose = XExpose { kind: EXPOSE, serial: 0, send_event: 1, display: d, window: w, x: 0, y: 0, width: 1, height: 1, count: 0 };
+        ex.expose = XExpose {
+            kind: EXPOSE,
+            serial: 0,
+            send_event: 1,
+            display: d,
+            window: w,
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+            count: 0,
+        };
         XSendEvent(d, w, 0, EXPOSURE_MASK, &mut ex);
         XSync(d, 0); // errors for a closed window arrive here, while this display is still the one let through
         RAISE_DPY.store(std::ptr::null_mut(), std::sync::atomic::Ordering::Release);

@@ -197,8 +197,19 @@ fn names_ok(m: &Manifest) -> Result<(), String> {
             return Err(format!("link \"{n}\" must be one plain name, without /"));
         }
     }
-    let inside = |p: &str| !p.is_empty() && Path::new(p).components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
-    for (what, p) in i.from.iter().map(|p| ("from", p)).chain(i.exec.iter().map(|p| ("exec", p))).chain(i.keep.iter().map(|p| ("keep", p))) {
+    let inside = |p: &str| {
+        !p.is_empty()
+            && Path::new(p)
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
+    };
+    for (what, p) in i
+        .from
+        .iter()
+        .map(|p| ("from", p))
+        .chain(i.exec.iter().map(|p| ("exec", p)))
+        .chain(i.keep.iter().map(|p| ("keep", p)))
+    {
         if !inside(p) {
             return Err(format!("{what} \"{p}\" must be a path inside the app, without .. or a / at the start"));
         }
@@ -226,7 +237,11 @@ fn manifests() -> Vec<Manifest> {
             rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
         files.sort();
         for f in files {
-            match std::fs::read_to_string(&f).map_err(|e| e.to_string()).and_then(|t| toml::from_str::<Manifest>(&t).map_err(|e| e.to_string())).and_then(|m| names_ok(&m).map(|()| m)) {
+            match std::fs::read_to_string(&f)
+                .map_err(|e| e.to_string())
+                .and_then(|t| toml::from_str::<Manifest>(&t).map_err(|e| e.to_string()))
+                .and_then(|m| names_ok(&m).map(|()| m))
+            {
                 Ok(mut m) if !out.iter().any(|o| o.id == m.id) => {
                     m.builtin = catalogue.contains(&dir);
                     if !m.builtin || present(&m) {
@@ -291,7 +306,9 @@ pub(crate) fn cmd(prog: &str) -> Command {
         if let Some(p) = GUARD.get() {
             // -q first: no ~/.curlrc, which could name another proxy or none. An empty --noproxy overrides
             // NO_PROXY, which would let a matching host go around the check. A page or feed over 5 MB is not one.
-            c.args(["-q", "--proxy", p, "--noproxy", "", "--max-filesize", "5M"]).env_remove("NO_PROXY").env_remove("no_proxy");
+            c.args(["-q", "--proxy", p, "--noproxy", "", "--max-filesize", "5M"])
+                .env_remove("NO_PROXY")
+                .env_remove("no_proxy");
         }
         // -g: a link is one address. Without it, curl reads [1-1000] or {a,b} in a link as many addresses.
         c.args(["-g", "--proto", "=https", "--proto-redir", "=https"]);
@@ -313,7 +330,10 @@ fn plain_url(url: &str) -> Result<(), String> {
     if url.starts_with("https://") && !url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Ok(());
     }
-    Err(format!("the source gave no https:// address to download from: {:?}", url.chars().take(200).collect::<String>()))
+    Err(format!(
+        "the source gave no https:// address to download from: {:?}",
+        url.chars().take(200).collect::<String>()
+    ))
 }
 
 /// The newest release that has the asset; stable always counts, prereleases only for `pre`.
@@ -363,8 +383,12 @@ fn newest_electron(m: &Manifest) -> Result<Release, String> {
     }
     files.extend(cur);
     let version = version.ok_or_else(|| format!("{feed}: no version line"))?;
-    let (url, sha) = files.into_iter().find(|(u, _)| u.ends_with(suffix)).ok_or_else(|| format!("{feed}: no file ending in {suffix}"))?;
-    let url = if url.starts_with("http") { url } else { format!("{}/{url}", feed.rsplit_once('/').map_or(feed, |x| x.0)) };
+    let (url, sha) = files
+        .into_iter()
+        .find(|(u, _)| u.ends_with(suffix))
+        .ok_or_else(|| format!("{feed}: no file ending in {suffix}"))?;
+    let url =
+        if url.starts_with("http") { url } else { format!("{}/{url}", feed.rsplit_once('/').map_or(feed, |x| x.0)) };
     Ok(Release { tag: version, url, hash: sha.map_or(Hash::None, Hash::Sha512B64) })
 }
 
@@ -387,10 +411,13 @@ fn newest_json(m: &Manifest) -> Result<Release, String> {
     let hash = if let Some(p) = &s.sha256 {
         Hash::Sha256Hex(at(p)?)
     } else if let Some(h) = &s.size_header {
-        let head = run_text("curl", &["-fsSI", "-m", "30", "--", &url]).ok_or_else(|| format!("could not read the headers of {url}"))?;
+        let head = run_text("curl", &["-fsSI", "-m", "30", "--", &url])
+            .ok_or_else(|| format!("could not read the headers of {url}"))?;
         let n = head
             .lines()
-            .find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case(h)).map(|(_, v)| v.trim().to_string()))
+            .find_map(|l| {
+                l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case(h)).map(|(_, v)| v.trim().to_string())
+            })
             .and_then(|v| v.parse().ok())
             .ok_or_else(|| format!("{url}: no {h} header"))?;
         Hash::Size(n)
@@ -427,7 +454,9 @@ fn find_version(s: &str) -> Option<(usize, usize)> {
     let mut i = 0;
     while i < b.len() {
         let starts = b[i].is_ascii_digit()
-            && (i == 0 || !b[i - 1].is_ascii_alphanumeric() || (b[i - 1] == b'v' && (i < 2 || !b[i - 2].is_ascii_alphanumeric())));
+            && (i == 0
+                || !b[i - 1].is_ascii_alphanumeric()
+                || (b[i - 1] == b'v' && (i < 2 || !b[i - 2].is_ascii_alphanumeric())));
         if !starts {
             i += 1;
             continue;
@@ -474,12 +503,18 @@ fn newest_redirect(m: &Manifest) -> Result<Release, String> {
 
 /// Follow redirects with HEAD requests: (the final URL, its Content-Length).
 fn follow(link: &str) -> Result<(String, Option<u64>), String> {
-    let out = run_text("curl", &["-fsSIL", "-m", "30", "-A", "Mozilla/5.0", "-w", "\nURL:%{url_effective}", "--", link])
-        .ok_or_else(|| format!("could not reach {link}"))?;
-    let url = out.lines().rev().find_map(|l| l.strip_prefix("URL:")).ok_or("curl gave no final URL")?.trim().to_string();
+    let out =
+        run_text("curl", &["-fsSIL", "-m", "30", "-A", "Mozilla/5.0", "-w", "\nURL:%{url_effective}", "--", link])
+            .ok_or_else(|| format!("could not reach {link}"))?;
+    let url =
+        out.lines().rev().find_map(|l| l.strip_prefix("URL:")).ok_or("curl gave no final URL")?.trim().to_string();
     let size = out
         .lines()
-        .filter_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("content-length")).map(|(_, v)| v.trim().to_string()))
+        .filter_map(|l| {
+            l.split_once(':')
+                .filter(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+                .map(|(_, v)| v.trim().to_string())
+        })
         .next_back()
         .and_then(|v| v.parse().ok())
         .filter(|n| *n > 1000); // a redirect page, not the file
@@ -491,8 +526,12 @@ fn follow(link: &str) -> Result<(String, Option<u64>), String> {
 fn newest_page(m: &Manifest) -> Result<Release, String> {
     let page = m.source.feed.as_deref().ok_or("no source.feed")?;
     let pat = m.source.file.as_deref().ok_or("no source.file pattern")?;
-    let html = run_text("curl", &["-fsSL", "-m", "30", "-A", "Mozilla/5.0", "--", page]).ok_or_else(|| format!("could not read {page}"))?;
-    let (url, tag) = page_links(&html, pat, page).into_iter().max_by(|a, b| key(&a.1).cmp(&key(&b.1))).ok_or_else(|| format!("{page}: no link matches {pat}"))?;
+    let html = run_text("curl", &["-fsSL", "-m", "30", "-A", "Mozilla/5.0", "--", page])
+        .ok_or_else(|| format!("could not read {page}"))?;
+    let (url, tag) = page_links(&html, pat, page)
+        .into_iter()
+        .max_by(|a, b| key(&a.1).cmp(&key(&b.1)))
+        .ok_or_else(|| format!("{page}: no link matches {pat}"))?;
     let (_, size) = follow(&url)?;
     Ok(Release { tag, url, hash: size.map_or(Hash::None, Hash::Size) })
 }
@@ -554,7 +593,10 @@ fn newest_apt(m: &Manifest) -> Result<Release, String> {
     }
     let result = (|| {
         let w = |f: &str| work.join(f).to_string_lossy().into_owned();
-        sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("key.asc"), s.key_url.as_deref().ok_or("no source.key_url")?])?;
+        sh_quiet(
+            "curl",
+            &["-fsSL", "-m", "30", "-o", &w("key.asc"), s.key_url.as_deref().ok_or("no source.key_url")?],
+        )?;
         let show = Command::new("gpg")
             .args(["--batch", "--quiet", "--show-keys", "--with-colons", &w("key.asc")])
             .env("GNUPGHOME", &gnupg)
@@ -568,7 +610,8 @@ fn newest_apt(m: &Manifest) -> Result<Release, String> {
         if keys != 1 {
             return Err(format!("the signing key file holds {keys} keys, expected exactly 1 ({want_fpr}). Stopping."));
         }
-        let fpr = shown.lines().find_map(|l| l.strip_prefix("fpr:").map(|r| r.split(':').nth(8).unwrap_or("").to_string()));
+        let fpr =
+            shown.lines().find_map(|l| l.strip_prefix("fpr:").map(|r| r.split(':').nth(8).unwrap_or("").to_string()));
         if fpr.as_deref() != Some(want_fpr.as_str()) {
             return Err(format!("signing key fingerprint is {fpr:?}, expected {want_fpr}. Stopping."));
         }
@@ -576,7 +619,9 @@ fn newest_apt(m: &Manifest) -> Result<Release, String> {
         // InRelease is Release with the signature inside. A repository may publish only Release and Release.gpg
         // (Claude Desktop's since 12.2026); apt takes either. Only a missing InRelease falls back: one that is there
         // and fails its signature stops.
-        let inline = sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("InRelease"), &format!("{repo}/dists/{dist}/InRelease")]).is_ok();
+        let inline =
+            sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("InRelease"), &format!("{repo}/dists/{dist}/InRelease")])
+                .is_ok();
         let mut gpgv = Command::new("gpgv");
         gpgv.args(["--keyring", &w("key.gpg")]).env("GNUPGHOME", &gnupg).stdout(Stdio::null()).stderr(Stdio::null());
         if inline {
@@ -584,8 +629,11 @@ fn newest_apt(m: &Manifest) -> Result<Release, String> {
         } else {
             sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("Release"), &format!("{repo}/dists/{dist}/Release")])
                 .map_err(|_| format!("the repository has neither InRelease nor Release at {repo}/dists/{dist}/"))?;
-            sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("Release.gpg"), &format!("{repo}/dists/{dist}/Release.gpg")])
-                .map_err(|_| "the repository's Release has no signature (Release.gpg). Stopping.".to_string())?;
+            sh_quiet(
+                "curl",
+                &["-fsSL", "-m", "30", "-o", &w("Release.gpg"), &format!("{repo}/dists/{dist}/Release.gpg")],
+            )
+            .map_err(|_| "the repository's Release has no signature (Release.gpg). Stopping.".to_string())?;
             gpgv.args([&w("Release.gpg"), &w("Release")]);
         }
         let mut good = gpgv.status().map_err(|e| format!("gpgv: {e}"))?.success();
@@ -593,8 +641,14 @@ fn newest_apt(m: &Manifest) -> Result<Release, String> {
             // 18.12.2026: Claude Desktop's InRelease carried a bad signature (signed as binary data, not as text),
             // while its Release with Release.gpg, signed by the same pinned key, was good. Only that pair is read on.
             let _ = std::fs::remove_file(w("Release"));
-            let pair = sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("Release"), &format!("{repo}/dists/{dist}/Release")]).is_ok()
-                && sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("Release.gpg"), &format!("{repo}/dists/{dist}/Release.gpg")]).is_ok();
+            let pair =
+                sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &w("Release"), &format!("{repo}/dists/{dist}/Release")])
+                    .is_ok()
+                    && sh_quiet(
+                        "curl",
+                        &["-fsSL", "-m", "30", "-o", &w("Release.gpg"), &format!("{repo}/dists/{dist}/Release.gpg")],
+                    )
+                    .is_ok();
             good = pair
                 && Command::new("gpgv")
                     .args(["--keyring", &w("key.gpg"), &w("Release.gpg"), &w("Release")])
@@ -604,7 +658,10 @@ fn newest_apt(m: &Manifest) -> Result<Release, String> {
                     .status()
                     .is_ok_and(|s| s.success());
             if good {
-                eprintln!("Note: {}'s InRelease has a bad signature; its Release and Release.gpg are signed by the pinned key, so those are used.", m.name);
+                eprintln!(
+                    "Note: {}'s InRelease has a bad signature; its Release and Release.gpg are signed by the pinned key, so those are used.",
+                    m.name
+                );
             }
         }
         if !good {
@@ -639,7 +696,9 @@ fn newest_apt(m: &Manifest) -> Result<Release, String> {
             if field("Package:").as_deref() != Some(pkg) {
                 continue;
             }
-            let (Some(v), Some(f), Some(h)) = (field("Version:"), field("Filename:"), field("SHA256:")) else { continue };
+            let (Some(v), Some(f), Some(h)) = (field("Version:"), field("Filename:"), field("SHA256:")) else {
+                continue;
+            };
             let r = Release { tag: v, url: format!("{repo}/{f}"), hash: Hash::Sha256Hex(h) };
             // The highest version penjing can order wins. One it cannot order (an epoch "1:2.3", "~rc") never
             // beats one it can; among only such, the last listed wins, as the repository's newest is usually last.
@@ -659,12 +718,22 @@ fn newest_apt(m: &Manifest) -> Result<Release, String> {
 }
 
 fn gpg(home: &Path, args: &[&str]) -> Result<(), String> {
-    let st = Command::new("gpg").args(args).env("GNUPGHOME", home).stderr(Stdio::null()).status().map_err(|e| format!("gpg: {e}"))?;
+    let st = Command::new("gpg")
+        .args(args)
+        .env("GNUPGHOME", home)
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| format!("gpg: {e}"))?;
     st.success().then_some(()).ok_or_else(|| format!("gpg {} failed", args.join(" ")))
 }
 
 fn sh_quiet(prog: &str, args: &[&str]) -> Result<(), String> {
-    let st = cmd(prog).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().map_err(|e| format!("{prog}: {e}"))?;
+    let st = cmd(prog)
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| format!("{prog}: {e}"))?;
     if st.success() {
         return Ok(());
     }
@@ -730,9 +799,13 @@ fn asar_package(path: &Path) -> Option<Value> {
 fn window_name(program: &Path) -> Option<String> {
     let pj = asar_package(&program.parent()?.join("resources/app.asar"))?;
     let text = |k: &str| pj[k].as_str().map(str::trim).filter(|v| !v.is_empty());
-    let name = text("desktopName").map(|d| d.strip_suffix(".desktop").unwrap_or(d)).or_else(|| text("productName")).or_else(|| text("name"))?;
+    let name = text("desktopName")
+        .map(|d| d.strip_suffix(".desktop").unwrap_or(d))
+        .or_else(|| text("productName"))
+        .or_else(|| text("name"))?;
     // It goes into a desktop entry and a sentence: one plain line, or nothing.
-    (!name.is_empty() && name.len() <= 200 && !name.contains(|c: char| c.is_control() || c == '\\')).then(|| name.to_string())
+    (!name.is_empty() && name.len() <= 200 && !name.contains(|c: char| c.is_control() || c == '\\'))
+        .then(|| name.to_string())
 }
 
 fn newest_github(m: &Manifest) -> Result<Release, String> {
@@ -747,14 +820,17 @@ fn newest_github(m: &Manifest) -> Result<Release, String> {
         if r["draft"] == json!(true) || key(tag).is_none() {
             continue;
         }
-        if tag.trim_start_matches('v').contains('-') && !m.source.pre.as_ref().is_some_and(|p| tag.contains(&format!("-{p}."))) {
+        if tag.trim_start_matches('v').contains('-')
+            && !m.source.pre.as_ref().is_some_and(|p| tag.contains(&format!("-{p}.")))
+        {
             continue;
         }
         // "{version}" in the asset: the whole name must match ("windscribe_{version}_amd64_fedora.rpm" is not
         // "windscribe-cli_..."). Without it: the end of the name, as older manifests have it.
         let exact = suffix.replace("{version}", tag.trim_start_matches('v'));
         let fits = |n: &str| if suffix.contains("{version}") { n == exact } else { n.ends_with(suffix) };
-        let Some(a) = r["assets"].as_array().into_iter().flatten().find(|a| a["name"].as_str().is_some_and(fits)) else {
+        let Some(a) = r["assets"].as_array().into_iter().flatten().find(|a| a["name"].as_str().is_some_and(fits))
+        else {
             continue;
         };
         if best.as_ref().is_none_or(|b| key(tag) > key(&b.tag)) {
@@ -784,7 +860,10 @@ fn installed(m: &Manifest) -> Option<String> {
         let mut p = vc.split_whitespace().map(|a| expand(a).to_string_lossy().into_owned());
         let prog = p.next()?;
         let args: Vec<String> = p.collect();
-        return run_text(&prog, &args.iter().map(String::as_str).collect::<Vec<_>>())?.split_whitespace().last().map(String::from);
+        return run_text(&prog, &args.iter().map(String::as_str).collect::<Vec<_>>())?
+            .split_whitespace()
+            .last()
+            .map(String::from);
     }
     match m.install.kind.as_str() {
         "rpm" => run_text("rpm", &["-q", "--qf", "%{VERSION}", m.install.rpm.as_deref()?]).filter(|v| !v.is_empty()),
@@ -792,7 +871,8 @@ fn installed(m: &Manifest) -> Option<String> {
         "flatpak-bundle" => {
             // The user's own install first: penjing installs bundles there (see update_one).
             let id = m.install.flatpak.as_deref()?;
-            let info = run_text("flatpak", &["info", "--user", id]).or_else(|| run_text("flatpak", &["info", "--system", id]))?;
+            let info = run_text("flatpak", &["info", "--user", id])
+                .or_else(|| run_text("flatpak", &["info", "--system", id]))?;
             info.lines().find_map(|l| l.trim().strip_prefix("Version:").map(|v| v.trim().to_string()))
         }
         _ => None,
@@ -859,7 +939,8 @@ fn sure(row: &Value) -> bool {
 }
 
 fn sh(prog: &str, args: &[&str]) -> Result<(), String> {
-    let st = cmd(prog).args(args).stdout(Stdio::from(std::io::stderr())).status().map_err(|e| format!("{prog}: {e}"))?;
+    let st =
+        cmd(prog).args(args).stdout(Stdio::from(std::io::stderr())).status().map_err(|e| format!("{prog}: {e}"))?;
     st.success().then_some(()).ok_or_else(|| format!("{prog} {} exited with {st}", args.join(" ")))
 }
 
@@ -923,7 +1004,10 @@ fn rpm_trust(file: &Path, hash: &Hash) -> Result<bool, String> {
     }
     match hash {
         Hash::Sha256Hex(_) | Hash::Sha512B64(_) => {
-            eprintln!("Note: {} is not signed by a key this system trusts; its published checksum matched, so it is installed.", file.display());
+            eprintln!(
+                "Note: {} is not signed by a key this system trusts; its published checksum matched, so it is installed.",
+                file.display()
+            );
             Ok(true)
         }
         _ => Err(format!(
@@ -939,7 +1023,8 @@ fn verify(path: &Path, hash: &Hash) -> Result<bool, String> {
     let mut f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(match hash {
         Hash::Sha256Hex(want) => {
-            digest::<sha2::Sha256>(&mut f)?.iter().map(|b| format!("{b:02x}")).collect::<String>() == want.to_lowercase()
+            digest::<sha2::Sha256>(&mut f)?.iter().map(|b| format!("{b:02x}")).collect::<String>()
+                == want.to_lowercase()
         }
         Hash::Sha512B64(want) => {
             base64::engine::general_purpose::STANDARD.encode(digest::<sha2::Sha512>(&mut f)?) == *want
@@ -965,15 +1050,29 @@ fn write_version(m: &Manifest, tag: &str) -> Result<(), String> {
 
 /// Whether a package install worked. PackageKit's exit code is no proof (see plugins/system): the installed version is,
 /// the new one or at least another than `before`. 3 is pkcon_ask.py's own answer for a plan it said no to.
-fn took(m: &Manifest, tag: &str, before: Option<&str>, st: std::process::ExitStatus, file: &Path) -> Result<(), String> {
+fn took(
+    m: &Manifest,
+    tag: &str,
+    before: Option<&str>,
+    st: std::process::ExitStatus,
+    file: &Path,
+) -> Result<(), String> {
     if st.code() == Some(3) {
-        return Err(format!("not installed: it would have changed other packages too (see the log above), and Penjing does not do that as a side effect. Kept {}.", file.display()));
+        return Err(format!(
+            "not installed: it would have changed other packages too (see the log above), and Penjing does not do that as a side effect. Kept {}.",
+            file.display()
+        ));
     }
     let now = installed(m);
     if st.success() && arrived(tag, before, now.as_deref()) {
         return Ok(());
     }
-    Err(format!("the install did not take: {} is on {}. Kept {}.", m.name, now.as_deref().unwrap_or("nothing"), file.display()))
+    Err(format!(
+        "the install did not take: {} is on {}. Kept {}.",
+        m.name,
+        now.as_deref().unwrap_or("nothing"),
+        file.display()
+    ))
 }
 
 fn arrived(tag: &str, before: Option<&str>, now: Option<&str>) -> bool {
@@ -993,7 +1092,10 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             sh(prog, &p.collect::<Vec<_>>())?;
             // Its own word on whether that worked. One that cannot answer now is not called a failure.
             if let Ok((_, want, true)) = updater_check(m.source.updater.as_deref().unwrap_or("")) {
-                return Err(format!("{prog} ran, but still says {} is waiting; see the log above.", want.as_deref().unwrap_or("an update")));
+                return Err(format!(
+                    "{prog} ran, but still says {} is waiting; see the log above.",
+                    want.as_deref().unwrap_or("an update")
+                ));
             }
             Ok(format!("{}: updated by {prog}.", m.name))
         }
@@ -1014,9 +1116,15 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
                 Some(l) => place_link(&home().join(".local/bin"), l, &dest, &dest)?,
                 None => String::new(),
             };
-            let kept = if had { format!(" The previous one is kept as {}.", dest.with_extension("AppImage.old").display()) } else { String::new() };
+            let kept = if had {
+                format!(" The previous one is kept as {}.", dest.with_extension("AppImage.old").display())
+            } else {
+                String::new()
+            };
             // An AppImage is an app with a window: it goes in the app menu, with a picture of its name beside it if any.
-            let icon = dest.file_stem().and_then(|s| s.to_str()).and_then(|s| ["png", "svg"].iter().map(|e| dest.with_file_name(format!("{s}.{e}"))).find(|p| p.is_file()));
+            let icon = dest.file_stem().and_then(|s| s.to_str()).and_then(|s| {
+                ["png", "svg"].iter().map(|e| dest.with_file_name(format!("{s}.{e}"))).find(|p| p.is_file())
+            });
             let menu = place_launcher(m, &dest, &dest, dest.parent().unwrap_or(&dest), icon.as_deref());
             Ok(format!("{}: now on {}.{kept}{linked}{menu}", m.name, r.tag))
         }
@@ -1055,7 +1163,11 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             // A .deb is an ar archive; data.tar.* holds the files.
             let list = run_text("ar", &["t", &deb.to_string_lossy()]).ok_or("not a .deb (ar t failed)")?;
             let data = list.lines().find(|l| l.starts_with("data.tar")).ok_or("no data.tar in the .deb")?.to_string();
-            let st = Command::new("ar").args(["x", &deb.to_string_lossy(), &data]).current_dir(&stage).status().map_err(|e| e.to_string())?;
+            let st = Command::new("ar")
+                .args(["x", &deb.to_string_lossy(), &data])
+                .current_dir(&stage)
+                .status()
+                .map_err(|e| e.to_string())?;
             if !st.success() {
                 return Err("ar x failed".into());
             }
@@ -1074,7 +1186,14 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             }
             if stage.join("usr/share/icons").is_dir() {
                 std::fs::create_dir_all(share.join("icons")).map_err(|e| e.to_string())?;
-                sh("cp", &["-rf", &stage.join("usr/share/icons/hicolor").to_string_lossy(), &share.join("icons").to_string_lossy()])?;
+                sh(
+                    "cp",
+                    &[
+                        "-rf",
+                        &stage.join("usr/share/icons/hicolor").to_string_lossy(),
+                        &share.join("icons").to_string_lossy(),
+                    ],
+                )?;
             }
             let linked = match (&m.install.link, &m.install.exec) {
                 (Some(l), Some(x)) => place_link(&home().join(".local/bin"), l, &dest.join(x), &dest)?,
@@ -1091,7 +1210,8 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             fetch(&r, &file)?;
             let dest = expand(m.install.path.as_deref().ok_or("no install.path")?);
             // "ripgrep-{version}-x86_64-unknown-linux-musl": the folder carries the version.
-            let from = m.install.from.as_deref().ok_or("no install.from")?.replace("{version}", r.tag.trim_start_matches('v'));
+            let from =
+                m.install.from.as_deref().ok_or("no install.from")?.replace("{version}", r.tag.trim_start_matches('v'));
             let stage = state.join("stage");
             let _ = std::fs::remove_dir_all(&stage);
             std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
@@ -1123,7 +1243,11 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             // A .deb carries no signature of its own (apt checks repositories, not files), so as root only
             // with a real published checksum that matched; a size alone is no proof.
             if !matches!(r.hash, Hash::Sha256Hex(_) | Hash::Sha512B64(_)) {
-                return Err(format!("{} publishes no checksum for {}; penjing will not install it as root. Kept the file.", m.name, file.display()));
+                return Err(format!(
+                    "{} publishes no checksum for {}; penjing will not install it as root. Kept the file.",
+                    m.name,
+                    file.display()
+                ));
             }
             let before = installed(m);
             let fs = file.to_string_lossy().to_string();
@@ -1164,14 +1288,24 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             // Flatpak names what is installed by its commit; a version is only what the app says of itself, if anything.
             let commit = || run_text("flatpak", &["info", "--user", "--show-commit", id]);
             let before = commit();
-            sh("flatpak", &["install", "--user", "-y", "--noninteractive", "--reinstall", "--bundle", &file.to_string_lossy()])?;
+            sh(
+                "flatpak",
+                &["install", "--user", "-y", "--noninteractive", "--reinstall", "--bundle", &file.to_string_lossy()],
+            )?;
             let now = commit();
             if now.is_none() {
-                return Err(format!("the install did not take: {id} is not among your user's Flatpaks. Kept {}.", file.display()));
+                return Err(format!(
+                    "the install did not take: {id} is not among your user's Flatpaks. Kept {}.",
+                    file.display()
+                ));
             }
             // The same commit as before, and the app calls itself older than this release: nothing was installed.
             if now == before && installed(m).is_some_and(|v| order(&r.tag, &v) == Some(std::cmp::Ordering::Greater)) {
-                return Err(format!("the install did not take: {} is the version it was. Kept {}.", m.name, file.display()));
+                return Err(format!(
+                    "the install did not take: {} is the version it was. Kept {}.",
+                    m.name,
+                    file.display()
+                ));
             }
             let _ = std::fs::remove_file(&file);
             let mut note = format!("{}: now on {}, installed for your user.", m.name, r.tag);
@@ -1187,7 +1321,9 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
 /// (Fedora lets an admin uninstall there without a password, so removing it was silent). The user is told instead.
 fn system_copy_note(id: &str, present: bool) -> String {
     if present {
-        format!(" An older system-wide copy is still installed and no longer used; it stays, because other accounts may use it. To remove it: flatpak uninstall --system {id}")
+        format!(
+            " An older system-wide copy is still installed and no longer used; it stays, because other accounts may use it. To remove it: flatpak uninstall --system {id}"
+        )
     } else {
         String::new()
     }
@@ -1201,26 +1337,38 @@ fn swap_in(m: &Manifest, stage: &Path, from: &str, dest: &Path) -> Result<String
     if let Some(x) = &m.install.exec
         && !src.join(x).is_file()
     {
-        return Err(format!("unexpected layout: no {from}/{x}. Nothing installed; staging left at {}", stage.display()));
+        return Err(format!(
+            "unexpected layout: no {from}/{x}. Nothing installed; staging left at {}",
+            stage.display()
+        ));
     }
     // The new copy must be there before the old one moves aside, or a wrong `from` leaves no app at all.
     if !src.exists() {
-        return Err(format!("unexpected layout: no {from} in the download. Nothing installed; staging left at {}", stage.display()));
+        return Err(format!(
+            "unexpected layout: no {from} in the download. Nothing installed; staging left at {}",
+            stage.display()
+        ));
     }
     // The folder itself, not a link in its place: that would install a folder from elsewhere on this computer.
     let real = std::fs::symlink_metadata(&src).is_ok_and(|md| md.is_dir())
         && std::fs::canonicalize(&src).is_ok_and(|p| std::fs::canonicalize(stage).is_ok_and(|s| p.starts_with(s)));
     if !real {
-        return Err(format!("unexpected layout: {from} in the download is not a folder of its own. Nothing installed; staging left at {}", stage.display()));
+        return Err(format!(
+            "unexpected layout: {from} in the download is not a folder of its own. Nothing installed; staging left at {}",
+            stage.display()
+        ));
     }
     if !ours_or_free(m, dest) {
         return Err(format!(
             "{} is there already and holds something else than {}. Nothing was moved. Change `path` in {} to a folder of its own.",
-            dest.display(), m.name, manifest_path(&m.id).display()
+            dest.display(),
+            m.name,
+            manifest_path(&m.id).display()
         ));
     }
     let list = stage.with_file_name(format!("{}.files", m.id));
-    let own: Option<std::collections::HashSet<Vec<u8>>> = std::fs::read(&list).ok().map(|b| b.split(|c| *c == 0).map(<[u8]>::to_vec).collect());
+    let own: Option<std::collections::HashSet<Vec<u8>>> =
+        std::fs::read(&list).ok().map(|b| b.split(|c| *c == 0).map(<[u8]>::to_vec).collect());
     let coming = tree(&src);
     let have = installed(m);
     let mut kept = String::new();
@@ -1235,13 +1383,21 @@ fn swap_in(m: &Manifest, stage: &Path, from: &str, dest: &Path) -> Result<String
     // rename, or mv when the state folder is on another disk. On any failure the old install goes back.
     let moved = std::fs::create_dir_all(dest.parent().ok_or("install.path has no parent")?)
         .map_err(|e| e.to_string())
-        .and_then(|_| if std::fs::rename(&src, dest).is_ok() { Ok(()) } else { sh("mv", &[&src.to_string_lossy(), &dest.to_string_lossy()]) });
+        .and_then(|_| {
+            if std::fs::rename(&src, dest).is_ok() {
+                Ok(())
+            } else {
+                sh("mv", &[&src.to_string_lossy(), &dest.to_string_lossy()])
+            }
+        });
     if let Err(e) = moved {
         if let Some(b) = &bak {
             if dest.exists() {
                 let _ = std::fs::rename(dest, stage.join("half-moved"));
             }
-            std::fs::rename(b, dest).map_err(|e2| format!("{e}; and putting the old install back failed too ({e2}): it is at {}", b.display()))?;
+            std::fs::rename(b, dest).map_err(|e2| {
+                format!("{e}; and putting the old install back failed too ({e2}): it is at {}", b.display())
+            })?;
             return Err(format!("{e}. The old install is back in place; nothing changed."));
         }
         return Err(e);
@@ -1259,9 +1415,16 @@ fn swap_in(m: &Manifest, stage: &Path, from: &str, dest: &Path) -> Result<String
         }
         if left > 0 {
             // Not one of the backups that are removed later: it holds the only copy.
-            let safe = PathBuf::from(b.display().to_string().replacen(&format!("{}.bak-", dest.display()), &format!("{}.data-", dest.display()), 1));
+            let safe = PathBuf::from(b.display().to_string().replacen(
+                &format!("{}.bak-", dest.display()),
+                &format!("{}.data-", dest.display()),
+                1,
+            ));
             if std::fs::rename(&b, &safe).is_ok() {
-                kept = format!(" {left} file(s) in the old folder were changed or added after it was installed and could not come along, so Penjing keeps that folder for good: {}.", safe.display());
+                kept = format!(
+                    " {left} file(s) in the old folder were changed or added after it was installed and could not come along, so Penjing keeps that folder for good: {}.",
+                    safe.display()
+                );
                 bak = Some(safe);
             }
         }
@@ -1336,15 +1499,24 @@ fn carry(old: &Path, new: &Path, rel: &Path, replace: bool) -> std::io::Result<(
 /// install brought. An install from before Penjing kept that list is judged by time: files changed well after its
 /// program was put there. Returns how many came along, and how many did not (the new version has a file of that name,
 /// or the copy failed): those are only in the old folder.
-fn carry_over(m: &Manifest, old: &Path, new: &Path, own: Option<&std::collections::HashSet<Vec<u8>>>) -> (usize, usize) {
+fn carry_over(
+    m: &Manifest,
+    old: &Path,
+    new: &Path,
+    own: Option<&std::collections::HashSet<Vec<u8>>>,
+) -> (usize, usize) {
     use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
     let i = &m.install;
-    let placed = i.exec.iter().chain(&i.old_exec).filter_map(|x| old.join(x).metadata().ok()).map(|md| md.ctime()).max();
-    let later = |p: &Path| placed.is_some_and(|t| old.join(p).symlink_metadata().is_ok_and(|md| md.is_file() && md.mtime() > t + 300));
+    let placed =
+        i.exec.iter().chain(&i.old_exec).filter_map(|x| old.join(x).metadata().ok()).map(|md| md.ctime()).max();
+    let later = |p: &Path| {
+        placed.is_some_and(|t| old.join(p).symlink_metadata().is_ok_and(|md| md.is_file() && md.mtime() > t + 300))
+    };
     let (mut moved, mut left) = (0, 0);
     for rel in tree(old) {
         // Penjing's own: the links to old program names, and the files `keep` has handled.
-        let known = i.old_exec.iter().chain(&i.keep).any(|x| Path::new(x) == rel) || rel.components().any(|c| c.as_os_str() == "__pycache__");
+        let known = i.old_exec.iter().chain(&i.keep).any(|x| Path::new(x) == rel)
+            || rel.components().any(|c| c.as_os_str() == "__pycache__");
         let added = own.is_some_and(|o| !o.contains(rel.as_os_str().as_bytes()));
         if known || !(added || later(&rel)) {
             continue;
@@ -1446,7 +1618,12 @@ fn place_link(bin: &Path, name: &str, target: &Path, own: &Path) -> Result<Strin
             let aside = (0..100)
                 .map(|i| bin.join(if i == 0 { format!("{name}.old") } else { format!("{name}.old.{i}") }))
                 .find(|p| std::fs::symlink_metadata(p).is_err())
-                .ok_or_else(|| format!("{} is not penjing's link, and there is no free {name}.old name to move it to", link.display()))?;
+                .ok_or_else(|| {
+                    format!(
+                        "{} is not penjing's link, and there is no free {name}.old name to move it to",
+                        link.display()
+                    )
+                })?;
             std::fs::rename(&link, &aside).map_err(|e| format!("moving {} aside: {e}", link.display()))?;
             note = format!(" {} was not a link into this app, so it is kept as {}.", link.display(), aside.display());
         }
@@ -1457,8 +1634,18 @@ fn place_link(bin: &Path, name: &str, target: &Path, own: &Path) -> Result<Strin
 
 /// Libraries only a program with a window links to: a tar's program that names one is an app for the menu, one that
 /// names none is a command-line tool (ripgrep, uv) and gets no menu entry.
-const WINDOW_LIBS: [&[u8]; 10] =
-    [b"libX11.so", b"libwayland-client.so", b"libSDL2", b"libSDL3", b"libgtk-", b"libQt5", b"libQt6", b"libglfw", b"libEGL.so", b"libGL.so"];
+const WINDOW_LIBS: [&[u8]; 10] = [
+    b"libX11.so",
+    b"libwayland-client.so",
+    b"libSDL2",
+    b"libSDL3",
+    b"libgtk-",
+    b"libQt5",
+    b"libQt6",
+    b"libglfw",
+    b"libEGL.so",
+    b"libGL.so",
+];
 
 fn has_window(program: &Path) -> bool {
     // A program is at most a few hundred MB; reading it once is simpler than parsing its ELF headers.
@@ -1473,13 +1660,16 @@ fn own_icon(dir: &Path, names: &[&str]) -> Option<PathBuf> {
     let wanted = |p: &Path| {
         let ext = p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
         let stem = p.file_stem().and_then(|s| s.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
-        matches!(ext.as_deref(), Some("png" | "svg")) && (names.iter().any(|n| !n.is_empty() && stem == n.to_ascii_lowercase()) || matches!(stem.as_str(), "icon" | "logo"))
+        matches!(ext.as_deref(), Some("png" | "svg"))
+            && (names.iter().any(|n| !n.is_empty() && stem == n.to_ascii_lowercase())
+                || matches!(stem.as_str(), "icon" | "logo"))
     };
     let mut level = vec![dir.to_path_buf()];
     for _ in 0..3 {
         let mut next = vec![];
         for d in level {
-            let mut entries: Vec<PathBuf> = std::fs::read_dir(&d).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            let mut entries: Vec<PathBuf> =
+                std::fs::read_dir(&d).into_iter().flatten().flatten().map(|e| e.path()).collect();
             entries.sort();
             for p in entries {
                 if p.is_symlink() {
@@ -1501,7 +1691,14 @@ fn own_icon(dir: &Path, names: &[&str]) -> Option<PathBuf> {
 fn launcher_text(name: &str, program: &Path, workdir: &Path, icon: Option<&Path>, window: Option<&str>) -> String {
     let one = |s: &str| s.replace(['\n', '\r'], " ");
     // Exec quoting (Desktop Entry spec): the path in double quotes, with \ " ` $ escaped, and % doubled.
-    let exec = program.display().to_string().replace('\\', "\\\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$").replace('%', "%%");
+    let exec = program
+        .display()
+        .to_string()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('`', "\\`")
+        .replace('$', "\\$")
+        .replace('%', "%%");
     let icon = icon.map(|p| p.display().to_string()).unwrap_or_else(|| "application-x-executable".into());
     format!(
         "[Desktop Entry]\nType=Application\nName={}\nExec=\"{}\"\nPath={}\nIcon={}\nTerminal=false\nComment=Installed and kept updated by Penjing\n{}",
@@ -1533,7 +1730,11 @@ fn entry_starts(text: &str, own: &Path, link: Option<&str>) -> bool {
         }
         let e = prog.as_str();
         e.strip_prefix(&own_s).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-            || link.is_some_and(|l| e == l || Path::new(e).file_name().is_some_and(|n| n == l) && Path::new(e).starts_with(home().join(".local/bin")))
+            || link.is_some_and(|l| {
+                e == l
+                    || Path::new(e).file_name().is_some_and(|n| n == l)
+                        && Path::new(e).starts_with(home().join(".local/bin"))
+            })
     })
 }
 
@@ -1541,7 +1742,8 @@ fn entry_starts(text: &str, own: &Path, link: Option<&str>) -> bool {
 /// GNOME also tries the name in lower case, so case does not count here.
 fn entry_matches(file: &Path, text: &str, window: &str) -> bool {
     let same = |v: &str| v.trim().to_lowercase() == window.to_lowercase();
-    text.lines().filter_map(|l| l.strip_prefix("StartupWMClass=")).any(same) || file.file_stem().and_then(|s| s.to_str()).is_some_and(same)
+    text.lines().filter_map(|l| l.strip_prefix("StartupWMClass=")).any(same)
+        || file.file_stem().and_then(|s| s.to_str()).is_some_and(same)
 }
 
 /// What to say when none of the entries that start the app matches its windows. Those entries are the user's or the
@@ -1551,7 +1753,10 @@ fn window_note(name: &str, entries: &[(PathBuf, String)], window: &str) -> Strin
         return String::new();
     }
     let Some((file, _)) = entries.first() else { return String::new() };
-    format!(" The dock may show {name} twice: its windows are named {window}, and its menu entry does not say so. To fix it, set StartupWMClass={window} in {}.", file.display())
+    format!(
+        " The dock may show {name} twice: its windows are named {window}, and its menu entry does not say so. To fix it, set StartupWMClass={window} in {}.",
+        file.display()
+    )
 }
 
 fn place_launcher(m: &Manifest, program: &Path, own: &Path, workdir: &Path, icon: Option<&Path>) -> String {
@@ -1595,7 +1800,10 @@ fn comm_name(p: &str) -> (&str, bool) {
 }
 
 fn running(m: &Manifest) -> bool {
-    if m.process_match.iter().any(|p| Command::new("pgrep").args(["-f", p]).stdout(Stdio::null()).status().is_ok_and(|s| s.success())) {
+    if m.process_match
+        .iter()
+        .any(|p| Command::new("pgrep").args(["-f", p]).stdout(Stdio::null()).status().is_ok_and(|s| s.success()))
+    {
         return true;
     }
     m.process.iter().any(|p| {
@@ -1606,7 +1814,8 @@ fn running(m: &Manifest) -> bool {
         pids.split_whitespace().any(|pid| {
             let cmd = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
             let args: Vec<String> = cmd.split(|b| *b == 0).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
-            let named = !long || args.first().and_then(|a| a.rsplit('/').next()).is_some_and(|a| a.starts_with(p.as_str()));
+            let named =
+                !long || args.first().and_then(|a| a.rsplit('/').next()).is_some_and(|a| a.starts_with(p.as_str()));
             named && !m.process_ignore.iter().any(|i| args.contains(i))
         })
     })
@@ -1633,9 +1842,16 @@ fn covers(m: &Manifest) -> Vec<String> {
 fn may_update(m: &Manifest, agent: bool) -> Result<(), String> {
     if agent {
         return match check_one(m)? {
-            Some(r) if installed(m).is_none() && m.install.kind != "updater" => Err(format!("{} is not installed; installing it ({}) is the user's to do", m.name, r["available"].as_str().unwrap_or("?"))),
+            Some(r) if installed(m).is_none() && m.install.kind != "updater" => Err(format!(
+                "{} is not installed; installing it ({}) is the user's to do",
+                m.name,
+                r["available"].as_str().unwrap_or("?")
+            )),
             Some(r) if sure(&r) => Ok(()),
-            Some(_) => Err(format!("{}: Penjing cannot tell whether the version offered is newer, so this update is the user's to choose", m.name)),
+            Some(_) => Err(format!(
+                "{}: Penjing cannot tell whether the version offered is newer, so this update is the user's to choose",
+                m.name
+            )),
             None => Err(format!("no update is waiting for {}", m.name)),
         };
     }
@@ -1645,7 +1861,10 @@ fn may_update(m: &Manifest, agent: bool) -> Result<(), String> {
     }
     let r = newest(m)?;
     if order(&r.tag, &have) == Some(std::cmp::Ordering::Less) {
-        return Err(format!("{} is on {have}, which is newer than {} from its source; nothing was changed", m.name, r.tag));
+        return Err(format!(
+            "{} is on {have}, which is newer than {} from its source; nothing was changed",
+            m.name, r.tag
+        ));
     }
     Ok(())
 }
@@ -1657,11 +1876,12 @@ pub fn main(args: &[String]) -> i32 {
     let ids: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
     // Named by the user (a setup restore): also an app penjing knows but that is not on this machine yet. Such an app
     // is in no other list, and an agent never installs one.
-    let known: Vec<Manifest> = if sub == "update" && !crate::history::agent() && ids.iter().any(|i| !ms.iter().any(|m| m.id == *i)) {
-        catalogue().into_iter().filter_map(|(_, t)| toml::from_str(&t).ok()).collect()
-    } else {
-        vec![]
-    };
+    let known: Vec<Manifest> =
+        if sub == "update" && !crate::history::agent() && ids.iter().any(|i| !ms.iter().any(|m| m.id == *i)) {
+            catalogue().into_iter().filter_map(|(_, t)| toml::from_str(&t).ok()).collect()
+        } else {
+            vec![]
+        };
     let pick = |id: &str| ms.iter().chain(&known).find(|m| m.id == id);
     let out = match sub {
         "list" => json!({"items": ms.iter().map(|m| {
@@ -1749,7 +1969,6 @@ pub fn main(args: &[String]) -> i32 {
     0
 }
 
-
 /// What `add` found: the manifest to show and save, and what the user should know.
 pub struct Draft {
     pub toml: String,
@@ -1803,7 +2022,17 @@ pub fn own() -> Vec<Own> {
                 .and_then(|p| Some((p.parent()?, p.file_name()?.to_str()?)))
                 .map(|(dir, base)| {
                     let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
-                        .map(|rd| rd.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| backup_stamp(n, base).is_some() || *n == format!("{base}.old") || *n == format!("{base}.part")).map(|n| dir.join(n)).collect())
+                        .map(|rd| {
+                            rd.flatten()
+                                .filter_map(|e| e.file_name().into_string().ok())
+                                .filter(|n| {
+                                    backup_stamp(n, base).is_some()
+                                        || *n == format!("{base}.old")
+                                        || *n == format!("{base}.part")
+                                })
+                                .map(|n| dir.join(n))
+                                .collect()
+                        })
                         .unwrap_or_default();
                     v.sort();
                     v
@@ -1856,7 +2085,14 @@ pub fn origin(toml: &str) -> Option<Origin> {
     let link = command_name(&m.install);
     if let Some(g) = &s.github {
         let owner = g.split('/').next().filter(|o| !o.is_empty())?.to_string();
-        return Some(Origin { name: m.name, source: format!("GitHub releases of {g}"), owner_link: format!("https://github.com/{owner}"), owner: format!("{owner} on GitHub"), kind: m.install.kind, link });
+        return Some(Origin {
+            name: m.name,
+            source: format!("GitHub releases of {g}"),
+            owner_link: format!("https://github.com/{owner}"),
+            owner: format!("{owner} on GitHub"),
+            kind: m.install.kind,
+            link,
+        });
     }
     let host = crate::netguard::https_host(s.feed.as_deref()?).ok()?;
     let what = match s.format.as_deref() {
@@ -1867,7 +2103,14 @@ pub fn origin(toml: &str) -> Option<Origin> {
         Some("json") => "the version list on",
         _ => return None,
     };
-    Some(Origin { name: m.name, source: format!("{what} {host}"), owner_link: format!("https://{host}"), owner: host, kind: m.install.kind, link })
+    Some(Origin {
+        name: m.name,
+        source: format!("{what} {host}"),
+        owner_link: format!("https://{host}"),
+        owner: host,
+        kind: m.install.kind,
+        link,
+    })
 }
 
 pub fn manifest_path(id: &str) -> PathBuf {
@@ -1898,11 +2141,20 @@ fn written_ok(toml: &str) -> Result<(), String> {
     if toml.contains('\\') || toml.chars().any(|c| c.is_control() && c != '\n') {
         return Err("The page or feed names its file with characters penjing does not write into a manifest.".into());
     }
-    toml::from_str::<Manifest>(toml).map_err(|e| e.to_string()).and_then(|m| names_ok(&m)).map_err(|e| format!("The draft does not read as a manifest ({e}). The page or feed names its file in a way penjing cannot use."))
+    toml::from_str::<Manifest>(toml).map_err(|e| e.to_string()).and_then(|m| names_ok(&m)).map_err(|e| {
+        format!(
+            "The draft does not read as a manifest ({e}). The page or feed names its file in a way penjing cannot use."
+        )
+    })
 }
 
 fn draft(toml: String, mut notes: Vec<String>, file: Option<String>) -> Draft {
-    let id = toml.lines().find_map(|l| l.strip_prefix("id = \"")).and_then(|r| r.split('"').next()).unwrap_or("app").to_string();
+    let id = toml
+        .lines()
+        .find_map(|l| l.strip_prefix("id = \""))
+        .and_then(|r| r.split('"').next())
+        .unwrap_or("app")
+        .to_string();
     // Not `installed`, which runs `<name> --version`: a draft only looks, and its name came from a web page, so that
     // would start any program of that name, also for an agent's suggestion (review 20.12.2026).
     let installed = toml::from_str::<Manifest>(&toml).ok().is_some_and(|m| {
@@ -1910,7 +2162,10 @@ fn draft(toml: String, mut notes: Vec<String>, file: Option<String>) -> Draft {
         m.install.kind == "updater" || on_disk(&m) || command.is_some_and(crate::plugin::on_path)
     });
     if manifest_path(&id).exists() {
-        notes.push(format!("An app with the id \"{id}\" is listed already. Change the id, or remove {} first.", manifest_path(&id).display()));
+        notes.push(format!(
+            "An app with the id \"{id}\" is listed already. Change the id, or remove {} first.",
+            manifest_path(&id).display()
+        ));
     }
     Draft { toml, id, notes, installed, file: if installed { None } else { file } }
 }
@@ -1929,13 +2184,24 @@ fn add_link(link: &str, notes: &mut Vec<String>) -> Result<String, String> {
             return add_github(&repo, None);
         }
         match (kind_of(fin.split(['?', '#']).next().unwrap_or(&fin)), apt_system()) {
-            ("deb", false) => return Err(format!("{fin} is a .deb, for Ubuntu and Debian. This system uses .rpm: look for the app's .rpm or AppImage.")),
-            ("rpm", true) => return Err(format!("{fin} is an .rpm, for Fedora and openSUSE. This system uses .deb: look for the app's .deb or AppImage.")),
+            ("deb", false) => {
+                return Err(format!(
+                    "{fin} is a .deb, for Ubuntu and Debian. This system uses .rpm: look for the app's .rpm or AppImage."
+                ));
+            }
+            ("rpm", true) => {
+                return Err(format!(
+                    "{fin} is an .rpm, for Fedora and openSUSE. This system uses .deb: look for the app's .deb or AppImage."
+                ));
+            }
             _ => {}
         }
-        let ver = version_in_url(&fin).ok_or_else(|| format!("{fin} has no version number in it, so penjing cannot tell old from new."))?;
+        let ver = version_in_url(&fin)
+            .ok_or_else(|| format!("{fin} has no version number in it, so penjing cannot tell old from new."))?;
         if fin != link && version_in_url(link).is_none() {
-            notes.push(format!("This is a \"latest\" link: it leads to {fin} today. penjing follows it on every check."));
+            notes.push(format!(
+                "This is a \"latest\" link: it leads to {fin} today. penjing follows it on every check."
+            ));
             return Ok(add_redirect(link, &fin, &ver));
         }
         // One version's file. Its folder may list the others.
@@ -1951,7 +2217,8 @@ fn add_link(link: &str, notes: &mut Vec<String>) -> Result<String, String> {
             "This link is for version {ver} only, and its folder lists no other versions. Give the page where you clicked Download, or the link behind the button before it changes to a version."
         ));
     }
-    let html = run_text("curl", &["-fsSL", "-m", "30", "-A", "Mozilla/5.0", "--", link]).ok_or_else(|| format!("could not read {link}"))?;
+    let html = run_text("curl", &["-fsSL", "-m", "30", "-A", "Mozilla/5.0", "--", link])
+        .ok_or_else(|| format!("could not read {link}"))?;
     let found = page_urls(&html);
     // A page may link to several GitHub projects (a footer library, say): the first with a Linux release wins.
     let mut repos: Vec<String> = found.iter().filter_map(|u| github_repo(u)).collect();
@@ -1965,12 +2232,15 @@ fn add_link(link: &str, notes: &mut Vec<String>) -> Result<String, String> {
     if let Some(feed) = found.iter().find(|u| u.ends_with("latest-linux.yml")) {
         return add_electron(feed);
     }
-    let files: Vec<String> = found.iter().filter(|u| is_download(u)).map(|u| u.rsplit('/').next().unwrap_or(u).to_string()).collect();
+    let files: Vec<String> =
+        found.iter().filter(|u| is_download(u)).map(|u| u.rsplit('/').next().unwrap_or(u).to_string()).collect();
     if let Some((name, _)) = pick_asset(&files, None, None)
         && let Some(ver) = version_in_url(&name)
     {
         let pat = pattern(&name, &ver);
-        notes.push(format!("The page lists {name}. penjing reads the page on every check and takes the highest version matching {pat}."));
+        notes.push(format!(
+            "The page lists {name}. penjing reads the page on every check and takes the highest version matching {pat}."
+        ));
         return Ok(add_page_source(link, &name, &pat, &ver));
     }
     Err(format!(
@@ -2045,7 +2315,9 @@ fn add_page_source(page: &str, file: &str, pat: &str, ver: &str) -> String {
 fn head(id: &str, name: &str, process: &[String]) -> String {
     let p = if process.is_empty() { vec![id.to_string()] } else { process.to_vec() };
     let list = p.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(", ");
-    format!("id = \"{id}\"\nname = \"{name}\"\nprocess = [{list}]   # the process name while it runs: check with pgrep -a\n")
+    format!(
+        "id = \"{id}\"\nname = \"{name}\"\nprocess = [{list}]   # the process name while it runs: check with pgrep -a\n"
+    )
 }
 
 /// The program an installed RPM starts from its menu entry: /opt/windscribe/Windscribe -> "Windscribe".
@@ -2076,15 +2348,19 @@ fn add_file(path: &Path) -> Result<Draft, String> {
     let mut notes = vec![];
     let (pkg, ver, url, ext) = match kind_of(&file) {
         "rpm" => {
-            let q = run_text("rpm", &["-qp", "--nosignature", "--qf", "%{NAME}\n%{VERSION}\n%{URL}\n", &p]).ok_or_else(|| format!("{file} is not a readable RPM"))?;
+            let q = run_text("rpm", &["-qp", "--nosignature", "--qf", "%{NAME}\n%{VERSION}\n%{URL}\n", &p])
+                .ok_or_else(|| format!("{file} is not a readable RPM"))?;
             let mut l = q.lines().map(String::from);
             (l.next().unwrap_or_default(), l.next().unwrap_or_default(), l.next().unwrap_or_default(), ".rpm")
         }
         "deb" => {
             if !apt_system() {
-                return Err(format!("{file} is a .deb, for Ubuntu and Debian. This system uses .rpm: look for the app's .rpm or AppImage."));
+                return Err(format!(
+                    "{file} is a .deb, for Ubuntu and Debian. This system uses .rpm: look for the app's .rpm or AppImage."
+                ));
             }
-            let field = |f: &str| run_text("dpkg-deb", &["-f", &p, f]).map(|v| v.trim().to_string()).unwrap_or_default();
+            let field =
+                |f: &str| run_text("dpkg-deb", &["-f", &p, f]).map(|v| v.trim().to_string()).unwrap_or_default();
             let (pkg, raw) = (field("Package"), field("Version"));
             if pkg.is_empty() {
                 return Err(format!("{file} is not a readable .deb"));
@@ -2094,7 +2370,8 @@ fn add_file(path: &Path) -> Result<Draft, String> {
             (pkg, ver, field("Homepage"), ".deb")
         }
         "appimage" => {
-            let ver = version_in_url(&file).ok_or_else(|| format!("{file} has no version in its name, so penjing cannot tell old from new"))?;
+            let ver = version_in_url(&file)
+                .ok_or_else(|| format!("{file} has no version in its name, so penjing cannot tell old from new"))?;
             let (id, _) = pretty_name(&file).ok_or_else(|| format!("cannot read an app name from {file}"))?;
             (id, ver, String::new(), ".appimage")
         }
@@ -2103,14 +2380,20 @@ fn add_file(path: &Path) -> Result<Draft, String> {
         _ if archive_ext(&file).is_some() => {
             let ext = archive_ext(&file).unwrap_or(".tar.gz");
             let ver = version_in_url(&file).ok_or_else(|| format!("{file} has no version in its name, so penjing cannot tell old from new. Paste the download link instead."))?;
-            let (id, _) = pretty_name(&file).ok_or_else(|| format!("cannot read an app name from {file}. Paste the download link instead."))?;
+            let (id, _) = pretty_name(&file)
+                .ok_or_else(|| format!("cannot read an app name from {file}. Paste the download link instead."))?;
             (id, ver, String::new(), ext)
         }
-        _ => return Err(format!("{file}: penjing adds .rpm, .deb, .AppImage and .tar.gz files. For anything else, paste the download link instead.")),
+        _ => {
+            return Err(format!(
+                "{file}: penjing adds .rpm, .deb, .AppImage and .tar.gz files. For anything else, paste the download link instead."
+            ));
+        }
     };
     notes.push(format!("The file is {pkg} {ver}."));
     let sha = run_text("sha256sum", &[&p]).and_then(|o| o.split_whitespace().next().map(String::from));
-    let found = if github_repo(&url).is_some() { None } else { find_source(&pkg, Some(&ver), Some(ext), sha.as_deref()) };
+    let found =
+        if github_repo(&url).is_some() { None } else { find_source(&pkg, Some(&ver), Some(ext), sha.as_deref()) };
     if let Some(f) = found.as_ref().filter(|f| f.confidence == "same version") {
         notes.push(format!(
             "GitHub {} has a file named like yours ({}), but its checksum is not known to match your file, so penjing does not use it by itself. If it is the vendor's own repo, add it by its link: https://github.com/{}",
@@ -2153,13 +2436,17 @@ fn gh_api(url: &str) -> Option<String> {
     static TOKEN: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     // A link an agent chose (GUARD) is read without the user's token: a private repository's files must not reach
     // the agent.
-    let token = if GUARD.get().is_some() { &None } else { TOKEN.get_or_init(|| {
-        std::env::var("GITHUB_TOKEN")
-            .or_else(|_| std::env::var("GH_TOKEN"))
-            .ok()
-            .or_else(|| run_text("gh", &["auth", "token"]).map(|s| s.trim().to_string()))
-            .filter(|s| !s.is_empty() && !s.contains(char::is_whitespace))
-    }) };
+    let token = if GUARD.get().is_some() {
+        &None
+    } else {
+        TOKEN.get_or_init(|| {
+            std::env::var("GITHUB_TOKEN")
+                .or_else(|_| std::env::var("GH_TOKEN"))
+                .ok()
+                .or_else(|| run_text("gh", &["auth", "token"]).map(|s| s.trim().to_string()))
+                .filter(|s| !s.is_empty() && !s.contains(char::is_whitespace))
+        })
+    };
     let mut cmd = cmd("curl");
     cmd.args(["-fsS", "-m", "30", "-H", "Accept: application/vnd.github+json", "-H", "@-", "--", url]);
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
@@ -2218,7 +2505,8 @@ pub fn find_source(name: &str, version: Option<&str>, ext: Option<&str>, sha256:
         return found;
     }
     // The name may be the owner's, not the repo's (supabase/cli): look through that owner's repos.
-    let q = format!("https://api.github.com/search/repositories?q=user:{}&sort=stars&per_page=20", name.replace(' ', "+"));
+    let q =
+        format!("https://api.github.com/search/repositories?q=user:{}&sort=stars&per_page=20", name.replace(' ', "+"));
     search_repos(&q, name, version, ext, sha256).or(found)
 }
 
@@ -2231,14 +2519,19 @@ fn search_repos(q: &str, name: &str, version: Option<&str>, ext: Option<&str>, s
         if by_name.is_some() && version.is_none() {
             break; // nothing better can come: a "same file" match needs a version
         }
-        let (Some(full), Some(rname), Some(owner)) = (item["full_name"].as_str(), item["name"].as_str(), item["owner"]["login"].as_str()) else { continue };
+        let (Some(full), Some(rname), Some(owner)) =
+            (item["full_name"].as_str(), item["name"].as_str(), item["owner"]["login"].as_str())
+        else {
+            continue;
+        };
         let same_name = norm(rname) == norm(name) || norm(owner) == norm(name);
         if version.is_none() && !same_name {
             continue; // nothing else could make it a match: save the API call
         }
         let Some(b) = gh_api(&format!("https://api.github.com/repos/{full}/releases?per_page=5")) else { continue };
         let rels: Vec<Value> = serde_json::from_str(&b).unwrap_or_default();
-        let assets: Vec<Value> = rels.iter().flat_map(|r| r["assets"].as_array().cloned().unwrap_or_default()).collect();
+        let assets: Vec<Value> =
+            rels.iter().flat_map(|r| r["assets"].as_array().cloned().unwrap_or_default()).collect();
         let fits_ext = |n: &str| ext.is_none_or(|e| n.to_lowercase().ends_with(e));
         if let Some(v) = version {
             for a in &assets {
@@ -2253,21 +2546,31 @@ fn search_repos(q: &str, name: &str, version: Option<&str>, ext: Option<&str>, s
                     return Some(Found { repo: full.to_string(), confidence: "same file", asset: n.to_string() });
                 }
                 if by_version.is_none() {
-                    by_version = Some(Found { repo: full.to_string(), confidence: "same version", asset: n.to_string() });
+                    by_version =
+                        Some(Found { repo: full.to_string(), confidence: "same version", asset: n.to_string() });
                 }
             }
         }
         if same_name && by_name.is_none() {
-            let has_assets = |r: &&Value| r["draft"] != json!(true) && r["assets"].as_array().is_some_and(|a| !a.is_empty());
+            let has_assets =
+                |r: &&Value| r["draft"] != json!(true) && r["assets"].as_array().is_some_and(|a| !a.is_empty());
             let newest: Vec<String> = rels
                 .iter()
                 .find(|r| has_assets(r) && r["prerelease"] != json!(true))
                 .or_else(|| rels.iter().find(has_assets))
-                .map(|r| r["assets"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str().map(String::from)).collect())
+                .map(|r| {
+                    r["assets"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|a| a["name"].as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
             // Matched by owner only: the file must carry the app's name (supabase_linux_amd64.tar.gz).
             let by_owner = norm(rname) != norm(name);
-            let filtered: Vec<String> = newest.into_iter().filter(|n| fits_ext(n) && (!by_owner || norm(n).starts_with(&norm(name)))).collect();
+            let filtered: Vec<String> =
+                newest.into_iter().filter(|n| fits_ext(n) && (!by_owner || norm(n).starts_with(&norm(name)))).collect();
             if let Some((a, _)) = pick_asset(&filtered, None, None) {
                 by_name = Some(Found { repo: full.to_string(), confidence: "same name", asset: a });
             }
@@ -2279,7 +2582,10 @@ fn search_repos(q: &str, name: &str, version: Option<&str>, ext: Option<&str>, s
 /// "windscribe_2.25.8_amd64.rpm" starts with the name "windscribe"; "windscribe-cli_2.25.8" does not.
 fn starts_with_name(file: &str, name: &str) -> bool {
     let f = file.as_bytes();
-    file.starts_with(name) && f.len() > name.len() + 1 && matches!(f[name.len()], b'-' | b'_') && f[name.len() + 1].is_ascii_digit()
+    file.starts_with(name)
+        && f.len() > name.len() + 1
+        && matches!(f[name.len()], b'-' | b'_')
+        && f[name.len() + 1].is_ascii_digit()
 }
 
 fn vendor_page(url: &str, file: &str, ver: &str) -> Option<String> {
@@ -2290,7 +2596,8 @@ fn vendor_page(url: &str, file: &str, ver: &str) -> Option<String> {
 
 fn manual(pkg: &str, file: &str, ver: &str) -> String {
     let name = pretty_name(file).map_or_else(|| pkg.to_string(), |x| x.1);
-    let mut t = format!("# Written by `penjing add` from {file} ({ver}). No update source known: listed, never checked.\n");
+    let mut t =
+        format!("# Written by `penjing add` from {file} ({ver}). No update source known: listed, never checked.\n");
     t.push_str(&head(pkg, &name, &rpm_process(pkg)));
     t.push_str("\n[source]\nformat = \"manual\"\n");
     t.push_str(&install_block(pkg, &name, kind_of(file), file, Some(pkg)));
@@ -2342,11 +2649,15 @@ fn install_file(m: &Manifest, f: &Path) -> Result<(), String> {
             // The file you chose yourself ("Save and install this file"). Signed by a trusted key: checked as
             // usual. Unsigned: installed because you picked it, and said so, as GNOME Software warns.
             eprintln!("Installing {fs} ...");
-            let signed = cmd("rpm").args(["-K", "--", &fs]).output().is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).to_lowercase().contains("signatures ok"));
+            let signed = cmd("rpm").args(["-K", "--", &fs]).output().is_ok_and(|o| {
+                o.status.success() && String::from_utf8_lossy(&o.stdout).to_lowercase().contains("signatures ok")
+            });
             if signed {
                 pkcon_ask(&["install-local", &fs])?;
             } else {
-                eprintln!("Note: {fs} is not signed by a key this system trusts. Installing it because you chose this file.");
+                eprintln!(
+                    "Note: {fs} is not signed by a key this system trusts. Installing it because you chose this file."
+                );
                 pkcon_ask(&["install-local", "--allow-untrusted", &fs])?;
             }
             installed(m).map(|_| ()).ok_or_else(|| format!("{fs} did not install; see the log above."))
@@ -2386,13 +2697,20 @@ fn github_repo(link: &str) -> Option<String> {
 fn pick_asset(names: &[String], name: Option<&str>, ext: Option<&str>) -> Option<(String, &'static str)> {
     let arch_ok = |n: &str| {
         let l = n.to_lowercase();
-        let other_os = ["darwin", "apple", "macos", "windows", "win64", "win32", "freebsd", "android", ".exe", ".dmg", ".msi", ".pkg"];
+        let other_os = [
+            "darwin", "apple", "macos", "windows", "win64", "win32", "freebsd", "android", ".exe", ".dmg", ".msi",
+            ".pkg",
+        ];
         (l.contains("x86_64") || l.contains("amd64") || l.contains("x64"))
             && !l.contains("arm")
             && !l.contains("aarch64")
             && !other_os.iter().any(|o| l.contains(o))
     };
-    let skip = |n: &str| [".sha256", ".sha512", ".sig", ".asc", ".txt", ".json", ".yml", ".zsync", ".blockmap"].iter().any(|x| n.ends_with(x));
+    let skip = |n: &str| {
+        [".sha256", ".sha512", ".sig", ".asc", ".txt", ".json", ".yml", ".zsync", ".blockmap"]
+            .iter()
+            .any(|x| n.ends_with(x))
+    };
     let mut c: Vec<&String> = names.iter().filter(|n| arch_ok(n) && !skip(n)).collect();
     if let Some(nm) = name {
         c.retain(|n| starts_with_name(&n.to_lowercase(), &nm.to_lowercase()));
@@ -2448,16 +2766,21 @@ fn add_github(repo: &str, want: Option<(&str, &str)>) -> Result<String, String> 
     let (rel, pre) = match stable {
         Some(r) => (r, None),
         None => {
-            let r = releases.first().ok_or_else(|| format!("{repo} has no releases. If it is built from source, it needs an updater script."))?;
+            let r = releases.first().ok_or_else(|| {
+                format!("{repo} has no releases. If it is built from source, it needs an updater script.")
+            })?;
             let tag = r["tag_name"].as_str().unwrap_or("");
             let ch = tag.split_once('-').and_then(|(_, p)| p.split('.').next()).map(String::from);
             (r, ch)
         }
     };
     let tag = rel["tag_name"].as_str().unwrap_or("");
-    let names: Vec<String> = rel["assets"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str().map(String::from)).collect();
-    let (asset, kind) = pick_asset(&names, want.map(|w| w.0), want.map(|w| w.1)).ok_or_else(|| format!("{repo} {tag}: no Linux x86_64 file among {names:?}"))?;
-    let has_digest = rel["assets"].as_array().into_iter().flatten().any(|a| a["name"] == json!(asset) && a["digest"].is_string());
+    let names: Vec<String> =
+        rel["assets"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str().map(String::from)).collect();
+    let (asset, kind) = pick_asset(&names, want.map(|w| w.0), want.map(|w| w.1))
+        .ok_or_else(|| format!("{repo} {tag}: no Linux x86_64 file among {names:?}"))?;
+    let has_digest =
+        rel["assets"].as_array().into_iter().flatten().any(|a| a["name"] == json!(asset) && a["digest"].is_string());
     let repo_name = repo.rsplit('/').next().unwrap_or(repo);
     // The app's own name from its file ("windscribe_2.25.8..." -> Windscribe), not the repo's ("Desktop-App").
     let (id, name) = match (want, pretty_name(&asset)) {
@@ -2481,7 +2804,9 @@ fn add_github(repo: &str, want: Option<(&str, &str)>) -> Result<String, String> 
         _ if kind == "rpm" || kind == "deb" => rpm_process(rpm_name.as_deref().unwrap_or(&id)),
         _ => vec![],
     };
-    let mut t = format!("# Written by `penjing add` from https://github.com/{repo} ({tag}, {asset}). Check it before you rely on it.\n");
+    let mut t = format!(
+        "# Written by `penjing add` from https://github.com/{repo} ({tag}, {asset}). Check it before you rely on it.\n"
+    );
     if !has_digest {
         t.push_str("# WARNING: GitHub gives no SHA-256 for this file, so penjing will refuse to install it.\n");
     }
@@ -2522,8 +2847,17 @@ fn archive_ext(file: &str) -> Option<&'static str> {
 /// A look that was stopped halfway (`stop_after`, a closed terminal) leaves its download behind: gone after a day.
 fn drop_old_looks(state: &Path) {
     for e in std::fs::read_dir(state).into_iter().flatten().flatten() {
-        let ours = e.file_name().to_str().and_then(|n| n.strip_prefix("add-")).is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()));
-        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 86_400);
+        let ours = e
+            .file_name()
+            .to_str()
+            .and_then(|n| n.strip_prefix("add-"))
+            .is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|d| d.as_secs() > 86_400);
         if ours && old && e.file_type().is_ok_and(|t| t.is_dir()) {
             let _ = std::fs::remove_dir_all(e.path());
         }
@@ -2534,7 +2868,11 @@ fn drop_old_looks(state: &Path) {
 /// as {version}) and the program in it. Err says why the two lines stay FILL IN.
 fn inspect_archive(url: &str, size: u64, id: &str, ver: &str) -> Result<(String, String), String> {
     // `penjing add FILE` with the release's own file (same SHA-256): list that one.
-    let local = LOCAL_ARCHIVE.lock().ok().and_then(|l| l.clone()).filter(|(asset, p)| url.ends_with(&format!("/{asset}")) && p.is_file());
+    let local = LOCAL_ARCHIVE
+        .lock()
+        .ok()
+        .and_then(|l| l.clone())
+        .filter(|(asset, p)| url.ends_with(&format!("/{asset}")) && p.is_file());
     if let Some((_, p)) = local {
         let list = run_text("tar", &["-tvf", &p.to_string_lossy()]).ok_or("Could not list the archive.")?;
         return archive_layout(&list, id, ver);
@@ -2554,7 +2892,10 @@ fn inspect_archive(url: &str, size: u64, id: &str, ver: &str) -> Result<(String,
     let file = dir.join("archive");
     let f = file.to_string_lossy().to_string();
     eprintln!("Looking inside the archive ...");
-    let got = cmd("curl").args(["-fsSL", "-m", "300", "--max-filesize", &max.to_string(), "-o", &f, "--", url]).status().is_ok_and(|s| s.success());
+    let got = cmd("curl")
+        .args(["-fsSL", "-m", "300", "--max-filesize", &max.to_string(), "-o", &f, "--", url])
+        .status()
+        .is_ok_and(|s| s.success());
     let list = if got { run_text("tar", &["-tvf", &f]) } else { None };
     let _ = std::fs::remove_dir_all(&dir);
     archive_layout(&list.ok_or("Could not download or list the archive.")?, id, ver)
@@ -2579,12 +2920,19 @@ fn archive_layout(listing: &str, id: &str, ver: &str) -> Result<(String, String)
     let top = |n: &str| n.split('/').next().unwrap_or("").to_string();
     let first = top(&entries[0].2);
     let one_folder = entries.iter().all(|e| top(&e.2) == first) && entries.iter().any(|e| e.2.contains('/'));
-    let rel = |n: &str| if one_folder { n.split_once('/').map_or(String::new(), |x| x.1.to_string()) } else { n.to_string() };
+    let rel =
+        |n: &str| if one_folder { n.split_once('/').map_or(String::new(), |x| x.1.to_string()) } else { n.to_string() };
     let progs: Vec<String> = entries
         .iter()
         .filter(|e| e.0 == '-' && e.1)
         .map(|e| rel(&e.2))
-        .filter(|r| !r.is_empty() && !r.contains(".so") && !r.ends_with(".sh") && !r.contains("chrome-sandbox") && !r.contains("crashpad"))
+        .filter(|r| {
+            !r.is_empty()
+                && !r.contains(".so")
+                && !r.ends_with(".sh")
+                && !r.contains("chrome-sandbox")
+                && !r.contains("crashpad")
+        })
         .collect();
     let base = |p: &str| p.rsplit('/').next().unwrap_or(p).to_lowercase();
     let id_l = id.to_lowercase();
@@ -2593,14 +2941,24 @@ fn archive_layout(listing: &str, id: &str, ver: &str) -> Result<(String, String)
         ([one], _) => (*one).clone(),
         (_, [one]) => one.clone(),
         _ => {
-            let near: Vec<&String> = progs.iter().filter(|p| id_l.starts_with(&base(p)) || base(p).starts_with(&id_l)).collect();
+            let near: Vec<&String> =
+                progs.iter().filter(|p| id_l.starts_with(&base(p)) || base(p).starts_with(&id_l)).collect();
             match near.as_slice() {
                 [one] => (*one).clone(),
-                _ => return Err(format!("Several programs in the archive: {}. Pick one for exec.", progs.iter().take(6).cloned().collect::<Vec<_>>().join(", "))),
+                _ => {
+                    return Err(format!(
+                        "Several programs in the archive: {}. Pick one for exec.",
+                        progs.iter().take(6).cloned().collect::<Vec<_>>().join(", ")
+                    ));
+                }
             }
         }
     };
-    let from = if one_folder { if !ver.is_empty() && first.contains(ver) { pattern(&first, ver) } else { first } } else { ".".to_string() };
+    let from = if one_folder {
+        if !ver.is_empty() && first.contains(ver) { pattern(&first, ver) } else { first }
+    } else {
+        ".".to_string()
+    };
     let safe = |s: &str| !s.chars().any(|c| c == '"' || c == '\\' || c.is_control());
     if !safe(&from) || !safe(&exec) {
         return Err("A name in the archive has quotes or control characters.".into());
@@ -2611,26 +2969,46 @@ fn archive_layout(listing: &str, id: &str, ver: &str) -> Result<(String, String)
 fn add_electron(feed: &str) -> Result<String, String> {
     let host = feed.split("//").nth(1).and_then(|h| h.split('/').next()).unwrap_or("app");
     let body = run_text("curl", &["-fsSL", "-m", "30", "--", feed]).ok_or_else(|| format!("could not read {feed}"))?;
-    let version = body.lines().find_map(|l| l.strip_prefix("version:")).map(|v| v.trim().to_string()).ok_or("not an electron-updater feed: no version line")?;
-    let names: Vec<String> = body.lines().filter_map(|l| l.trim().strip_prefix("- url:")).map(|u| u.trim().rsplit('/').next().unwrap_or("").to_string()).collect();
-    let (file, kind) = pick_asset(&names, None, None).ok_or_else(|| format!("{feed}: no Linux x86_64 file among {names:?}"))?;
+    let version = body
+        .lines()
+        .find_map(|l| l.strip_prefix("version:"))
+        .map(|v| v.trim().to_string())
+        .ok_or("not an electron-updater feed: no version line")?;
+    let names: Vec<String> = body
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("- url:"))
+        .map(|u| u.trim().rsplit('/').next().unwrap_or("").to_string())
+        .collect();
+    let (file, kind) =
+        pick_asset(&names, None, None).ok_or_else(|| format!("{feed}: no Linux x86_64 file among {names:?}"))?;
     let (id, name) = pretty_name(&file).unwrap_or_else(|| {
         let h = host.split('.').rev().nth(1).unwrap_or(host).to_lowercase();
         (h.clone(), h)
     });
-    let mut t = format!("# Written by `penjing add` from {feed} ({version}, {file}). Check it before you rely on it.\n");
+    let mut t =
+        format!("# Written by `penjing add` from {feed} ({version}, {file}). Check it before you rely on it.\n");
     t.push_str(&head(&id, &name, &[]));
-    t.push_str(&format!("\n[source]\nfeed = \"{feed}\"\nformat = \"electron\"\nfile = \"{}\"\n", stable_suffix(&file, &version)));
+    t.push_str(&format!(
+        "\n[source]\nfeed = \"{feed}\"\nformat = \"electron\"\nfile = \"{}\"\n",
+        stable_suffix(&file, &version)
+    ));
     t.push_str(&install_block(&id, &name, kind, &file, None));
     Ok(t)
 }
 
 fn install_block(id: &str, name: &str, kind: &str, file: &str, rpm: Option<&str>) -> String {
     match kind {
-        "appimage" => format!("\n[install]\nkind = \"appimage\"\npath = \"~/Applications/{name}.AppImage\"\nversion_file = \"~/Applications/{name}.version\"\nlink = \"{id}\"\n"),
-        "binary" => format!("\n[install]\nkind = \"binary\"\npath = \"~/.local/bin/{id}\"\nversion_cmd = \"{id} --version\"   # check: the last word must be the version\n"),
+        "appimage" => format!(
+            "\n[install]\nkind = \"appimage\"\npath = \"~/Applications/{name}.AppImage\"\nversion_file = \"~/Applications/{name}.version\"\nlink = \"{id}\"\n"
+        ),
+        "binary" => format!(
+            "\n[install]\nkind = \"binary\"\npath = \"~/.local/bin/{id}\"\nversion_cmd = \"{id} --version\"   # check: the last word must be the version\n"
+        ),
         "rpm" => {
-            let guess = find_version(file).map(|(a, _)| file[..a].trim_end_matches(['-', '_', 'v'])).filter(|s| !s.is_empty()).unwrap_or(id);
+            let guess = find_version(file)
+                .map(|(a, _)| file[..a].trim_end_matches(['-', '_', 'v']))
+                .filter(|s| !s.is_empty())
+                .unwrap_or(id);
             let pkg = rpm.unwrap_or(guess);
             format!("\n[install]\nkind = \"rpm\"\nrpm = \"{pkg}\"\n")
         }
@@ -2640,7 +3018,9 @@ fn install_block(id: &str, name: &str, kind: &str, file: &str, rpm: Option<&str>
         }
         // Not ~/.local/share/{id}: many programs keep their own data there (zoxide, atuin, Zed), and an update
         // moves the whole folder aside (review 20.12.2026).
-        _ => format!("\n[install]\nkind = \"tar\"\npath = \"~/.local/opt/{id}\"\nversion_file = \"~/.local/opt/{id}.version\"\n{FILL_FROM}\n{FILL_EXEC}\n"),
+        _ => format!(
+            "\n[install]\nkind = \"tar\"\npath = \"~/.local/opt/{id}\"\nversion_file = \"~/.local/opt/{id}.version\"\n{FILL_FROM}\n{FILL_EXEC}\n"
+        ),
     }
 }
 
@@ -2658,7 +3038,8 @@ fn page_urls(html: &str) -> Vec<String> {
 /// For `penjing setup`: the user's own manifests (~/.config/penjing/apps) as written, by id.
 pub fn user_manifests() -> Vec<(String, String)> {
     let Ok(rd) = std::fs::read_dir(apps_dir()) else { return vec![] };
-    let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
+    let mut files: Vec<PathBuf> =
+        rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
     files.sort();
     files
         .into_iter()
@@ -2674,7 +3055,13 @@ pub fn user_manifests() -> Vec<(String, String)> {
 pub fn catalogue() -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = vec![];
     for dir in catalogue_dirs() {
-        let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
+        let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+            .collect();
         files.sort();
         for text in files.iter().filter_map(|f| std::fs::read_to_string(f).ok()) {
             if let Ok(m) = toml::from_str::<Manifest>(&text)
@@ -2714,7 +3101,9 @@ fn on_disk(m: &Manifest) -> bool {
     m.install.path.as_deref().is_some_and(|p| expand(p).exists())
         || m.install.version_file.as_deref().is_some_and(|p| expand(p).exists())
         || m.install.rpm.as_deref().is_some_and(|r| run_text("rpm", &["-q", "--", r]).is_some())
-        || m.install.deb.as_deref().is_some_and(|d| run_text("dpkg-query", &["-W", "-f", "${Version}", "--", d]).is_some_and(|v| !v.trim().is_empty()))
+        || m.install.deb.as_deref().is_some_and(|d| {
+            run_text("dpkg-query", &["-W", "-f", "${Version}", "--", d]).is_some_and(|v| !v.trim().is_empty())
+        })
         || m.install.flatpak.as_deref().is_some_and(|f| run_text("flatpak", &["info", "--", f]).is_some())
 }
 
@@ -2752,7 +3141,15 @@ pub fn recorded(toml: &str) -> Result<Recorded, String> {
         ("deb", false) => Some("it comes as a .deb, and this system uses .rpm".to_string()),
         _ => None,
     };
-    Ok(Recorded { wrong_system, updater: m.install.kind == "updater", commands, present: on_disk(&m), id: m.id, name: m.name, source })
+    Ok(Recorded {
+        wrong_system,
+        updater: m.install.kind == "updater",
+        commands,
+        present: on_disk(&m),
+        id: m.id,
+        name: m.name,
+        source,
+    })
 }
 
 #[cfg(test)]
@@ -2776,7 +3173,10 @@ mod tests {
 -rw-r--r-- a/a 10 2026-01-01 00:00 ripgrep-15.2.0-x86_64-unknown-linux-musl/README.md\n\
 -rwxr-xr-x a/a 9000 2026-01-01 00:00 ripgrep-15.2.0-x86_64-unknown-linux-musl/rg\n\
 -rw-r--r-- a/a 10 2026-01-01 00:00 ripgrep-15.2.0-x86_64-unknown-linux-musl/complete/rg.bash\n";
-        assert_eq!(archive_layout(rg, "ripgrep", "15.2.0"), Ok(("ripgrep-{version}-x86_64-unknown-linux-musl".into(), "rg".into())));
+        assert_eq!(
+            archive_layout(rg, "ripgrep", "15.2.0"),
+            Ok(("ripgrep-{version}-x86_64-unknown-linux-musl".into(), "rg".into()))
+        );
         // No folder of its own: everything is the app.
         let flat = "-rwxr-xr-x a/a 9 2026-01-01 00:00 ./tool\n-rw-r--r-- a/a 9 2026-01-01 00:00 ./LICENSE\n";
         assert_eq!(archive_layout(flat, "tool", "1.0"), Ok((".".into(), "tool".into())));
@@ -2812,7 +3212,13 @@ mod tests {
         std::fs::write(t.join("assets/ui/Game.png"), b"x").unwrap();
         assert_eq!(super::own_icon(&t, &["game", ""]), Some(t.join("assets/ui/Game.png")));
         // The entry: Exec quoted the spec's way, so uninstall's reader gets the program back.
-        let text = super::launcher_text("Laeticia's\nCorner", Path::new("/home/a b/$x/game"), Path::new("/home/a b"), None, None);
+        let text = super::launcher_text(
+            "Laeticia's\nCorner",
+            Path::new("/home/a b/$x/game"),
+            Path::new("/home/a b"),
+            None,
+            None,
+        );
         assert!(!text.contains("StartupWMClass"), "{text}");
         assert!(text.contains("Name=Laeticia's Corner\n"), "{text}");
         assert!(text.contains("Exec=\"/home/a b/\\$x/game\"\n"), "{text}");
@@ -2834,14 +3240,18 @@ mod tests {
             // An app.asar: four little-endian numbers, the JSON index padded to 4 bytes, then the files.
             let index = format!("{{\"files\":{{\"package.json\":{{\"offset\":\"0\",\"size\":{}}}}}}}", pj.len());
             let padded = index.len().div_ceil(4) * 4;
-            let mut b: Vec<u8> = [4, padded + 8, padded + 4, index.len()].iter().flat_map(|n| (*n as u32).to_le_bytes()).collect();
+            let mut b: Vec<u8> =
+                [4, padded + 8, padded + 4, index.len()].iter().flat_map(|n| (*n as u32).to_le_bytes()).collect();
             b.extend(index.as_bytes());
             b.resize(16 + padded, 0);
             b.extend(pj.as_bytes());
             std::fs::write(t.join("resources/app.asar"), b).unwrap();
             super::window_name(&program)
         };
-        assert_eq!(named(r#"{"name":"a","productName":"A B","desktopName":"a-app.desktop"}"#).as_deref(), Some("a-app"));
+        assert_eq!(
+            named(r#"{"name":"a","productName":"A B","desktopName":"a-app.desktop"}"#).as_deref(),
+            Some("a-app")
+        );
         assert_eq!(named(r#"{"name":"a","productName":"A B"}"#).as_deref(), Some("A B"));
         assert_eq!(named(r#"{"name":"a"}"#).as_deref(), Some("a"));
         assert_eq!(named(r#"{"name":"a","desktopName":"x\nExec=evil"}"#), None, "one line only");
@@ -2870,7 +3280,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(super::keep_old_names(&i, &t), "");
-        assert_eq!(std::fs::read_link(t.join("antigravity")).unwrap(), std::path::Path::new("antigravity-app"), "a relative link");
+        assert_eq!(
+            std::fs::read_link(t.join("antigravity")).unwrap(),
+            std::path::Path::new("antigravity-app"),
+            "a relative link"
+        );
         assert_eq!(std::fs::read_to_string(t.join("antigravity")).unwrap(), "x");
         assert_eq!(std::fs::read_to_string(t.join("keep")).unwrap(), "mine", "a file of that name stays");
         assert!(!t.parent().unwrap().join("out").exists(), "a name with a slash is no name");
@@ -2902,7 +3316,9 @@ mod tests {
         std::fs::create_dir_all(&stage).unwrap();
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(dest.join("old"), "1").unwrap();
-        let m: Manifest = toml::from_str("id = \"x\"\nname = \"X\"\n[source]\n[install]\nkind = \"tar\"\nold_exec = [\"old\"]\n").unwrap();
+        let m: Manifest =
+            toml::from_str("id = \"x\"\nname = \"X\"\n[source]\n[install]\nkind = \"tar\"\nold_exec = [\"old\"]\n")
+                .unwrap();
         // A wrong `from`: refused before the old install moves.
         assert!(swap_in(&m, &stage, "missing", &dest).is_err());
         assert!(dest.join("old").is_file());
@@ -2937,12 +3353,20 @@ mod tests {
     }
 
     fn tar_app(more: &str) -> Manifest {
-        toml::from_str(&format!("id = \"tool\"\nname = \"Tool\"\n[source]\n[install]\nkind = \"tar\"\nexec = \"tool\"\n{more}")).unwrap()
+        toml::from_str(&format!(
+            "id = \"tool\"\nname = \"Tool\"\n[source]\n[install]\nkind = \"tar\"\nexec = \"tool\"\n{more}"
+        ))
+        .unwrap()
     }
 
     /// The folders beside the install whose name starts with `app.` (backups).
     fn beside(t: &Tmp, start: &str) -> Vec<String> {
-        let mut v: Vec<String> = std::fs::read_dir(&t.0).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).filter(|n| n.starts_with(start)).collect();
+        let mut v: Vec<String> = std::fs::read_dir(&t.0)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().into_string().unwrap())
+            .filter(|n| n.starts_with(start))
+            .collect();
         v.sort();
         v
     }
@@ -2983,7 +3407,10 @@ mod tests {
         let note = update(&[("tool", "2"), ("conf", "2")]);
         assert!(note.contains("2 file(s)") && note.contains("came along"), "{note}");
         assert_eq!((t.read("app/tool"), t.read("app/data/db")), ("2".into(), "my data".into()));
-        assert!(app.join("mine").is_symlink() && !app.join("gone-in-2").exists(), "what version 1 brought is not the user's");
+        assert!(
+            app.join("mine").is_symlink() && !app.join("gone-in-2").exists(),
+            "what version 1 brought is not the user's"
+        );
         // And again: copies made by the last update are still not the app's own.
         update(&[("tool", "3"), ("conf", "3")]);
         assert_eq!(t.read("app/data/db"), "my data");
@@ -3042,8 +3469,18 @@ mod tests {
         assert!(ok("from = \".\"\npath = \"~/.local/opt/x\"\nkeep = [\"icon.png\"]\nlink = \"x\"\n"));
         assert!(ok("from = \"a b/c\"\n"));
         for bad in [
-            "from = \"/home/u/Documents\"", "from = \"../x\"", "from = \"a/../../x\"", "from = \"\"", "keep = [\"../.bashrc\"]", "keep = [\"/etc/passwd\"]", "link = \"../share/x\"", "link = \"..\"",
-            "link = \"\"", "path = \"~/../other\"", "path = \"relative\"", "version_file = \"~/a/../../b\"",
+            "from = \"/home/u/Documents\"",
+            "from = \"../x\"",
+            "from = \"a/../../x\"",
+            "from = \"\"",
+            "keep = [\"../.bashrc\"]",
+            "keep = [\"/etc/passwd\"]",
+            "link = \"../share/x\"",
+            "link = \"..\"",
+            "link = \"\"",
+            "path = \"~/../other\"",
+            "path = \"relative\"",
+            "version_file = \"~/a/../../b\"",
         ] {
             assert!(!ok(&format!("{bad}\n")), "{bad}");
         }
@@ -3062,13 +3499,19 @@ mod tests {
         let mine = t.file("Downloads/Foo-2.AppImage", "two");
         let dest = t.file("Applications/Foo.AppImage", "one");
         put_file(&mine, &dest).unwrap();
-        assert_eq!((t.read("Applications/Foo.AppImage"), t.read("Applications/Foo.AppImage.old")), ("two".into(), "one".into()));
+        assert_eq!(
+            (t.read("Applications/Foo.AppImage"), t.read("Applications/Foo.AppImage.old")),
+            ("two".into(), "one".into())
+        );
         assert_eq!(t.read("Downloads/Foo-2.AppImage"), "two", "the user's download stays");
         // The very file that is there already: not emptied, not moved, also through a link.
         put_file(&dest, &dest).unwrap();
         std::os::unix::fs::symlink(&dest, t.0.join("Downloads/link.AppImage")).unwrap();
         put_file(&t.0.join("Downloads/link.AppImage"), &dest).unwrap();
-        assert_eq!((t.read("Applications/Foo.AppImage"), t.read("Applications/Foo.AppImage.old")), ("two".into(), "one".into()));
+        assert_eq!(
+            (t.read("Applications/Foo.AppImage"), t.read("Applications/Foo.AppImage.old")),
+            ("two".into(), "one".into())
+        );
     }
 
     #[test]
@@ -3081,7 +3524,9 @@ mod tests {
             assert!(fill_url(t, &with(bad)).is_err(), "{bad}");
         }
         assert!(plain_url("https://x.org/a").is_ok());
-        for bad in ["-o/home/u/.bashrc", "http://x.org/a", "file:///etc/passwd", "https://x.org/a b", "https://x.org/a\nb", ""] {
+        for bad in
+            ["-o/home/u/.bashrc", "http://x.org/a", "file:///etc/passwd", "https://x.org/a b", "https://x.org/a\nb", ""]
+        {
             assert!(plain_url(bad).is_err(), "{bad}");
         }
     }
@@ -3104,7 +3549,10 @@ mod tests {
         let t = Tmp::new("draft");
         let prog = t.file("prog", &format!("#!/bin/sh\ntouch {}/ran\necho 1.0\n", t.0.display()));
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let toml = format!("id = \"penjing-test-none\"\nname = \"P\"\n[source]\ngithub = \"o/p\"\n[install]\nkind = \"binary\"\npath = \"{p}\"\nversion_cmd = \"{p} --version\"\n", p = prog.display());
+        let toml = format!(
+            "id = \"penjing-test-none\"\nname = \"P\"\n[source]\ngithub = \"o/p\"\n[install]\nkind = \"binary\"\npath = \"{p}\"\nversion_cmd = \"{p} --version\"\n",
+            p = prog.display()
+        );
         assert!(draft(toml, vec![], None).installed);
         assert!(!t.0.join("ran").exists(), "the draft started the program");
     }
@@ -3256,21 +3704,43 @@ mod tests {
         assert_eq!(stable_suffix("Maia-0.7.0-x86_64.AppImage", "v0.7.0"), "-x86_64.AppImage");
         assert_eq!(stable_suffix("maia-linux-x86_64", "v0.7.0"), "maia-linux-x86_64");
         assert_eq!(github_repo("https://github.com/yappologistic/Maia/releases"), Some("yappologistic/Maia".into()));
-        let n: Vec<String> = ["maia-linux-aarch64", "maia-linux-x86_64.sha256", "maia-0.7.0-1.x86_64.rpm", "Maia-0.7.0-x86_64.AppImage", "maia-linux-x86_64"]
-            .iter().map(|x| x.to_string()).collect();
+        let n: Vec<String> = [
+            "maia-linux-aarch64",
+            "maia-linux-x86_64.sha256",
+            "maia-0.7.0-1.x86_64.rpm",
+            "Maia-0.7.0-x86_64.AppImage",
+            "maia-linux-x86_64",
+        ]
+        .iter()
+        .map(|x| x.to_string())
+        .collect();
         assert_eq!(pick_asset(&n, None, None), Some(("Maia-0.7.0-x86_64.AppImage".into(), "appimage")));
-        let w: Vec<String> = ["windscribe-cli_2.25.8_amd64_fedora.rpm", "windscribe_2.25.8_amd64_opensuse.rpm", "windscribe_2.25.8_amd64_fedora.rpm", "windscribe_2.25.8_arm64_fedora.rpm"]
-            .iter().map(|x| x.to_string()).collect();
+        let w: Vec<String> = [
+            "windscribe-cli_2.25.8_amd64_fedora.rpm",
+            "windscribe_2.25.8_amd64_opensuse.rpm",
+            "windscribe_2.25.8_amd64_fedora.rpm",
+            "windscribe_2.25.8_arm64_fedora.rpm",
+        ]
+        .iter()
+        .map(|x| x.to_string())
+        .collect();
         // The system's own package format only: on Ubuntu or Debian an .rpm is no use.
         if apt_system() {
             assert_eq!(pick_asset(&w, None, None), None);
         } else {
             assert_eq!(pick_asset(&w, None, None).unwrap().0, "windscribe_2.25.8_amd64_fedora.rpm");
         }
-        let mac: Vec<String> = ["uv-x86_64-apple-darwin.tar.gz", "uv-x86_64-pc-windows-msvc.zip", "uv-x86_64-unknown-linux-gnu.tar.gz"].iter().map(|x| x.to_string()).collect();
+        let mac: Vec<String> =
+            ["uv-x86_64-apple-darwin.tar.gz", "uv-x86_64-pc-windows-msvc.zip", "uv-x86_64-unknown-linux-gnu.tar.gz"]
+                .iter()
+                .map(|x| x.to_string())
+                .collect();
         assert_eq!(pick_asset(&mac, None, None).unwrap().0, "uv-x86_64-unknown-linux-gnu.tar.gz");
         if !apt_system() {
-            assert_eq!(pick_asset(&w, Some("windscribe"), Some(".rpm")).unwrap().0, "windscribe_2.25.8_amd64_fedora.rpm");
+            assert_eq!(
+                pick_asset(&w, Some("windscribe"), Some(".rpm")).unwrap().0,
+                "windscribe_2.25.8_amd64_fedora.rpm"
+            );
         }
         assert_eq!(pretty_name("T3-Code-0.1.10-x86_64.AppImage"), Some(("t3-code".into(), "T3 Code".into())));
         assert_eq!(pretty_name("windscribe_2.25.8_amd64_fedora.rpm"), Some(("windscribe".into(), "Windscribe".into())));
@@ -3278,15 +3748,28 @@ mod tests {
 
     #[test]
     fn versions_in_links() {
-        assert_eq!(version_in_url("https://stable.dl2.discordapp.net/distro/app/stable/linux/x64/1.0.169/Discord.tar.gz").as_deref(), Some("1.0.169"));
-        assert_eq!(version_in_url("https://cdn.zoom.us/prod/7.2.5.6661/zoom_x86_64.rpm").as_deref(), Some("7.2.5.6661"));
+        assert_eq!(
+            version_in_url("https://stable.dl2.discordapp.net/distro/app/stable/linux/x64/1.0.169/Discord.tar.gz")
+                .as_deref(),
+            Some("1.0.169")
+        );
+        assert_eq!(
+            version_in_url("https://cdn.zoom.us/prod/7.2.5.6661/zoom_x86_64.rpm").as_deref(),
+            Some("7.2.5.6661")
+        );
         assert_eq!(version_in_url("https://x.org/dl/windscribe_2.25.8_amd64_fedora.rpm").as_deref(), Some("2.25.8"));
         assert_eq!(version_in_url("https://x.org/latest/app_x86_64.rpm"), None);
         assert!(newer("7.2.6.100", Some("7.2.5.6661")));
         assert!(newer("1.0.170", Some("1.0.169")));
         let html = r#"<a href="/files/app_1.2.0_amd64.rpm">old</a> <a href='https://cdn.x.org/files/app_1.10.0_amd64.rpm'>new</a>"#;
         let got = page_links(html, "app_{version}_amd64.rpm", "https://x.org/download");
-        assert_eq!(got, vec![("https://x.org/files/app_1.2.0_amd64.rpm".into(), "1.2.0".into()), ("https://cdn.x.org/files/app_1.10.0_amd64.rpm".into(), "1.10.0".into())]);
+        assert_eq!(
+            got,
+            vec![
+                ("https://x.org/files/app_1.2.0_amd64.rpm".into(), "1.2.0".into()),
+                ("https://cdn.x.org/files/app_1.10.0_amd64.rpm".into(), "1.10.0".into())
+            ]
+        );
     }
 
     #[test]
@@ -3302,7 +3785,10 @@ mod tests {
     fn a_suggestion_names_its_source_and_owner() {
         let gh = "id = \"t3code\"\nname = \"T3 Code\"\n[source]\ngithub = \"pingdotgg/t3code\"\nasset = \".AppImage\"\n[install]\nkind = \"appimage\"\n";
         let o = origin(gh).unwrap();
-        assert_eq!((o.name.as_str(), o.source.as_str(), o.owner.as_str(), o.owner_link.as_str()), ("T3 Code", "GitHub releases of pingdotgg/t3code", "pingdotgg on GitHub", "https://github.com/pingdotgg"));
+        assert_eq!(
+            (o.name.as_str(), o.source.as_str(), o.owner.as_str(), o.owner_link.as_str()),
+            ("T3 Code", "GitHub releases of pingdotgg/t3code", "pingdotgg on GitHub", "https://github.com/pingdotgg")
+        );
         let page = "id = \"w\"\nname = \"W\"\n[source]\nformat = \"page\"\nfeed = \"https://dl.example.com/linux/\"\nfile = \"w_{version}.rpm\"\n[install]\nkind = \"rpm\"\n";
         let o = origin(page).unwrap();
         assert_eq!((o.source.as_str(), o.owner.as_str()), ("the download page on dl.example.com", "dl.example.com"));

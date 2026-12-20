@@ -698,7 +698,9 @@ pub struct Newest {
 impl Remind {
     /// A newer Penjing than this one, with the page to read about it: only a release page of this project.
     pub fn newer(&self) -> Option<&Newest> {
-        self.latest.as_ref().filter(|l| l.newer && !l.version.is_empty() && l.url.starts_with("https://github.com/avtak/penjing/releases/"))
+        self.latest.as_ref().filter(|l| {
+            l.newer && !l.version.is_empty() && l.url.starts_with("https://github.com/avtak/penjing/releases/")
+        })
     }
 }
 
@@ -1102,7 +1104,12 @@ mod tests {
         assert_eq!(c.plugins[0].others().iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), ["firefox"]);
         assert_eq!(c.plugins[1].others().len(), 1, "another program of that name is a row like any other");
         assert_eq!(c.pending().0, 3, "it still counts");
-        assert!(parse::<Check>(br#"{"plugins":[{"plugin":"system","result":{"updates":[{"id":"firefox"}]}}]}"#).unwrap().own().is_none());
+        assert!(
+            parse::<Check>(br#"{"plugins":[{"plugin":"system","result":{"updates":[{"id":"firefox"}]}}]}"#)
+                .unwrap()
+                .own()
+                .is_none()
+        );
     }
 
     #[test]
@@ -1160,10 +1167,12 @@ mod tests {
 
     #[test]
     fn check_counts_and_errors() {
-        let c: Check = parse(br#"{"plugins":[
+        let c: Check = parse(
+            br#"{"plugins":[
             {"plugin":"system","name":"System","result":{"updates":[{"id":"a"},{"id":"b","unsure":true}]}},
             {"plugin":"fwupd","manual":true,"result":{"updates":[{"id":"fw"}]}},
-            {"plugin":"npm","error":"npm not found","result":null}]}"#)
+            {"plugin":"npm","error":"npm not found","result":null}]}"#,
+        )
         .unwrap();
         assert_eq!(c.pending(), (1, true));
         assert_eq!(c.plugins[2].error.as_deref(), Some("npm not found"));
@@ -1184,7 +1193,9 @@ mod tests {
 
     #[test]
     fn info_items_and_checks() {
-        let c: Clean = parse(br#"{"items":[{"id":"vm","bytes":100,"info":true},{"id":"a","bytes":5},{"id":"b","info":"yes"}]}"#).unwrap();
+        let c: Clean =
+            parse(br#"{"items":[{"id":"vm","bytes":100,"info":true},{"id":"a","bytes":5},{"id":"b","info":"yes"}]}"#)
+                .unwrap();
         assert!(!c.items[0].ticked_at_first() && c.items[1].ticked_at_first() && c.items[2].info); // "yes" protects too
         assert_eq!(c.bytes(), 5.0); // information is not counted as what can go
         let k: Checks = parse(br#"{"plugins":[{"plugin":"health","result":{"group":"Health","checks":[
@@ -1205,7 +1216,10 @@ mod tests {
 
     #[test]
     fn added_and_manifest_id() {
-        let a: Added = parse(br#"{"toml":"id = \"zellij\"\nname = \"x\"","notes":["a",1],"installed":false,"file":null,"error":null}"#).unwrap();
+        let a: Added = parse(
+            br#"{"toml":"id = \"zellij\"\nname = \"x\"","notes":["a",1],"installed":false,"file":null,"error":null}"#,
+        )
+        .unwrap();
         assert!(a.error.is_none() && a.file.is_none());
         assert_eq!(a.notes, vec!["a"]);
         assert_eq!(manifest_id(&a.toml).as_deref(), Some("zellij"));

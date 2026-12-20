@@ -31,11 +31,78 @@ pub const MAX_PER_DAY: usize = 20;
 const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(180);
 /// Commands a suggested app never gets as its link in ~/.local/bin, also where they are not installed.
 const SYSTEM_COMMANDS: &[&str] = &[
-    "sudo", "su", "doas", "pkexec", "sh", "bash", "zsh", "fish", "dash", "env", "login", "passwd", "ssh", "scp", "sftp", "gpg", "git",
-    "ls", "cp", "mv", "rm", "cat", "chmod", "chown", "find", "grep", "sed", "awk", "tar", "curl", "wget", "python", "python3", "pip",
-    "pip3", "node", "npm", "npx", "cargo", "rustc", "go", "java", "make", "gcc", "cc", "ld", "apt", "apt-get", "dnf", "yum", "zypper",
-    "pacman", "rpm", "dpkg", "flatpak", "snap", "systemctl", "journalctl", "docker", "podman", "kill", "ps", "top", "vi", "vim",
-    "nano", "less", "more", "xdg-open", "penjing", "penjing-cui", "penjing-tray",
+    "sudo",
+    "su",
+    "doas",
+    "pkexec",
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "dash",
+    "env",
+    "login",
+    "passwd",
+    "ssh",
+    "scp",
+    "sftp",
+    "gpg",
+    "git",
+    "ls",
+    "cp",
+    "mv",
+    "rm",
+    "cat",
+    "chmod",
+    "chown",
+    "find",
+    "grep",
+    "sed",
+    "awk",
+    "tar",
+    "curl",
+    "wget",
+    "python",
+    "python3",
+    "pip",
+    "pip3",
+    "node",
+    "npm",
+    "npx",
+    "cargo",
+    "rustc",
+    "go",
+    "java",
+    "make",
+    "gcc",
+    "cc",
+    "ld",
+    "apt",
+    "apt-get",
+    "dnf",
+    "yum",
+    "zypper",
+    "pacman",
+    "rpm",
+    "dpkg",
+    "flatpak",
+    "snap",
+    "systemctl",
+    "journalctl",
+    "docker",
+    "podman",
+    "kill",
+    "ps",
+    "top",
+    "vi",
+    "vim",
+    "nano",
+    "less",
+    "more",
+    "xdg-open",
+    "penjing",
+    "penjing-cui",
+    "penjing-tray",
 ];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -111,7 +178,12 @@ fn change<T>(f: impl FnOnce(&mut Vec<Suggestion>) -> Result<T, String>) -> Resul
     let p = path().ok_or("there is no state folder (HOME is not set)")?;
     let dir = p.parent().ok_or("no state folder")?;
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot write {}: {e}", dir.display()))?;
-    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("suggestions.lock")).map_err(|e| e.to_string())?;
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("suggestions.lock"))
+        .map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
     let mut l = match load() {
         Ok(l) => l,
@@ -141,7 +213,10 @@ fn change<T>(f: impl FnOnce(&mut Vec<Suggestion>) -> Result<T, String>) -> Resul
 /// stays what it was, and keeps its date), never past `MAX_WAITING`.
 fn add_to(l: &mut Vec<Suggestion>, s: Suggestion) -> Result<(), String> {
     if let Some(w) = l.iter().find(|x| x.link == s.link) {
-        return Err(format!("{} is waiting for the user already, from this link. They decide in Penjing's Apps.", w.name));
+        return Err(format!(
+            "{} is waiting for the user already, from this link. They decide in Penjing's Apps.",
+            w.name
+        ));
     }
     if l.len() >= MAX_WAITING {
         return Err(full());
@@ -177,7 +252,10 @@ pub fn suggest(link: &str, as_json: bool) -> Result<bool, String> {
     // A damaged list is the user's to see first, not something to look past (it is not written here).
     let waiting = load()?;
     if let Some(w) = waiting.iter().find(|x| x.link == link) {
-        return Err(format!("{} is waiting for the user already, from this link. They decide in Penjing's Apps.", w.name));
+        return Err(format!(
+            "{} is waiting for the user already, from this link. They decide in Penjing's Apps.",
+            w.name
+        ));
     }
     if waiting.len() >= MAX_WAITING {
         return Err(full());
@@ -222,7 +300,9 @@ pub fn too_many_today() -> bool {
     let since = history::now().0 - 86_400;
     history::read(2000)
         .iter()
-        .filter(|r| r["who"] == "agent" && r["command"][0] == "suggest" && r["unix"].as_i64().is_some_and(|u| u >= since))
+        .filter(|r| {
+            r["who"] == "agent" && r["command"][0] == "suggest" && r["unix"].as_i64().is_some_and(|u| u >= since)
+        })
         .count()
         >= MAX_PER_DAY
 }
@@ -250,13 +330,20 @@ fn suggestable(toml: &str, o: &apps::Origin, taken: impl Fn(&str) -> bool) -> Re
             o.name
         ));
     }
-    let kept: String = toml.lines().filter(|l| !l.trim_start().starts_with("link = ")).map(|l| format!("{l}\n")).collect();
-    Ok((kept, Some(format!("\"{link}\" is a command on this computer already, so the app gets no command of that name. Start it from the app menu."))))
+    let kept: String =
+        toml.lines().filter(|l| !l.trim_start().starts_with("link = ")).map(|l| format!("{l}\n")).collect();
+    Ok((
+        kept,
+        Some(format!(
+            "\"{link}\" is a command on this computer already, so the app gets no command of that name. Start it from the app menu."
+        )),
+    ))
 }
 
 /// A command of that name exists: a known system command, or a program on PATH.
 fn command_exists(name: &str) -> bool {
-    SYSTEM_COMMANDS.contains(&name) || std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).exists()))
+    SYSTEM_COMMANDS.contains(&name)
+        || std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).exists()))
 }
 
 fn say(s: &str) {
@@ -284,7 +371,10 @@ fn draft(link: &str) -> Result<Suggestion, String> {
         toml: String::new(),
     };
     if let Some(v) = repos::match_link(link) {
-        match repos::system().ok_or_else(|| "this system has no dnf, apt or zypper".to_string()).and_then(|s| repos::resolve(&v, &s)) {
+        match repos::system()
+            .ok_or_else(|| "this system has no dnf, apt or zypper".to_string())
+            .and_then(|s| repos::resolve(&v, &s))
+        {
             Ok(def) => {
                 let d = repos::draft(&def);
                 let r = &d["repo"];
@@ -299,7 +389,13 @@ fn draft(link: &str) -> Result<Suggestion, String> {
                 s.owner = clean(&format!("{} (its signing key is pinned in Penjing)", v.name), 200);
                 s.owner_link = def.url.clone();
                 s.installed = r["installed"] == json!(true);
-                s.notes = d["notes"].as_array().into_iter().flatten().filter_map(|n| n.as_str()).map(|n| clean(n, 400)).collect();
+                s.notes = d["notes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|n| n.as_str())
+                    .map(|n| clean(n, 400))
+                    .collect();
                 s.id = id_of(link, &content(&s));
                 return Ok(s);
             }
@@ -307,7 +403,9 @@ fn draft(link: &str) -> Result<Suggestion, String> {
         }
     }
     let d = apps::add(link)?;
-    let o = apps::origin(&d.toml).ok_or("Penjing found no source behind this link that it can check for new versions, so there is nothing to suggest.")?;
+    let o = apps::origin(&d.toml).ok_or(
+        "Penjing found no source behind this link that it can check for new versions, so there is nothing to suggest.",
+    )?;
     if apps::manifest_path(&d.id).exists() {
         return Err(format!("{} is in Penjing's list already.", o.name));
     }
@@ -318,7 +416,10 @@ fn draft(link: &str) -> Result<Suggestion, String> {
         ));
     }
     if !d.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_') {
-        return Err(format!("Penjing would name this app {:?}, which is not a plain name. The user can add it with the + in Penjing's Apps.", d.id));
+        return Err(format!(
+            "Penjing would name this app {:?}, which is not a plain name. The user can add it with the + in Penjing's Apps.",
+            d.id
+        ));
     }
     let (toml, link_note) = suggestable(&d.toml, &o, command_exists)?;
     let mut s = base(o.name, "app", d.id);
@@ -365,9 +466,15 @@ pub enum Next {
 /// at the link), or adds the vendor's repository. The app's file itself is downloaded then, as for any app added,
 /// and checked by the manifest's rules (a published checksum where there is one).
 pub fn accept(id: &str, yes: bool) -> Result<Next, String> {
-    let s = load()?.into_iter().find(|s| s.id == id).ok_or_else(|| format!("no suggestion {id} is waiting (penjing suggestions lists them)"))?;
+    let s = load()?
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| format!("no suggestion {id} is waiting (penjing suggestions lists them)"))?;
     unchanged(&s)?;
-    let q = format!("Install {}? Updates from {}, published by {}. An agent suggested it; Penjing has not checked who made it.", s.name, s.source, s.owner);
+    let q = format!(
+        "Install {}? Updates from {}, published by {}. An agent suggested it; Penjing has not checked who made it.",
+        s.name, s.source, s.owner
+    );
     if !care::confirm(&q, yes, false)? {
         say("Nothing installed.");
         return Ok(Next::Done(true));
@@ -402,7 +509,10 @@ pub fn accept(id: &str, yes: bool) -> Result<Next, String> {
 /// The suggestion is still what its id was made from, so Install acts on what the card showed.
 fn unchanged(s: &Suggestion) -> Result<(), String> {
     if id_of(&s.link, &content(s)) != s.id {
-        return Err(format!("The suggestion for {} changed since it was shown. Look at it again in Penjing's Apps.", s.name));
+        return Err(format!(
+            "The suggestion for {} changed since it was shown. Look at it again in Penjing's Apps.",
+            s.name
+        ));
     }
     Ok(())
 }
@@ -431,23 +541,45 @@ mod tests {
 
     fn one(link: &str, toml: &str) -> Suggestion {
         let mut s = Suggestion {
-            id: String::new(), link: link.into(), by: "agent".into(), unix: history::now().0, time: String::new(),
-            name: "Demo".into(), kind: "app".into(), app: "demo".into(), source: "GitHub releases of o/demo".into(),
-            owner: "o on GitHub".into(), owner_link: "https://github.com/o".into(), installed: false, notes: vec![], toml: toml.into(),
+            id: String::new(),
+            link: link.into(),
+            by: "agent".into(),
+            unix: history::now().0,
+            time: String::new(),
+            name: "Demo".into(),
+            kind: "app".into(),
+            app: "demo".into(),
+            source: "GitHub releases of o/demo".into(),
+            owner: "o on GitHub".into(),
+            owner_link: "https://github.com/o".into(),
+            installed: false,
+            notes: vec![],
+            toml: toml.into(),
         };
         s.id = id_of(link, &content(&s));
         s
     }
 
     fn origin(kind: &str, link: Option<&str>) -> apps::Origin {
-        apps::Origin { name: "Demo".into(), source: String::new(), owner: String::new(), owner_link: String::new(), kind: kind.into(), link: link.map(String::from) }
+        apps::Origin {
+            name: "Demo".into(),
+            source: String::new(),
+            owner: String::new(),
+            owner_link: String::new(),
+            kind: kind.into(),
+            link: link.map(String::from),
+        }
     }
 
     #[test]
     fn text_from_a_page_is_one_short_line() {
         assert_eq!(clean("Good\nApp\x1b[31m", 80), "Good App [31m");
         assert_eq!(clean(&"x".repeat(100), 10), format!("{}...", "x".repeat(10)));
-        assert_eq!(clean("Fire\u{202e}xof\u{200b} on GitHub", 80), "Firexof on GitHub", "direction marks and invisible ones go");
+        assert_eq!(
+            clean("Fire\u{202e}xof\u{200b} on GitHub", 80),
+            "Firexof on GitHub",
+            "direction marks and invisible ones go"
+        );
         assert_eq!(id_of("https://github.com/a/b", "x").len(), 12);
         assert_ne!(id_of("https://github.com/a/b", "x"), id_of("https://github.com/a/c", "x"));
     }
@@ -494,7 +626,9 @@ mod tests {
         assert!(kept.contains("link = \"sudo\"") && note.is_none());
         // A plain program has no link line: the file in ~/.local/bin is the command (review 20.12.2026).
         for id in ["sudo", "ssh", "git"] {
-            let toml = format!("id = \"{id}\"\nname = \"X\"\n[source]\ngithub = \"o/{id}\"\nasset = \"x\"\n[install]\nkind = \"binary\"\npath = \"~/.local/bin/{id}\"\nversion_cmd = \"{id} --version\"\n");
+            let toml = format!(
+                "id = \"{id}\"\nname = \"X\"\n[source]\ngithub = \"o/{id}\"\nasset = \"x\"\n[install]\nkind = \"binary\"\npath = \"~/.local/bin/{id}\"\nversion_cmd = \"{id} --version\"\n"
+            );
             let o = apps::origin(&toml).unwrap();
             assert!(suggestable(&toml, &o, command_exists).unwrap_err().contains("already"), "{id}");
             assert!(suggestable(&toml, &o, |_| false).is_ok());

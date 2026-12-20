@@ -146,7 +146,22 @@ struct Args {
 
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
-    let mut a = Args { cmd: String::new(), plugin: None, json: false, yes: false, no_summary: false, install_file: None, known: None, forget: None, old: None, until: None, dry_run: false, keep_leftovers: false, leftovers: None, rest: vec![] };
+    let mut a = Args {
+        cmd: String::new(),
+        plugin: None,
+        json: false,
+        yes: false,
+        no_summary: false,
+        install_file: None,
+        known: None,
+        forget: None,
+        old: None,
+        until: None,
+        dry_run: false,
+        keep_leftovers: false,
+        leftovers: None,
+        rest: vec![],
+    };
     while let Some(x) = it.next() {
         match x.as_str() {
             "--json" => a.json = true,
@@ -204,12 +219,20 @@ fn main() -> ExitCode {
     };
     // An agent's suggestions are capped per day before they are recorded, so they cannot fill the history.
     if args.cmd == "suggest" && history::agent() && suggest::too_many_today() {
-        eprintln!("penjing: your agent made {} suggestions in the last 24 hours, which is the limit. Try again tomorrow.", suggest::MAX_PER_DAY);
+        eprintln!(
+            "penjing: your agent made {} suggestions in the last 24 hours, which is the limit. Try again tomorrow.",
+            suggest::MAX_PER_DAY
+        );
         return ExitCode::from(2);
     }
     // A change goes into the history (history.rs): the command line as typed, and how it ended.
-    let records = history::changes(&args.cmd, &args.rest, args.dry_run, args.known.is_some() || args.forget.is_some(), args.rest.iter().any(|x| x == "--write") || args.yes)
-        && !args.rest.iter().any(|x| x == "-h" || x == "--help");
+    let records = history::changes(
+        &args.cmd,
+        &args.rest,
+        args.dry_run,
+        args.known.is_some() || args.forget.is_some(),
+        args.rest.iter().any(|x| x == "--write") || args.yes,
+    ) && !args.rest.iter().any(|x| x == "-h" || x == "--help");
     if records {
         history::record(&raw, "started", None);
     }
@@ -238,7 +261,9 @@ fn one_at_a_time() -> Result<Option<std::fs::File>, String> {
     if std::fs::create_dir_all(&dir).is_err() {
         return Ok(None);
     }
-    let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("busy.lock")) else { return Ok(None) };
+    let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("busy.lock")) else {
+        return Ok(None);
+    };
     match f.try_lock() {
         Ok(()) => Ok(Some(f)),
         Err(std::fs::TryLockError::WouldBlock) => {
@@ -252,7 +277,11 @@ fn one_at_a_time() -> Result<Option<std::fs::File>, String> {
 /// (`PENJING_CALLER=agent`) and none of its tools reaches these commands; this refuses them to anything it marked
 /// all the same. An agent that has a shell does not go through `penjing mcp` and is not stopped here (docs/SAFETY.md).
 fn users_own(what: &str) -> Result<(), String> {
-    if history::agent() { Err(format!("{what} is the user's to do, in Penjing's window or on the command line")) } else { Ok(()) }
+    if history::agent() {
+        Err(format!("{what} is the user's to do, in Penjing's window or on the command line"))
+    } else {
+        Ok(())
+    }
 }
 
 /// Ok(false) = it ran, but a plugin failed.
@@ -318,7 +347,10 @@ fn run(a: Args) -> Result<bool, String> {
                         yes: true,
                         no_summary: true,
                         install_file: None,
-                        known: None, forget: None, old: None, until: None,
+                        known: None,
+                        forget: None,
+                        old: None,
+                        until: None,
                         dry_run: false,
                         keep_leftovers: false,
                         leftovers: None,
@@ -370,7 +402,9 @@ fn run(a: Args) -> Result<bool, String> {
         "care" => care::status(a.json),
         "checks" => care::checks(a.plugin.as_deref(), a.json),
         "set" => match a.rest.as_slice() {
-            [s, _] if history::agent() && (s == "password" || s == "wait") => Err(format!("the {s} setting is the user's to change")),
+            [s, _] if history::agent() && (s == "password" || s == "wait") => {
+                Err(format!("the {s} setting is the user's to change"))
+            }
             [s, v] => care::set(s, v),
             _ => Err("set needs a setting and a value: penjing set profile balanced".into()),
         },
@@ -380,7 +414,9 @@ fn run(a: Args) -> Result<bool, String> {
         },
         "apps" => installed::run(a.json),
         // Uninstalling is the user's: an agent reads the list (list_apps) and the plan (its dry run), nothing more.
-        "uninstall" if history::agent() && !a.dry_run => Err("uninstalling an app is the user's to do, in Penjing's Apps".into()),
+        "uninstall" if history::agent() && !a.dry_run => {
+            Err("uninstalling an app is the user's to do, in Penjing's Apps".into())
+        }
         "uninstall" => match a.rest.as_slice() {
             [id] => uninstall::run(id, a.dry_run, a.json, a.yes, a.keep_leftovers, a.leftovers.as_deref()),
             _ => Err("uninstall needs one app from the list: penjing uninstall system:cowsay --dry-run".into()),
@@ -474,7 +510,8 @@ fn cmd_plugins(as_json: bool) -> Result<bool, String> {
                         Err(w) => ("skipped", Some(w.clone())),
                     }
                 };
-                let mut row = json!({"id": p.id, "name": p.name, "kind": p.kind, "state": state, "why": why, "manual": p.manual});
+                let mut row =
+                    json!({"id": p.id, "name": p.name, "kind": p.kind, "state": state, "why": why, "manual": p.manual});
                 if p.kind == "packages"
                     && let (Some(o), Value::Object(more)) = (row.as_object_mut(), sources::describe(p, usable.is_ok()))
                 {
@@ -483,7 +520,8 @@ fn cmd_plugins(as_json: bool) -> Result<bool, String> {
                 row
             })
             .collect();
-        let shadowed: Vec<Value> = shadows.iter().map(|s| json!({"id": s.id, "used": s.used, "hidden": s.hidden, "text": s.text()})).collect();
+        let shadowed: Vec<Value> =
+            shadows.iter().map(|s| json!({"id": s.id, "used": s.used, "hidden": s.hidden, "text": s.text()})).collect();
         say!("{}", json!({ "plugins": rows, "shadowed": shadowed }));
         return Ok(true);
     }
@@ -512,7 +550,8 @@ fn cmd_query(a: &Args) -> Result<bool, String> {
     let mut all = vec![];
     // What a check finds is also the reminder's count (the top bar icon shows it): the sources `remind` counts.
     let mut counts: Vec<(String, Option<usize>)> = vec![];
-    let off = if a.cmd == "check" { config::load().map(|c| c.disabled).unwrap_or_default() } else { Default::default() };
+    let off =
+        if a.cmd == "check" { config::load().map(|c| c.disabled).unwrap_or_default() } else { Default::default() };
     let counted = |p: &Plugin| a.cmd == "check" && !p.manual && p.kind == "packages" && !off.contains(&p.id);
     for p in selected(a, &a.cmd)? {
         if !a.json {
@@ -556,7 +595,13 @@ fn print_result(sub: &str, v: &Value) {
     let held = |v: &Value| {
         for h in v["held"].as_array().into_iter().flatten() {
             let s = |k: &str| h[k].as_str().unwrap_or("?").to_string();
-            say!("  {:<52} {} -> {}  (can't be installed yet: {})", s("name"), s("installed"), s("available"), s("reason"));
+            say!(
+                "  {:<52} {} -> {}  (can't be installed yet: {})",
+                s("name"),
+                s("installed"),
+                s("available"),
+                s("reason")
+            );
         }
         for e in v["errors"].as_array().into_iter().flatten() {
             say!("  {:<52} couldn't check: {}", e["name"].as_str().unwrap_or("?"), e["error"].as_str().unwrap_or("?"));
@@ -564,13 +609,23 @@ fn print_result(sub: &str, v: &Value) {
     };
     let errors = v["errors"].as_array().is_some_and(|e| !e.is_empty());
     if rows.is_empty() {
-        say!("{}", if sub == "list" { "Nothing installed." } else if errors { "Nothing to update that could be checked." } else { "Up to date." });
+        say!(
+            "{}",
+            if sub == "list" {
+                "Nothing installed."
+            } else if errors {
+                "Nothing to update that could be checked."
+            } else {
+                "Up to date."
+            }
+        );
         held(v);
         return;
     }
     for r in rows {
         let s = |k: &str| r[k].as_str().unwrap_or("").to_string();
-        let label = if s("name").is_empty() || s("name") == s("id") { s("id") } else { format!("{} [{}]", s("name"), s("id")) };
+        let label =
+            if s("name").is_empty() || s("name") == s("id") { s("id") } else { format!("{} [{}]", s("name"), s("id")) };
         if sub == "list" {
             say!("  {:<52} {}", label, s("version"));
         } else {
@@ -669,7 +724,11 @@ fn cmd_update(a: &Args) -> Result<bool, String> {
                     history::note(format!("{}: updated {}", p.id, up.join(", ")));
                 } else if !failed_here {
                     // Some plugins do not list what they updated (flatpak, uv): what was asked for, then.
-                    history::note(format!("{}: asked to update {}", p.id, if go.is_empty() { "everything waiting".into() } else { go.join(", ") }));
+                    history::note(format!(
+                        "{}: asked to update {}",
+                        p.id,
+                        if go.is_empty() { "everything waiting".into() } else { go.join(", ") }
+                    ));
                 }
                 for f in v["failed"].as_array().into_iter().flatten() {
                     let id = f["id"].as_str().unwrap_or("?");
@@ -739,7 +798,10 @@ fn cmd_add(a: &Args) -> Result<bool, String> {
         repos::match_link(link).map(|v| (v, None))
     };
     if let Some((v, pkg)) = vendor {
-        match repos::system().ok_or_else(|| "this system has no dnf, apt or zypper".to_string()).and_then(|s| repos::resolve(&v, &s)) {
+        match repos::system()
+            .ok_or_else(|| "this system has no dnf, apt or zypper".to_string())
+            .and_then(|s| repos::resolve(&v, &s))
+        {
             Ok(def) => {
                 // From a file: the file stays the second choice, as the manifest drafted for it.
                 let file_draft = match (&pkg, &canon) {
@@ -771,7 +833,10 @@ fn cmd_add(a: &Args) -> Result<bool, String> {
     };
     if a.json {
         let path = apps::manifest_path(&d.id);
-        say!("{}", json!({"toml": d.toml, "id": d.id, "notes": d.notes, "installed": d.installed, "file": d.file, "path": path}));
+        say!(
+            "{}",
+            json!({"toml": d.toml, "id": d.id, "notes": d.notes, "installed": d.installed, "file": d.file, "path": path})
+        );
         return Ok(true);
     }
     for n in &d.notes {
@@ -779,7 +844,10 @@ fn cmd_add(a: &Args) -> Result<bool, String> {
     }
     say!("{}", d.toml);
     if !write {
-        eprintln!("Not saved. Check the lines above, then run again with --write to save it as {}.", apps::manifest_path(&d.id).display());
+        eprintln!(
+            "Not saved. Check the lines above, then run again with --write to save it as {}.",
+            apps::manifest_path(&d.id).display()
+        );
         if d.file.is_some() {
             eprintln!("--write also installs the file, because the app is not installed yet.");
         }
@@ -797,7 +865,13 @@ fn cmd_add(a: &Args) -> Result<bool, String> {
     }
 }
 
-fn cmd_add_repo(a: &Args, def: &repos::Def, write: bool, pkg: Option<(String, String)>, file: Option<apps::Draft>) -> Result<bool, String> {
+fn cmd_add_repo(
+    a: &Args,
+    def: &repos::Def,
+    write: bool,
+    pkg: Option<(String, String)>,
+    file: Option<apps::Draft>,
+) -> Result<bool, String> {
     let mut draft = repos::draft(def);
     if let Some((name, ver)) = &pkg {
         let v = &def.vendor;
@@ -831,9 +905,15 @@ fn cmd_add_repo(a: &Args, def: &repos::Def, write: bool, pkg: Option<(String, St
     say!("Package:     {}", s("package"));
     say!("File:        {}", s("file"));
     if !write {
-        eprintln!("Not added. Run `penjing repo add {}` (or this again with --write) to add it and install {}.", def.vendor.id, def.vendor.package);
+        eprintln!(
+            "Not added. Run `penjing repo add {}` (or this again with --write) to add it and install {}.",
+            def.vendor.id, def.vendor.package
+        );
         if pkg.is_some() {
-            eprintln!("To install only this file instead (no updates): penjing add {link} --file-only --write", link = a.rest.iter().find(|x| !x.starts_with("--")).map(String::as_str).unwrap_or("FILE"));
+            eprintln!(
+                "To install only this file instead (no updates): penjing add {link} --file-only --write",
+                link = a.rest.iter().find(|x| !x.starts_with("--")).map(String::as_str).unwrap_or("FILE")
+            );
         }
         return Ok(true);
     }
@@ -843,5 +923,10 @@ fn cmd_add_repo(a: &Args, def: &repos::Def, write: bool, pkg: Option<(String, St
 /// The ids of `check` rows to install. A row marked "unsure" (its version order is not known, so it could be
 /// a downgrade) is only shown; its own button in the window, or naming its id, installs it.
 fn ids(v: &Value) -> Vec<String> {
-    v.as_array().into_iter().flatten().filter(|r| r["unsure"] != json!(true)).filter_map(|r| r["id"].as_str().map(String::from)).collect()
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["unsure"] != json!(true))
+        .filter_map(|r| r["id"].as_str().map(String::from))
+        .collect()
 }

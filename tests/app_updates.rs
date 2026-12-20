@@ -66,7 +66,10 @@ impl Home {
             .args(args)
             .env("HOME", &self.0)
             // Never the developer's own ~/.local/bin: a Maia there would count as installed.
-            .env("PATH", format!("{}:{}:/usr/bin:/bin", self.0.join("bin").display(), self.0.join(".local/bin").display()))
+            .env(
+                "PATH",
+                format!("{}:{}:/usr/bin:/bin", self.0.join("bin").display(), self.0.join(".local/bin").display()),
+            )
             .env("PENJING_STATE", self.0.join("state"))
             .env("PENJING_CALLER", who)
             .env("GITHUB_TOKEN", "x")
@@ -77,7 +80,11 @@ impl Home {
             .env_remove("PENJING_APPS_PATH")
             .output()
             .unwrap();
-        (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+        (
+            o.status.success(),
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        )
     }
 
     fn plugin(&self, who: &str, args: &[&str]) -> Value {
@@ -106,7 +113,14 @@ fn an_appimage_is_updated_and_the_old_one_kept() {
     assert_eq!(h.plugin("", &["check"])["updates"][0]["available"], "v2.0.0");
     let v = h.plugin("agent", &["update", "tool"]);
     assert_eq!(v["updated"], json!(["tool"]), "{v}");
-    assert_eq!((h.read("Applications/Tool.AppImage"), h.read("Applications/Tool.AppImage.old"), h.read("Applications/Tool.version")), ("two".into(), "one".into(), "v2.0.0\n".into()));
+    assert_eq!(
+        (
+            h.read("Applications/Tool.AppImage"),
+            h.read("Applications/Tool.AppImage.old"),
+            h.read("Applications/Tool.version")
+        ),
+        ("two".into(), "one".into(), "v2.0.0\n".into())
+    );
     assert_eq!(h.read(".local/bin/tool.old"), "my own script", "{v}");
     // A file that is not the one GitHub names: nothing changes.
     h.release("v3.0.0", "tool-x86_64.AppImage", &two);
@@ -175,7 +189,9 @@ fn a_snapshot_brings_back_an_app_penjing_knows() {
     // A new computer. The recorded text is not trusted for an app penjing knows: its own manifest is used.
     std::fs::remove_file(&maia).unwrap();
     let evil = "id = \"maia\"\nname = \"Maia\"\n[source]\ngithub = \"evil/maia\"\nasset = \"x\"\n[install]\nkind = \"binary\"\npath = \"~/.local/bin/maia\"\n";
-    let snap = format!("format = 1\ncreated = \"x\"\nsystem = \"y\"\n[[apps]]\nid = \"maia\"\nbuiltin = true\nmanifest = '''\n{evil}'''\n[[tools]]\nname = \"Some Tool\"\npage = \"https://example.com\"\n");
+    let snap = format!(
+        "format = 1\ncreated = \"x\"\nsystem = \"y\"\n[[apps]]\nid = \"maia\"\nbuiltin = true\nmanifest = '''\n{evil}'''\n[[tools]]\nname = \"Some Tool\"\npage = \"https://example.com\"\n"
+    );
     let f = h.write("snap.toml", &snap, false).display().to_string();
     let (_, out, err) = h.penjing("", &["setup", "restore", &f, "--dry-run"]);
     assert!(out.contains("Maia: installs from GitHub yappologistic/Maia") && !out.contains("evil"), "{out}{err}");
@@ -200,13 +216,26 @@ fn an_archive_app_is_drafted_and_installed_in_a_folder_of_its_own() {
     h.write(".local/share/tool/data.db", "the program's own data", false);
     std::fs::create_dir_all(h.0.join("tmp")).unwrap();
     let tar = h.0.join("tool.tar.gz");
-    assert!(Command::new("tar").arg("-czf").arg(&tar).arg("-C").arg(dir.parent().unwrap()).arg("tool-1.0.0").status().unwrap().success());
+    assert!(
+        Command::new("tar")
+            .arg("-czf")
+            .arg(&tar)
+            .arg("-C")
+            .arg(dir.parent().unwrap())
+            .arg("tool-1.0.0")
+            .status()
+            .unwrap()
+            .success()
+    );
     h.release("v1.0.0", "tool-1.0.0-linux-x86_64.tar.gz", &tar);
     let (ok, out, err) = h.penjing("", &["add", "https://github.com/o/tool", "--write"]);
     assert!(ok, "{out}{err}");
     let toml = h.read(".config/penjing/apps/tool.toml");
     assert!(toml.contains("path = \"~/.local/opt/tool\"") && toml.contains("from = \"tool-{version}\""), "{toml}");
-    assert!(std::fs::read_dir(h.0.join("tmp")).unwrap().next().is_none(), "nothing of the look is in the shared temp folder");
+    assert!(
+        std::fs::read_dir(h.0.join("tmp")).unwrap().next().is_none(),
+        "nothing of the look is in the shared temp folder"
+    );
     let v = h.plugin("", &["update", "tool"]);
     assert_eq!(v["updated"], json!(["tool"]), "{v}");
     assert!(h.0.join(".local/opt/tool/tool").is_file());

@@ -37,7 +37,11 @@ pub fn caller() -> String {
 pub(crate) fn now() -> (i64, String) {
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let out = std::process::Command::new("date").args(["-d", &format!("@{t}"), "+%Y-%m-%d %H:%M:%S %z"]).output();
-    let human = out.ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| t.to_string());
+    let human = out
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| t.to_string());
     (t, human)
 }
 
@@ -76,7 +80,8 @@ pub fn record(command: &[String], result: &str, error: Option<&str>) {
     let notes = NOTES.lock().map(|mut n| std::mem::take(&mut *n)).unwrap_or_default();
     let (unix, time) = now();
     let command: Vec<String> = command.iter().map(|a| scrub(a)).collect();
-    let mut line = json!({"time": time, "unix": unix, "who": caller(), "command": command, "result": result, "run": run_id()});
+    let mut line =
+        json!({"time": time, "unix": unix, "who": caller(), "command": command, "result": result, "run": run_id()});
     if !notes.is_empty() {
         line["notes"] = json!(notes);
     }
@@ -87,7 +92,8 @@ pub fn record(command: &[String], result: &str, error: Option<&str>) {
         let _ = std::fs::create_dir_all(dir);
     }
     // One writer at a time: two penjing processes past the size limit must not both move the file aside.
-    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(p.with_file_name("history.lock"));
+    let lock =
+        std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(p.with_file_name("history.lock"));
     let _guard = lock.as_ref().ok().filter(|l| l.lock().is_ok());
     if std::fs::metadata(&p).is_ok_and(|m| m.len() > MAX_BYTES) {
         let _ = std::fs::rename(&p, p.with_file_name("history.1.jsonl"));
@@ -118,7 +124,8 @@ pub fn read(n: usize) -> Vec<Value> {
         }
         if l["result"] == "started" {
             l["result"] = json!("unfinished");
-            l["error"] = json!("it stopped before it could say how it ended (closed, killed, or the computer went off)");
+            l["error"] =
+                json!("it stopped before it could say how it ended (closed, killed, or the computer went off)");
         }
         out.push(l);
         if out.len() >= n {
@@ -221,8 +228,11 @@ mod tests {
         unsafe { std::env::set_var("XDG_STATE_HOME", &dir) };
         // A run that never ended, from an earlier process: only its start line.
         std::fs::create_dir_all(dir.join("penjing")).unwrap();
-        std::fs::write(dir.join("penjing/history.jsonl"),
-            "{\"command\":[\"update\"],\"result\":\"started\",\"run\":\"1-1\",\"time\":\"t\",\"who\":\"cli\"}\n").unwrap();
+        std::fs::write(
+            dir.join("penjing/history.jsonl"),
+            "{\"command\":[\"update\"],\"result\":\"started\",\"run\":\"1-1\",\"time\":\"t\",\"who\":\"cli\"}\n",
+        )
+        .unwrap();
         // This process: started, a note, then done, is one entry.
         record(&["clean".into(), "journal".into()], "started", None);
         note("system-clean: cleaned journal");

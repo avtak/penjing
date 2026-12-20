@@ -21,7 +21,11 @@ pub struct Words {
 
 /// The password sentence. `once`: a batch asks one time, whatever it installs.
 fn password(once: bool) -> &'static str {
-    if once { "It may ask for your password once, in the system's dialog." } else { "It may ask for your password, in the system's dialog." }
+    if once {
+        "It may ask for your password once, in the system's dialog."
+    } else {
+        "It may ask for your password, in the system's dialog."
+    }
 }
 
 pub fn plural(n: usize, one: &str, many: &str) -> String {
@@ -79,7 +83,8 @@ pub fn update_one(plugin: &str, name: &str) -> Words {
 pub fn update_own(version: &str) -> Words {
     Words {
         title: format!("Update Penjing to {version}?"),
-        happens: "Penjing installs its new version, then closes and opens again. Your other updates stay in the list.".into(),
+        happens: "Penjing installs its new version, then closes and opens again. Your other updates stay in the list."
+            .into(),
         asks: password(false).into(),
         undo: "Your settings, your apps and the history stay.".into(),
         final_: false,
@@ -132,7 +137,10 @@ pub fn clean(picked: &[&CleanItem]) -> Words {
         undo.push(format!("Cannot be undone: {}.", listed(&gone)));
     }
     if !removed.is_empty() {
-        undo.push(format!("Removed, not moved to the Trash: {}. The package manager can install them again.", listed(&removed)));
+        undo.push(format!(
+            "Removed, not moved to the Trash: {}. The package manager can install them again.",
+            listed(&removed)
+        ));
     }
     if picked.iter().any(|i| !i.permanent && !package_removal(i)) {
         let what = if undo.is_empty() { "Your files go" } else { "Your other files go" };
@@ -145,11 +153,16 @@ pub fn clean(picked: &[&CleanItem]) -> Words {
         (false, false) => "Remove and clean",
     };
     // One item: what is lost, in its own words.
-    let lose = if n == 1 && !picked[0].lose.is_empty() { format!(" You lose: {}", picked[0].lose) } else { String::new() };
+    let lose =
+        if n == 1 && !picked[0].lose.is_empty() { format!(" You lose: {}", picked[0].lose) } else { String::new() };
     Words {
         title: format!("Clean {}{size}?", plural(n, "item", "items")),
         happens: format!("Penjing removes {}{more} now.{lose}", shown.join(", ")),
-        asks: if picked.iter().any(|i| i.root) { password(true).into() } else { "It does not ask for a password.".into() },
+        asks: if picked.iter().any(|i| i.root) {
+            password(true).into()
+        } else {
+            "It does not ask for a password.".into()
+        },
         undo,
         final_: !gone.is_empty(),
         danger: !gone.is_empty(),
@@ -173,7 +186,9 @@ pub fn add_repo(id: &str, vendor: &str, package: &str, existing: bool) -> Words 
     }
     Words {
         title: format!("Add the {vendor} repository?"),
-        happens: format!("Penjing checks its signing key, adds it, then installs {package}. It then updates with System packages."),
+        happens: format!(
+            "Penjing checks its signing key, adds it, then installs {package}. It then updates with System packages."
+        ),
         asks: password(false).into(),
         undo: format!("You can remove the repository later with: penjing repo remove {id}"),
         final_: false,
@@ -186,11 +201,23 @@ pub fn add_repo(id: &str, vendor: &str, package: &str, existing: bool) -> Words 
 /// again, as the engine read them: never words of the agent's.
 pub fn suggested(name: &str, source: &str, owner: &str, installed: bool, repo: bool) -> Words {
     let (title, happens, action) = if installed {
-        (format!("Keep {name} up to date?"), format!("{name} is installed already. Penjing adds it, with updates from {source}."), "Add")
+        (
+            format!("Keep {name} up to date?"),
+            format!("{name} is installed already. Penjing adds it, with updates from {source}."),
+            "Add",
+        )
     } else if repo {
-        (format!("Install {name}?"), format!("Penjing checks the signing key of {source}, adds it, then installs {name}."), "Install")
+        (
+            format!("Install {name}?"),
+            format!("Penjing checks the signing key of {source}, adds it, then installs {name}."),
+            "Install",
+        )
     } else {
-        (format!("Install {name}?"), format!("Penjing installs {name} from {source}, published by {owner}, and keeps it up to date."), "Install")
+        (
+            format!("Install {name}?"),
+            format!("Penjing installs {name} from {source}, published by {owner}, and keeps it up to date."),
+            "Install",
+        )
     };
     Words {
         title,
@@ -248,7 +275,10 @@ pub fn stop(name: &str) -> Words {
 pub fn clear(app: &str, folder: &str, bytes: f64) -> Words {
     Words {
         title: format!("Clear the cache of {app}?"),
-        happens: format!("~/{folder} ({}) moves to the Trash. {app} makes it again, so it may start slower once.", human(bytes)),
+        happens: format!(
+            "~/{folder} ({}) moves to the Trash. {app} makes it again, so it may start slower once.",
+            human(bytes)
+        ),
         asks: "It does not ask for a password.".into(),
         undo: "Files go to the Trash. Until it is emptied, you can restore them.".into(),
         final_: false,
@@ -261,7 +291,10 @@ pub fn clear(app: &str, folder: &str, bytes: f64) -> Words {
 pub fn trash_old(what: &str, count: f64, bytes: f64, days: f64) -> Words {
     Words {
         title: format!("Move {count:.0} old {what} to the Trash?"),
-        happens: format!("All {what} in the list go, not only the ones shown: {} from more than {days:.0} days ago. Newer ones stay.", human(bytes)),
+        happens: format!(
+            "All {what} in the list go, not only the ones shown: {} from more than {days:.0} days ago. Newer ones stay.",
+            human(bytes)
+        ),
         asks: "It does not ask for a password.".into(),
         undo: "Files go to the Trash. Until it is emptied, you can restore them.".into(),
         final_: false,
@@ -359,14 +392,23 @@ mod tests {
 
     #[test]
     fn a_package_removal_is_not_said_to_go_to_the_trash() {
-        let kernels = CleanItem { name: "Old kernels".into(), default: Some(false), ..item("old-kernels", 2e8, true, false) };
-        let unused = CleanItem { name: "Unused packages".into(), default: Some(false), ..item("autoremove", 1e8, true, false) };
+        let kernels =
+            CleanItem { name: "Old kernels".into(), default: Some(false), ..item("old-kernels", 2e8, true, false) };
+        let unused =
+            CleanItem { name: "Unused packages".into(), default: Some(false), ..item("autoremove", 1e8, true, false) };
         let w = clean(&[&kernels, &unused]);
-        assert_eq!(w.undo, "Removed, not moved to the Trash: Old kernels, Unused packages. The package manager can install them again.");
+        assert_eq!(
+            w.undo,
+            "Removed, not moved to the Trash: Old kernels, Unused packages. The package manager can install them again."
+        );
         assert!(!w.undo.contains("Your files go to the Trash"), "{w:?}");
         let cache = item("pkg-cache", 1e8, true, false);
         let w = clean(&[&kernels, &cache]);
-        assert!(w.undo.contains("Removed, not moved to the Trash: Old kernels.") && w.undo.ends_with("Caches are made again when needed."), "{w:?}");
+        assert!(
+            w.undo.contains("Removed, not moved to the Trash: Old kernels.")
+                && w.undo.ends_with("Caches are made again when needed."),
+            "{w:?}"
+        );
         let trash = item("trash", 1e8, false, true);
         let w = clean(&[&trash, &kernels]);
         assert!(w.undo.starts_with("Cannot be undone: trash. Removed, not moved to the Trash: Old kernels."), "{w:?}");

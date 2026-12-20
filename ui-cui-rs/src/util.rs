@@ -129,7 +129,11 @@ pub fn safe_arg(s: &str) -> bool {
 /// need them.
 pub fn honest(s: &str) -> std::borrow::Cow<'_, str> {
     let lies = |c: char| matches!(c as u32, 0x061C | 0x180E | 0x200B | 0x200E | 0x200F | 0x202A..=0x202E | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0xE0001 | 0xE0020..=0xE007F);
-    if s.is_ascii() || !s.contains(lies) { s.into() } else { s.chars().filter(|c| !lies(*c)).collect::<String>().into() }
+    if s.is_ascii() || !s.contains(lies) {
+        s.into()
+    } else {
+        s.chars().filter(|c| !lies(*c)).collect::<String>().into()
+    }
 }
 
 /// A name inside a control's label. CUI ends the visible part of a label at "##" (what follows is only its id), so a

@@ -14,7 +14,8 @@ fn temp_home(tag: &str) -> PathBuf {
 fn sh(home: &Path, script: &str) -> String {
     let o = Command::new("bash")
         .args(["-euo", "pipefail", "-c", script])
-        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
+        .env("HOME", home)
+        .env("PENJING_IN_CONTAINER", "0")
         .env("PENJING_MENU_SYSTEM_DIRS", home.join("sysapps"))
         .env("PATH", "/usr/bin:/bin")
         .env_remove("XDG_DATA_HOME")
@@ -55,7 +56,9 @@ fn offers_broken_and_duplicate_entries_and_cleans_only_what_was_asked() {
         return; // nothing is offered without a Trash to move it to
     }
     let home = temp_home("menu");
-    sh(&home, r#"
+    sh(
+        &home,
+        r#"
         A=~/.local/share/applications; mkdir -p $A ~/sysapps ~/.local/bin ~/.config/autostart ~/tools
         de() { printf '[Desktop Entry]\nType=Application\nName=%s\n%s\n' "$2" "$3" > "$1"; }
         printf '#!/bin/sh\n' > ~/tools/prog; chmod +x ~/tools/prog
@@ -72,7 +75,8 @@ fn offers_broken_and_duplicate_entries_and_cleans_only_what_was_asked() {
         de ~/.config/autostart/auto-gone.desktop AutoGone 'Exec=nonexistent-cmd-xyz'
         ln -s /nonexistent/target ~/.local/bin/deadlink
         ln -s ~/tools/prog ~/.local/bin/goodlink
-    "#);
+    "#,
+    );
     let its = items(&home);
     let got = ids(&its);
     let want = [
@@ -85,7 +89,12 @@ fn offers_broken_and_duplicate_entries_and_cleans_only_what_was_asked() {
     ];
     assert_eq!(got, want, "{its:?}");
     let by = |id: &str| its.iter().find(|i| i["id"] == id).unwrap();
-    assert!(by("menu-entry:apps/ai.opencode.desktop")["detail"].as_str().unwrap().contains("It hides the system's OpenCode entry"));
+    assert!(
+        by("menu-entry:apps/ai.opencode.desktop")["detail"]
+            .as_str()
+            .unwrap()
+            .contains("It hides the system's OpenCode entry")
+    );
     assert_eq!(by("menu-entry:apps/gone.desktop")["default"], true);
     assert_eq!(by("menu-entry:apps/gone.desktop")["status"], "Program missing");
     assert_eq!(by("menu-entry:apps/penjing-same.desktop")["default"], false);
@@ -93,9 +102,19 @@ fn offers_broken_and_duplicate_entries_and_cleans_only_what_was_asked() {
     assert!(by("menu-entry:apps/penjing-same.desktop")["detail"].as_str().unwrap().contains("SysDup"));
 
     // clean one broken entry and the duplicate; an id that no longer qualifies is refused.
-    let out = sh(&home, &format!("python3 {} clean menu-entry:apps/gone.desktop menu-entry:apps/penjing-same.desktop menu-entry:apps/envprog.desktop", exe().display()));
+    let out = sh(
+        &home,
+        &format!(
+            "python3 {} clean menu-entry:apps/gone.desktop menu-entry:apps/penjing-same.desktop menu-entry:apps/envprog.desktop",
+            exe().display()
+        ),
+    );
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(v["cleaned"], serde_json::json!(["menu-entry:apps/gone.desktop", "menu-entry:apps/penjing-same.desktop"]), "{v}");
+    assert_eq!(
+        v["cleaned"],
+        serde_json::json!(["menu-entry:apps/gone.desktop", "menu-entry:apps/penjing-same.desktop"]),
+        "{v}"
+    );
     assert_eq!(v["failed"][0]["id"], "menu-entry:apps/envprog.desktop", "{v}");
     let a = home.join(".local/share/applications");
     assert!(!a.join("gone.desktop").exists() && !a.join("penjing-same.desktop").exists());
@@ -114,7 +133,9 @@ fn a_broken_entry_is_ticked_only_on_strong_proof() {
         return;
     }
     let home = temp_home("menu-proof");
-    sh(&home, r#"
+    sh(
+        &home,
+        r#"
         A=~/.local/share/applications; mkdir -p $A ~/sysapps ~/nas ~/old
         de() { printf '[Desktop Entry]\nType=Application\nName=%s\n%s\n' "$2" "$3" > "$1"; }
         touch ~/old/other
@@ -124,9 +145,14 @@ fn a_broken_entry_is_ticked_only_on_strong_proof() {
         de $A/elsewhere.desktop Elsewhere 'Exec=/media/disk/app/run'
         de $A/unmounted.desktop Unmounted "Exec=$HOME/nas/apps/tool"
         de $A/try-bare.desktop TryBare $'Exec=/usr/bin/env\nTryExec=penjing-test-no-such-command'
-    "#);
+    "#,
+    );
     let its = items(&home);
-    let by = |id: &str| its.iter().find(|i| i["id"] == format!("menu-entry:apps/{id}.desktop")).unwrap_or_else(|| panic!("{id} not offered: {its:?}"));
+    let by = |id: &str| {
+        its.iter()
+            .find(|i| i["id"] == format!("menu-entry:apps/{id}.desktop"))
+            .unwrap_or_else(|| panic!("{id} not offered: {its:?}"))
+    };
     // A program gone from the system's folders or from a home folder that is there: ticked.
     for id in ["home-gone", "usr-gone"] {
         assert_eq!(by(id)["default"], true, "{}", by(id));
@@ -148,7 +174,8 @@ fn items_with_fake_flatpak(home: &Path) -> Vec<serde_json::Value> {
     std::fs::set_permissions(bin.join("flatpak"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let o = Command::new("python3")
         .args([exe().to_str().unwrap(), "clean", "--dry-run"])
-        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
+        .env("HOME", home)
+        .env("PENJING_IN_CONTAINER", "0")
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .env("PENJING_MENU_SYSTEM_DIRS", home.join("sysapps"))
         .env_remove("XDG_DATA_HOME")
@@ -164,11 +191,14 @@ fn items_with_fake_flatpak(home: &Path) -> Vec<serde_json::Value> {
 fn a_flatpak_launcher_with_an_option_is_judged_by_its_app_id() {
     // `flatpak run --branch stable ID`: the ID is the word after the option, not the value of --branch.
     let home = temp_home("menu-flatpak");
-    sh(&home, r#"
+    sh(
+        &home,
+        r#"
         A=~/.local/share/applications; mkdir -p $A ~/sysapps
         printf '[Desktop Entry]\nType=Application\nName=Kept\nExec=%s/fakebin/flatpak run --branch stable org.kept.App\n' "$HOME" > $A/kept.desktop
         printf '[Desktop Entry]\nType=Application\nName=Gone\nExec=%s/fakebin/flatpak run org.gone.App\n' "$HOME" > $A/gone.desktop
-    "#);
+    "#,
+    );
     let its = items_with_fake_flatpak(&home);
     let names = ids(&its);
     assert!(!names.iter().any(|n| n.contains("kept.desktop")), "a working launcher was offered: {names:?}");
@@ -181,9 +211,18 @@ fn a_launcher_with_a_backslash_outside_quotes_is_not_judged() {
     // Desktop Entry escapes are not read here: `/opt/My\ App/run` would be taken as the program `/opt/My\`.
     let code = "import sys; sys.path.insert(0, sys.argv[1]); import menu_entries as m\n\
 print(m.judge({'Type': 'Application', 'Exec': '/opt/My\\\\ App/run'}))";
-    let o = Command::new("python3").args(["-c", code, exe().parent().unwrap().to_str().unwrap()]).env("PATH", "/usr/bin:/bin").env("PENJING_IN_CONTAINER", "0").output().unwrap();
+    let o = Command::new("python3")
+        .args(["-c", code, exe().parent().unwrap().to_str().unwrap()])
+        .env("PATH", "/usr/bin:/bin")
+        .env("PENJING_IN_CONTAINER", "0")
+        .output()
+        .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(String::from_utf8_lossy(&o.stdout).trim().starts_with("('unknown'"), "{}", String::from_utf8_lossy(&o.stdout));
+    assert!(
+        String::from_utf8_lossy(&o.stdout).trim().starts_with("('unknown'"),
+        "{}",
+        String::from_utf8_lossy(&o.stdout)
+    );
 }
 
 #[test]
@@ -192,7 +231,12 @@ fn inside_a_container_no_host_program_or_flatpak_app_is_proven_gone() {
     let code = "import sys; sys.path.insert(0, sys.argv[1]); import menu_entries as m\n\
 m.IN_CONTAINER = True\n\
 print(m.flatpak_state('org.kept.App'), m.doubt('/usr/nothere/program') is not None)";
-    let o = Command::new("python3").args(["-c", code, exe().parent().unwrap().to_str().unwrap()]).env("PATH", "/usr/bin:/bin").env("PENJING_IN_CONTAINER", "0").output().unwrap();
+    let o = Command::new("python3")
+        .args(["-c", code, exe().parent().unwrap().to_str().unwrap()])
+        .env("PATH", "/usr/bin:/bin")
+        .env("PENJING_IN_CONTAINER", "0")
+        .output()
+        .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "unknown True");
 }

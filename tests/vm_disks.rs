@@ -51,7 +51,11 @@ fn vm_disks_lists_keeps_and_trashes() {
     let base3 = home.join("VMs/base3.qcow2");
     qcow2(&home.join("p/q/r/s/t/u/v/over1.qcow2"), "../../../../../../../VMs/base1.qcow2", 70_000);
     qcow2(&home.join(".cache/vm/over2.qcow2"), "../../VMs/base2.qcow2", 70_000);
-    qcow2(&home.join("vm/over3.raw"), &format!(r#"json:{{"driver":"qcow2","file":{{"driver":"file","filename":"{}"}}}}"#, base3.display()), 70_000);
+    qcow2(
+        &home.join("vm/over3.raw"),
+        &format!(r#"json:{{"driver":"qcow2","file":{{"driver":"file","filename":"{}"}}}}"#, base3.display()),
+        70_000,
+    );
     qcow2(&home.join("vm/over4.overlay"), "file:../VMs/base4.qcow2", 70_000);
     qcow2(&home.join("a/b/c/d/e/five.qcow2"), "", 10);
     qcow2(&home.join(".cache/cached.qcow2"), "", 10);
@@ -65,7 +69,10 @@ fn vm_disks_lists_keeps_and_trashes() {
 
     let items = run(&home, &["clean", "--dry-run"])["items"].as_array().unwrap().clone();
     let names: Vec<&str> = items.iter().map(|i| i["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["VM disk ~/.local/share/gnome-boxes/images/fedora", "VM disk ~/VMs/top.qcow2", "VM disk ~/a/b/c/d/four.qcow2"]);
+    assert_eq!(
+        names,
+        ["VM disk ~/.local/share/gnome-boxes/images/fedora", "VM disk ~/VMs/top.qcow2", "VM disk ~/a/b/c/d/four.qcow2"]
+    );
     for i in &items {
         assert_eq!(i["default"], false);
         assert_eq!(i["permanent"], false);

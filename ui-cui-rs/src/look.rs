@@ -174,15 +174,20 @@ pub struct Backdrop {
 pub fn paint_backdrop(p: &Painter, r: Rect, b: &Backdrop) {
     let dark = b.dark;
     let t = |hex: u32| rgb(b.tint.c(hex));
-    p.rect_gradient(r, 0.0, if dark { t(0x0c1411) } else { t(0xe9f5ee) }, if dark { rgb(0x0f1220) } else { rgb(0xf4effa) });
+    p.rect_gradient(
+        r,
+        0.0,
+        if dark { t(0x0c1411) } else { t(0xe9f5ee) },
+        if dark { rgb(0x0f1220) } else { rgb(0xf4effa) },
+    );
     let accent = ((b.accent.r as u32) << 16) | ((b.accent.g as u32) << 8) | b.accent.b as u32;
     // x, y, w, h (fractions of the window), colour, alpha in light, alpha in dark
     let glows: [(f32, f32, f32, f32, u32, f32, f32); 5] = [
-        (-0.10, -0.15, 0.55, 0.65, accent, 0.34, 0.40),                    // the accent, behind the sidebar
-        (0.62, -0.20, 0.50, 0.55, b.tint.c(0x2ec2b4), 0.30, 0.26),         // its neighbour, top right
-        (0.55, 0.60, 0.55, 0.60, 0xffa37a, 0.26, 0.00),                    // peach, bottom right (light)
-        (0.55, 0.60, 0.55, 0.60, 0x5b46d6, 0.00, 0.34),                    // indigo, bottom right (dark)
-        (0.10, 0.70, 0.45, 0.50, 0x9d8cff, 0.20, 0.18),                    // lavender, bottom left
+        (-0.10, -0.15, 0.55, 0.65, accent, 0.34, 0.40), // the accent, behind the sidebar
+        (0.62, -0.20, 0.50, 0.55, b.tint.c(0x2ec2b4), 0.30, 0.26), // its neighbour, top right
+        (0.55, 0.60, 0.55, 0.60, 0xffa37a, 0.26, 0.00), // peach, bottom right (light)
+        (0.55, 0.60, 0.55, 0.60, 0x5b46d6, 0.00, 0.34), // indigo, bottom right (dark)
+        (0.10, 0.70, 0.45, 0.50, 0x9d8cff, 0.20, 0.18), // lavender, bottom left
     ];
     for (x, y, w, h, c, a, da) in glows {
         let a = if dark { da } else { a };
@@ -309,7 +314,11 @@ fn save_key(key: &str, value: &str) -> std::io::Result<()> {
 
 /// A list's chosen order (`apps_sort=2`), 0 when none was chosen. Kept so the list opens as it was left.
 pub fn load_sort(key: &str) -> usize {
-    std::fs::read_to_string(window_ini()).ok().and_then(|t| ini_value(&t, key)).and_then(|v| v.parse().ok()).unwrap_or(0)
+    std::fs::read_to_string(window_ini())
+        .ok()
+        .and_then(|t| ini_value(&t, key))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
 }
 
 pub fn save_sort(key: &str, index: usize) {
@@ -350,7 +359,8 @@ pub fn save_accent(a: Accent) -> std::io::Result<()> {
 
 /// The window's text sizes: what the ini file calls them, what a person reads, and the factor on top of the
 /// system's own scale (a HiDPI scale of 2 stays 2 at Normal and becomes 2.3 at Larger).
-pub const TEXT_SIZES: [(&str, &str, f32); 3] = [("normal", "Normal", 1.0), ("larger", "Larger", 1.15), ("largest", "Largest", 1.30)];
+pub const TEXT_SIZES: [(&str, &str, f32); 3] =
+    [("normal", "Normal", 1.0), ("larger", "Larger", 1.15), ("largest", "Largest", 1.30)];
 
 fn text_size_from_name(name: &str) -> Option<usize> {
     TEXT_SIZES.iter().position(|(n, _, _)| *n == name.trim())
@@ -421,9 +431,20 @@ pub fn reduced_motion() -> bool {
 /// gsettings. Runs two small commands, so call it off the UI thread.
 pub fn system_prefers_dark() -> bool {
     let portal = std::process::Command::new("gdbus")
-        .args(["call", "--session", "--timeout", "1", "--dest", "org.freedesktop.portal.Desktop", "--object-path",
-            "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.Settings.ReadOne",
-            "org.freedesktop.appearance", "color-scheme"])
+        .args([
+            "call",
+            "--session",
+            "--timeout",
+            "1",
+            "--dest",
+            "org.freedesktop.portal.Desktop",
+            "--object-path",
+            "/org/freedesktop/portal/desktop",
+            "--method",
+            "org.freedesktop.portal.Settings.ReadOne",
+            "org.freedesktop.appearance",
+            "color-scheme",
+        ])
         .stderr(std::process::Stdio::null())
         .output();
     if let Ok(o) = portal
@@ -532,7 +553,11 @@ pub fn pick_font(files: &[PathBuf], family: &str) -> Option<PathBuf> {
             2 // bold, light, ...
         })
     };
-    files.iter().filter_map(|p| score(p).map(|s| (s, p))).min_by_key(|(s, p)| (*s, p.as_os_str().len())).map(|(_, p)| p.clone())
+    files
+        .iter()
+        .filter_map(|p| score(p).map(|s| (s, p)))
+        .min_by_key(|(s, p)| (*s, p.as_os_str().len()))
+        .map(|(_, p)| p.clone())
 }
 
 #[cfg(test)]
@@ -606,10 +631,22 @@ mod tests {
     #[test]
     fn heavy_inter_is_the_static_semibold_or_bold() {
         let f = |v: &[&str]| v.iter().map(PathBuf::from).collect::<Vec<_>>();
-        let all = f(&["/f/rsms-inter-fonts/Inter-Bold.otf", "/f/rsms-inter-fonts/Inter-SemiBold.otf", "/f/Inter-SemiBoldItalic.otf", "/f/InterDisplay-SemiBold.otf", "/f/Inter[opsz,wght].ttf"]);
+        let all = f(&[
+            "/f/rsms-inter-fonts/Inter-Bold.otf",
+            "/f/rsms-inter-fonts/Inter-SemiBold.otf",
+            "/f/Inter-SemiBoldItalic.otf",
+            "/f/InterDisplay-SemiBold.otf",
+            "/f/Inter[opsz,wght].ttf",
+        ]);
         assert_eq!(pick_heavy_inter(&all).unwrap(), PathBuf::from("/f/rsms-inter-fonts/Inter-SemiBold.otf"));
-        assert_eq!(pick_heavy_inter(&f(&["/f/Inter-Bold.ttf", "/f/Inter-BoldItalic.ttf"])).unwrap(), PathBuf::from("/f/Inter-Bold.ttf"));
-        assert!(pick_heavy_inter(&f(&["/f/Inter[opsz,wght].ttf", "/f/InterDisplay-Bold.ttf", "/f/Inter-Regular.ttf"])).is_none());
+        assert_eq!(
+            pick_heavy_inter(&f(&["/f/Inter-Bold.ttf", "/f/Inter-BoldItalic.ttf"])).unwrap(),
+            PathBuf::from("/f/Inter-Bold.ttf")
+        );
+        assert!(
+            pick_heavy_inter(&f(&["/f/Inter[opsz,wght].ttf", "/f/InterDisplay-Bold.ttf", "/f/Inter-Regular.ttf"]))
+                .is_none()
+        );
     }
 
     #[test]
@@ -622,12 +659,19 @@ mod tests {
     #[test]
     fn font_choice() {
         let f = |v: &[&str]| v.iter().map(PathBuf::from).collect::<Vec<_>>();
-        let files = f(&["/f/Vazirmatn-Bold.ttf", "/f/Vazirmatn-UI-Regular.ttf", "/f/vazirmatn-vf/Vazirmatn[wght].ttf", "/f/NotoSansArabic[wght].ttf"]);
+        let files = f(&[
+            "/f/Vazirmatn-Bold.ttf",
+            "/f/Vazirmatn-UI-Regular.ttf",
+            "/f/vazirmatn-vf/Vazirmatn[wght].ttf",
+            "/f/NotoSansArabic[wght].ttf",
+        ]);
         assert_eq!(pick_font(&files, "vazirmatn").unwrap(), PathBuf::from("/f/vazirmatn-vf/Vazirmatn[wght].ttf"));
         assert_eq!(pick_font(&files, "notosansarabic").unwrap(), PathBuf::from("/f/NotoSansArabic[wght].ttf"));
-        assert!(pick_font(&f(&["/f/NotoSansArabicUI-Regular.ttf", "/f/NotoSansArabic-Regular.ttf"]), "notosansarabic")
-            .unwrap()
-            .ends_with("NotoSansArabic-Regular.ttf"));
+        assert!(
+            pick_font(&f(&["/f/NotoSansArabicUI-Regular.ttf", "/f/NotoSansArabic-Regular.ttf"]), "notosansarabic")
+                .unwrap()
+                .ends_with("NotoSansArabic-Regular.ttf")
+        );
         assert!(pick_font(&f(&["/f/Vazirmatn.woff2"]), "vazirmatn").is_none());
     }
 }

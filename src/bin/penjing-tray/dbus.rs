@@ -59,7 +59,10 @@ impl Value {
     }
     /// `a{sv}` from pairs.
     pub fn dict(pairs: Vec<(&str, Value)>) -> Value {
-        Value::Array("{sv}".into(), pairs.into_iter().map(|(k, v)| Value::Entry(Box::new(Value::s(k)), Box::new(Value::v(v)))).collect())
+        Value::Array(
+            "{sv}".into(),
+            pairs.into_iter().map(|(k, v)| Value::Entry(Box::new(Value::s(k)), Box::new(Value::v(v)))).collect(),
+        )
     }
 
     pub fn signature(&self) -> String {
@@ -394,7 +397,8 @@ impl Dec<'_> {
                 let e = i + 1;
                 let e_end = type_end(sig, e, depth)?;
                 self.align(align_of(*sig.get(e).ok_or_else(|| bad("array without a type"))?))?;
-                let end = self.pos.checked_add(n).filter(|x| *x <= self.b.len()).ok_or_else(|| bad("array past the end"))?;
+                let end =
+                    self.pos.checked_add(n).filter(|x| *x <= self.b.len()).ok_or_else(|| bad("array past the end"))?;
                 // Bytes stay bytes: one Value per byte would multiply the memory by forty.
                 if sig[e] == b'y' {
                     return Ok(Value::Bytes(self.take(n)?.to_vec()));
@@ -538,7 +542,8 @@ fn connect_address(addr: &str) -> io::Result<UnixStream> {
             UnixStream::connect(p)
         } else if let Some(name) = get("abstract") {
             use std::os::linux::net::SocketAddrExt;
-            std::os::unix::net::SocketAddr::from_abstract_name(name.as_bytes()).and_then(|a| UnixStream::connect_addr(&a))
+            std::os::unix::net::SocketAddr::from_abstract_name(name.as_bytes())
+                .and_then(|a| UnixStream::connect_addr(&a))
         } else {
             continue;
         };
@@ -601,7 +606,13 @@ impl Sender {
 
     pub fn reply(&self, to: &Msg, body: Vec<Value>) -> io::Result<()> {
         if to.wants_reply() {
-            self.send(&Out { kind: METHOD_RETURN, destination: &to.sender, reply_to: Some(to.serial), body, ..Out::default() })?;
+            self.send(&Out {
+                kind: METHOD_RETURN,
+                destination: &to.sender,
+                reply_to: Some(to.serial),
+                body,
+                ..Out::default()
+            })?;
         }
         Ok(())
     }
@@ -609,7 +620,14 @@ impl Sender {
     pub fn error(&self, to: &Msg, name: &str, text: &str) -> io::Result<()> {
         if to.wants_reply() {
             let body = vec![Value::s(text)];
-            self.send(&Out { kind: ERROR, destination: &to.sender, reply_to: Some(to.serial), error: name, body, ..Out::default() })?;
+            self.send(&Out {
+                kind: ERROR,
+                destination: &to.sender,
+                reply_to: Some(to.serial),
+                error: name,
+                body,
+                ..Out::default()
+            })?;
         }
         Ok(())
     }
@@ -619,7 +637,14 @@ impl Sender {
     }
 
     /// A call whose answer comes later through `Bus::next` (its serial is returned).
-    pub fn call(&self, destination: &str, path: &str, interface: &str, member: &str, body: Vec<Value>) -> io::Result<u32> {
+    pub fn call(
+        &self,
+        destination: &str,
+        path: &str,
+        interface: &str,
+        member: &str,
+        body: Vec<Value>,
+    ) -> io::Result<u32> {
         self.send(&Out { kind: METHOD_CALL, destination, path, interface, member, body, ..Out::default() })
     }
 }
@@ -712,14 +737,26 @@ impl Bus {
             match self.rx.read(&mut chunk) {
                 Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the session bus closed")),
                 Ok(n) => self.buf.extend_from_slice(&chunk[..n]),
-                Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted) => {}
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
+                    ) => {}
                 Err(e) => return Err(e),
             }
         }
     }
 
     /// Calls and waits for the answer; what else arrives meanwhile waits in the queue for `next`.
-    pub fn call_wait(&mut self, dest: &str, path: &str, iface: &str, member: &str, body: Vec<Value>, wait: Duration) -> io::Result<Msg> {
+    pub fn call_wait(
+        &mut self,
+        dest: &str,
+        path: &str,
+        iface: &str,
+        member: &str,
+        body: Vec<Value>,
+        wait: Duration,
+    ) -> io::Result<Msg> {
         let serial = self.tx.call(dest, path, iface, member, body)?;
         let until = Instant::now() + wait;
         let mut kept = VecDeque::new();
@@ -776,9 +813,22 @@ mod tests {
         let layout = Value::Struct(vec![
             Value::I32(0),
             Value::dict(vec![("children-display", Value::s("submenu"))]),
-            Value::Array("v".into(), vec![Value::v(Value::Struct(vec![Value::I32(1), Value::dict(vec![("label", Value::s("Open"))]), Value::Array("v".into(), vec![])]))]),
+            Value::Array(
+                "v".into(),
+                vec![Value::v(Value::Struct(vec![
+                    Value::I32(1),
+                    Value::dict(vec![("label", Value::s("Open"))]),
+                    Value::Array("v".into(), vec![]),
+                ]))],
+            ),
         ]);
-        let out = Out { kind: METHOD_RETURN, destination: ":1.7", reply_to: Some(3), body: vec![Value::U32(2), layout.clone()], ..Out::default() };
+        let out = Out {
+            kind: METHOD_RETURN,
+            destination: ":1.7",
+            reply_to: Some(3),
+            body: vec![Value::U32(2), layout.clone()],
+            ..Out::default()
+        };
         let bytes = encode(9, &out);
         assert_eq!(message_len(&bytes).unwrap(), Some(bytes.len()));
         let m = decode(&bytes).unwrap();
@@ -791,7 +841,17 @@ mod tests {
 
     /// A message with `sig` and a body of `body` bytes, as a peer could send it.
     fn raw(sig: &str, body: &[u8]) -> Vec<u8> {
-        let mut m = encode(7, &Out { kind: SIGNAL, path: "/a", interface: "a.b", member: "C", body: vec![Value::Sig(sig.into())], ..Out::default() });
+        let mut m = encode(
+            7,
+            &Out {
+                kind: SIGNAL,
+                path: "/a",
+                interface: "a.b",
+                member: "C",
+                body: vec![Value::Sig(sig.into())],
+                ..Out::default()
+            },
+        );
         // Swap the body for the raw one and say its signature: the header's signature field is the last one.
         let body_at = m.len() - (sig.len() + 2);
         m.truncate(body_at);
@@ -825,7 +885,8 @@ mod tests {
     #[test]
     fn the_bus_skips_bad_and_long_messages() {
         let (mut peer, mine) = UnixStream::pair().unwrap();
-        let tx = std::sync::Arc::new(Sender { stream: Mutex::new(mine.try_clone().unwrap()), serial: AtomicU32::new(1) });
+        let tx =
+            std::sync::Arc::new(Sender { stream: Mutex::new(mine.try_clone().unwrap()), serial: AtomicU32::new(1) });
         let mut bus = Bus { tx, rx: mine, buf: vec![], queued: VecDeque::new(), skip: 0, name: String::new() };
         let bad = raw("a()", &[16, 0, 0, 0, 0, 0, 0, 0]);
         let mut long = (2_000_000u32).to_le_bytes().to_vec();
@@ -843,14 +904,27 @@ mod tests {
 
     #[test]
     fn bad_messages_are_refused() {
-        let bytes = encode(1, &Out { kind: SIGNAL, path: "/a", interface: "a.b", member: "C", body: vec![Value::s("x")], ..Out::default() });
+        let bytes = encode(
+            1,
+            &Out {
+                kind: SIGNAL,
+                path: "/a",
+                interface: "a.b",
+                member: "C",
+                body: vec![Value::s("x")],
+                ..Out::default()
+            },
+        );
         for cut in [20, bytes.len() - 1] {
             assert!(decode(&bytes[..cut]).is_err());
         }
         assert!(type_end(b"a(ii", 0, 0).is_err());
         assert_eq!(type_end(b"a{sv}i", 0, 0).unwrap(), 5);
         assert_eq!(unescape("/tmp/dbus%2dx"), "/tmp/dbus-x");
-        let pix = encode(1, &Out { kind: METHOD_RETURN, reply_to: Some(1), body: vec![Value::Bytes(vec![1, 2, 3])], ..Out::default() });
+        let pix = encode(
+            1,
+            &Out { kind: METHOD_RETURN, reply_to: Some(1), body: vec![Value::Bytes(vec![1, 2, 3])], ..Out::default() },
+        );
         assert_eq!(decode(&pix).unwrap().body, vec![Value::Bytes(vec![1, 2, 3])]);
     }
 }

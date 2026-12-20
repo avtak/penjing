@@ -62,9 +62,11 @@ fn stroke(p: &Painter, pts: [(f32, f32); 4], upto: f32, from_w: f32, to_w: f32, 
 }
 
 /// The foliage clouds: centre (from the pot's middle, at scale 1) and radius.
-const CLOUDS: [(f32, f32, f32); 5] = [(-4.0, -186.0, 40.0), (-64.0, -132.0, 31.0), (62.0, -160.0, 33.0), (-32.0, -166.0, 27.0), (30.0, -132.0, 23.0)];
+const CLOUDS: [(f32, f32, f32); 5] =
+    [(-4.0, -186.0, 40.0), (-64.0, -132.0, 31.0), (62.0, -160.0, 33.0), (-32.0, -166.0, 27.0), (30.0, -132.0, 23.0)];
 /// Each cloud is a few circles: offset (in radii) and size.
-const PUFFS: [(f32, f32, f32); 5] = [(0.0, 0.0, 1.0), (-0.55, 0.18, 0.72), (0.55, 0.12, 0.74), (-0.2, -0.45, 0.68), (0.32, -0.36, 0.6)];
+const PUFFS: [(f32, f32, f32); 5] =
+    [(0.0, 0.0, 1.0), (-0.55, 0.18, 0.72), (0.55, 0.12, 0.74), (-0.2, -0.45, 0.68), (0.32, -0.36, 0.6)];
 
 pub fn paint(p: &Painter, r: Rect, s: &Scene) {
     let k = (r.w / 300.0).min(r.h / 316.0);
@@ -120,7 +122,12 @@ pub fn paint(p: &Painter, r: Rect, s: &Scene) {
     let sway = |u: f32, ph: f32| (s.t * 0.7 + ph).sin() * 2.0 * k * u * u;
     let bark = if s.dark { rgb(0x9A7350) } else { rgb(0x6B4A2F) };
     let trunk = [at(0.0, -8.0), at(-20.0, -54.0), at(16.0, -100.0), at(-4.0, -150.0)];
-    let trunk = [trunk[0], (trunk[1].0 + sway(0.33, 0.0), trunk[1].1), (trunk[2].0 + sway(0.66, 0.0), trunk[2].1), (trunk[3].0 + sway(1.0, 0.0), trunk[3].1)];
+    let trunk = [
+        trunk[0],
+        (trunk[1].0 + sway(0.33, 0.0), trunk[1].1),
+        (trunk[2].0 + sway(0.66, 0.0), trunk[2].1),
+        (trunk[3].0 + sway(1.0, 0.0), trunk[3].1),
+    ];
     let g = ease_out_cubic(s.grow);
     stroke(p, trunk, clamp01(g * 1.35), 17.0 * k, 7.0 * k, bark);
     let bg = clamp01((g - 0.45) / 0.55);

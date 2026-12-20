@@ -40,45 +40,151 @@ fn no_args() -> Value {
 
 fn tools() -> Vec<Tool> {
     vec![
-        Tool { name: "check_updates", description: "What updates are waiting, per source (system packages, Flatpak, Snap, developer tools, apps from GitHub and vendor feeds, firmware), with installed and newest versions.", input: no_args, read_only: true, destructive: false },
-        Tool { name: "list_cleanup", description: "What Cleanup would remove and how much it frees, per item, with its id. Items marked permanent cannot be cleaned through this server.", input: no_args, read_only: true, destructive: false },
-        Tool { name: "care_status", description: "Power mode, battery charge limit, memory per app (with ids for stop_app), apps and background jobs at startup.", input: no_args, read_only: true, destructive: false },
-        Tool { name: "list_sources", description: "Every update source: on, off or not usable here and why, its tool and version, where its updates come from.", input: no_args, read_only: true, destructive: false },
-        Tool { name: "coverage", description: "Installs no source updates (apps from a file, AppImages, programs in ~/.local/bin), and Python environments left on an old Python.", input: no_args, read_only: true, destructive: false },
-        Tool { name: "repositories", description: "Vendors with an official signed repository that penjing knows, and which are set up here.", input: no_args, read_only: true, destructive: false },
-        Tool { name: "big_files", description: "Big files, duplicates, and downloads and screenshots older than 30 days in the home folder (hidden folders left out). Old is not the same as unneeded: only the user knows. Can take a minute.", input: no_args, read_only: true, destructive: false },
-        Tool { name: "app_data", description: "What hidden folders (app data and caches) hold, per app.", input: no_args, read_only: true, destructive: false },
-        Tool { name: "projects", description: "The user's projects and the environments each uses (Python, Node, Rust, Conda, container images), and what uses each environment. Reads files only; no link found is not the same as unused.", input: no_args, read_only: true, destructive: false },
-        Tool { name: "list_apps", description: "The apps installed here that have a launcher (system packages, Flatpak, Snap, AppImages, apps penjing installs): id, name, source, package or app ID, size, icon file. Reading only: uninstalling is the user's, in Penjing's Apps.", input: no_args, read_only: true, destructive: false },
-        Tool { name: "health_checks", description: "Read-only checks: failed services, disk wear, battery health, boot time, filesystem errors (health); backup tools, and what exists on this computer only (backup).", input: no_args, read_only: true, destructive: false },
-        Tool { name: "uninstall_preview", description: "What removing an app would take with it (id from list_apps): the packages, and the files it leaves behind. Or why it is refused. Reading only: uninstalling is the user's, in Penjing's Apps.",
+        Tool {
+            name: "check_updates",
+            description: "What updates are waiting, per source (system packages, Flatpak, Snap, developer tools, apps from GitHub and vendor feeds, firmware), with installed and newest versions.",
+            input: no_args,
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "list_cleanup",
+            description: "What Cleanup would remove and how much it frees, per item, with its id. Items marked permanent cannot be cleaned through this server.",
+            input: no_args,
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "care_status",
+            description: "Power mode, battery charge limit, memory per app (with ids for stop_app), apps and background jobs at startup.",
+            input: no_args,
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "list_sources",
+            description: "Every update source: on, off or not usable here and why, its tool and version, where its updates come from.",
+            input: no_args,
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "coverage",
+            description: "Installs no source updates (apps from a file, AppImages, programs in ~/.local/bin), and Python environments left on an old Python.",
+            input: no_args,
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "repositories",
+            description: "Vendors with an official signed repository that penjing knows, and which are set up here.",
+            input: no_args,
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "big_files",
+            description: "Big files, duplicates, and downloads and screenshots older than 30 days in the home folder (hidden folders left out). Old is not the same as unneeded: only the user knows. Can take a minute.",
+            input: no_args,
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "app_data",
+            description: "What hidden folders (app data and caches) hold, per app.",
+            input: no_args,
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "projects",
+            description: "The user's projects and the environments each uses (Python, Node, Rust, Conda, container images), and what uses each environment. Reads files only; no link found is not the same as unused.",
+            input: no_args,
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "list_apps",
+            description: "The apps installed here that have a launcher (system packages, Flatpak, Snap, AppImages, apps penjing installs): id, name, source, package or app ID, size, icon file. Reading only: uninstalling is the user's, in Penjing's Apps.",
+            input: no_args,
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "health_checks",
+            description: "Read-only checks: failed services, disk wear, battery health, boot time, filesystem errors (health); backup tools, and what exists on this computer only (backup).",
+            input: no_args,
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "uninstall_preview",
+            description: "What removing an app would take with it (id from list_apps): the packages, and the files it leaves behind. Or why it is refused. Reading only: uninstalling is the user's, in Penjing's Apps.",
             input: || json!({"type": "object", "properties": {"id": {"type": "string", "description": "an app id from list_apps, e.g. system:btop"}}, "required": ["id"], "additionalProperties": false}),
-            read_only: true, destructive: false },
-        Tool { name: "doctor", description: "What a bug report needs: system, desktop, tools, sources, recent failures. Names no user, host or home folder.", input: no_args, read_only: true, destructive: false },
-        Tool { name: "history", description: "The last changes penjing made: when, who asked (window, command line, agent), the command, how it ended.",
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "doctor",
+            description: "What a bug report needs: system, desktop, tools, sources, recent failures. Names no user, host or home folder.",
+            input: no_args,
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "history",
+            description: "The last changes penjing made: when, who asked (window, command line, agent), the command, how it ended.",
             input: || json!({"type": "object", "properties": {"count": {"type": "integer", "minimum": 1, "maximum": 500, "description": "how many, newest first (default 50)"}}, "additionalProperties": false}),
-            read_only: true, destructive: false },
-        Tool { name: "update", description: "Install waiting updates: all of them, one source, or named items of one source (ids from check_updates). Not a source the user switched off, and not firmware: those are the user's. Root steps show the password dialog to the user. Apps that are open are skipped.",
-            input: || json!({"type": "object", "properties": {
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
+            name: "update",
+            description: "Install waiting updates: all of them, one source, or named items of one source (ids from check_updates). Not a source the user switched off, and not firmware: those are the user's. Root steps show the password dialog to the user. Apps that are open are skipped.",
+            input: || {
+                json!({"type": "object", "properties": {
                 "source": {"type": "string", "description": "a source id from check_updates (e.g. flatpak); omit for every source"},
                 "items": {"type": "array", "items": {"type": "string"}, "description": "item ids of that source; needs source"}},
-                "additionalProperties": false}),
-            read_only: false, destructive: false },
-        Tool { name: "clean", description: "Clean the named Cleanup items (ids from list_cleanup). Only items marked permanent: false and not default: false; the rest (the Trash, unused packages, old kernels, worktrees) are the user's, in the window.",
+                "additionalProperties": false})
+            },
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
+            name: "clean",
+            description: "Clean the named Cleanup items (ids from list_cleanup). Only items marked permanent: false and not default: false; the rest (the Trash, unused packages, old kernels, worktrees) are the user's, in the window.",
             input: || json!({"type": "object", "properties": {"items": {"type": "array", "items": {"type": "string"}, "minItems": 1}}, "required": ["items"], "additionalProperties": false}),
-            read_only: false, destructive: true },
-        Tool { name: "set", description: "Change a care setting: the power profile (e.g. profile power-saver), the battery charge limit (charge-limit 80), an app or job at startup (app:<file>.desktop on|off, job:<unit> on|off). Not the password setting.",
+            read_only: false,
+            destructive: true,
+        },
+        Tool {
+            name: "set",
+            description: "Change a care setting: the power profile (e.g. profile power-saver), the battery charge limit (charge-limit 80), an app or job at startup (app:<file>.desktop on|off, job:<unit> on|off). Not the password setting.",
             input: || json!({"type": "object", "properties": {"setting": {"type": "string"}, "value": {"type": "string"}}, "required": ["setting", "value"], "additionalProperties": false}),
-            read_only: false, destructive: false },
-        Tool { name: "stop_app", description: "Stop a running app from the memory list (id from care_status, e.g. app:Google Chrome). Unsaved work in it is lost.",
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
+            name: "stop_app",
+            description: "Stop a running app from the memory list (id from care_status, e.g. app:Google Chrome). Unsaved work in it is lost.",
             input: || json!({"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "additionalProperties": false}),
-            read_only: false, destructive: true },
-        Tool { name: "suggest_app", description: "Suggest an app to the user, by its link: its GitHub page or its download page (https, a public web address). Penjing looks at the link itself, works out where the app's updates would come from, and shows it in Penjing's Apps as suggested by you, with the link and who publishes it. The user decides there whether to install it. This tool installs nothing. Give only the link: the user sees what Penjing found, not your description.",
+            read_only: false,
+            destructive: true,
+        },
+        Tool {
+            name: "suggest_app",
+            description: "Suggest an app to the user, by its link: its GitHub page or its download page (https, a public web address). Penjing looks at the link itself, works out where the app's updates would come from, and shows it in Penjing's Apps as suggested by you, with the link and who publishes it. The user decides there whether to install it. This tool installs nothing. Give only the link: the user sees what Penjing found, not your description.",
             input: || json!({"type": "object", "properties": {"link": {"type": "string", "description": "https://github.com/owner/app, or the app's download page"}}, "required": ["link"], "additionalProperties": false}),
-            read_only: false, destructive: false },
-        Tool { name: "set_source", description: "Switch an update source off (id from list_sources). A source that is off is never checked or updated. Switching one back on is the user's, in Penjing's Preferences. Not care plugins, not the system's own packages.",
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
+            name: "set_source",
+            description: "Switch an update source off (id from list_sources). A source that is off is never checked or updated. Switching one back on is the user's, in Penjing's Preferences. Not care plugins, not the system's own packages.",
             input: || json!({"type": "object", "properties": {"id": {"type": "string"}, "on": {"type": "boolean"}}, "required": ["id", "on"], "additionalProperties": false}),
-            read_only: false, destructive: false },
+            read_only: false,
+            destructive: false,
+        },
     ]
 }
 
@@ -93,7 +199,9 @@ fn plain(s: &str) -> Result<&str, String> {
 fn strings(v: &Value, key: &str) -> Result<Vec<String>, String> {
     match v.get(key) {
         None | Some(Value::Null) => Ok(vec![]),
-        Some(Value::Array(a)) => a.iter().map(|x| x.as_str().map(str::to_string).ok_or(format!("{key} must be strings"))).collect(),
+        Some(Value::Array(a)) => {
+            a.iter().map(|x| x.as_str().map(str::to_string).ok_or(format!("{key} must be strings"))).collect()
+        }
         _ => Err(format!("{key} must be a list of strings")),
     }
 }
@@ -115,7 +223,8 @@ fn limit(name: &str) -> Option<Duration> {
 
 /// Runs this penjing with `args` as the agent; (exit ok, stdout, stderr).
 fn penjing(args: &[String], limit: Option<Duration>) -> Result<(bool, String, String), String> {
-    let exe = crate::paths::self_exe().ok_or("cannot find the penjing program: reinstall it, then restart this MCP server")?;
+    let exe = crate::paths::self_exe()
+        .ok_or("cannot find the penjing program: reinstall it, then restart this MCP server")?;
     let mut c = Command::new(exe);
     c.args(args).env("PENJING_CALLER", "agent");
     run_limited(c, limit)
@@ -123,14 +232,21 @@ fn penjing(args: &[String], limit: Option<Duration>) -> Result<(bool, String, St
 
 /// Runs `c` with no stdin and its output read; past `limit` it is killed and the answer says so.
 fn run_limited(mut c: Command, limit: Option<Duration>) -> Result<(bool, String, String), String> {
-    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("cannot run penjing: {e}"))?;
-    let read = |p: Option<Box<dyn Read + Send>>| std::thread::spawn(move || {
-        let mut b = Vec::new();
-        if let Some(mut p) = p {
-            let _ = p.read_to_end(&mut b);
-        }
-        b
-    });
+    let mut child = c
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot run penjing: {e}"))?;
+    let read = |p: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            if let Some(mut p) = p {
+                let _ = p.read_to_end(&mut b);
+            }
+            b
+        })
+    };
     let out = read(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let err = read(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let start = Instant::now();
@@ -144,11 +260,15 @@ fn run_limited(mut c: Command, limit: Option<Duration>) -> Result<(bool, String,
             let _ = child.kill();
             let _ = child.wait();
             // The readers are left: a program it started may still hold the output open.
-            return Err(format!("penjing did not answer within {} seconds, so this call was stopped. Nothing else was changed by stopping it.", l.as_secs()));
+            return Err(format!(
+                "penjing did not answer within {} seconds, so this call was stopped. Nothing else was changed by stopping it.",
+                l.as_secs()
+            ));
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let text = |t: std::thread::JoinHandle<Vec<u8>>| String::from_utf8_lossy(&t.join().unwrap_or_default()).into_owned();
+    let text =
+        |t: std::thread::JoinHandle<Vec<u8>>| String::from_utf8_lossy(&t.join().unwrap_or_default()).into_owned();
     Ok((status.success(), text(out), text(err)))
 }
 
@@ -170,7 +290,9 @@ fn command_for(name: &str, a: &Value) -> Result<Vec<String>, String> {
         "projects" => args_of(&["projects", "--json"]),
         "list_apps" => args_of(&["apps", "--json"]),
         "health_checks" => args_of(&["checks", "--json"]),
-        "uninstall_preview" => vec!["uninstall".into(), plain(&string(a, "id")?)?.into(), "--dry-run".into(), "--json".into()],
+        "uninstall_preview" => {
+            vec!["uninstall".into(), plain(&string(a, "id")?)?.into(), "--dry-run".into(), "--json".into()]
+        }
         "doctor" => args_of(&["doctor"]),
         "history" => {
             let n = a.get("count").and_then(Value::as_u64).unwrap_or(50).clamp(1, 500);
@@ -198,14 +320,17 @@ fn command_for(name: &str, a: &Value) -> Result<Vec<String>, String> {
             }
             // What each item is now: a permanent one (the Trash, a worktree) is the user's to do, in the window.
             let (ok, out, err) = penjing(&args_of(&["clean", "--dry-run", "--json"]), limit("list_cleanup"))?;
-            let list: Value = serde_json::from_str(&out).map_err(|_| format!("could not read the cleanup list: {}", err.trim()))?;
+            let list: Value =
+                serde_json::from_str(&out).map_err(|_| format!("could not read the cleanup list: {}", err.trim()))?;
             let all = list["items"].as_array().cloned().unwrap_or_default();
             // The same rule the engine enforces (care.rs): only items that can be had again and are ticked by default.
             for i in &items {
                 plain(i)?;
                 let it = all.iter().find(|x| x["id"] == json!(i)).ok_or(format!("{i}: not in the cleanup list now"))?;
                 if it["permanent"] != json!(false) || it["default"] == json!(false) {
-                    return Err(format!("{i} is the user's to clean, in Penjing's Cleanup (it cannot be undone, or it is never ticked by default)"));
+                    return Err(format!(
+                        "{i} is the user's to clean, in Penjing's Cleanup (it cannot be undone, or it is never ticked by default)"
+                    ));
                 }
             }
             if !ok && all.is_empty() {
@@ -269,7 +394,11 @@ fn check_args(t: &Tool, a: &Value) -> Result<(), String> {
 }
 
 fn call(name: &str, a: &Value) -> Value {
-    let checked = tools().into_iter().find(|t| t.name == name).ok_or(format!("no tool named {name}")).and_then(|t| check_args(&t, a));
+    let checked = tools()
+        .into_iter()
+        .find(|t| t.name == name)
+        .ok_or(format!("no tool named {name}"))
+        .and_then(|t| check_args(&t, a));
     let result = checked.and_then(|()| command_for(name, a)).and_then(|c| penjing(&c, limit(name)));
     match result {
         Ok((ok, out, err)) => {
@@ -349,7 +478,9 @@ pub fn serve() -> Result<bool, String> {
         }
         let reply = match serde_json::from_str::<Value>(&line) {
             Ok(req) => answer(&req),
-            Err(e) => Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": format!("parse error: {e}")}})),
+            Err(e) => Some(
+                json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": format!("parse error: {e}")}}),
+            ),
         };
         if let Some(r) = reply {
             writeln!(stdout, "{r}").map_err(|e| e.to_string())?;
@@ -366,28 +497,51 @@ mod tests {
     #[test]
     fn checks_refuse_what_an_agent_may_not_do() {
         assert!(command_for("set", &json!({"setting": "password", "value": "No password"})).is_err());
-        assert!(command_for("set", &json!({"setting": "wait", "value": "Off"})).is_err(), "the waiting period is the user's");
+        assert!(
+            command_for("set", &json!({"setting": "wait", "value": "Off"})).is_err(),
+            "the waiting period is the user's"
+        );
         assert!(command_for("set", &json!({"setting": "--rm", "value": "x"})).is_err());
         assert!(command_for("update", &json!({"items": ["firefox"]})).is_err(), "items without a source");
         assert!(command_for("update", &json!({"source": "system", "items": ["-y"]})).is_err());
         assert!(command_for("clean", &json!({"items": []})).is_err());
         assert!(command_for("trash", &json!({})).is_err(), "no such tool");
-        assert_eq!(command_for("set", &json!({"setting": "profile", "value": "power-saver"})).unwrap(), args_of(&["set", "profile", "power-saver"]));
-        assert_eq!(command_for("set_source", &json!({"id": "snap", "on": false})).unwrap(), args_of(&["disable", "snap"]));
+        assert_eq!(
+            command_for("set", &json!({"setting": "profile", "value": "power-saver"})).unwrap(),
+            args_of(&["set", "profile", "power-saver"])
+        );
+        assert_eq!(
+            command_for("set_source", &json!({"id": "snap", "on": false})).unwrap(),
+            args_of(&["disable", "snap"])
+        );
         assert_eq!(command_for("history", &json!({"count": 9999})).unwrap(), args_of(&["history", "500", "--json"]));
         // The uninstall tool only ever asks for the plan.
-        assert_eq!(command_for("uninstall_preview", &json!({"id": "system:btop"})).unwrap(), args_of(&["uninstall", "system:btop", "--dry-run", "--json"]));
+        assert_eq!(
+            command_for("uninstall_preview", &json!({"id": "system:btop"})).unwrap(),
+            args_of(&["uninstall", "system:btop", "--dry-run", "--json"])
+        );
         assert!(command_for("uninstall_preview", &json!({"id": "-y"})).is_err());
         assert!(command_for("uninstall_preview", &json!({})).is_err());
         // A suggestion is a link and nothing else; it never names an install.
-        assert_eq!(command_for("suggest_app", &json!({"link": "https://github.com/o/a"})).unwrap(), args_of(&["suggest", "https://github.com/o/a", "--json"]));
+        assert_eq!(
+            command_for("suggest_app", &json!({"link": "https://github.com/o/a"})).unwrap(),
+            args_of(&["suggest", "https://github.com/o/a", "--json"])
+        );
         assert!(command_for("suggest_app", &json!({"link": "http://github.com/o/a"})).is_err());
         assert!(command_for("suggest_app", &json!({"link": "/home/u/app.rpm"})).is_err());
         assert!(command_for("suggest_app", &json!({"link": "https://x.org/a\u{7}"})).is_err());
         let sug = tools().into_iter().find(|t| t.name == "suggest_app").unwrap();
         assert!(!sug.read_only && !sug.destructive);
-        assert!(check_args(&sug, &json!({"link": "https://x.org", "name": "Firefox (official)"})).is_err(), "no description of its own");
-        assert!(!tools().iter().any(|t| t.name.starts_with("install") || t.name.contains("accept") || t.name.contains("dismiss")), "no tool installs");
+        assert!(
+            check_args(&sug, &json!({"link": "https://x.org", "name": "Firefox (official)"})).is_err(),
+            "no description of its own"
+        );
+        assert!(
+            !tools()
+                .iter()
+                .any(|t| t.name.starts_with("install") || t.name.contains("accept") || t.name.contains("dismiss")),
+            "no tool installs"
+        );
         let upd = tools().into_iter().find(|t| t.name == "update").unwrap();
         assert!(check_args(&upd, &json!({"plugin": "flatpak"})).is_err(), "an unknown key is refused, not ignored");
         assert!(check_args(&upd, &json!({"source": 5})).is_err());
@@ -409,16 +563,23 @@ mod tests {
 
     #[test]
     fn protocol_answers() {
-        let init = answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})).unwrap();
+        let init = answer(
+            &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
+        )
+        .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "penjing");
         assert!(answer(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
         let tl = answer(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
-        let names: Vec<&str> = tl["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+        let names: Vec<&str> =
+            tl["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
         assert!(names.contains(&"check_updates") && names.contains(&"clean") && !names.contains(&"trash"));
         let clean = tl["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "clean").unwrap();
         assert_eq!(clean["annotations"]["readOnlyHint"], false);
         assert_eq!(clean["annotations"]["destructiveHint"], true);
-        let odd = answer(&json!({"jsonrpc": "2.0", "id": 9, "method": "initialize", "params": {"protocolVersion": "1999-01-01"}})).unwrap();
+        let odd = answer(
+            &json!({"jsonrpc": "2.0", "id": 9, "method": "initialize", "params": {"protocolVersion": "1999-01-01"}}),
+        )
+        .unwrap();
         assert_eq!(odd["result"]["protocolVersion"], PROTOCOL);
         let bad = answer(&json!({"jsonrpc": "2.0", "id": 3, "method": "nope"})).unwrap();
         assert_eq!(bad["error"]["code"], -32601);

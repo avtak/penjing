@@ -2,7 +2,10 @@
 //! `add_dialog`: the engine does the finding (`penjing add LINK --json`) and the saving (`penjing save-app`, the
 //! manifest, maybe edited, on stdin); this only shows it.
 
-use crate::cui::{Align, B, Color, ControlSize, FILL, Font, InputOpts, L, SpinnerStyle, T, TextBuf, Tone, Ui, Variant, color, icon, px};
+use crate::cui::{
+    Align, B, Color, ControlSize, FILL, Font, InputOpts, L, SpinnerStyle, T, TextBuf, Tone, Ui, Variant, color, icon,
+    px,
+};
 use crate::engine::Task;
 use crate::model::{self, Added, RepoDraft};
 use crate::util::safe_arg;
@@ -245,7 +248,14 @@ fn save_it(v: &mut View) {
         v.job(format!("Add {id}"), argv(&["save-app", "--install-file", file]), Some(toml));
         return;
     }
-    v.q.push(Cmd::Act { kind: Act::SaveApp, arg: id, label: String::new(), args: argv(&["save-app"]), input: Some(toml), flag: f.installed });
+    v.q.push(Cmd::Act {
+        kind: Act::SaveApp,
+        arg: id,
+        label: String::new(),
+        args: argv(&["save-app"]),
+        input: Some(toml),
+        flag: f.installed,
+    });
 }
 
 /// A vendor's official repository: who, where, which key, what gets installed.
@@ -305,11 +315,17 @@ fn add_repo_job(v: &mut View) {
         return;
     }
     // The id goes to the engine as an argument: only a catalogue id, never something it could read as an option.
-    if r.id.is_empty() || !r.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') || r.id.starts_with('-') {
+    if r.id.is_empty()
+        || !r.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        || r.id.starts_with('-')
+    {
         a.notes = "The engine named a repository id penjing does not accept.".into();
         return;
     }
     // The question comes on top of this dialog; Add repository and install closes it, Cancel leaves it open.
     let existing = r.added || r.existing.is_some();
-    v.ask(Confirm::AddRepo { id: r.id.clone(), name: r.name.clone() }, ask::add_repo(&r.id, &r.name, &r.package, existing));
+    v.ask(
+        Confirm::AddRepo { id: r.id.clone(), name: r.name.clone() },
+        ask::add_repo(&r.id, &r.name, &r.package, existing),
+    );
 }

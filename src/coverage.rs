@@ -23,7 +23,14 @@ fn expand(p: &str) -> PathBuf {
 
 fn text(cmd: &str, args: &[&str]) -> Option<String> {
     // Read by its English words ("[installed,local]"), whatever the user's language.
-    let o = Command::new(cmd).args(args).env("LC_ALL", "C.UTF-8").env_remove("LANGUAGE").stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let o = Command::new(cmd)
+        .args(args)
+        .env("LC_ALL", "C.UTF-8")
+        .env_remove("LANGUAGE")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
@@ -36,7 +43,9 @@ fn rpm_name(nevra: &str) -> &str {
 
 /// True if the system's package manager owns this file: rpm (Fedora, openSUSE), dpkg (Ubuntu, Debian), pacman (Arch).
 fn owned(f: &Path) -> bool {
-    let quiet = |cmd: &str, args: &[&str]| Command::new(cmd).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    let quiet = |cmd: &str, args: &[&str]| {
+        Command::new(cmd).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    };
     let f = f.to_string_lossy();
     quiet("rpm", &["-qf", &f]) || quiet("dpkg", &["-S", &f]) || quiet("pacman", &["-Qo", &f])
 }
@@ -77,9 +86,10 @@ fn scan(skip_links_into: &[PathBuf]) -> Vec<Hit> {
         }
     }
     // Flatpaks whose origin is no enabled remote: installed from a .flatpak file.
-    if let (Some(remotes), Some(apps)) =
-        (text("flatpak", &["remotes", "--columns=name"]), text("flatpak", &["list", "--app", "--columns=application,origin"]))
-    {
+    if let (Some(remotes), Some(apps)) = (
+        text("flatpak", &["remotes", "--columns=name"]),
+        text("flatpak", &["list", "--app", "--columns=application,origin"]),
+    ) {
         let remotes: HashSet<&str> = remotes.lines().map(str::trim).collect();
         for l in apps.lines() {
             let mut f = l.split('\t');
@@ -104,7 +114,11 @@ fn scan(skip_links_into: &[PathBuf]) -> Vec<Hit> {
             && let Some(f) = first_file(&e.path(), 4)
             && !owned(&f)
         {
-            hits.push(Hit { name: e.file_name().to_string_lossy().into_owned(), why: "files in /opt that no package owns", path: Some(e.path().to_string_lossy().into_owned()) });
+            hits.push(Hit {
+                name: e.file_name().to_string_lossy().into_owned(),
+                why: "files in /opt that no package owns",
+                path: Some(e.path().to_string_lossy().into_owned()),
+            });
         }
     }
     // ~/.local/bin: commands put there by hand or by an installer. uv's tools and Pythons are uv's.
@@ -146,7 +160,9 @@ fn first_file(dir: &Path, depth: u32) -> Option<PathBuf> {
 /// Python environments a Fedora upgrade left on an old system Python: their packages no longer load
 /// (03.11.2026: 3.14 -> 3.15 broke pyflakes and a venv without an error anywhere).
 fn stale_python(venv_roots: &[PathBuf]) -> (Option<String>, Vec<(String, String)>) {
-    let Some(sys) = text("/usr/bin/python3", &["-c", "import sys; print('%d.%d' % sys.version_info[:2])"]).map(|s| s.trim().to_string()) else {
+    let Some(sys) = text("/usr/bin/python3", &["-c", "import sys; print('%d.%d' % sys.version_info[:2])"])
+        .map(|s| s.trim().to_string())
+    else {
         return (None, vec![]);
     };
     let mut out = vec![];
@@ -162,15 +178,20 @@ fn stale_python(venv_roots: &[PathBuf]) -> (Option<String>, Vec<(String, String)
     for root in venv_roots {
         for cfg in find_named(root, "pyvenv.cfg", 3) {
             let t = std::fs::read_to_string(&cfg).unwrap_or_default();
-            let system = t.lines().any(|l| matches!(l.replace(' ', "").as_str(), "home=/usr/bin" | "home=/usr/local/bin"));
+            let system =
+                t.lines().any(|l| matches!(l.replace(' ', "").as_str(), "home=/usr/bin" | "home=/usr/local/bin"));
             let ver = t.lines().find_map(|l| {
                 let (k, v) = l.split_once('=')?;
-                matches!(k.trim(), "version" | "version_info").then(|| v.trim().split('.').take(2).collect::<Vec<_>>().join("."))
+                matches!(k.trim(), "version" | "version_info")
+                    .then(|| v.trim().split('.').take(2).collect::<Vec<_>>().join("."))
             });
             if let (true, Some(v)) = (system, ver)
                 && v != sys
             {
-                out.push((cfg.parent().unwrap_or(&cfg).to_string_lossy().into_owned(), format!("venv on system Python {v}")));
+                out.push((
+                    cfg.parent().unwrap_or(&cfg).to_string_lossy().into_owned(),
+                    format!("venv on system Python {v}"),
+                ));
             }
         }
     }
@@ -197,7 +218,9 @@ fn covered() -> HashSet<String> {
     let cfg = config::load().unwrap_or_default();
     let mut set = HashSet::new();
     // Penjing's own commands (install.sh lists what it wrote): Penjing's update reminder covers them.
-    if let Some(list) = crate::paths::data_home().and_then(|d| std::fs::read_to_string(d.join("penjing/installed-files")).ok()) {
+    if let Some(list) =
+        crate::paths::data_home().and_then(|d| std::fs::read_to_string(d.join("penjing/installed-files")).ok())
+    {
         set.extend(list.lines().filter(|l| l.contains("/bin/")).map(String::from));
     }
     for p in plugin::discover().unwrap_or_default() {
@@ -256,7 +279,11 @@ pub fn scan_sources(as_json: bool) -> Result<bool, String> {
                     h.name,
                     h.why,
                     f.repo,
-                    if f.asset.is_empty() { f.confidence.to_string() } else { format!("{}: {}", f.confidence, f.asset) },
+                    if f.asset.is_empty() {
+                        f.confidence.to_string()
+                    } else {
+                        format!("{}: {}", f.confidence, f.asset)
+                    },
                     f.repo
                 ),
                 None => println!("  {}  ({})\n     -> {note}", h.name, h.why),
@@ -276,7 +303,9 @@ pub fn scan_sources(as_json: bool) -> Result<bool, String> {
     } else if hits.is_empty() {
         println!("Nothing to look up: every install has a plugin, or is marked as known.");
     } else {
-        println!("\n\"same file\": a release has the very file you have (same SHA-256). \"same version\": a file with the same name and version, checksum unknown. \"same name\": only the name matches. Check the repo of the last two before you add it.");
+        println!(
+            "\n\"same file\": a release has the very file you have (same SHA-256). \"same version\": a file with the same name and version, checksum unknown. \"same name\": only the name matches. Check the repo of the last two before you add it."
+        );
     }
     Ok(true)
 }
@@ -299,7 +328,9 @@ fn source_of(h: &Hit) -> (Option<apps::Found>, String) {
             match apps::find_source(&h.name, Some(ver).filter(|v| !v.is_empty()), Some(".rpm"), None) {
                 Some(f) => (Some(f), String::new()),
                 None if url.is_empty() => none("Not found on GitHub."),
-                None => none(&format!("Not found on GitHub. Its website is {url}: paste the download link there into +.")),
+                None => {
+                    none(&format!("Not found on GitHub. Its website is {url}: paste the download link there into +."))
+                }
             }
         }
         "deb from a file, no repo" => {
@@ -311,14 +342,17 @@ fn source_of(h: &Hit) -> (Option<apps::Found>, String) {
             if let Some(rest) = url.split("github.com/").nth(1) {
                 let repo: Vec<&str> = rest.split('/').take(2).collect();
                 if repo.len() == 2 {
-                    let f = apps::Found { repo: repo.join("/"), confidence: "named by the package", asset: String::new() };
+                    let f =
+                        apps::Found { repo: repo.join("/"), confidence: "named by the package", asset: String::new() };
                     return (Some(f), String::new());
                 }
             }
             match apps::find_source(&h.name, Some(ver.as_str()).filter(|v| !v.is_empty()), Some(".deb"), None) {
                 Some(f) => (Some(f), String::new()),
                 None if url.is_empty() => none("Not found on GitHub."),
-                None => none(&format!("Not found on GitHub. Its website is {url}: paste the download link there into +.")),
+                None => {
+                    none(&format!("Not found on GitHub. Its website is {url}: paste the download link there into +."))
+                }
             }
         }
         "AppImage in ~/Applications" => {
@@ -329,7 +363,11 @@ fn source_of(h: &Hit) -> (Option<apps::Found>, String) {
                 None => stem,
             };
             // The AppImage itself is here, so its checksum can prove a "same file" match.
-            let sha = h.path.as_deref().and_then(|p| text("sha256sum", &[p])).and_then(|o| o.split_whitespace().next().map(String::from));
+            let sha = h
+                .path
+                .as_deref()
+                .and_then(|p| text("sha256sum", &[p]))
+                .and_then(|o| o.split_whitespace().next().map(String::from));
             match apps::find_source(base, ver.as_deref(), Some(".appimage"), sha.as_deref()) {
                 Some(f) => (Some(f), String::new()),
                 None => none("Not found on GitHub. Paste its download page into +."),
@@ -373,17 +411,27 @@ pub fn run(as_json: bool) -> Result<bool, String> {
         for h in &hits {
             println!("  - {}  ({})", h.name, h.why);
         }
-        println!("Find where they come from: penjing scan. Or mark one as updated by hand: penjing coverage --known NAME");
+        println!(
+            "Find where they come from: penjing scan. Or mark one as updated by hand: penjing coverage --known NAME"
+        );
     }
     if !by_hand.is_empty() {
-        println!("\nYou update these by hand (penjing coverage --forget NAME names one again):\n  {}", by_hand.join(", "));
+        println!(
+            "\nYou update these by hand (penjing coverage --forget NAME names one again):\n  {}",
+            by_hand.join(", ")
+        );
     }
     if !stale.is_empty() {
-        println!("\nPython environments left on an old Python (system Python is now {}); their packages do not load:", sys.unwrap_or_default());
+        println!(
+            "\nPython environments left on an old Python (system Python is now {}); their packages do not load:",
+            sys.unwrap_or_default()
+        );
         for (p, w) in &stale {
             println!("  - {p}  ({w})");
         }
-        println!("Rebuild a venv on uv's Python: uv venv --clear --python <old version>, then reinstall. A pip --user tool: uv tool install <name>.");
+        println!(
+            "Rebuild a venv on uv's Python: uv venv --clear --python <old version>, then reinstall. A pip --user tool: uv tool install <name>."
+        );
     }
     Ok(true)
 }

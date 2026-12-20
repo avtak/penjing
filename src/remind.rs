@@ -52,7 +52,10 @@ fn state_path() -> Option<PathBuf> {
 }
 
 pub fn load_state() -> State {
-    state_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    state_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 fn save_state(s: &State) {
@@ -99,7 +102,9 @@ pub fn parse_release(body: &str) -> Option<(String, String)> {
     }
     let tag = v["tag_name"].as_str()?.trim_start_matches('v').to_string();
     parse_version(&tag)?;
-    let url = v["html_url"].as_str().filter(|u| u.starts_with(RELEASES_PAGE) && !u.chars().any(|c| c.is_whitespace() || c.is_control()))?;
+    let url = v["html_url"]
+        .as_str()
+        .filter(|u| u.starts_with(RELEASES_PAGE) && !u.chars().any(|c| c.is_whitespace() || c.is_control()))?;
     Some((tag, url.to_string()))
 }
 
@@ -122,12 +127,20 @@ pub fn plan(st: &State, waiting: usize, newer: Option<&str>, now: i64, tray: boo
     let names_version = newer.map(str::to_string);
     let version_line = newer.map(|v| format!("Penjing {v} is out."));
     if waiting > 0 {
-        let said = if tray { waiting <= st.notified_count } else { st.notified_count == waiting && now - st.notified_at < SAME_COUNT_FOR };
+        let said = if tray {
+            waiting <= st.notified_count
+        } else {
+            st.notified_count == waiting && now - st.notified_at < SAME_COUNT_FOR
+        };
         if said && newer.is_none() {
             return None;
         }
         if said {
-            return Some(Note { title: format!("Penjing {} is out", newer.unwrap_or_default()), body: "See what is new, then update Penjing the way you installed it.".into(), names_version });
+            return Some(Note {
+                title: format!("Penjing {} is out", newer.unwrap_or_default()),
+                body: "See what is new, then update Penjing the way you installed it.".into(),
+                names_version,
+            });
         }
         let mut body = String::from("Open Penjing to see them. Nothing is installed until you press Update.");
         if let Some(l) = version_line {
@@ -136,7 +149,11 @@ pub fn plan(st: &State, waiting: usize, newer: Option<&str>, now: i64, tray: boo
         return Some(Note { title: waiting_title(waiting), body, names_version });
     }
     let v = newer?;
-    Some(Note { title: format!("Penjing {v} is out"), body: "See what is new, then update Penjing the way you installed it.".into(), names_version })
+    Some(Note {
+        title: format!("Penjing {v} is out"),
+        body: "See what is new, then update Penjing the way you installed it.".into(),
+        names_version,
+    })
 }
 
 /// The newer version to name now: GitHub's latest is newer than this Penjing, and no notification said so yet.
@@ -155,7 +172,12 @@ fn check_counts(old: &BTreeMap<String, usize>) -> Result<BTreeMap<String, usize>
     let mut out = BTreeMap::new();
     for p in plugin::discover()? {
         // A source with its own button (firmware) is never counted; one that cannot check cannot be counted.
-        if cfg.disabled.contains(&p.id) || p.manual || p.kind != "packages" || !p.answers("check") || p.usable().is_err() {
+        if cfg.disabled.contains(&p.id)
+            || p.manual
+            || p.kind != "packages"
+            || !p.answers("check")
+            || p.usable().is_err()
+        {
             continue;
         }
         match p.call("check", &[], false) {
@@ -175,7 +197,20 @@ fn check_counts(old: &BTreeMap<String, usize>) -> Result<BTreeMap<String, usize>
 /// The latest release from GitHub, https only. None when it does not answer or the answer is not a release.
 fn fetch_latest() -> Option<(String, String)> {
     let o = Command::new("curl")
-        .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "-m", "20", "-A", "penjing", "-H", "Accept: application/vnd.github+json", RELEASES])
+        .args([
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "-m",
+            "20",
+            "-A",
+            "penjing",
+            "-H",
+            "Accept: application/vnd.github+json",
+            RELEASES,
+        ])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
@@ -194,11 +229,16 @@ fn on_path(c: &str) -> bool {
 /// is reported on stdout, and `remind` then opens Penjing; otherwise the desktop-entry hint lets the desktop
 /// open the app itself.
 pub fn notify_args(title: &str, body: &str, actions: bool) -> Vec<String> {
-    let mut a: Vec<String> =
-        ["--app-name=Penjing", &format!("--icon={APP_ID}"), &format!("--hint=string:desktop-entry:{APP_ID}"), "--category=update", "--urgency=low"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+    let mut a: Vec<String> = [
+        "--app-name=Penjing",
+        &format!("--icon={APP_ID}"),
+        &format!("--hint=string:desktop-entry:{APP_ID}"),
+        "--category=update",
+        "--urgency=low",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     if actions {
         a.push("--action=default=Open Penjing".into());
         a.push("--wait".into());
@@ -210,7 +250,12 @@ pub fn notify_args(title: &str, body: &str, actions: bool) -> Vec<String> {
 }
 
 fn notify_send_has_actions() -> bool {
-    Command::new("notify-send").arg("--help").stdin(Stdio::null()).stderr(Stdio::null()).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("--action"))
+    Command::new("notify-send")
+        .arg("--help")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("--action"))
 }
 
 /// What the desktop's notification server says it can do.
@@ -236,7 +281,16 @@ fn server() -> Server {
         return Server::Unknown;
     }
     let o = Command::new("gdbus")
-        .args(["call", "--session", "--timeout", "5", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"])
+        .args([
+            "call",
+            "--session",
+            "--timeout",
+            "5",
+            "--dest",
+            "org.freedesktop.Notifications",
+            "--object-path",
+            "/org/freedesktop/Notifications",
+        ])
         .args(["--method", "org.freedesktop.Notifications.GetCapabilities"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -258,7 +312,8 @@ fn server() -> Server {
 /// started as a child of the reminder service would be ended with it (the service is a oneshot) and would inherit its
 /// `NoNewPrivileges`, which keeps the window from asking for the password through polkit.
 pub fn window_run_args(cui: &Path, engine: &Path, env_set: &[&str]) -> Vec<String> {
-    let mut a: Vec<String> = ["--user", "--collect", "--quiet", "--description=Penjing, opened from a reminder"].map(String::from).to_vec();
+    let mut a: Vec<String> =
+        ["--user", "--collect", "--quiet", "--description=Penjing, opened from a reminder"].map(String::from).to_vec();
     a.push(format!("--setenv=PENJING_BIN={}", engine.display()));
     // The window needs to know which screen to open on; the user's systemd may not have it.
     a.extend(env_set.iter().map(|v| format!("--setenv={v}")));
@@ -270,11 +325,16 @@ pub fn window_run_args(cui: &Path, engine: &Path, env_set: &[&str]) -> Vec<Strin
 /// Opens the window: `penjing-cui` next to this binary, started by the user's systemd so that it lives on after
 /// this short-lived service ends; else the desktop's launcher for Penjing.
 fn open_window() {
-    let quiet = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    let quiet = |c: &mut Command| {
+        c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    };
     if let Ok(exe) = std::env::current_exe()
         && let Some(cui) = exe.parent().map(|d| d.join("penjing-cui")).filter(|p| p.is_file())
     {
-        let env_set: Vec<&str> = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"].into_iter().filter(|v| std::env::var_os(v).is_some()).collect();
+        let env_set: Vec<&str> = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"]
+            .into_iter()
+            .filter(|v| std::env::var_os(v).is_some())
+            .collect();
         if on_path("systemd-run") && quiet(Command::new("systemd-run").args(window_run_args(&cui, &exe, &env_set))) {
             return;
         }
@@ -300,7 +360,12 @@ fn notify(n: &Note) -> bool {
     }
     if on_path("notify-send") {
         let actions = server != Server::Plain && notify_send_has_actions();
-        let child = Command::new("notify-send").args(notify_args(&n.title, &n.body, actions)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+        let child = Command::new("notify-send")
+            .args(notify_args(&n.title, &n.body, actions))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn();
         let Ok(mut child) = child else { return false };
         if !actions {
             return child.wait().is_ok_and(|s| s.success());
@@ -310,7 +375,9 @@ fn notify(n: &Note) -> bool {
         let status = loop {
             match child.try_wait() {
                 Ok(Some(s)) => break Some(s),
-                Ok(None) if start.elapsed() < WAIT_FOR_CLICK => std::thread::sleep(std::time::Duration::from_millis(250)),
+                Ok(None) if start.elapsed() < WAIT_FOR_CLICK => {
+                    std::thread::sleep(std::time::Duration::from_millis(250))
+                }
                 _ => {
                     let _ = child.kill();
                     let _ = child.wait();
@@ -331,8 +398,28 @@ fn notify(n: &Note) -> bool {
     if on_path("gdbus") {
         let hints = format!("{{'desktop-entry': <'{APP_ID}'>, 'category': <'update'>}}");
         return Command::new("gdbus")
-            .args(["call", "--session", "--timeout", "5", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"])
-            .args(["--method", "org.freedesktop.Notifications.Notify", "Penjing", "0", APP_ID, &n.title, &n.body, "[]", &hints, "-1"])
+            .args([
+                "call",
+                "--session",
+                "--timeout",
+                "5",
+                "--dest",
+                "org.freedesktop.Notifications",
+                "--object-path",
+                "/org/freedesktop/Notifications",
+            ])
+            .args([
+                "--method",
+                "org.freedesktop.Notifications.Notify",
+                "Penjing",
+                "0",
+                APP_ID,
+                &n.title,
+                &n.body,
+                "[]",
+                &hints,
+                "-1",
+            ])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -380,7 +467,10 @@ pub fn run() -> Result<bool, String> {
         }
     }
     save_state(&st);
-    println!("{}", if waiting == 0 { "Nothing is waiting.".to_string() } else { format!("{}.", waiting_title(waiting)) });
+    println!(
+        "{}",
+        if waiting == 0 { "Nothing is waiting.".to_string() } else { format!("{}.", waiting_title(waiting)) }
+    );
     Ok(true)
 }
 
@@ -394,7 +484,10 @@ pub fn check_only() -> Result<bool, String> {
         st.notified_count = 0;
     }
     save_state(&st);
-    println!("{}", if waiting == 0 { "Nothing is waiting.".to_string() } else { format!("{}.", waiting_title(waiting)) });
+    println!(
+        "{}",
+        if waiting == 0 { "Nothing is waiting.".to_string() } else { format!("{}.", waiting_title(waiting)) }
+    );
     Ok(true)
 }
 
@@ -449,10 +542,14 @@ pub struct Timer {
 
 /// `systemctl --user show` lines as a Timer.
 pub fn parse_timer(show: &str) -> Timer {
-    let get = |k: &str| show.lines().find_map(|l| l.strip_prefix(k).and_then(|r| r.strip_prefix('='))).unwrap_or("").trim();
+    let get =
+        |k: &str| show.lines().find_map(|l| l.strip_prefix(k).and_then(|r| r.strip_prefix('='))).unwrap_or("").trim();
     match get("LoadState") {
         "loaded" => Timer { available: true, enabled: get("UnitFileState") == "enabled", why: String::new() },
-        "not-found" => Timer { why: "the timer file is not installed (install Penjing with install.sh or a package)".into(), ..Timer::default() },
+        "not-found" => Timer {
+            why: "the timer file is not installed (install Penjing with install.sh or a package)".into(),
+            ..Timer::default()
+        },
         _ => Timer { why: "this session has no user services (systemd --user)".into(), ..Timer::default() },
     }
 }
@@ -461,7 +558,11 @@ pub fn timer_state() -> Timer {
     if !on_path("systemctl") {
         return Timer { why: "systemctl is not installed".into(), ..Timer::default() };
     }
-    let o = Command::new("systemctl").args(["--user", "show", TIMER, "-p", "LoadState", "-p", "UnitFileState"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+    let o = Command::new("systemctl")
+        .args(["--user", "show", TIMER, "-p", "LoadState", "-p", "UnitFileState"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
     match o {
         Ok(o) if o.status.success() => parse_timer(&String::from_utf8_lossy(&o.stdout)),
         _ => Timer { why: "this session has no user services (systemd --user)".into(), ..Timer::default() },
@@ -475,7 +576,11 @@ pub fn switch(on: bool) -> Result<bool, String> {
         return Err(format!("reminders are not available: {}", before.why));
     }
     let verb = if on { "enable" } else { "disable" };
-    let o = Command::new("systemctl").args(["--user", verb, "--now", TIMER]).stdin(Stdio::null()).output().map_err(|e| format!("could not run systemctl: {e}"))?;
+    let o = Command::new("systemctl")
+        .args(["--user", verb, "--now", TIMER])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("could not run systemctl: {e}"))?;
     if !o.status.success() {
         let err = String::from_utf8_lossy(&o.stderr);
         return Err(format!("systemctl {verb} {TIMER} failed: {}", err.lines().next().unwrap_or("").trim()));
@@ -485,7 +590,10 @@ pub fn switch(on: bool) -> Result<bool, String> {
         return Err(format!("the timer is still {}", if after.enabled { "on" } else { "off" }));
     }
     config::set_reminders(on)?;
-    println!("Update reminders are {}.", if on { "on: Penjing looks once a day and tells you when updates are waiting" } else { "off" });
+    println!(
+        "Update reminders are {}.",
+        if on { "on: Penjing looks once a day and tells you when updates are waiting" } else { "off" }
+    );
     Ok(true)
 }
 
@@ -497,7 +605,11 @@ pub fn status(as_json: bool) -> Result<bool, String> {
     let current = env!("CARGO_PKG_VERSION");
     let on = t.enabled;
     let waiting: usize = st.counts.values().sum();
-    let latest = st.latest.as_ref().filter(|l| !l.version.is_empty()).map(|l| json!({"version": l.version, "url": l.url, "newer": is_newer(&l.version, current)}));
+    let latest = st
+        .latest
+        .as_ref()
+        .filter(|l| !l.version.is_empty())
+        .map(|l| json!({"version": l.version, "url": l.url, "newer": is_newer(&l.version, current)}));
     if as_json {
         println!(
             "{}",
@@ -509,7 +621,11 @@ pub fn status(as_json: bool) -> Result<bool, String> {
     } else {
         println!("Update reminders: {}.", if on { "on" } else { "off" });
         if let Some(l) = &latest {
-            println!("Newest Penjing last seen: {}{}", l["version"].as_str().unwrap_or("?"), if l["newer"] == json!(true) { " (newer than this one)" } else { "" });
+            println!(
+                "Newest Penjing last seen: {}{}",
+                l["version"].as_str().unwrap_or("?"),
+                if l["newer"] == json!(true) { " (newer than this one)" } else { "" }
+            );
         }
     }
     Ok(true)
@@ -551,9 +667,16 @@ mod tests {
     #[test]
     fn a_release_answer_is_read_carefully() {
         let ok = r#"{"tag_name":"v0.2.0","html_url":"https://github.com/avtak/penjing/releases/tag/v0.2.0","draft":false,"prerelease":false}"#;
-        assert_eq!(parse_release(ok), Some(("0.2.0".into(), "https://github.com/avtak/penjing/releases/tag/v0.2.0".into())));
+        assert_eq!(
+            parse_release(ok),
+            Some(("0.2.0".into(), "https://github.com/avtak/penjing/releases/tag/v0.2.0".into()))
+        );
         assert_eq!(parse_release(&ok.replace("false,\"prerelease\":false", "true,\"prerelease\":false")), None);
-        assert_eq!(parse_release(&ok.replace("github.com/avtak", "example.com/evil")), None, "another place is never shown");
+        assert_eq!(
+            parse_release(&ok.replace("github.com/avtak", "example.com/evil")),
+            None,
+            "another place is never shown"
+        );
         assert_eq!(parse_release(&ok.replace("v0.2.0\",\"html", "soon\",\"html")), None);
         assert_eq!(parse_release("<html>rate limited</html>"), None);
         assert_eq!(parse_release(r#"{"message":"Not Found"}"#), None);
@@ -579,7 +702,10 @@ mod tests {
         let mut st = State::default();
         assert!(plan(&st, 3, None, 1000, true).is_some(), "the first count is said");
         (st.notified_count, st.notified_at) = (3, 1000);
-        assert!(plan(&st, 3, None, 1000 + 86_400 * 3, true).is_none(), "the icon shows it: not said again, even days later");
+        assert!(
+            plan(&st, 3, None, 1000 + 86_400 * 3, true).is_none(),
+            "the icon shows it: not said again, even days later"
+        );
         assert!(plan(&st, 2, None, 1000, true).is_none(), "fewer is not news");
         assert_eq!(plan(&st, 4, None, 1000, true).unwrap().title, "4 updates are waiting");
         let v = plan(&st, 3, Some("0.2.0"), 1000, true).unwrap();
@@ -588,11 +714,17 @@ mod tests {
 
     #[test]
     fn a_newer_penjing_is_named_once() {
-        let mut st = State { latest: Some(Latest { version: "0.2.0".into(), url: "u".into(), ..Latest::default() }), ..State::default() };
+        let mut st = State {
+            latest: Some(Latest { version: "0.2.0".into(), url: "u".into(), ..Latest::default() }),
+            ..State::default()
+        };
         assert_eq!(unannounced(&st, "0.1.0").as_deref(), Some("0.2.0"));
         assert_eq!(unannounced(&st, "0.2.0"), None);
         let with_updates = plan(&st, 3, Some("0.2.0"), 0, false).unwrap();
-        assert!(with_updates.body.ends_with("Penjing 0.2.0 is out.") && with_updates.names_version.as_deref() == Some("0.2.0"));
+        assert!(
+            with_updates.body.ends_with("Penjing 0.2.0 is out.")
+                && with_updates.names_version.as_deref() == Some("0.2.0")
+        );
         let alone = plan(&st, 0, Some("0.2.0"), 0, false).unwrap();
         assert_eq!(alone.title, "Penjing 0.2.0 is out");
         st.latest.as_mut().unwrap().notified = "0.2.0".into();
@@ -601,7 +733,10 @@ mod tests {
 
     #[test]
     fn the_timer_is_read_from_systemd() {
-        assert_eq!(parse_timer("LoadState=loaded\nUnitFileState=enabled\n"), Timer { available: true, enabled: true, why: String::new() });
+        assert_eq!(
+            parse_timer("LoadState=loaded\nUnitFileState=enabled\n"),
+            Timer { available: true, enabled: true, why: String::new() }
+        );
         assert!(!parse_timer("LoadState=loaded\nUnitFileState=disabled\n").enabled);
         assert!(!parse_timer("LoadState=not-found\nUnitFileState=\n").available);
         assert!(parse_timer("LoadState=not-found\n").why.contains("not installed"));
@@ -614,7 +749,11 @@ mod tests {
         assert!(a.contains(&"--action=default=Open Penjing".to_string()) && a.contains(&"--wait".to_string()));
         assert!(a.iter().any(|x| x == "--hint=string:desktop-entry:app.penjing.Penjing"));
         let n = a.len();
-        assert_eq!(&a[n - 3..], ["--", "5 updates are waiting", "Open Penjing."], "a title that starts with - cannot be an option");
+        assert_eq!(
+            &a[n - 3..],
+            ["--", "5 updates are waiting", "Open Penjing."],
+            "a title that starts with - cannot be an option"
+        );
         assert!(!notify_args("t", "b", false).iter().any(|x| x == "--wait"));
     }
 
@@ -622,7 +761,10 @@ mod tests {
     fn the_window_is_started_by_the_users_systemd_and_not_as_a_child() {
         let a = window_run_args(Path::new("/usr/bin/penjing-cui"), Path::new("/usr/bin/penjing"), &["DISPLAY"]);
         assert!(a.contains(&"--user".to_string()) && a.contains(&"--collect".to_string()));
-        assert!(a.contains(&"--setenv=PENJING_BIN=/usr/bin/penjing".to_string()) && a.contains(&"--setenv=DISPLAY".to_string()));
+        assert!(
+            a.contains(&"--setenv=PENJING_BIN=/usr/bin/penjing".to_string())
+                && a.contains(&"--setenv=DISPLAY".to_string())
+        );
         assert_eq!(&a[a.len() - 2..], ["--", "/usr/bin/penjing-cui"]);
     }
 
@@ -630,7 +772,12 @@ mod tests {
     fn what_is_remembered_survives_a_round_trip() {
         let mut st = State::default();
         st.counts.insert("system".into(), 3);
-        st.latest = Some(Latest { version: "0.2.0".into(), url: "https://github.com/avtak/penjing/releases/tag/v0.2.0".into(), asked: 5, notified: String::new() });
+        st.latest = Some(Latest {
+            version: "0.2.0".into(),
+            url: "https://github.com/avtak/penjing/releases/tag/v0.2.0".into(),
+            asked: 5,
+            notified: String::new(),
+        });
         let back: State = serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();
         assert_eq!(back, st);
         assert_eq!(serde_json::from_str::<State>("{}").unwrap(), State::default());

@@ -134,7 +134,13 @@ pub fn parse_entry(file: &Path, text: &str, langs: &[String]) -> Option<Entry> {
         return None;
     }
     let flag = |k: &str| kv.get(k).is_some_and(|v| v.eq_ignore_ascii_case("true"));
-    let name = langs.iter().find_map(|l| kv.get(format!("Name[{l}]").as_str())).or(kv.get("Name")).copied().unwrap_or("").to_string();
+    let name = langs
+        .iter()
+        .find_map(|l| kv.get(format!("Name[{l}]").as_str()))
+        .or(kv.get("Name"))
+        .copied()
+        .unwrap_or("")
+        .to_string();
     let id = file.file_stem()?.to_str()?.to_string();
     Some(Entry {
         file: file.to_path_buf(),
@@ -179,7 +185,8 @@ pub fn exec_program(exec: &str) -> String {
 
 fn read_entries(dir: &Path, langs: &[String]) -> Vec<Entry> {
     let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
-    let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "desktop")).collect();
+    let mut files: Vec<PathBuf> =
+        rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "desktop")).collect();
     files.sort();
     files.iter().filter_map(|f| parse_entry(f, &std::fs::read_to_string(f).ok()?, langs)).collect()
 }
@@ -219,7 +226,14 @@ pub fn parse_pacman_owners(text: &str) -> BTreeMap<String, String> {
 }
 
 fn out_c(prog: &str, args: &[&str]) -> Option<String> {
-    let o = Command::new(prog).args(args).env("LC_ALL", "C").env_remove("LANGUAGE").stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let o = Command::new(prog)
+        .args(args)
+        .env("LC_ALL", "C")
+        .env_remove("LANGUAGE")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     Some(String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
@@ -233,7 +247,11 @@ fn dpkg_installed(pkg: &str) -> Option<u64> {
     let info = Path::new("/var/lib/dpkg/info");
     mtime(&info.join(format!("{pkg}.list"))).or_else(|| {
         let pre = format!("{pkg}:");
-        std::fs::read_dir(info).ok()?.flatten().find(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(&pre) && n.ends_with(".list"))).and_then(|e| mtime(&e.path()))
+        std::fs::read_dir(info)
+            .ok()?
+            .flatten()
+            .find(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(&pre) && n.ends_with(".list")))
+            .and_then(|e| mtime(&e.path()))
     })
 }
 
@@ -254,10 +272,26 @@ fn owners(m: Manager, files: &[PathBuf]) -> BTreeMap<PathBuf, Owner> {
                             chunk
                                 .iter()
                                 .filter_map(|f| {
-                                    let t = out_c("rpm", &["-qf", "--qf", "%{NAME}\\t%{SIZE}\\t%{INSTALLTIME}\\n", "--", &f.to_string_lossy()])?;
+                                    let t = out_c(
+                                        "rpm",
+                                        &[
+                                            "-qf",
+                                            "--qf",
+                                            "%{NAME}\\t%{SIZE}\\t%{INSTALLTIME}\\n",
+                                            "--",
+                                            &f.to_string_lossy(),
+                                        ],
+                                    )?;
                                     let mut w = t.lines().next()?.split('\t');
                                     let (n, sz, at) = (w.next()?, w.next()?, w.next());
-                                    Some((f.clone(), (n.to_string(), sz.trim().parse::<u64>().ok(), at.and_then(|a| a.trim().parse::<u64>().ok()))))
+                                    Some((
+                                        f.clone(),
+                                        (
+                                            n.to_string(),
+                                            sz.trim().parse::<u64>().ok(),
+                                            at.and_then(|a| a.trim().parse::<u64>().ok()),
+                                        ),
+                                    ))
                                 })
                                 .collect::<Vec<_>>()
                         })
@@ -268,7 +302,10 @@ fn owners(m: Manager, files: &[PathBuf]) -> BTreeMap<PathBuf, Owner> {
             out.extend(results);
         }
         Manager::Apt => {
-            let args: Vec<String> = std::iter::once("-S".to_string()).chain(std::iter::once("--".into())).chain(files.iter().map(|f| f.to_string_lossy().into_owned())).collect();
+            let args: Vec<String> = std::iter::once("-S".to_string())
+                .chain(std::iter::once("--".into()))
+                .chain(files.iter().map(|f| f.to_string_lossy().into_owned()))
+                .collect();
             let a: Vec<&str> = args.iter().map(String::as_str).collect();
             let map = parse_dpkg_owners(&out_c("dpkg", &a).unwrap_or_default());
             let mut pkgs: Vec<&String> = map.values().collect();
@@ -300,7 +337,14 @@ fn owners(m: Manager, files: &[PathBuf]) -> BTreeMap<PathBuf, Owner> {
             let map = parse_pacman_owners(&text);
             // "/path is owned by name 1.2-3": pacman's record of name 1.2-3 is written when it is installed.
             let at = |name: &str| {
-                text.lines().find_map(|l| l.split_once(" is owned by ").map(|x| x.1).and_then(|r| r.split_once(' ')).filter(|(n, _)| *n == name).map(|(_, v)| v.trim().to_string()))
+                text.lines()
+                    .find_map(|l| {
+                        l.split_once(" is owned by ")
+                            .map(|x| x.1)
+                            .and_then(|r| r.split_once(' '))
+                            .filter(|(n, _)| *n == name)
+                            .map(|(_, v)| v.trim().to_string())
+                    })
                     .and_then(|v| mtime(&Path::new("/var/lib/pacman/local").join(format!("{name}-{v}/desc"))))
             };
             for f in files {
@@ -318,7 +362,10 @@ fn owners(m: Manager, files: &[PathBuf]) -> BTreeMap<PathBuf, Owner> {
 // ------------------------------------------------------------------------------------------------------------
 
 fn data_home() -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| crate::apps::home().join(".local/share"))
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| crate::apps::home().join(".local/share"))
 }
 
 const SYSTEM_APPS: [&str; 2] = ["/usr/share/applications", "/usr/local/share/applications"];
@@ -383,7 +430,9 @@ pub fn parse_flatpak_list(text: &str) -> Vec<(String, String, String, Option<u64
         .filter_map(|l| {
             let f: Vec<&str> = l.split('\t').collect();
             let id = f.first()?.trim();
-            (f.len() >= 3 && id.contains('.') && !id.contains(' ')).then(|| (id.to_string(), f[1].trim().to_string(), f[2].trim().to_string(), f.get(3).and_then(|s| parse_size(s))))
+            (f.len() >= 3 && id.contains('.') && !id.contains(' ')).then(|| {
+                (id.to_string(), f[1].trim().to_string(), f[2].trim().to_string(), f.get(3).and_then(|s| parse_size(s)))
+            })
         })
         .collect()
 }
@@ -396,10 +445,18 @@ fn flatpak_apps(langs: &[String], icons: &mut Ctx) -> Vec<App> {
     let mut out = vec![];
     for (id, name, inst, size) in parse_flatpak_list(&text) {
         let user = inst == "user";
-        let exports = if user { data_home().join("flatpak/exports/share/applications") } else { PathBuf::from("/var/lib/flatpak/exports/share/applications") };
+        let exports = if user {
+            data_home().join("flatpak/exports/share/applications")
+        } else {
+            PathBuf::from("/var/lib/flatpak/exports/share/applications")
+        };
         let file = exports.join(format!("{id}.desktop"));
         // A launcher that is not shown (a runtime helper, a plugin) is not an app to a person.
-        let Some(e) = std::fs::read_to_string(&file).ok().and_then(|t| parse_entry(&file, &t, langs)).filter(|e| e.visible) else { continue };
+        let Some(e) =
+            std::fs::read_to_string(&file).ok().and_then(|t| parse_entry(&file, &t, langs)).filter(|e| e.visible)
+        else {
+            continue;
+        };
         out.push(App {
             id: format!("{}:{id}", if user { "flatpak-user" } else { "flatpak" }),
             name: if e.name.is_empty() { name } else { e.name.clone() },
@@ -410,7 +467,10 @@ fn flatpak_apps(langs: &[String], icons: &mut Ctx) -> Vec<App> {
             launcher_files: vec![file],
             installation: Some(if user { "user" } else { "system" }.into()),
             // The deployed version's folder is made when it is installed or updated.
-            installed: mtime(&if user { data_home().join("flatpak") } else { PathBuf::from("/var/lib/flatpak") }.join(format!("app/{id}/current/active"))),
+            installed: mtime(
+                &if user { data_home().join("flatpak") } else { PathBuf::from("/var/lib/flatpak") }
+                    .join(format!("app/{id}/current/active")),
+            ),
             package: id,
             ..App::default()
         });
@@ -432,7 +492,9 @@ fn snap_apps(langs: &[String], icons: &mut Ctx) -> Vec<App> {
         .map(|(snap, es)| {
             let main = es.iter().find(|e| e.id == format!("{snap}_{snap}")).unwrap_or(&es[0]);
             // The mounted image: /snap/<name>/current -> <revision>, /var/lib/snapd/snaps/<name>_<revision>.snap
-            let file = std::fs::read_link(format!("/snap/{snap}/current")).ok().map(|rev| PathBuf::from(format!("/var/lib/snapd/snaps/{snap}_{}.snap", rev.to_string_lossy())));
+            let file = std::fs::read_link(format!("/snap/{snap}/current"))
+                .ok()
+                .map(|rev| PathBuf::from(format!("/var/lib/snapd/snaps/{snap}_{}.snap", rev.to_string_lossy())));
             let bytes = file.as_deref().and_then(|f| std::fs::metadata(f).ok()).map(|m| m.len());
             App {
                 id: format!("snap:{snap}"),
@@ -509,7 +571,9 @@ fn appimage_apps(langs: &[String], icons: &mut Ctx, skip: &[PathBuf]) -> Vec<App
 /// Size of a file, or of a folder and what is in it (not following links).
 pub fn tree_bytes(p: &Path) -> u64 {
     match std::fs::symlink_metadata(p) {
-        Ok(m) if m.is_dir() => std::fs::read_dir(p).map(|rd| rd.flatten().map(|e| tree_bytes(&e.path())).sum()).unwrap_or(0),
+        Ok(m) if m.is_dir() => {
+            std::fs::read_dir(p).map(|rd| rd.flatten().map(|e| tree_bytes(&e.path())).sum()).unwrap_or(0)
+        }
         Ok(m) => m.len(),
         Err(_) => 0,
     }
@@ -519,7 +583,10 @@ fn penjing_apps(langs: &[String], icons: &mut Ctx) -> Vec<App> {
     let launchers = read_entries(&data_home().join("applications"), langs);
     crate::apps::own()
         .into_iter()
-        .filter(|o| o.path.as_deref().is_some_and(|p| p.exists()) && !matches!(o.kind.as_str(), "rpm" | "deb" | "flatpak-bundle"))
+        .filter(|o| {
+            o.path.as_deref().is_some_and(|p| p.exists())
+                && !matches!(o.kind.as_str(), "rpm" | "deb" | "flatpak-bundle")
+        })
         .map(|o| {
             let path = o.path.clone().unwrap_or_default();
             let link_name = o.link.as_deref().and_then(|l| l.file_name()).and_then(|n| n.to_str()).map(String::from);
@@ -530,11 +597,16 @@ fn penjing_apps(langs: &[String], icons: &mut Ctx) -> Vec<App> {
                     let prog = exec_program(&e.exec);
                     // A launcher of the user's own may start it through a link (~/.local/bin/antigravity -> the folder).
                     let real = std::fs::canonicalize(&prog).ok();
-                    Path::new(&prog).starts_with(&path) || real.is_some_and(|r| r.starts_with(&path)) || link_name.as_ref().is_some_and(|l| prog == *l || Path::new(&prog) == o.link.as_deref().unwrap_or(Path::new("/")))
+                    Path::new(&prog).starts_with(&path)
+                        || real.is_some_and(|r| r.starts_with(&path))
+                        || link_name.as_ref().is_some_and(|l| {
+                            prog == *l || Path::new(&prog) == o.link.as_deref().unwrap_or(Path::new("/"))
+                        })
                 })
                 .collect();
             let shown = mine.iter().find(|e| e.visible);
-            let icon = shown.and_then(|e| e.icon.as_deref()).and_then(|i| icons.icon(i, None)).or_else(|| beside_icon(&path));
+            let icon =
+                shown.and_then(|e| e.icon.as_deref()).and_then(|i| icons.icon(i, None)).or_else(|| beside_icon(&path));
             App {
                 id: format!("penjing:{}", o.id),
                 name: o.name.clone(),
@@ -593,7 +665,8 @@ impl MenuIcons {
         let user = crate::paths::data_home().unwrap_or_else(|| home.join(".local/share"));
         let mut dirs = vec![user.clone(), user.join("flatpak/exports/share"), "/var/lib/flatpak/exports/share".into()];
         dirs.extend(crate::icons::data_dirs());
-        let entries = dirs.iter().flat_map(|d| read_entries(&d.join("applications"), &[])).filter(|e| e.icon.is_some()).collect();
+        let entries =
+            dirs.iter().flat_map(|d| read_entries(&d.join("applications"), &[])).filter(|e| e.icon.is_some()).collect();
         MenuIcons { entries, ctx: Ctx::new() }
     }
 
@@ -604,7 +677,10 @@ impl MenuIcons {
             let hit = |e: &&Entry| {
                 let id = e.id.to_lowercase();
                 let prog = exec_program(&e.exec).to_lowercase();
-                e.name.to_lowercase() == w || id == w || id.rsplit('.').next() == Some(w.as_str()) || prog.rsplit('/').next() == Some(w.as_str())
+                e.name.to_lowercase() == w
+                    || id == w
+                    || id.rsplit('.').next() == Some(w.as_str())
+                    || prog.rsplit('/').next() == Some(w.as_str())
             };
             let e = self.entries.iter().filter(|e| e.visible).find(hit).or_else(|| self.entries.iter().find(hit));
             if let Some(p) = e.and_then(|e| e.icon.clone()).and_then(|i| self.ctx.icon(&i, None)) {
@@ -625,13 +701,17 @@ impl MenuIcons {
 
 /// GNOME Shell's record of app use (`application_state`): desktop file name -> (usage score, last seen).
 pub fn parse_app_state(text: &str) -> BTreeMap<String, (f64, u64)> {
-    let attr = |l: &str, k: &str| l.split(&format!(" {k}=\"")).nth(1).and_then(|r| r.split('"').next()).map(String::from);
+    let attr =
+        |l: &str, k: &str| l.split(&format!(" {k}=\"")).nth(1).and_then(|r| r.split('"').next()).map(String::from);
     text.split("<application ")
         .skip(1)
         .filter_map(|l| {
             let id = attr(&format!(" {l}"), "id")?;
             let id = id.strip_suffix(".desktop").unwrap_or(&id).to_string();
-            Some((id, (attr(l, "score")?.parse().ok()?, attr(l, "last-seen").and_then(|x| x.parse().ok()).unwrap_or(0))))
+            Some((
+                id,
+                (attr(l, "score")?.parse().ok()?, attr(l, "last-seen").and_then(|x| x.parse().ok()).unwrap_or(0)),
+            ))
         })
         .collect()
 }
@@ -652,14 +732,19 @@ pub fn all() -> Vec<App> {
     // next update would put it back.
     for a in &mut apps {
         if a.managed.is_none()
-            && let Some(o) = own.iter().find(|o| o.package.as_deref() == Some(a.package.as_str()) && matches!(o.kind.as_str(), "rpm" | "deb" | "flatpak-bundle"))
+            && let Some(o) = own.iter().find(|o| {
+                o.package.as_deref() == Some(a.package.as_str())
+                    && matches!(o.kind.as_str(), "rpm" | "deb" | "flatpak-bundle")
+            })
         {
             a.managed = Some(o.id.clone());
         }
     }
     ctx.cache.save();
     // How much each app is used: GNOME keeps it; other desktops give nothing here.
-    let state = parse_app_state(&std::fs::read_to_string(data_home().join("gnome-shell/application_state")).unwrap_or_default());
+    let state = parse_app_state(
+        &std::fs::read_to_string(data_home().join("gnome-shell/application_state")).unwrap_or_default(),
+    );
     for a in &mut apps {
         for (score, seen) in a.desktop_ids.iter().filter_map(|d| state.get(d)) {
             a.usage = Some(a.usage.unwrap_or(0.0) + score);
@@ -709,33 +794,45 @@ mod tests {
 
     #[test]
     fn a_launcher_that_sets_a_variable_first_names_its_program() {
-        assert_eq!(exec_program("env LIBVA_DRIVER_NAME=iHD /home/u/Applications/OpenNOW.AppImage %U"), "/home/u/Applications/OpenNOW.AppImage");
+        assert_eq!(
+            exec_program("env LIBVA_DRIVER_NAME=iHD /home/u/Applications/OpenNOW.AppImage %U"),
+            "/home/u/Applications/OpenNOW.AppImage"
+        );
         assert_eq!(exec_program("/usr/bin/env -u X A=1 \"/opt/My App/run\" %F"), "/opt/My App/run");
         assert_eq!(exec_program("env"), "");
     }
 
     #[test]
     fn exec_lines_name_their_program() {
-        assert_eq!(exec_program("/home/u/Applications/T3-Code.AppImage --no-sandbox %U"), "/home/u/Applications/T3-Code.AppImage");
+        assert_eq!(
+            exec_program("/home/u/Applications/T3-Code.AppImage --no-sandbox %U"),
+            "/home/u/Applications/T3-Code.AppImage"
+        );
         assert_eq!(exec_program("\"/home/u/My Apps/x.AppImage\" %U"), "/home/u/My Apps/x.AppImage");
         assert_eq!(exec_program("env FOO=1 app"), "app");
     }
 
     #[test]
     fn owners_are_read_from_dpkg_and_pacman() {
-        let m = parse_dpkg_owners("firefox: /usr/share/applications/firefox.desktop\nlibreoffice-writer, libreoffice-common: /usr/share/applications/libreoffice-writer.desktop\nfoo:amd64: /usr/share/applications/foo.desktop\ndpkg-query: no path found matching pattern /x\n");
+        let m = parse_dpkg_owners(
+            "firefox: /usr/share/applications/firefox.desktop\nlibreoffice-writer, libreoffice-common: /usr/share/applications/libreoffice-writer.desktop\nfoo:amd64: /usr/share/applications/foo.desktop\ndpkg-query: no path found matching pattern /x\n",
+        );
         assert_eq!(m["/usr/share/applications/firefox.desktop"], "firefox");
         assert_eq!(m["/usr/share/applications/libreoffice-writer.desktop"], "libreoffice-writer");
         assert_eq!(m["/usr/share/applications/foo.desktop"], "foo");
         assert_eq!(m.len(), 3);
-        let p = parse_pacman_owners("/usr/share/applications/vlc.desktop is owned by vlc 3.0.21-1\nerror: No package owns /x\n");
+        let p = parse_pacman_owners(
+            "/usr/share/applications/vlc.desktop is owned by vlc 3.0.21-1\nerror: No package owns /x\n",
+        );
         assert_eq!(p["/usr/share/applications/vlc.desktop"], "vlc");
         assert_eq!(p.len(), 1);
     }
 
     #[test]
     fn flatpak_rows_and_sizes() {
-        let rows = parse_flatpak_list("org.gnome.Calculator\tCalculator\tsystem\t12.3 MB\nrocks.spotifast.Spotifast\tSpotifast\tuser\t< 1 kB\nApplication ID\tName\tInstallation\tSize\n");
+        let rows = parse_flatpak_list(
+            "org.gnome.Calculator\tCalculator\tsystem\t12.3 MB\nrocks.spotifast.Spotifast\tSpotifast\tuser\t< 1 kB\nApplication ID\tName\tInstallation\tSize\n",
+        );
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0], ("org.gnome.Calculator".into(), "Calculator".into(), "system".into(), Some(12_300_000)));
         assert_eq!(rows[1].3, Some(1000));

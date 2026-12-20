@@ -65,7 +65,11 @@ fn the_tray_registers_lists_its_menu_and_quits() {
     std::fs::create_dir_all(home.join("state/penjing")).unwrap();
     std::fs::create_dir_all(home.join("run")).unwrap();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-    std::fs::write(home.join("state/penjing/reminder.json"), format!(r#"{{"counts":{{"system":2,"flatpak":1}},"checked":{now}}}"#)).unwrap();
+    std::fs::write(
+        home.join("state/penjing/reminder.json"),
+        format!(r#"{{"counts":{{"system":2,"flatpak":1}},"checked":{now}}}"#),
+    )
+    .unwrap();
 
     let sock = home.join("bus");
     let mut d = Command::new("dbus-daemon")
@@ -104,7 +108,16 @@ fn the_tray_registers_lists_its_menu_and_quits() {
     assert!(service.starts_with("org.kde.StatusNotifierItem-"), "{service}");
 
     let wait = Duration::from_secs(5);
-    let props = bar.call_wait(&service, "/StatusNotifierItem", "org.freedesktop.DBus.Properties", "GetAll", vec![Value::s("org.kde.StatusNotifierItem")], wait).unwrap();
+    let props = bar
+        .call_wait(
+            &service,
+            "/StatusNotifierItem",
+            "org.freedesktop.DBus.Properties",
+            "GetAll",
+            vec![Value::s("org.kde.StatusNotifierItem")],
+            wait,
+        )
+        .unwrap();
     let p = &props.body[0];
     assert_eq!(p.get("Title").and_then(Value::as_str), Some("Penjing"));
     assert_eq!(p.get("Status").and_then(Value::as_str), Some("Active"));
@@ -114,7 +127,16 @@ fn the_tray_registers_lists_its_menu_and_quits() {
     let tip = p.get("ToolTip").unwrap().items();
     assert!(tip[3].as_str().unwrap().starts_with("3 updates are waiting."), "{tip:?}");
 
-    let layout = bar.call_wait(&service, "/MenuBar", "com.canonical.dbusmenu", "GetLayout", vec![Value::I32(0), Value::I32(-1), Value::Array("s".into(), vec![])], wait).unwrap();
+    let layout = bar
+        .call_wait(
+            &service,
+            "/MenuBar",
+            "com.canonical.dbusmenu",
+            "GetLayout",
+            vec![Value::I32(0), Value::I32(-1), Value::Array("s".into(), vec![])],
+            wait,
+        )
+        .unwrap();
     assert_eq!(layout.signature, "u(ia{sv}av)");
     let labels: Vec<String> = layout.body[1].items()[2]
         .items()

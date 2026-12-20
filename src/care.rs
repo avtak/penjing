@@ -12,7 +12,10 @@ fn active(sub: &str, only: Option<&str>) -> Result<Vec<Plugin>, String> {
         return if p.answers(sub) { Ok(vec![p]) } else { Err(format!("{id} does not answer `{sub}`")) };
     }
     let cfg = config::load()?;
-    Ok(plugin::discover()?.into_iter().filter(|p| !cfg.disabled.contains(&p.id) && p.answers(sub) && p.usable().is_ok()).collect())
+    Ok(plugin::discover()?
+        .into_iter()
+        .filter(|p| !cfg.disabled.contains(&p.id) && p.answers(sub) && p.usable().is_ok())
+        .collect())
 }
 
 fn out(s: String) {
@@ -34,7 +37,11 @@ pub fn confirm(question: &str, yes: bool, default_yes: bool) -> Result<bool, Str
     let mut line = String::new();
     let _ = std::io::stdin().read_line(&mut line);
     let a = line.trim();
-    Ok(if default_yes { !a.eq_ignore_ascii_case("n") } else { a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes") })
+    Ok(if default_yes {
+        !a.eq_ignore_ascii_case("n")
+    } else {
+        a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes")
+    })
 }
 
 pub fn human(b: u64) -> String {
@@ -84,7 +91,11 @@ fn autostart_entry(file: &str) -> Option<crate::installed::Entry> {
         return None;
     }
     let own = crate::paths::config_home()?.join("autostart");
-    [own, "/etc/xdg/autostart".into()].iter().map(|d| d.join(file)).filter_map(|f| crate::installed::parse_entry(&f, &std::fs::read_to_string(&f).ok()?, &[])).find(|e| !e.exec.is_empty())
+    [own, "/etc/xdg/autostart".into()]
+        .iter()
+        .map(|d| d.join(file))
+        .filter_map(|f| crate::installed::parse_entry(&f, &std::fs::read_to_string(&f).ok()?, &[]))
+        .find(|e| !e.exec.is_empty())
 }
 
 /// `penjing care`: every setting the care plugins offer, with its value and choices.
@@ -132,7 +143,11 @@ pub fn status(as_json: bool) -> Result<bool, String> {
                             _ if s["value"].is_boolean() => "on | off".into(),
                             _ => String::new(),
                         };
-                        out(format!("  {}: {val}   ({choices})   set: penjing set {} VALUE", s["name"].as_str().unwrap_or(""), s["id"].as_str().unwrap_or("")));
+                        out(format!(
+                            "  {}: {val}   ({choices})   set: penjing set {} VALUE",
+                            s["name"].as_str().unwrap_or(""),
+                            s["id"].as_str().unwrap_or("")
+                        ));
                     }
                 }
                 all.push(json!({"plugin": p.id, "name": p.name, "result": v}));
@@ -241,7 +256,10 @@ fn pruned_file() -> Option<std::path::PathBuf> {
 }
 
 fn pruned() -> serde_json::Map<String, Value> {
-    pruned_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    pruned_file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 fn unix_now() -> i64 {
@@ -289,7 +307,8 @@ fn dry_run(only: Option<&str>) -> Result<Vec<Item>, String> {
 /// the clean (Claude Code removed its own old version, and the clean stopped with nothing done, 19.12.2026). Those are
 /// skipped and the rest is cleaned. None left, as with a mistyped name, or a row that is only information: an error.
 fn still_listed(rows: &[&Value], names: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
-    let (here, gone): (Vec<String>, Vec<String>) = names.iter().cloned().partition(|n| rows.iter().any(|v| v["id"] == json!(n)));
+    let (here, gone): (Vec<String>, Vec<String>) =
+        names.iter().cloned().partition(|n| rows.iter().any(|v| v["id"] == json!(n)));
     if let Some(n) = here.iter().find(|n| rows.iter().any(|v| v["id"] == json!(n) && is_info(v))) {
         return Err(format!("{n}: shown for information only; penjing does not clean it"));
     }
@@ -311,7 +330,9 @@ fn agent_may_clean(rows: &[&Value], names: &[String]) -> Result<(), String> {
             return Err(format!("{n}: not in the list"));
         }
         if same.iter().any(|v| v["permanent"] != json!(false) || v["default"] == json!(false)) {
-            return Err(format!("{n} is the user's to clean, in Penjing's Cleanup (it cannot be undone, or it is never ticked by default)"));
+            return Err(format!(
+                "{n} is the user's to clean, in Penjing's Cleanup (it cannot be undone, or it is never ticked by default)"
+            ));
         }
     }
     Ok(())
@@ -322,11 +343,14 @@ fn agent_may_clean(rows: &[&Value], names: &[String]) -> Result<(), String> {
 pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json: bool) -> Result<bool, String> {
     let items = dry_run(only)?;
     if as_json && dry {
-        let rows: Vec<Value> = items.iter().map(|i| {
-            let mut r = i.v.clone();
-            r["plugin"] = json!(i.plugin.id);
-            r
-        }).collect();
+        let rows: Vec<Value> = items
+            .iter()
+            .map(|i| {
+                let mut r = i.v.clone();
+                r["plugin"] = json!(i.plugin.id);
+                r
+            })
+            .collect();
         out(json!({ "items": rows }).to_string());
         return Ok(true);
     }
@@ -359,7 +383,9 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
     let total: u64 = items.iter().filter(|i| !info(i)).filter_map(|i| i.v["bytes"].as_u64()).sum();
     let ticked: u64 = items
         .iter()
-        .filter(|i| !info(i) && i.v["permanent"] != json!(true) && i.v["default"] != json!(false) && i.v["cleaned_at"].is_null())
+        .filter(|i| {
+            !info(i) && i.v["permanent"] != json!(true) && i.v["default"] != json!(false) && i.v["cleaned_at"].is_null()
+        })
         .filter_map(|i| i.v["bytes"].as_u64())
         .sum();
     if !as_json {
@@ -381,10 +407,17 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
             } else {
                 ""
             };
-            out(format!("{:<18} {:>10}  {}{mark}", i.v["id"].as_str().unwrap_or(""), size, i.v["detail"].as_str().unwrap_or("").replace('\n', " ")));
+            out(format!(
+                "{:<18} {:>10}  {}{mark}",
+                i.v["id"].as_str().unwrap_or(""),
+                size,
+                i.v["detail"].as_str().unwrap_or("").replace('\n', " ")
+            ));
             // What is yours to decide gets the plain lines too.
             if i.v["permanent"] == json!(true) || i.v["default"] == json!(false) {
-                for (label, key) in [("Advice", "advice"), ("From", "from"), ("You lose", "lose"), ("Get it back", "back")] {
+                for (label, key) in
+                    [("Advice", "advice"), ("From", "from"), ("You lose", "lose"), ("Get it back", "back")]
+                {
                     if let Some(t) = i.v[key].as_str().filter(|t| !t.is_empty()) {
                         out(format!("{:<31}{label}: {t}", ""));
                     }
@@ -430,7 +463,12 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
                 for f in r["failed"].as_array().into_iter().flatten() {
                     ok = false;
                     eprintln!("!! {}: {}", f["id"].as_str().unwrap_or("?"), f["error"].as_str().unwrap_or(""));
-                    crate::history::note(format!("{}: {} failed: {}", p.id, f["id"].as_str().unwrap_or("?"), f["error"].as_str().unwrap_or("")));
+                    crate::history::note(format!(
+                        "{}: {} failed: {}",
+                        p.id,
+                        f["id"].as_str().unwrap_or("?"),
+                        f["error"].as_str().unwrap_or("")
+                    ));
                 }
             }
             Err(e) => {
@@ -509,7 +547,8 @@ fn freed_line(before: (u64, u64), after: (u64, u64)) -> String {
     const SMALL: u64 = 1 << 20;
     let freed = after.0.saturating_sub(before.0);
     let trashed = after.1.saturating_sub(before.1);
-    let mut line = if freed >= SMALL { format!("Freed about {}.", human(freed)) } else { "Freed almost no space.".to_string() };
+    let mut line =
+        if freed >= SMALL { format!("Freed about {}.", human(freed)) } else { "Freed almost no space.".to_string() };
     if trashed >= SMALL {
         line.push_str(&format!(" {} went to the Trash: empty the Trash to free that too.", human(trashed)));
     }
@@ -544,7 +583,9 @@ pub fn stop(id: &str, yes: bool) -> Result<bool, String> {
 
 /// `penjing files`: big files and duplicates in your home folder (plugins/files). Takes a few seconds.
 pub fn files(as_json: bool) -> Result<bool, String> {
-    let Some(p) = active("scan", None)?.into_iter().next() else { return Err("No plugin looks for big files here.".into()) };
+    let Some(p) = active("scan", None)?.into_iter().next() else {
+        return Err("No plugin looks for big files here.".into());
+    };
     let v = p.call("scan", &[], false)?;
     if as_json {
         out(v.to_string());
@@ -561,21 +602,37 @@ pub fn files(as_json: bool) -> Result<bool, String> {
     for g in v["dups"].as_array().into_iter().flatten() {
         let paths = g["paths"].as_array().cloned().unwrap_or_default();
         let each = g["bytes"].as_u64().unwrap_or(0);
-        out(format!("  {} copies of {}, {} could go:", paths.len(), human(each), human(each * (paths.len() as u64 - 1))));
+        out(format!(
+            "  {} copies of {}, {} could go:",
+            paths.len(),
+            human(each),
+            human(each * (paths.len() as u64 - 1))
+        ));
         for f in paths {
             out(format!("    {}", short(f["path"].as_str().unwrap_or(""))));
         }
     }
     for g in v["old"].as_array().into_iter().flatten() {
         let (id, count) = (g["id"].as_str().unwrap_or(""), g["count"].as_u64().unwrap_or(0));
-        out(format!("\n\x1b[1m== Old {id}\x1b[0m\n  {count} older than {} days, {}, oldest first:", g["days"], human(g["bytes"].as_u64().unwrap_or(0))));
+        out(format!(
+            "\n\x1b[1m== Old {id}\x1b[0m\n  {count} older than {} days, {}, oldest first:",
+            g["days"],
+            human(g["bytes"].as_u64().unwrap_or(0))
+        ));
         let items = g["items"].as_array().cloned().unwrap_or_default();
         for f in &items {
             let slash = if f["folder"] == json!(true) { "/" } else { "" };
-            out(format!("  {:>9}  {}{slash}", human(f["bytes"].as_u64().unwrap_or(0)), short(f["path"].as_str().unwrap_or(""))));
+            out(format!(
+                "  {:>9}  {}{slash}",
+                human(f["bytes"].as_u64().unwrap_or(0)),
+                short(f["path"].as_str().unwrap_or(""))
+            ));
         }
         if count > items.len() as u64 {
-            out(format!("  and {} more. All of them to the Trash: penjing trash --old {id}", count - items.len() as u64));
+            out(format!(
+                "  and {} more. All of them to the Trash: penjing trash --old {id}",
+                count - items.len() as u64
+            ));
         }
     }
     out("\nMove one to the Trash: penjing trash PATH".into());
@@ -593,7 +650,9 @@ pub fn trash_old(group: &str, until: Option<&str>, yes: bool) -> Result<bool, St
         Some(_) => return Err("--until is a time in seconds, as penjing files --json gives it".into()),
         None => unix_now().to_string(),
     };
-    let Some(p) = active("trash-old", None)?.into_iter().next() else { return Err("No plugin moves old files to the Trash here.".into()) };
+    let Some(p) = active("trash-old", None)?.into_iter().next() else {
+        return Err("No plugin moves old files to the Trash here.".into());
+    };
     if !confirm(&format!("Move all {group} older than 30 days to the Trash?"), yes, false)? {
         out("-> Nothing moved.".into());
         return Ok(true);
@@ -606,7 +665,9 @@ pub fn trash(paths: &[String], yes: bool) -> Result<bool, String> {
     if paths.is_empty() {
         return Err("trash needs one or more files: penjing trash ~/Downloads/old.iso".into());
     }
-    let Some(p) = active("trash", None)?.into_iter().next() else { return Err("No plugin moves files to the Trash here.".into()) };
+    let Some(p) = active("trash", None)?.into_iter().next() else {
+        return Err("No plugin moves files to the Trash here.".into());
+    };
     if !confirm(&format!("Move {} to the Trash?", paths.join(", ")), yes, false)? {
         out("-> Nothing moved.".into());
         return Ok(true);
@@ -622,7 +683,10 @@ fn trashed(r: &Value) -> Result<bool, String> {
         eprintln!("!! {}: {}", f["path"].as_str().unwrap_or(""), f["error"].as_str().unwrap_or(""));
     }
     if done > 0 {
-        out(format!("-> {done} file{} moved to the Trash. Restore from the Trash in Files if needed.", if done == 1 { "" } else { "s" }));
+        out(format!(
+            "-> {done} file{} moved to the Trash. Restore from the Trash in Files if needed.",
+            if done == 1 { "" } else { "s" }
+        ));
     } else if r["failed"].as_array().is_none_or(Vec::is_empty) {
         out("-> Nothing to move.".into());
     }
@@ -632,7 +696,9 @@ fn trashed(r: &Value) -> Result<bool, String> {
 /// `penjing appdata`: what the hidden folders in home hold, per app (plugins/app-data). Runs `du`, so it can take a minute;
 /// the plugin prints a running total on stderr.
 pub fn appdata(as_json: bool) -> Result<bool, String> {
-    let Some(p) = active("sizes", None)?.into_iter().next() else { return Err("No plugin sizes app data here.".into()) };
+    let Some(p) = active("sizes", None)?.into_iter().next() else {
+        return Err("No plugin sizes app data here.".into());
+    };
     let mut v = p.call("sizes", &[], false)?;
     if as_json {
         // The icon's file for the name the menu entry gives, as for `penjing apps`.
@@ -656,10 +722,22 @@ pub fn appdata(as_json: bool) -> Result<bool, String> {
     for a in &apps {
         let free = a["clearable"].as_u64().unwrap_or(0);
         let note = if free > 0 { format!("   ({} is cache)", human(free)) } else { String::new() };
-        out(format!("\n  {:>9}  \x1b[1m{}\x1b[0m{note}", human(a["bytes"].as_u64().unwrap_or(0)), a["name"].as_str().unwrap_or("")));
+        out(format!(
+            "\n  {:>9}  \x1b[1m{}\x1b[0m{note}",
+            human(a["bytes"].as_u64().unwrap_or(0)),
+            a["name"].as_str().unwrap_or("")
+        ));
         for f in a["folders"].as_array().into_iter().flatten() {
-            let mark = if f["clear"] == json!(true) { "   clear: penjing appdata clear '".to_string() + f["id"].as_str().unwrap_or("") + "'" } else { String::new() };
-            out(format!("  {:>9}    ~/{}{mark}", human(f["bytes"].as_u64().unwrap_or(0)), f["id"].as_str().unwrap_or("")));
+            let mark = if f["clear"] == json!(true) {
+                "   clear: penjing appdata clear '".to_string() + f["id"].as_str().unwrap_or("") + "'"
+            } else {
+                String::new()
+            };
+            out(format!(
+                "  {:>9}    ~/{}{mark}",
+                human(f["bytes"].as_u64().unwrap_or(0)),
+                f["id"].as_str().unwrap_or("")
+            ));
         }
     }
     out("\nOnly caches can be cleared, and they go to the Trash. Settings and data go when the app is removed.".into());
@@ -698,7 +776,9 @@ pub fn projects(as_json: bool) -> Result<bool, String> {
 /// `penjing appdata clear ID`: move one cache folder (`.cache/NAME`, `.var/app/APP/cache`) to the Trash.
 /// The plugin refuses anything else, and refuses while the app uses it. Asks first on a terminal; without one it needs -y.
 pub fn appdata_clear(id: &str, yes: bool) -> Result<bool, String> {
-    let Some(p) = active("clear", None)?.into_iter().next() else { return Err("No plugin clears app caches here.".into()) };
+    let Some(p) = active("clear", None)?.into_iter().next() else {
+        return Err("No plugin clears app caches here.".into());
+    };
     let id = id.trim_start_matches("~/");
     if !confirm(&format!("Move the cache ~/{id} to the Trash? The app makes it again when needed."), yes, false)? {
         out("-> Nothing moved.".into());

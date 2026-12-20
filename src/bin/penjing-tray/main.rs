@@ -113,8 +113,10 @@ struct Known {
 }
 
 fn read_known(path: &Path) -> Known {
-    let v: serde_json::Value = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    let waiting = v["counts"].as_object().map_or(0, |c| c.values().filter_map(serde_json::Value::as_u64).sum::<u64>() as usize);
+    let v: serde_json::Value =
+        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let waiting =
+        v["counts"].as_object().map_or(0, |c| c.values().filter_map(serde_json::Value::as_u64).sum::<u64>() as usize);
     Known { waiting, checked: v["checked"].as_i64().unwrap_or(0) }
 }
 
@@ -147,10 +149,16 @@ fn find_program(name: &str, env: &str, ui: bool) -> Option<PathBuf> {
 /// The installed icon, if the theme has it: then the top bar draws it at its own size.
 fn icon_installed() -> bool {
     let mut dirs: Vec<PathBuf> = vec![];
-    if let Some(h) = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share"))) {
+    if let Some(h) = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+    {
         dirs.push(h);
     }
-    let sys = std::env::var("XDG_DATA_DIRS").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let sys = std::env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     dirs.extend(sys.split(':').map(PathBuf::from));
     dirs.iter().any(|d| d.join("icons/hicolor/scalable/apps").join(format!("{APP_ID}.svg")).is_file())
 }
@@ -263,7 +271,11 @@ fn layout(items: &[Item], parent: i32) -> Option<Value> {
         return items.iter().find(|i| i.id == parent).map(node);
     }
     let children = items.iter().map(|i| Value::v(node(i))).collect();
-    Some(Value::Struct(vec![Value::I32(0), Value::dict(vec![("children-display", Value::s("submenu"))]), Value::Array("v".into(), children)]))
+    Some(Value::Struct(vec![
+        Value::I32(0),
+        Value::dict(vec![("children-display", Value::s("submenu"))]),
+        Value::Array("v".into(), children),
+    ]))
 }
 
 // ---- the icon -----------------------------------------------------------------------------------------------
@@ -288,7 +300,8 @@ struct Tray {
 impl Tray {
     fn item_props(&self) -> Vec<(&'static str, Value)> {
         let empty_pix = || Value::Array("(iiay)".into(), vec![]);
-        let tip = Value::Struct(vec![Value::s(""), empty_pix(), Value::s("Penjing"), Value::s(tooltip(self.shown, now()))]);
+        let tip =
+            Value::Struct(vec![Value::s(""), empty_pix(), Value::s("Penjing"), Value::s(tooltip(self.shown, now()))]);
         vec![
             ("Category", Value::s("SystemServices")),
             ("Id", Value::s("penjing")),
@@ -352,7 +365,8 @@ impl Tray {
             return;
         }
         let t = now();
-        let failed_recently = self.check_failed.lock().map(|f| f.is_some_and(|at| t - at < RETRY_AFTER)).unwrap_or(false);
+        let failed_recently =
+            self.check_failed.lock().map(|f| f.is_some_and(|at| t - at < RETRY_AFTER)).unwrap_or(false);
         let old = t - self.shown.known.checked >= CHECK_EVERY;
         let due = old && !failed_recently && t - self.last_try >= 60 && Instant::now() >= self.first_check_at;
         if !(now_asked || due) {
@@ -361,7 +375,8 @@ impl Tray {
         let Some(engine) = find_program("penjing", "PENJING_BIN", false) else { return };
         self.last_try = t;
         self.checking.store(true, Ordering::Release);
-        let (checking, failed, tx, me) = (self.checking.clone(), self.check_failed.clone(), self.tx.clone(), self.bus_name.clone());
+        let (checking, failed, tx, me) =
+            (self.checking.clone(), self.check_failed.clone(), self.tx.clone(), self.bus_name.clone());
         let spawned = std::thread::Builder::new().name("check".into()).spawn(move || {
             let ok = Command::new(engine)
                 .args(["remind", "check"])
@@ -396,7 +411,10 @@ impl Tray {
     fn handle(&mut self, m: &Msg) {
         if m.kind == dbus::SIGNAL {
             // The top bar came (back): register again.
-            if m.member == "NameOwnerChanged" && m.arg(0).and_then(Value::as_str) == Some(WATCHER) && m.arg(2).and_then(Value::as_str).is_some_and(|n| !n.is_empty()) {
+            if m.member == "NameOwnerChanged"
+                && m.arg(0).and_then(Value::as_str) == Some(WATCHER)
+                && m.arg(2).and_then(Value::as_str).is_some_and(|n| !n.is_empty())
+            {
                 register(&self.tx, &self.bus_name);
             }
             return;
@@ -423,7 +441,9 @@ impl Tray {
                 open_window(None);
                 tx.reply(m, vec![])
             }
-            (ITEM, "ContextMenu" | "Scroll" | "ProvideXdgActivationToken") if m.path == ITEM_PATH => tx.reply(m, vec![]),
+            (ITEM, "ContextMenu" | "Scroll" | "ProvideXdgActivationToken") if m.path == ITEM_PATH => {
+                tx.reply(m, vec![])
+            }
             (MENU, "GetLayout") if m.path == MENU_PATH => {
                 let parent = m.arg(0).and_then(Value::as_i64).unwrap_or(0) as i32;
                 match layout(&items(self.shown), parent) {
@@ -433,7 +453,8 @@ impl Tray {
             }
             (MENU, "GetGroupProperties") if m.path == MENU_PATH => {
                 let all = items(self.shown);
-                let ids: Vec<i64> = m.arg(0).map(|a| a.items().iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+                let ids: Vec<i64> =
+                    m.arg(0).map(|a| a.items().iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
                 let rows = all
                     .iter()
                     .filter(|i| ids.is_empty() || ids.contains(&i64::from(i.id)))
@@ -444,7 +465,11 @@ impl Tray {
             (MENU, "GetProperty") if m.path == MENU_PATH => {
                 let id = m.arg(0).and_then(Value::as_i64).unwrap_or(-1);
                 let name = m.arg(1).and_then(Value::as_str).unwrap_or("");
-                match items(self.shown).iter().find(|i| i64::from(i.id) == id).and_then(|i| item_props(i).get(name).cloned()) {
+                match items(self.shown)
+                    .iter()
+                    .find(|i| i64::from(i.id) == id)
+                    .and_then(|i| item_props(i).get(name).cloned())
+                {
                     Some(v) => tx.reply(m, vec![Value::v(v)]),
                     None => tx.error(m, "org.freedesktop.DBus.Error.InvalidArgs", "no such property"),
                 }
@@ -556,13 +581,17 @@ fn run(login: bool) -> i32 {
     if !bus.request_name(SELF).unwrap_or(false) {
         return 0;
     }
-    let rule = format!("type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='{WATCHER}'");
+    let rule = format!(
+        "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='{WATCHER}'"
+    );
     if bus.add_match(&rule).is_err() {
         return 1;
     }
     if !bus.has_owner(WATCHER).unwrap_or(false) {
         if !login {
-            eprintln!("penjing-tray: this desktop shows no icons in its top bar (on GNOME, the AppIndicator extension adds them)");
+            eprintln!(
+                "penjing-tray: this desktop shows no icons in its top bar (on GNOME, the AppIndicator extension adds them)"
+            );
             return 2;
         }
         // At login the top bar may come a little after this.
@@ -573,7 +602,9 @@ fn run(login: bool) -> i32 {
                 return 2;
             }
             match bus.next(left) {
-                Ok(Some(m)) if m.member == "NameOwnerChanged" && m.arg(0).and_then(Value::as_str) == Some(WATCHER) => break,
+                Ok(Some(m)) if m.member == "NameOwnerChanged" && m.arg(0).and_then(Value::as_str) == Some(WATCHER) => {
+                    break;
+                }
                 Ok(_) => {}
                 Err(_) => return 1,
             }
@@ -591,7 +622,10 @@ fn run(login: bool) -> i32 {
         icon_name: if icon_installed() { APP_ID.into() } else { String::new() },
         pixmaps: Value::Array(
             "(iiay)".into(),
-            [24, 36, 48, 72].into_iter().map(|s| Value::Struct(vec![Value::I32(s as i32), Value::I32(s as i32), Value::Bytes(pixmap(s))])).collect(),
+            [24, 36, 48, 72]
+                .into_iter()
+                .map(|s| Value::Struct(vec![Value::I32(s as i32), Value::I32(s as i32), Value::Bytes(pixmap(s))]))
+                .collect(),
         ),
         cache_mtime: cache.as_deref().and_then(mtime),
         cache,

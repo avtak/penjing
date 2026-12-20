@@ -10,8 +10,10 @@ fn lab(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("penjing-guards-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(d.join("bin")).unwrap();
-    for t in ["bash", "sh", "env", "python3", "cat", "grep", "sed", "awk", "head", "tail", "sort", "cut", "tr", "comm", "dirname",
-        "sleep", "rm", "touch", "mktemp", "stat", "uname", "wc", "readlink", "mkdir", "ln", "basename"] {
+    for t in [
+        "bash", "sh", "env", "python3", "cat", "grep", "sed", "awk", "head", "tail", "sort", "cut", "tr", "comm",
+        "dirname", "sleep", "rm", "touch", "mktemp", "stat", "uname", "wc", "readlink", "mkdir", "ln", "basename",
+    ] {
         if let Some(p) = std::env::var("PATH").unwrap().split(':').map(|d| Path::new(d).join(t)).find(|p| p.is_file()) {
             std::os::unix::fs::symlink(p, d.join("bin").join(t)).unwrap();
         }
@@ -55,9 +57,13 @@ fn npm_with_nothing_left_to_install_installs_nothing() {
     // name would install the folder it runs in: it is not run at all.
     let d = lab("npm");
     std::fs::create_dir_all(d.join("prefix")).unwrap();
-    stub(&d, "npm", "case \"$*\" in\n  *outdated*) if [ -e $L/outdated ]; then echo '{}'; else touch $L/outdated; \
+    stub(
+        &d,
+        "npm",
+        "case \"$*\" in\n  *outdated*) if [ -e $L/outdated ]; then echo '{}'; else touch $L/outdated; \
         echo '{\"cowsay\":{\"current\":\"1.0.0\",\"latest\":\"1.1.0\"}}'; fi ;;\n  *prefix*) echo $L/prefix ;;\n\
-        *install*) echo \"$*\" >> $L/calls ;;\nesac");
+        *install*) echo \"$*\" >> $L/calls ;;\nesac",
+    );
     let o = Command::new("python3")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/npm/npm.py"))
         .args(["update", "cowsay"])
@@ -78,8 +84,11 @@ fn a_pipx_tool_from_git_is_not_checked_against_pypi() {
     std::fs::create_dir_all(&venv).unwrap();
     script(&venv.join("python"), "echo \"$0\" >> $L/pip; echo '{\"install\":[]}'", &d);
     const LIST: &str = r#"{"venvs":{"httpie":{"metadata":{"main_package":{"package":"httpie","package_version":"3.2.1","package_or_url":"httpie"}}},"gitool":{"metadata":{"main_package":{"package":"gitool","package_version":"0.1","package_or_url":"git+https://example.invalid/gitool.git"}}}}}"#;
-    stub(&d, "pipx", &format!(
-        "case \"$*\" in\n  *PIPX_LOCAL_VENVS*) echo $L/venvs ;;\n  *list*) printf '%s' '{LIST}' ;;\nesac"));
+    stub(
+        &d,
+        "pipx",
+        &format!("case \"$*\" in\n  *PIPX_LOCAL_VENVS*) echo $L/venvs ;;\n  *list*) printf '%s' '{LIST}' ;;\nesac"),
+    );
     let o = Command::new("python3")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/pipx/pipx.py"))
         .arg("check")
@@ -104,9 +113,14 @@ fn script(path: &Path, body: &str, lab: &Path) {
 fn a_snap_list_that_cannot_be_read_after_the_refresh_is_not_updated() {
     let d = lab("snap");
     // Before (call 1) lists foo; after the refresh (call 2) the list cannot be read.
-    stub(&d, "snap", &format!(
-        "case \"$*\" in\n  \"refresh --list\") {COUNT}\n    if [ \"$n\" -le 1 ]; then printf 'Name Version Rev Size Publisher Notes\\nfoo 2.0 5 1MB pub -\\n'; else exit 1; fi ;;\n  refresh*) echo \"$*\" >> $L/calls ;;\nesac",
-        COUNT = COUNT.replace("$2", "listed")));
+    stub(
+        &d,
+        "snap",
+        &format!(
+            "case \"$*\" in\n  \"refresh --list\") {COUNT}\n    if [ \"$n\" -le 1 ]; then printf 'Name Version Rev Size Publisher Notes\\nfoo 2.0 5 1MB pub -\\n'; else exit 1; fi ;;\n  refresh*) echo \"$*\" >> $L/calls ;;\nesac",
+            COUNT = COUNT.replace("$2", "listed")
+        ),
+    );
     let o = Command::new("bash")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/snap/snap.sh"))
         .args(["update", "foo"])
@@ -128,8 +142,16 @@ fn a_startup_job_that_does_not_start_is_not_reported_as_running() {
     let d = lab("startup");
     let units = d.join(".config/systemd/user");
     std::fs::create_dir_all(&units).unwrap();
-    std::fs::write(units.join("foo.service"), "[Unit]\nDescription=Foo\n[Service]\nExecStart=/bin/false\n[Install]\nWantedBy=default.target\n").unwrap();
-    stub(&d, "systemctl", "case \"$*\" in\n  *is-enabled*) if [ -e $L/enabled ]; then echo enabled; else echo disabled; exit 1; fi ;;\n  *enable*) touch $L/enabled; echo 'Job failed' >&2; exit 1 ;;\n  *show*) echo Foo ;;\nesac");
+    std::fs::write(
+        units.join("foo.service"),
+        "[Unit]\nDescription=Foo\n[Service]\nExecStart=/bin/false\n[Install]\nWantedBy=default.target\n",
+    )
+    .unwrap();
+    stub(
+        &d,
+        "systemctl",
+        "case \"$*\" in\n  *is-enabled*) if [ -e $L/enabled ]; then echo enabled; else echo disabled; exit 1; fi ;;\n  *enable*) touch $L/enabled; echo 'Job failed' >&2; exit 1 ;;\n  *show*) echo Foo ;;\nesac",
+    );
     let o = Command::new("bash")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/startup/startup.sh"))
         .args(["set", "job:foo.service", "on"])
@@ -184,7 +206,12 @@ fn the_arch_plan_is_read_or_refused() {
     let ask = |plan: &str, info: &str, have: &str| {
         stub(&d, "pacman", &format!("case \"$1\" in\n  -Sup) {plan} ;;\n  -Si) {info} ;;\n  -Qq) {have} ;;\nesac"));
         let script = "eval \"$(sed -n '/^replaced_by_upgrade()/,/^}/p' \"$1\")\"; replaced_by_upgrade /nowhere";
-        let o = Command::new("bash").args(["-uo", "pipefail", "-c", script, "x"]).arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/pacman/pacman.sh")).env("PATH", d.join("bin")).output().unwrap();
+        let o = Command::new("bash")
+            .args(["-uo", "pipefail", "-c", script, "x"])
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/pacman/pacman.sh"))
+            .env("PATH", d.join("bin"))
+            .output()
+            .unwrap();
         (o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string())
     };
     let info = "printf 'Name      : new\\nReplaces  : old>=1  other\\n'";

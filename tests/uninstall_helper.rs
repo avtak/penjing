@@ -10,7 +10,9 @@ const HEADER: &str = "The following packages have to be removed:";
 fn fake_pkcon(dir: &Path, header: &str, listed: &[&str]) -> PathBuf {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let mut script = String::from("#!/bin/sh\ncase \"$2\" in resolve) echo \"Installed    foo-1.0-1.fc45.x86_64 (installed:fedora)\"; exit 0;; esac\n");
+    let mut script = String::from(
+        "#!/bin/sh\ncase \"$2\" in resolve) echo \"Installed    foo-1.0-1.fc45.x86_64 (installed:fedora)\"; exit 0;; esac\n",
+    );
     if !header.is_empty() {
         script.push_str(&format!("echo \"{header}\"\n"));
     }
@@ -18,21 +20,41 @@ fn fake_pkcon(dir: &Path, header: &str, listed: &[&str]) -> PathBuf {
         script.push_str(&format!("echo \"  {l}\"\n"));
     }
     script.push_str(&format!("echo \"$*\" > '{}'\n", dir.join("args").display()));
-    script.push_str(&format!("printf 'Proceed with changes? [N/y] '\nread a\necho \"$a\" > '{}'\necho \"Removing\"\n", dir.join("answer").display()));
+    script.push_str(&format!(
+        "printf 'Proceed with changes? [N/y] '\nread a\necho \"$a\" > '{}'\necho \"Removing\"\n",
+        dir.join("answer").display()
+    ));
     std::fs::write(bin.join("pkcon"), script).unwrap();
     Command::new("chmod").arg("+x").arg(bin.join("pkcon")).status().unwrap();
     // The system's own records (a stand-in rpm, first on PATH): every package these tests print is installed.
     let mut names: Vec<String> = INSTALLED.iter().map(|s| s.to_string()).collect();
     names.extend((0..400).map(|i| format!("package-number-{i}")));
     std::fs::write(bin.join("installed"), names.join("\n") + "\n").unwrap();
-    let rpm = format!("#!/bin/sh\ncase \"$1\" in -qa) cat '{0}';; -q) grep -qx -- \"$3\" '{0}';; esac\n", bin.join("installed").display());
+    let rpm = format!(
+        "#!/bin/sh\ncase \"$1\" in -qa) cat '{0}';; -q) grep -qx -- \"$3\" '{0}';; esac\n",
+        bin.join("installed").display()
+    );
     std::fs::write(bin.join("rpm"), rpm).unwrap();
     Command::new("chmod").arg("+x").arg(bin.join("rpm")).status().unwrap();
     bin
 }
 
-const INSTALLED: &[&str] = &["foo", "libfoo-common", "libfoo1", "bar", "gnome-shell", "foo-bar", "foobar", "python3",
-    "python3-requests", "gcc", "gcc-13", "hello", "systemd", "foo-2"];
+const INSTALLED: &[&str] = &[
+    "foo",
+    "libfoo-common",
+    "libfoo1",
+    "bar",
+    "gnome-shell",
+    "foo-bar",
+    "foobar",
+    "python3",
+    "python3-requests",
+    "gcc",
+    "gcc-13",
+    "hello",
+    "systemd",
+    "foo-2",
+];
 
 fn run(tag: &str, listed: &[&str], allow: &str) -> (i32, String, String) {
     let (code, answer, out, _) = run_with(tag, HEADER, listed, allow, &["foo"]);
@@ -47,7 +69,14 @@ fn run_with(tag: &str, header: &str, listed: &[&str], allow: &str, pkgs: &[&str]
     let bin = fake_pkcon(&dir, header, listed);
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/system/pkcon_remove.py");
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
-    let o = Command::new("python3").arg("-I").arg(script).args(["--allow", allow, "--"]).args(pkgs).env("PATH", path).output().unwrap();
+    let o = Command::new("python3")
+        .arg("-I")
+        .arg(script)
+        .args(["--allow", allow, "--"])
+        .args(pkgs)
+        .env("PATH", path)
+        .output()
+        .unwrap();
     let answer = std::fs::read_to_string(dir.join("answer")).unwrap_or_default().trim().to_string();
     let args = std::fs::read_to_string(dir.join("args")).unwrap_or_default().trim().to_string();
     let _ = std::fs::remove_dir_all(&dir);
@@ -57,17 +86,24 @@ fn run_with(tag: &str, header: &str, listed: &[&str], allow: &str, pkgs: &[&str]
 #[test]
 fn a_plan_inside_what_penjing_planned_is_accepted() {
     // rpm-style and deb-style names, the app and its unused dependency.
-    let (code, answer, _) = run("ok", &["foo-1.2-3.fc45.x86_64", "libfoo-common-1.2-3.fc45.noarch"], "foo,libfoo-common");
+    let (code, answer, _) =
+        run("ok", &["foo-1.2-3.fc45.x86_64", "libfoo-common-1.2-3.fc45.noarch"], "foo,libfoo-common");
     assert_eq!((code, answer.as_str()), (0, "y"));
     let (code, answer, _) = run("deb", &["foo-1.2-3.amd64"], "foo");
     assert_eq!((code, answer.as_str()), (0, "y"));
     // PackageKit's own spelling, with a description after it.
-    let (code, answer, _) = run("pk", &["foo_1.2-3.fc45_x86_64  Interactive thing", "libfoo-common_1.2-3.fc45_noarch  Shared"], "foo,libfoo-common");
+    let (code, answer, _) = run(
+        "pk",
+        &["foo_1.2-3.fc45_x86_64  Interactive thing", "libfoo-common_1.2-3.fc45_noarch  Shared"],
+        "foo,libfoo-common",
+    );
     assert_eq!((code, answer.as_str()), (0, "y"));
     // openSUSE's: name_version.arch (seen in the VM, 19.11.2026).
-    let (code, answer, _) = run("suse", &["foo_1.4.7+git20260501.6e39144-1.2.x86_64  Usage and stats for processes"], "foo");
+    let (code, answer, _) =
+        run("suse", &["foo_1.4.7+git20260501.6e39144-1.2.x86_64  Usage and stats for processes"], "foo");
     assert_eq!((code, answer.as_str()), (0, "y"));
-    let (code, answer, _) = run("suse-more", &["foo_1.4.7+git20260501.6e39144-1.2.x86_64  A", "bar_2.0-1.1.noarch  B"], "foo");
+    let (code, answer, _) =
+        run("suse-more", &["foo_1.4.7+git20260501.6e39144-1.2.x86_64  A", "bar_2.0-1.1.noarch  B"], "foo");
     assert_eq!((code, answer.as_str()), (3, "n"));
 }
 
@@ -90,7 +126,8 @@ fn names_that_only_start_alike_are_not_the_package() {
 #[test]
 fn only_the_planned_names_are_removed_and_never_with_autoremove() {
     // apt's --auto-remove is global: it would take the orphans of today along. The names are passed one by one.
-    let (code, answer, _, args) = run_with("exact", HEADER, &["foo-1.2-3.amd64", "libfoo1-1.2-3.amd64"], "foo,libfoo1", &["foo", "libfoo1"]);
+    let (code, answer, _, args) =
+        run_with("exact", HEADER, &["foo-1.2-3.amd64", "libfoo1-1.2-3.amd64"], "foo,libfoo1", &["foo", "libfoo1"]);
     assert_eq!((code, answer.as_str()), (0, "y"));
     assert_eq!(args, "-p remove -- foo libfoo1");
     assert!(!args.contains("autoremove"));
@@ -113,7 +150,8 @@ fn a_long_plan_is_read_whole() {
     // One stranger at the very end of a long plan of allowed packages is still found.
     let mut ok: Vec<String> = long_plan(400);
     ok.push("gnome-shell-49.1-1.fc45.x86_64".into());
-    let allow = (0..400).map(|i| format!("package-number-{i}")).chain(["foo".to_string()]).collect::<Vec<_>>().join(",");
+    let allow =
+        (0..400).map(|i| format!("package-number-{i}")).chain(["foo".to_string()]).collect::<Vec<_>>().join(",");
     let listed: Vec<&str> = ok.iter().map(String::as_str).collect();
     let (code, answer, out) = run("long-last", &listed, &allow);
     assert_eq!((code, answer.as_str()), (3, "n"), "{}", &out[out.len().saturating_sub(300)..]);
@@ -129,7 +167,8 @@ fn a_plan_whose_header_was_not_read_is_refused() {
     let (code, answer, _, _) = run_with("noheader", "", &["foo-1.2-3.amd64"], "foo", &["foo"]);
     assert_eq!((code, answer.as_str()), (3, "n"));
     // Another kind of change in a removal is refused too.
-    let (code, answer, _, _) = run_with("installs", "The following packages have to be installed:", &["foo-1.2-3.amd64"], "foo", &["foo"]);
+    let (code, answer, _, _) =
+        run_with("installs", "The following packages have to be installed:", &["foo-1.2-3.amd64"], "foo", &["foo"]);
     assert_eq!((code, answer.as_str()), (3, "n"));
 }
 
@@ -172,12 +211,22 @@ fn a_plan_whose_list_is_not_indented_is_refused() {
     std::fs::create_dir_all(&dir).unwrap();
     let bin = fake_pkcon(&dir, HEADER, &[]);
     let pkcon = std::fs::read_to_string(bin.join("pkcon")).unwrap();
-    let flat = pkcon.replacen(&format!("echo \"{HEADER}\"\n"), &format!("echo \"{HEADER}\"\necho \"gnome-shell-49.1-1.fc45.x86_64\"\n"), 1);
+    let flat = pkcon.replacen(
+        &format!("echo \"{HEADER}\"\n"),
+        &format!("echo \"{HEADER}\"\necho \"gnome-shell-49.1-1.fc45.x86_64\"\n"),
+        1,
+    );
     assert_ne!(pkcon, flat);
     std::fs::write(bin.join("pkcon"), flat).unwrap();
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/system/pkcon_remove.py");
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
-    let o = Command::new("python3").arg("-I").arg(script).args(["--allow", "foo", "--", "foo"]).env("PATH", path).output().unwrap();
+    let o = Command::new("python3")
+        .arg("-I")
+        .arg(script)
+        .args(["--allow", "foo", "--", "foo"])
+        .env("PATH", path)
+        .output()
+        .unwrap();
     let answer = std::fs::read_to_string(dir.join("answer")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!((o.status.code(), answer.trim()), (Some(3), "n"), "{}", String::from_utf8_lossy(&o.stdout));
@@ -199,7 +248,13 @@ fn run_raw(tag: &str, plan: &str, allow: &str) -> (i32, String, String) {
     let py = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/system/pkcon_remove.py");
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     let pkg = allow.split(',').next().unwrap();
-    let o = Command::new("python3").arg("-I").arg(py).args(["--allow", allow, "--", pkg]).env("PATH", path).output().unwrap();
+    let o = Command::new("python3")
+        .arg("-I")
+        .arg(py)
+        .args(["--allow", allow, "--", pkg])
+        .env("PATH", path)
+        .output()
+        .unwrap();
     let answer = std::fs::read_to_string(dir.join("answer")).unwrap_or_default().trim().to_string();
     let _ = std::fs::remove_dir_all(&dir);
     (o.status.code().unwrap_or(-1), answer, String::from_utf8_lossy(&o.stdout).into_owned())
@@ -210,7 +265,9 @@ const H: &str = "The following packages have to be removed:\n";
 #[test]
 fn a_plan_read_in_this_form_is_accepted() {
     // Progress lines before the header, pkcon's own lines and a blank line inside the list.
-    let plan = format!("Resolving   [=========================]\rTesting changes\n{H} hello-2.12-1.fc43.x86_64\tGreeting\n\nStatus:\tFinished\n");
+    let plan = format!(
+        "Resolving   [=========================]\rTesting changes\n{H} hello-2.12-1.fc43.x86_64\tGreeting\n\nStatus:\tFinished\n"
+    );
     let (code, answer, out) = run_raw("form-ok", &plan, "hello");
     assert_eq!((code, answer.as_str()), (0, "y"), "{out}");
 }
@@ -218,7 +275,8 @@ fn a_plan_read_in_this_form_is_accepted() {
 #[test]
 fn a_package_after_the_list_seemed_to_end_is_refused() {
     // (a) An unindented line after the packages: once the list silently ended there, and systemd went unread.
-    let plan = format!("{H} hello-2.12-1.fc43.x86_64\tGreeting\nsystemd-257-1.fc43.x86_64\tSystem and service manager\n");
+    let plan =
+        format!("{H} hello-2.12-1.fc43.x86_64\tGreeting\nsystemd-257-1.fc43.x86_64\tSystem and service manager\n");
     let (code, answer, out) = run_raw("after-end", &plan, "hello");
     assert_eq!((code, answer.as_str()), (3, "n"), "{out}");
 }
@@ -226,10 +284,12 @@ fn a_package_after_the_list_seemed_to_end_is_refused() {
 #[test]
 fn a_summary_that_reads_like_the_header_is_a_package_line() {
     // (b) The header counts only as a whole line of its own: a summary saying "have to be removed" is no header.
-    let plan = format!("{H} hello-2.12-1.fc43.x86_64\tGreeting\n systemd-257-1.fc43.x86_64\tThese have to be removed:\n");
+    let plan =
+        format!("{H} hello-2.12-1.fc43.x86_64\tGreeting\n systemd-257-1.fc43.x86_64\tThese have to be removed:\n");
     let (code, answer, out) = run_raw("summary-header", &plan, "hello");
     assert_eq!((code, answer.as_str()), (3, "n"), "{out}");
-    let plan = " systemd-257-1.fc43.x86_64\tThe following packages have to be removed:\n hello-2.12-1.fc43.x86_64\tGreeting\n";
+    let plan =
+        " systemd-257-1.fc43.x86_64\tThe following packages have to be removed:\n hello-2.12-1.fc43.x86_64\tGreeting\n";
     let (code, answer, out) = run_raw("summary-only", plan, "hello");
     assert_eq!((code, answer.as_str()), (3, "n"), "{out}");
 }

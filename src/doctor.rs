@@ -39,7 +39,9 @@ fn helper_state() -> String {
     let shipped = paths::under("helper/penjing-root").into_iter().find(|p| p.is_file());
     match (sha256(HELPER), shipped.and_then(|p| sha256(&p.to_string_lossy()))) {
         (Some(a), Some(b)) if a == b => "installed, the same as this version's".into(),
-        (Some(_), Some(_)) => format!("installed, but older or different from this version's: run {}", paths::helper_install_cmd()),
+        (Some(_), Some(_)) => {
+            format!("installed, but older or different from this version's: run {}", paths::helper_install_cmd())
+        }
         _ => "installed (could not compare)".into(),
     }
 }
@@ -71,13 +73,31 @@ fn report() -> String {
     let mut line = |k: &str, v: String| r.push_str(&format!("{k:<18} {v}\n"));
     line("penjing", env!("CARGO_PKG_VERSION").to_string());
     line("installed at", std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "?".into()));
-    line("plugins from", paths::under("plugins").into_iter().find(|p| p.is_dir()).map(|p| p.display().to_string()).unwrap_or_else(|| "none found".into()));
-    line("system", format!("{}, kernel {}, {}", os_name(), first_line("uname", &["-r"]).unwrap_or_default(), std::env::consts::ARCH));
+    line(
+        "plugins from",
+        paths::under("plugins")
+            .into_iter()
+            .find(|p| p.is_dir())
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "none found".into()),
+    );
+    line(
+        "system",
+        format!(
+            "{}, kernel {}, {}",
+            os_name(),
+            first_line("uname", &["-r"]).unwrap_or_default(),
+            std::env::consts::ARCH
+        ),
+    );
     line("desktop", format!("{} ({})", env("XDG_CURRENT_DESKTOP"), env("XDG_SESSION_TYPE")));
     line("language", env("LANG"));
     let groups = first_line("id", &["-Gn"]).unwrap_or_default();
     let admin = groups.split_whitespace().any(|g| matches!(g, "wheel" | "sudo" | "admin"));
-    line("admin account", if admin { "yes".into() } else { "no (password dialogs ask for an admin's password)".into() });
+    line(
+        "admin account",
+        if admin { "yes".into() } else { "no (password dialogs ask for an admin's password)".into() },
+    );
     line("root helper", helper_state());
     let tools: [(&str, &[&str]); 10] = [
         ("pkcon", &["--version"]),
@@ -122,11 +142,20 @@ fn report() -> String {
         Err(e) => r.push_str(&format!("  could not list them: {e}\n")),
     }
     let failed: Vec<_> = history::read(200).into_iter().filter(|l| l["result"] != "done").take(5).collect();
-    r.push_str(&format!("\nlast changes that did not finish ({}):\n", if failed.is_empty() { "none" } else { "newest first" }));
+    r.push_str(&format!(
+        "\nlast changes that did not finish ({}):\n",
+        if failed.is_empty() { "none" } else { "newest first" }
+    ));
     for l in failed {
         let cmd: Vec<&str> = l["command"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).take(4).collect();
         let err: String = l["error"].as_str().unwrap_or("").chars().take(200).collect();
-        r.push_str(&format!("  {}  {}  {}  {}\n", l["time"].as_str().unwrap_or("?"), l["result"].as_str().unwrap_or("?"), cmd.join(" "), err.replace('\n', " ")));
+        r.push_str(&format!(
+            "  {}  {}  {}  {}\n",
+            l["time"].as_str().unwrap_or("?"),
+            l["result"].as_str().unwrap_or("?"),
+            cmd.join(" "),
+            err.replace('\n', " ")
+        ));
     }
     // The home folder as ~, wherever it appears (paths, error lines).
     if let Ok(home) = std::env::var("HOME")
@@ -168,7 +197,9 @@ fn hide_word(text: &str, name: &str, with: &str) -> String {
 
 /// `penjing doctor`.
 pub fn run() -> Result<bool, String> {
-    eprintln!("Paste this into your bug report. It names no user, host or home folder; read it first, the last lines quote error messages.\n");
+    eprintln!(
+        "Paste this into your bug report. It names no user, host or home folder; read it first, the last lines quote error messages.\n"
+    );
     print!("{}", report());
     Ok(true)
 }

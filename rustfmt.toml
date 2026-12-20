@@ -1,0 +1,4 @@
+# One format for all Rust code, made by `cargo fmt` and checked by `make lint`. Only these two differ from Rust's own
+# defaults: lines up to 120 characters, and what fits on one line stays on one line.
+max_width = 120
+use_small_heuristics = "Max"

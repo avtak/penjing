@@ -47,7 +47,13 @@ fn fake(t: &Tmp, id: &str, kind: &str, subs: &str) {
     use std::os::unix::fs::PermissionsExt;
     let d = t.plugins().join(id);
     std::fs::create_dir_all(&d).unwrap();
-    std::fs::write(d.join("plugin.toml"), format!("contract = 1\nid = \"{id}\"\nname = \"{id}\"\nkind = \"{kind}\"\nexec = \"run.sh\"\nsubcommands = {subs}\n")).unwrap();
+    std::fs::write(
+        d.join("plugin.toml"),
+        format!(
+            "contract = 1\nid = \"{id}\"\nname = \"{id}\"\nkind = \"{kind}\"\nexec = \"run.sh\"\nsubcommands = {subs}\n"
+        ),
+    )
+    .unwrap();
     std::fs::write(d.join("run.sh"), SCRIPT).unwrap();
     std::fs::set_permissions(d.join("run.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
@@ -176,7 +182,16 @@ fn an_agent_suggests_but_never_installs() {
     let list = h.join(".local/state/penjing/suggestions.json");
     let manifest = h.join(".config/penjing/apps/demo.toml");
     // Links that would reach this computer or a local network, or are not links: refused before anything is fetched.
-    for link in ["https://localhost/app", "https://127.0.0.1/", "https://192.168.1.1/x", "https://nas.local/", "https://[::1]/", "https://example.com:8080/", "http://example.com/", "/etc/passwd"] {
+    for link in [
+        "https://localhost/app",
+        "https://127.0.0.1/",
+        "https://192.168.1.1/x",
+        "https://nas.local/",
+        "https://[::1]/",
+        "https://example.com:8080/",
+        "http://example.com/",
+        "/etc/passwd",
+    ] {
         let (ok, err) = run(&t, "agent", &["suggest", link]);
         assert!(!ok && !err.is_empty(), "{link}: {err}");
     }
@@ -267,7 +282,8 @@ fn mcp(t: &Tmp, calls: &[(&str, serde_json::Value)]) -> Vec<serde_json::Value> {
     }
     drop(w);
     let out = p.wait_with_output().unwrap();
-    let v: Vec<serde_json::Value> = String::from_utf8_lossy(&out.stdout).lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let v: Vec<serde_json::Value> =
+        String::from_utf8_lossy(&out.stdout).lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(v.len(), calls.len(), "one answer each");
     v
 }
@@ -296,8 +312,18 @@ fn the_mcp_server_updates_and_cleans_and_keeps_its_limits() {
     for (i, a) in r.iter().enumerate().skip(1) {
         assert!(refused(a), "call {i}: {a}");
     }
-    assert!(!exists(&t.home().join("updated")) && !exists(&t.home().join("cleaned")), "a refused call changed something");
-    let r = mcp(&t, &[("update", json!({"source": "pk", "items": ["a"]})), ("clean", json!({"items": ["junk"]})), ("history", json!({}))]);
+    assert!(
+        !exists(&t.home().join("updated")) && !exists(&t.home().join("cleaned")),
+        "a refused call changed something"
+    );
+    let r = mcp(
+        &t,
+        &[
+            ("update", json!({"source": "pk", "items": ["a"]})),
+            ("clean", json!({"items": ["junk"]})),
+            ("history", json!({})),
+        ],
+    );
     assert!(!refused(&r[0]) && exists(&t.home().join("updated")), "{}", r[0]);
     assert!(!refused(&r[1]) && exists(&t.home().join("cleaned")), "{}", r[1]);
     let log = r[2]["result"]["content"][0]["text"].as_str().unwrap();

@@ -24,8 +24,16 @@ fn by_package() -> &'static HashMap<String, Component> {
     INDEX.get_or_init(|| {
         let mut index = HashMap::new();
         // Fedora, openSUSE and Arch: AppStream XML. Debian and Ubuntu: DEP-11 YAML.
-        let dirs = ["/usr/share/swcatalog/xml", "/var/lib/swcatalog/xml", "/var/cache/swcatalog/xml", "/usr/share/app-info/xmls",
-            "/var/cache/app-info/xmls", "/var/lib/swcatalog/yaml", "/usr/share/swcatalog/yaml", "/var/lib/app-info/yaml"];
+        let dirs = [
+            "/usr/share/swcatalog/xml",
+            "/var/lib/swcatalog/xml",
+            "/var/cache/swcatalog/xml",
+            "/usr/share/app-info/xmls",
+            "/var/cache/app-info/xmls",
+            "/var/lib/swcatalog/yaml",
+            "/usr/share/swcatalog/yaml",
+            "/var/lib/app-info/yaml",
+        ];
         for dir in dirs {
             let Ok(rd) = std::fs::read_dir(dir) else { continue };
             let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
@@ -33,7 +41,8 @@ fn by_package() -> &'static HashMap<String, Component> {
             for f in files {
                 let Some(text) = read_maybe_gz(&f) else { continue };
                 let name = f.to_string_lossy();
-                let found = if name.contains(".yml") || name.contains(".yaml") { scan_yaml(&text) } else { scan_xml(&text) };
+                let found =
+                    if name.contains(".yml") || name.contains(".yaml") { scan_yaml(&text) } else { scan_xml(&text) };
                 for (pkg, c) in found {
                     index.entry(pkg).or_insert(c);
                 }
@@ -45,7 +54,8 @@ fn by_package() -> &'static HashMap<String, Component> {
 
 fn read_maybe_gz(f: &Path) -> Option<String> {
     if f.extension().is_some_and(|x| x == "gz") {
-        let o = std::process::Command::new("gzip").arg("-dc").arg(f).stderr(std::process::Stdio::null()).output().ok()?;
+        let o =
+            std::process::Command::new("gzip").arg("-dc").arg(f).stderr(std::process::Stdio::null()).output().ok()?;
         o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
     } else if f.extension().is_some_and(|x| x == "xml" || x == "yml" || x == "yaml") {
         std::fs::read_to_string(f).ok()
@@ -56,12 +66,16 @@ fn read_maybe_gz(f: &Path) -> Option<String> {
 
 /// What can safely be part of `appstream://ID` and a command line: letters, digits, `.`, `_`, `-`.
 fn plain_id(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 255 && !s.starts_with(['-', '.']) && s.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    !s.is_empty()
+        && s.len() <= 255
+        && !s.starts_with(['-', '.'])
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
 
 fn https(s: &str) -> Option<String> {
     let s = s.trim();
-    (s.starts_with("https://") && s.len() < 2048 && !s.chars().any(|c| c.is_whitespace() || c.is_control())).then(|| s.to_string())
+    (s.starts_with("https://") && s.len() < 2048 && !s.chars().any(|c| c.is_whitespace() || c.is_control()))
+        .then(|| s.to_string())
 }
 
 fn between<'a>(s: &'a str, open: &str, close: &str) -> Option<&'a str> {
@@ -71,7 +85,12 @@ fn between<'a>(s: &'a str, open: &str, close: &str) -> Option<&'a str> {
 }
 
 fn xml_text(s: &str) -> String {
-    s.trim().replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'")
+    s.trim()
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
 }
 
 /// Apps in an AppStream XML catalogue: (package name, component), for desktop applications only.
@@ -92,7 +111,9 @@ fn scan_xml(text: &str) -> Vec<(String, Component)> {
         if !(open.contains("type=\"desktop\"") || open.contains("type=\"desktop-application\"")) {
             continue;
         }
-        let (Some(id), Some(pkg)) = (between(comp, "<id>", "</id>").map(xml_text), between(comp, "<pkgname>", "</pkgname>").map(xml_text)) else {
+        let (Some(id), Some(pkg)) =
+            (between(comp, "<id>", "</id>").map(xml_text), between(comp, "<pkgname>", "</pkgname>").map(xml_text))
+        else {
             continue;
         };
         if !plain_id(&id) || !plain_id(&pkg) {
@@ -108,7 +129,9 @@ fn scan_xml(text: &str) -> Vec<(String, Component)> {
 fn scan_yaml(text: &str) -> Vec<(String, Component)> {
     let mut out = vec![];
     for doc in text.split("\n---") {
-        let field = |k: &str| doc.lines().find_map(|l| l.strip_prefix(k)).map(|v| v.trim().trim_matches(['\'', '"']).to_string());
+        let field = |k: &str| {
+            doc.lines().find_map(|l| l.strip_prefix(k)).map(|v| v.trim().trim_matches(['\'', '"']).to_string())
+        };
         if field("Type: ").as_deref() != Some("desktop-application") {
             continue;
         }
@@ -183,7 +206,13 @@ mod tests {
 </components>"#;
         let got = scan_xml(xml);
         assert_eq!(got.len(), 2);
-        assert_eq!(got[0], ("firefox".into(), Component { id: "org.mozilla.firefox".into(), homepage: Some("https://www.mozilla.org".into()) }));
+        assert_eq!(
+            got[0],
+            (
+                "firefox".into(),
+                Component { id: "org.mozilla.firefox".into(), homepage: Some("https://www.mozilla.org".into()) }
+            )
+        );
         assert_eq!(got[1], ("nautilus".into(), Component { id: "org.gnome.Nautilus".into(), homepage: None }));
     }
 
@@ -191,7 +220,16 @@ mod tests {
     fn yaml_catalogue() {
         let yaml = "File: DEP-11\n---\nType: desktop-application\nID: org.gnome.Calculator\nPackage: gnome-calculator\nUrl:\n  homepage: https://apps.gnome.org/Calculator\n---\nType: addon\nID: x\nPackage: y\n";
         let got = scan_yaml(yaml);
-        assert_eq!(got, vec![("gnome-calculator".into(), Component { id: "org.gnome.Calculator".into(), homepage: Some("https://apps.gnome.org/Calculator".into()) })]);
+        assert_eq!(
+            got,
+            vec![(
+                "gnome-calculator".into(),
+                Component {
+                    id: "org.gnome.Calculator".into(),
+                    homepage: Some("https://apps.gnome.org/Calculator".into())
+                }
+            )]
+        );
     }
 
     #[test]

@@ -84,12 +84,19 @@ fn status(home: &Path) -> Vec<(String, String, String)> {
         .stdin(Stdio::null())
         .output()
         .unwrap();
-    let v: Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&o.stderr)));
+    let v: Value =
+        serde_json::from_slice(&o.stdout).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&o.stderr)));
     v["checks"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|c| (c["id"].as_str().unwrap().into(), c["state"].as_str().unwrap().into(), c["detail"].as_str().unwrap().into()))
+        .map(|c| {
+            (
+                c["id"].as_str().unwrap().into(),
+                c["state"].as_str().unwrap().into(),
+                c["detail"].as_str().unwrap().into(),
+            )
+        })
         .collect()
 }
 

@@ -57,7 +57,12 @@ fn days_ago(d: u64) -> String {
 
 /// npm with one global package, cowsay 1.0.0; 1.1.0 is five days old, 1.2.0 (latest) one day old.
 fn npm_stub(home: &Path) {
-    let times = format!(r#"{{"created":"2020-01-01T00:00:00.000Z","1.0.0":"2020-01-01T00:00:00.000Z","1.1.0":"{}","1.2.0":"{}","1.3.0-beta.1":"{}"}}"#, days_ago(5), days_ago(1), days_ago(9));
+    let times = format!(
+        r#"{{"created":"2020-01-01T00:00:00.000Z","1.0.0":"2020-01-01T00:00:00.000Z","1.1.0":"{}","1.2.0":"{}","1.3.0-beta.1":"{}"}}"#,
+        days_ago(5),
+        days_ago(1),
+        days_ago(9)
+    );
     let log = home.join("npm.log");
     stub(
         home,
@@ -158,7 +163,10 @@ fn uv_checks_and_upgrades_with_exclude_newer() {
     assert!(run(&h, &format!("bash {} check", uv.display()), Some("0")).0);
     assert!(run(&h, &format!("bash {} update httpie", uv.display()), Some("0")).0);
     let l = std::fs::read_to_string(&log).unwrap();
-    assert!(!l.contains("pip|install|--dry-run|-p") || !l.contains("--exclude-newer|2026"), "the old duration is not used in the check: {l}");
+    assert!(
+        !l.contains("pip|install|--dry-run|-p") || !l.contains("--exclude-newer|2026"),
+        "the old duration is not used in the check: {l}"
+    );
     assert!(l.contains("tool|upgrade|--exclude-newer|false|httpie|"), "{l}");
 }
 
@@ -166,7 +174,11 @@ fn uv_checks_and_upgrades_with_exclude_newer() {
 fn without_a_connection_a_source_says_so_and_claims_no_update() {
     let h = home("offline");
     // npm's own answer without a network: exit 1 and an error object.
-    stub(&h, "npm", "echo '{\"error\":{\"code\":\"ENOTFOUND\",\"summary\":\"request to the registry failed\"}}'; exit 1");
+    stub(
+        &h,
+        "npm",
+        "echo '{\"error\":{\"code\":\"ENOTFOUND\",\"summary\":\"request to the registry failed\"}}'; exit 1",
+    );
     let (ok, _, err) = run(&h, &format!("python3 {} check", plugins().join("npm/npm.py").display()), Some("3"));
     assert!(!ok && err.contains("npm could not look"), "{err}");
     // cargo: the index cannot be read.

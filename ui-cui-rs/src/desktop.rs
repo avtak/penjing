@@ -33,7 +33,9 @@ impl Request {
     /// From the command line: `--page=NAME`, a link or file, or nothing.
     pub fn from_arg(arg: Option<&str>) -> Request {
         match arg {
-            Some(a) if a.starts_with("--page=") => a.strip_prefix("--page=").filter(|p| page_name(p)).map_or(Request::Show, |p| Request::Page(p.into())),
+            Some(a) if a.starts_with("--page=") => {
+                a.strip_prefix("--page=").filter(|p| page_name(p)).map_or(Request::Show, |p| Request::Page(p.into()))
+            }
             Some(a) if !a.is_empty() && !a.starts_with('-') => Request::Open(normalize_arg(a)),
             _ => Request::Show,
         }
@@ -123,16 +125,21 @@ const MAX_MSG: u64 = 8192;
 /// One socket per user and engine: the fake engine of the screenshots never reaches the real window.
 fn socket_path(engine_bin: &str) -> PathBuf {
     // A socket's path must fit in 108 bytes: a long runtime folder gives way to /tmp/penjing-cui-UID.
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_dir() && p.as_os_str().len() < 70);
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && p.is_dir() && p.as_os_str().len() < 70);
     // SAFETY: getuid cannot fail.
     let dir = dir.unwrap_or_else(|| PathBuf::from(format!("/tmp/penjing-cui-{}", unsafe { libc::getuid() })));
     // The engine's real file, so that `penjing` found on PATH and the menu's full path are one window.
     let found = if engine_bin.contains('/') {
         Some(PathBuf::from(engine_bin))
     } else {
-        std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(engine_bin)).find(|c| c.is_file()))
+        std::env::var_os("PATH")
+            .and_then(|p| std::env::split_paths(&p).map(|d| d.join(engine_bin)).find(|c| c.is_file()))
     };
-    let key = found.and_then(|p| std::fs::canonicalize(p).ok()).map_or_else(|| engine_bin.to_string(), |p| p.to_string_lossy().into_owned());
+    let key = found
+        .and_then(|p| std::fs::canonicalize(p).ok())
+        .map_or_else(|| engine_bin.to_string(), |p| p.to_string_lossy().into_owned());
     let mut h: u64 = 0xcbf29ce484222325; // FNV-1a
     for b in key.bytes() {
         h = (h ^ b as u64).wrapping_mul(0x100000001b3);
@@ -224,7 +231,9 @@ fn claim_at(path: PathBuf, req: &Request) -> Start {
         return Start::Alone;
     }
     let lock_path = path.with_extension("lock");
-    let Ok(lock) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&lock_path) else { return Start::Alone };
+    let Ok(lock) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&lock_path) else {
+        return Start::Alone;
+    };
     // SAFETY: flock on a descriptor this function owns; it is released when `lock` is dropped.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
         return Start::Alone;
@@ -302,7 +311,15 @@ fn peer_uid(s: &UnixStream) -> Option<u32> {
     let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
     // SAFETY: SO_PEERCRED writes a ucred into `cred`, whose size is passed in `len`.
-    let r = unsafe { libc::getsockopt(s.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&mut cred as *mut libc::ucred).cast(), &mut len) };
+    let r = unsafe {
+        libc::getsockopt(
+            s.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut cred as *mut libc::ucred).cast(),
+            &mut len,
+        )
+    };
     (r == 0).then_some(cred.uid)
 }
 
@@ -348,14 +365,31 @@ pub fn choose_file(title: &str, filter_name: &str, patterns: &[&str], parent: u6
         match run_chooser(&pid2, "python3", &portal_args) {
             Some(Ok((0, out))) => return Ok(out.lines().next().filter(|l| !l.is_empty()).map(normalize_arg)),
             Some(Ok((1, _))) => return Ok(None), // cancelled in the portal's dialog
-            _ => {}                               // no portal, no Python GLib: another chooser
+            _ => {}                              // no portal, no Python GLib: another chooser
         }
         let mut dir = start.to_string_lossy().into_owned();
         dir.push('/');
         let globs = patterns.join(" ");
         let tries: [(&str, Vec<String>); 2] = [
-            ("zenity", vec!["--file-selection".into(), format!("--title={title}"), format!("--filename={dir}"), format!("--file-filter={filter_name} | {globs}")]),
-            ("kdialog", vec!["--getopenfilename".into(), dir.clone(), format!("{globs}|{filter_name}"), "--title".into(), title.clone()]),
+            (
+                "zenity",
+                vec![
+                    "--file-selection".into(),
+                    format!("--title={title}"),
+                    format!("--filename={dir}"),
+                    format!("--file-filter={filter_name} | {globs}"),
+                ],
+            ),
+            (
+                "kdialog",
+                vec![
+                    "--getopenfilename".into(),
+                    dir.clone(),
+                    format!("{globs}|{filter_name}"),
+                    "--title".into(),
+                    title.clone(),
+                ],
+            ),
         ];
         for (bin, args) in tries {
             match run_chooser(&pid2, bin, &args) {
@@ -367,7 +401,8 @@ pub fn choose_file(title: &str, filter_name: &str, patterns: &[&str], parent: u6
                 Some(Err(e)) => return Err(format!("{bin}: {e}")),
             }
         }
-        Err("No file chooser here: the desktop portal did not answer, and neither zenity nor kdialog is installed.".into())
+        Err("No file chooser here: the desktop portal did not answer, and neither zenity nor kdialog is installed."
+            .into())
     });
     Chooser { handle, pid }
 }
@@ -384,7 +419,10 @@ fn run_chooser(pid: &AtomicU32, bin: &str, args: &[String]) -> Option<Result<(i3
     pid.store(child.id(), Ordering::Release);
     let out = child.wait_with_output();
     pid.store(0, Ordering::Release);
-    Some(out.map(|o| (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned())).map_err(|e| e.to_string()))
+    Some(
+        out.map(|o| (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned()))
+            .map_err(|e| e.to_string()),
+    )
 }
 
 /// The portal's FileChooser.OpenFile, asked and answered on one D-Bus connection (the portal sends its Response
@@ -463,7 +501,10 @@ fn gv_str(s: &str) -> String {
 
 /// What can be part of `appstream://ID`: letters, digits, `.`, `_`, `-` (never an option to a program).
 fn plain_id(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 255 && !s.starts_with(['-', '.']) && s.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    !s.is_empty()
+        && s.len() <= 255
+        && !s.starts_with(['-', '.'])
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
 
 /// Opens an app's page in the desktop's software centre (`appstream://ID`: GNOME Software, KDE Discover), when
@@ -473,7 +514,13 @@ pub fn more_info(appstream: Option<String>, homepage: Option<String>) {
     let web = homepage.filter(|h| h.starts_with("https://") && !h.chars().any(|c| c.is_whitespace() || c.is_control()));
     std::thread::spawn(move || {
         let open = |target: &str| {
-            Command::new("xdg-open").arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+            Command::new("xdg-open")
+                .arg(target)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
         };
         if let Some(id) = &app
             && software_centre()
@@ -509,7 +556,8 @@ pub fn open_file(path: &str) {
     }
     let p = path.to_string();
     std::thread::spawn(move || {
-        let _ = Command::new("xdg-open").arg(&p).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ =
+            Command::new("xdg-open").arg(&p).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
     });
 }
 
@@ -523,7 +571,14 @@ pub fn show_in_folder(path: &str) {
         if !is_dir {
             let uri = format!("file://{}", percent_encode_path(&p));
             let ok = Command::new("gdbus")
-                .args(["call", "--session", "--dest", "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1"])
+                .args([
+                    "call",
+                    "--session",
+                    "--dest",
+                    "org.freedesktop.FileManager1",
+                    "--object-path",
+                    "/org/freedesktop/FileManager1",
+                ])
                 .args(["--method", "org.freedesktop.FileManager1.ShowItems", &format!("[{}]", gv_str(&uri)), ""])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -535,7 +590,8 @@ pub fn show_in_folder(path: &str) {
             }
         }
         let dir = if is_dir { p.as_str() } else { crate::util::dir_name(&p) };
-        let _ = Command::new("xdg-open").arg(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ =
+            Command::new("xdg-open").arg(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
     });
 }
 
@@ -594,7 +650,10 @@ mod tests {
         assert!(matches!(claim_at(sock.clone(), &Request::Open("/tmp/a.rpm".into())), Start::Handed));
         assert!(matches!(claim_at(sock.clone(), &Request::Show), Start::Handed));
         assert!(matches!(claim_at(sock.clone(), &Request::Page("updates".into())), Start::Handed));
-        assert_eq!(inbox.take(), vec![Request::Open("/tmp/a.rpm".into()), Request::Show, Request::Page("updates".into())]);
+        assert_eq!(
+            inbox.take(),
+            vec![Request::Open("/tmp/a.rpm".into()), Request::Show, Request::Page("updates".into())]
+        );
         inbox.release();
         assert!(!sock.exists());
         // A socket left behind by a crash is taken over; the old window's release leaves the new socket alone.
@@ -602,7 +661,9 @@ mod tests {
         // test is starting at that moment holds a copy of its descriptor until it execs, so the connect below
         // reaches it, gets no answer, and the start goes Alone.
         drop(std::os::unix::net::UnixDatagram::bind(&sock).unwrap());
-        let Start::First(second) = claim_at(sock.clone(), &Request::Show) else { panic!("the stale socket was not taken over") };
+        let Start::First(second) = claim_at(sock.clone(), &Request::Show) else {
+            panic!("the stale socket was not taken over")
+        };
         inbox.release();
         assert!(sock.exists());
         second.release();

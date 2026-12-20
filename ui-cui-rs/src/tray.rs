@@ -24,11 +24,13 @@ impl Avail {
         match self {
             Avail::Yes => None,
             Avail::Checking => Some("Looking whether your desktop shows icons in its top bar."),
-            Avail::NoTopBar => {
-                Some("Your desktop shows no icons in its top bar, so closing the window quits Penjing. On GNOME, the AppIndicator extension adds them.")
-            }
+            Avail::NoTopBar => Some(
+                "Your desktop shows no icons in its top bar, so closing the window quits Penjing. On GNOME, the AppIndicator extension adds them.",
+            ),
             Avail::NotInstalled => Some("penjing-tray is not installed, so closing the window quits Penjing."),
-            Avail::NoBus => Some("This session has no message bus for a top bar icon, so closing the window quits Penjing."),
+            Avail::NoBus => {
+                Some("This session has no message bus for a top bar icon, so closing the window quits Penjing.")
+            }
         }
     }
 }
@@ -42,19 +44,29 @@ pub fn program() -> Option<PathBuf> {
     let dir = exe.parent()?;
     let mut tries = vec![dir.join("penjing-tray")];
     // ui-cui-rs/target/release/penjing-cui -> target/release/penjing-tray
-    if let (Some(profile), Some(checkout)) = (dir.file_name(), dir.parent().and_then(Path::parent).and_then(Path::parent)) {
+    if let (Some(profile), Some(checkout)) =
+        (dir.file_name(), dir.parent().and_then(Path::parent).and_then(Path::parent))
+    {
         tries.push(checkout.join("target").join(profile).join("penjing-tray"));
     }
     if let Some(p) = tries.into_iter().find(|p| p.is_file()) {
         return Some(p);
     }
-    std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join("penjing-tray")).find(|c| c.is_file()))
+    std::env::var_os("PATH")
+        .and_then(|p| std::env::split_paths(&p).map(|d| d.join("penjing-tray")).find(|c| c.is_file()))
 }
 
 /// Asks `penjing-tray --probe`. Blocks for a moment: call it off the UI thread.
 pub fn probe() -> Avail {
     let Some(p) = program() else { return Avail::NotInstalled };
-    match Command::new(p).arg("--probe").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.code()) {
+    match Command::new(p)
+        .arg("--probe")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.code())
+    {
         Ok(Some(0)) => Avail::Yes,
         Ok(Some(2)) => Avail::NoTopBar,
         Ok(_) => Avail::NoBus,

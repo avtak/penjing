@@ -84,7 +84,8 @@ fn default_path() -> Result<PathBuf, String> {
 
 fn os_release() -> String {
     let text = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
-    let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).map(|v| v.trim_matches('"').to_string());
+    let get =
+        |k: &str| text.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).map(|v| v.trim_matches('"').to_string());
     get("PRETTY_NAME").or_else(|| get("NAME")).unwrap_or_else(|| "Linux".into())
 }
 
@@ -112,7 +113,10 @@ fn strings(v: &Value) -> Vec<String> {
 
 /// The package plugins that can record and restore, in their order (system packages first).
 fn setup_plugins() -> Result<Vec<Plugin>, String> {
-    Ok(plugin::discover()?.into_iter().filter(|p| p.kind == "packages" && p.answers("snapshot") && p.answers("restore")).collect())
+    Ok(plugin::discover()?
+        .into_iter()
+        .filter(|p| p.kind == "packages" && p.answers("snapshot") && p.answers("restore"))
+        .collect())
 }
 
 pub fn save(file: Option<&str>) -> Result<bool, String> {
@@ -120,15 +124,24 @@ pub fn save(file: Option<&str>) -> Result<bool, String> {
         Some(f) => PathBuf::from(f),
         None => default_path()?,
     };
-    let mut snap = Snapshot { format: FORMAT, created: today(), system: os_release(), packages: vec![], apps: vec![], tools: vec![] };
+    let mut snap = Snapshot {
+        format: FORMAT,
+        created: today(),
+        system: os_release(),
+        packages: vec![],
+        apps: vec![],
+        tools: vec![],
+    };
     let mut ok = true;
     for p in setup_plugins()? {
         if let Err(why) = p.usable() {
             // Quiet when the source is not used here (no snap; Arch's plugin on Fedora); said when its
             // main tool is here but something else is missing (pacman without fakeroot).
-            let main_tool_here = p.needs().first().is_some_and(|n| plugin::on_path(n)) && why != "not used on this machine";
+            let main_tool_here =
+                p.needs().first().is_some_and(|n| plugin::on_path(n)) && why != "not used on this machine";
             // dnf, apt or zypper without PackageKit: the system plugin's detect says so before its needs.
-            let used_here = p.answers("detect") && p.call("detect", &[], true).is_ok_and(|v| v["present"] == Value::Bool(true));
+            let used_here =
+                p.answers("detect") && p.call("detect", &[], true).is_ok_and(|v| v["present"] == Value::Bool(true));
             if main_tool_here || used_here {
                 ok = false;
                 eprintln!("!! {:<28} not recorded: {why}", p.name);
@@ -158,12 +171,19 @@ pub fn save(file: Option<&str>) -> Result<bool, String> {
                         })
                     })
                     .collect();
-                let extra = if sources.is_empty() { String::new() } else { format!(", {} extra source(s)", sources.len()) };
+                let extra =
+                    if sources.is_empty() { String::new() } else { format!(", {} extra source(s)", sources.len()) };
                 eprintln!("   {:<28} {} item(s){extra}", p.name, items.len());
                 if items.is_empty() && sources.is_empty() {
                     continue;
                 }
-                snap.packages.push(Section { plugin: p.id.clone(), name: p.name.clone(), manager: v["manager"].as_str().map(String::from), items, sources });
+                snap.packages.push(Section {
+                    plugin: p.id.clone(),
+                    name: p.name.clone(),
+                    manager: v["manager"].as_str().map(String::from),
+                    items,
+                    sources,
+                });
             }
             Err(e) => {
                 ok = false;
@@ -188,7 +208,13 @@ pub fn save(file: Option<&str>) -> Result<bool, String> {
         && let Ok(v) = p.call("list", &[], true)
     {
         let text = |i: &Value, k: &str| i[k].as_str().unwrap_or("").to_string();
-        snap.tools = v["items"].as_array().into_iter().flatten().map(|i| ToolEntry { name: text(i, "name"), page: text(i, "homepage") }).filter(|t| !t.name.is_empty()).collect();
+        snap.tools = v["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|i| ToolEntry { name: text(i, "name"), page: text(i, "homepage") })
+            .filter(|t| !t.name.is_empty())
+            .collect();
     }
     let body = toml::to_string_pretty(&snap).map_err(|e| e.to_string())?;
     let text = format!(
@@ -216,7 +242,11 @@ pub fn save(file: Option<&str>) -> Result<bool, String> {
         let names: Vec<String> = snap.tools.iter().map(|t| safe(&t.name)).collect();
         eprintln!("   {:<28} {} (by name only: each has its own installer)", "Tools", names.join(", "));
     }
-    let noted = if snap.tools.is_empty() { String::new() } else { format!(" (and {} tool{} by name only)", snap.tools.len(), if snap.tools.len() == 1 { "" } else { "s" }) };
+    let noted = if snap.tools.is_empty() {
+        String::new()
+    } else {
+        format!(" (and {} tool{} by name only)", snap.tools.len(), if snap.tools.len() == 1 { "" } else { "s" })
+    };
     out(format!("Saved {n} items{noted} to {}", path.display()));
     Ok(ok)
 }
@@ -255,7 +285,11 @@ fn plan_from(v: &Value, asked: &[String]) -> Plan {
 }
 
 fn skip_all(items: &[String], why: &str) -> Plan {
-    Plan { skipped: items.iter().map(|i| (i.clone(), why.to_string())).collect(), note: Some(why.to_string()), ..Default::default() }
+    Plan {
+        skipped: items.iter().map(|i| (i.clone(), why.to_string())).collect(),
+        note: Some(why.to_string()),
+        ..Default::default()
+    }
 }
 
 /// Ask a section's plugin what it would do. `later`: commands a step before this one will install,
@@ -272,12 +306,21 @@ fn plan_section(sec: &Section, plugins: &[Plugin], later: &[String]) -> (Option<
                 let missing = p.needs().iter().find(|n| !plugin::on_path(n) && brings(n));
                 let mut plan = match (missing, &sec.manager) {
                     (Some(n), _) => {
-                        let mut pl = skip_all(&items, &format!("{n} is not installed yet; the system packages above include it, so a real restore gets to these after them"));
+                        let mut pl = skip_all(
+                            &items,
+                            &format!(
+                                "{n} is not installed yet; the system packages above include it, so a real restore gets to these after them"
+                            ),
+                        );
                         pl.waiting = true;
                         pl
                     }
-                    (None, Some(m)) => skip_all(&items, &format!("recorded with {m}, which this machine does not use ({why})")),
-                    (None, None) => skip_all(&items, &format!("{why}; a real restore looks again after the system packages")),
+                    (None, Some(m)) => {
+                        skip_all(&items, &format!("recorded with {m}, which this machine does not use ({why})"))
+                    }
+                    (None, None) => {
+                        skip_all(&items, &format!("{why}; a real restore looks again after the system packages"))
+                    }
                 };
                 plan.retry = sec.manager.is_none();
                 plan
@@ -287,9 +330,10 @@ fn plan_section(sec: &Section, plugins: &[Plugin], later: &[String]) -> (Option<
                 match p.call("restore", &args, true) {
                     Err(e) => skip_all(&items, &format!("the dry run failed: {e}")),
                     Ok(v) => match (v["manager"].as_str(), sec.manager.as_deref()) {
-                        (Some(here), Some(there)) if here != there => {
-                            skip_all(&items, &format!("recorded with {there}; this machine uses {here}, whose package names differ"))
-                        }
+                        (Some(here), Some(there)) if here != there => skip_all(
+                            &items,
+                            &format!("recorded with {there}; this machine uses {here}, whose package names differ"),
+                        ),
                         _ => {
                             let mut plan = plan_from(&v, &items);
                             if !sec.sources.is_empty() {
@@ -385,7 +429,9 @@ fn plan_apps(entries: &[AppEntry]) -> (Plan, Vec<AppStep>) {
             _ => None,
         };
         match same {
-            Some(false) => plan.skipped.push((r.id.clone(), format!("a different manifest with this id is in {}", path.display()))),
+            Some(false) => {
+                plan.skipped.push((r.id.clone(), format!("a different manifest with this id is in {}", path.display())))
+            }
             Some(true) if r.present || r.updater => plan.have.push(r.id.clone()),
             _ => {
                 let what = if r.updater {
@@ -402,10 +448,18 @@ fn plan_apps(entries: &[AppEntry]) -> (Plan, Vec<AppStep>) {
                 let runs = if r.commands.is_empty() {
                     String::new()
                 } else {
-                    format!("; from then on penjing runs: {}", r.commands.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", "))
+                    format!(
+                        "; from then on penjing runs: {}",
+                        r.commands.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", ")
+                    )
                 };
                 plan.install.push(format!("{} ({what}{runs})", r.id));
-                steps.push(AppStep { entry_id: r.id.clone(), manifest: manifest.clone(), write: same.is_none(), install: !r.present && !r.updater });
+                steps.push(AppStep {
+                    entry_id: r.id.clone(),
+                    manifest: manifest.clone(),
+                    write: same.is_none(),
+                    install: !r.present && !r.updater,
+                });
             }
         }
     }
@@ -424,7 +478,9 @@ fn ask(n: usize) -> bool {
 }
 
 pub fn restore(file: Option<&str>, dry_run: bool, yes: bool) -> Result<bool, String> {
-    let path = file.map(PathBuf::from).ok_or("restore needs the snapshot file: penjing setup restore ~/.config/penjing/setup.toml --dry-run")?;
+    let path = file
+        .map(PathBuf::from)
+        .ok_or("restore needs the snapshot file: penjing setup restore ~/.config/penjing/setup.toml --dry-run")?;
     let snap = read(&path)?;
     out(format!("Snapshot of {} ({}), {}", safe(&snap.system), safe(&snap.created), path.display()));
     if snap.system != os_release() {
@@ -584,7 +640,8 @@ pub fn restore(file: Option<&str>, dry_run: bool, yes: bool) -> Result<bool, Str
                     done.push(s.entry_id);
                 }
                 _ => {
-                    let why = "the manifest is added, but the app is not installed; penjing update tries again".to_string();
+                    let why =
+                        "the manifest is added, but the app is not installed; penjing update tries again".to_string();
                     out(format!("  failed  {}: {why}", s.entry_id));
                     failed.push((format!("apps:{}", s.entry_id), why));
                 }
@@ -615,7 +672,15 @@ mod tests {
 
     #[test]
     fn names_passed_on_are_plain() {
-        for ok in ["git", "g++", "libfoo:i386", "@scope/pkg", "system/flathub/org.gnome.Calculator", "python3.12", "code:classic"] {
+        for ok in [
+            "git",
+            "g++",
+            "libfoo:i386",
+            "@scope/pkg",
+            "system/flathub/org.gnome.Calculator",
+            "python3.12",
+            "code:classic",
+        ] {
             assert!(valid_item(ok), "{ok}");
         }
         for bad in ["", "-y", "--allow-untrusted", "a b", "x;rm", "$(id)", "../etc", "a\nb", "pkg'"] {
@@ -664,10 +729,19 @@ mod tests {
                 name: "System packages".into(),
                 manager: Some("dnf".into()),
                 items: vec!["git".into(), "htop".into()],
-                sources: vec![SourceEntry { name: "docker".into(), url: "https://download.docker.com/linux/fedora".into(), kind: "dnf".into(), detail: String::new() }],
+                sources: vec![SourceEntry {
+                    name: "docker".into(),
+                    url: "https://download.docker.com/linux/fedora".into(),
+                    kind: "dnf".into(),
+                    detail: String::new(),
+                }],
             }],
             tools: vec![ToolEntry { name: "Claude Code".into(), page: "https://claude.com/claude-code".into() }],
-            apps: vec![AppEntry { id: "t3code".into(), builtin: true, manifest: "id = \"t3code\"\nname = \"T3 Code\"\n".into() }],
+            apps: vec![AppEntry {
+                id: "t3code".into(),
+                builtin: true,
+                manifest: "id = \"t3code\"\nname = \"T3 Code\"\n".into(),
+            }],
         };
         let text = toml::to_string_pretty(&snap).unwrap();
         let back: Snapshot = toml::from_str(&text).unwrap();
@@ -676,7 +750,9 @@ mod tests {
         assert_eq!(back.apps[0].manifest, snap.apps[0].manifest);
         assert!(back.apps[0].builtin && back.tools[0].name == "Claude Code");
         // A snapshot from before 0.3.8 has neither.
-        let old: Snapshot = toml::from_str("format = 1\ncreated = \"x\"\nsystem = \"y\"\n[[apps]]\nid = \"a\"\nmanifest = \"m\"\n").unwrap();
+        let old: Snapshot =
+            toml::from_str("format = 1\ncreated = \"x\"\nsystem = \"y\"\n[[apps]]\nid = \"a\"\nmanifest = \"m\"\n")
+                .unwrap();
         assert!(!old.apps[0].builtin && old.tools.is_empty());
     }
 }

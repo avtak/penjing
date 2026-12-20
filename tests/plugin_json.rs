@@ -43,8 +43,9 @@ fn every_plugin_escapes_control_characters() {
                 .output()
                 .unwrap();
             assert!(o.status.success(), "{file}: s() failed in {locale}");
-            let v: serde_json::Value = serde_json::from_slice(&o.stdout)
-                .unwrap_or_else(|e| panic!("{file} ({locale}): invalid JSON {:?}: {e}", String::from_utf8_lossy(&o.stdout)));
+            let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| {
+                panic!("{file} ({locale}): invalid JSON {:?}: {e}", String::from_utf8_lossy(&o.stdout))
+            });
             assert_eq!(v.as_str(), Some(input), "{file} ({locale})");
         }
     }

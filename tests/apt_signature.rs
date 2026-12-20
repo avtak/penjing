@@ -6,7 +6,12 @@ use std::path::Path;
 use std::process::Command;
 
 fn gpg(home: &Path, args: &[&str]) {
-    let st = Command::new("gpg").args(["--batch", "--quiet", "--yes", "--pinentry-mode", "loopback", "--passphrase", ""]).args(args).env("GNUPGHOME", home).status().unwrap();
+    let st = Command::new("gpg")
+        .args(["--batch", "--quiet", "--yes", "--pinentry-mode", "loopback", "--passphrase", ""])
+        .args(args)
+        .env("GNUPGHOME", home)
+        .status()
+        .unwrap();
     assert!(st.success(), "gpg {args:?}");
 }
 
@@ -22,22 +27,41 @@ fn check(dir: &Path, good_pair: bool) -> serde_json::Value {
     std::fs::create_dir_all(&keys).unwrap();
     std::fs::set_permissions(&keys, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     gpg(&keys, &["--quick-gen-key", "Penjing Test <test@invalid>", "ed25519", "sign", "never"]);
-    let colons = Command::new("gpg").args(["--batch", "--with-colons", "--list-keys"]).env("GNUPGHOME", &keys).output().unwrap();
-    let fpr = String::from_utf8_lossy(&colons.stdout).lines().find_map(|l| l.strip_prefix("fpr:").map(|r| r.split(':').nth(8).unwrap().to_string())).unwrap();
+    let colons =
+        Command::new("gpg").args(["--batch", "--with-colons", "--list-keys"]).env("GNUPGHOME", &keys).output().unwrap();
+    let fpr = String::from_utf8_lossy(&colons.stdout)
+        .lines()
+        .find_map(|l| l.strip_prefix("fpr:").map(|r| r.split(':').nth(8).unwrap().to_string()))
+        .unwrap();
     let repo = dir.join("repo");
     let d = repo.join("dists/stable");
     std::fs::create_dir_all(d.join("main/binary-amd64")).unwrap();
     gpg(&keys, &["--armor", "--export", "-o", &repo.join("key.asc").to_string_lossy()]);
     let packages = d.join("main/binary-amd64/Packages");
-    std::fs::write(&packages, format!("Package: sigtest\nVersion: 2.0.0\nFilename: pool/sigtest_2.0.0_amd64.deb\nSHA256: {}\n\n", "0".repeat(64))).unwrap();
+    std::fs::write(
+        &packages,
+        format!(
+            "Package: sigtest\nVersion: 2.0.0\nFilename: pool/sigtest_2.0.0_amd64.deb\nSHA256: {}\n\n",
+            "0".repeat(64)
+        ),
+    )
+    .unwrap();
     let size = std::fs::metadata(&packages).unwrap().len();
     let release = d.join("Release");
-    std::fs::write(&release, format!("Codename: stable\nSHA256:\n {} {size} main/binary-amd64/Packages\n", sha256(&packages))).unwrap();
+    std::fs::write(
+        &release,
+        format!("Codename: stable\nSHA256:\n {} {size} main/binary-amd64/Packages\n", sha256(&packages)),
+    )
+    .unwrap();
     // InRelease signed, then its text changed: a bad signature from the right key.
     gpg(&keys, &["--clearsign", "-o", &d.join("InRelease").to_string_lossy(), &release.to_string_lossy()]);
-    let inrelease = std::fs::read_to_string(d.join("InRelease")).unwrap().replace("Codename: stable", "Codename: stab1e");
+    let inrelease =
+        std::fs::read_to_string(d.join("InRelease")).unwrap().replace("Codename: stable", "Codename: stab1e");
     std::fs::write(d.join("InRelease"), inrelease).unwrap();
-    gpg(&keys, &["--armor", "--detach-sign", "-o", &d.join("Release.gpg").to_string_lossy(), &release.to_string_lossy()]);
+    gpg(
+        &keys,
+        &["--armor", "--detach-sign", "-o", &d.join("Release.gpg").to_string_lossy(), &release.to_string_lossy()],
+    );
     if !good_pair {
         std::fs::write(&release, std::fs::read_to_string(&release).unwrap() + "Label: changed\n").unwrap();
     }
@@ -86,7 +110,10 @@ fn a_bad_inrelease_falls_back_to_a_good_release_pair_only() {
 
     let v = check(&dir, false);
     let r = &v["plugins"][0]["result"];
-    let e = r["errors"].as_array().and_then(|a| a.iter().find(|e| e["id"] == "sigtest")).unwrap_or_else(|| panic!("no error: {v}"));
+    let e = r["errors"]
+        .as_array()
+        .and_then(|a| a.iter().find(|e| e["id"] == "sigtest"))
+        .unwrap_or_else(|| panic!("no error: {v}"));
     assert!(e["error"].as_str().unwrap().contains("InRelease is not signed by the pinned key"), "{e}");
     assert!(!v.to_string().contains("2.0.0"), "nothing offered: {v}");
     let _ = std::fs::remove_dir_all(&dir);

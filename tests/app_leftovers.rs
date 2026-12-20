@@ -27,7 +27,8 @@ fn sh(home: &Path, script: &str) -> String {
     let o = Command::new("bash")
         .args(["-euo", "pipefail", "-c", script])
         .current_dir(home)
-        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
+        .env("HOME", home)
+        .env("PENJING_IN_CONTAINER", "0")
         .env("PENJING_APPS_PATH", home.join("apps"))
         .env("PENJING_LEFTOVERS_LOGS", home.join("logs"))
         .env("PENJING_LEFTOVERS_HISTORY", home.join("history.json"))
@@ -49,7 +50,10 @@ fn sh(home: &Path, script: &str) -> String {
 fn world(tag: &str) -> PathBuf {
     let home = temp_home(tag);
     let (du, nice, gio) = (which("du"), which("nice"), which("gio"));
-    sh(&home, &format!(r#"
+    sh(
+        &home,
+        &format!(
+            r#"
         mkdir -p stubs logs apps
         for t in "{du}" "{nice}" "{gio}" "$PY"; do ln -s "$t" stubs/$(basename "$t"); done
         printf '#!/bin/sh\nwhile read -r l; do echo "$l"; done < "$HOME/stub-rpm"\n' > stubs/rpm
@@ -74,12 +78,15 @@ fn world(tag: &str) -> PathBuf {
         # everything is 200 days old, except freshapp (yesterday)
         find .cache .config .local .deno -mindepth 0 -exec touch -h -d '200 days ago' {{}} +
         touch -d '1 day ago' .cache/freshapp/f .cache/freshapp
-    "#));
+    "#
+        ),
+    );
     home
 }
 
 fn items(home: &Path) -> Vec<serde_json::Value> {
-    let out = sh(home, r#"PATH="$PLUGIN_PATH" "$PY" "$PLUGIN" clean --dry-run 2>"$HOME/kept.log"; cat "$HOME/kept.log" >&2"#);
+    let out =
+        sh(home, r#"PATH="$PLUGIN_PATH" "$PY" "$PLUGIN" clean --dry-run 2>"$HOME/kept.log"; cat "$HOME/kept.log" >&2"#);
     eprintln!("{}", std::fs::read_to_string(home.join("kept.log")).unwrap_or_default());
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
     let its = v["items"].as_array().unwrap().clone();
@@ -107,9 +114,16 @@ fn offers_only_what_is_proven_gone() {
     // The removed app: cache ticked, settings and data unticked. Penjing's own history names deno.
     let find = |id: &str| its.iter().find(|i| i["id"] == id).unwrap_or_else(|| panic!("{id} not offered: {got:?}"));
     let cache = find("app-leftover:cache/oldapp");
-    assert_eq!((cache["default"].as_bool(), cache["permanent"].as_bool(), cache["root"].as_bool()), (Some(true), Some(false), Some(false)));
+    assert_eq!(
+        (cache["default"].as_bool(), cache["permanent"].as_bool(), cache["root"].as_bool()),
+        (Some(true), Some(false), Some(false))
+    );
     assert_eq!((cache["status"].as_str(), cache["status_tone"].as_str()), (Some("App removed"), Some("ok")));
-    assert!(cache["summary"].as_str().unwrap().starts_with("Cache of oldapp, removed 100 days ago") || cache["summary"].as_str().unwrap().contains("removed 3 months ago"), "{cache}");
+    assert!(
+        cache["summary"].as_str().unwrap().starts_with("Cache of oldapp, removed 100 days ago")
+            || cache["summary"].as_str().unwrap().contains("removed 3 months ago"),
+        "{cache}"
+    );
     assert!(cache["bytes"].as_u64().is_some());
     for id in ["app-leftover:config/oldapp", "app-leftover:share/oldapp", "app-leftover:home/.deno"] {
         let it = find(id);
@@ -131,7 +145,10 @@ fn offers_only_what_is_proven_gone() {
 #[test]
 fn an_unprovable_big_pile_is_one_info_row() {
     let home = world("info");
-    sh(&home, "mkdir -p .cache/bigone && truncate -s 120M .cache/bigone/blob && find .cache/bigone -exec touch -h -d '200 days ago' {} +");
+    sh(
+        &home,
+        "mkdir -p .cache/bigone && truncate -s 120M .cache/bigone/blob && find .cache/bigone -exec touch -h -d '200 days ago' {} +",
+    );
     let its = items(&home);
     let info: Vec<_> = its.iter().filter(|i| i["info"] == true).collect();
     assert_eq!(info.len(), 1, "{its:#?}");
@@ -144,7 +161,8 @@ fn an_unprovable_big_pile_is_one_info_row() {
 #[test]
 fn a_folder_in_use_is_kept_and_a_list_that_cannot_be_read_offers_nothing() {
     let home = world("busy");
-    let mut child = Command::new(home.join("busyapp-sleep")).arg("30").current_dir(home.join(".cache/busyapp")).spawn().unwrap();
+    let mut child =
+        Command::new(home.join("busyapp-sleep")).arg("30").current_dir(home.join(".cache/busyapp")).spawn().unwrap();
     let got = ids(&items(&home));
     let _ = child.kill();
     let _ = child.wait();
@@ -157,7 +175,10 @@ fn a_folder_in_use_is_kept_and_a_list_that_cannot_be_read_offers_nothing() {
 #[test]
 fn clean_moves_one_folder_to_the_trash_and_checks_the_rules_again() {
     let home = world("clean");
-    let out = sh(&home, r#"PATH="$PLUGIN_PATH" "$PY" "$PLUGIN" clean app-leftover:cache/oldapp app-leftover:cache/keepme app-leftover:unknown 2>&1"#);
+    let out = sh(
+        &home,
+        r#"PATH="$PLUGIN_PATH" "$PY" "$PLUGIN" clean app-leftover:cache/oldapp app-leftover:cache/keepme app-leftover:unknown 2>&1"#,
+    );
     let last = out.lines().last().unwrap();
     let v: serde_json::Value = serde_json::from_str(last).unwrap_or_else(|_| panic!("{out}"));
     assert_eq!(v["cleaned"], serde_json::json!(["app-leftover:cache/oldapp"]), "{out}");
@@ -165,7 +186,8 @@ fn clean_moves_one_folder_to_the_trash_and_checks_the_rules_again() {
     assert_eq!(failed, ["app-leftover:cache/keepme", "app-leftover:unknown"], "{out}");
     assert!(!home.join(".cache/oldapp").exists());
     assert!(home.join(".local/share/Trash/files/oldapp/f").exists(), "not in the Trash");
-    for kept in [".config/oldapp/settings", ".local/share/oldapp/db", ".cache/keepme/f", ".cache/freshapp/f", ".deno/f"] {
+    for kept in [".config/oldapp/settings", ".local/share/oldapp/db", ".cache/keepme/f", ".cache/freshapp/f", ".deno/f"]
+    {
         assert!(home.join(kept).exists(), "{kept} was removed");
     }
     // The app is installed again: its folder is no longer offered, and a clean of it is refused.
@@ -179,7 +201,10 @@ fn clean_moves_one_folder_to_the_trash_and_checks_the_rules_again() {
 fn an_app_with_a_manifest_in_the_config_folder_is_known_not_a_leftover() {
     // The engine reads ~/.config/penjing/apps too (src/apps.rs search_path); a manifest there names an installed app.
     let home = world("cfg-manifest");
-    sh(&home, "mkdir -p \"$HOME/.config/penjing/apps\" && printf 'id = \"oldapp\"\\n' > \"$HOME/.config/penjing/apps/oldapp.toml\"");
+    sh(
+        &home,
+        "mkdir -p \"$HOME/.config/penjing/apps\" && printf 'id = \"oldapp\"\\n' > \"$HOME/.config/penjing/apps/oldapp.toml\"",
+    );
     let names: Vec<String> = items(&home).iter().map(|i| i["name"].as_str().unwrap_or("").to_string()).collect();
     assert!(!names.iter().any(|n| n.contains("oldapp")), "an app with a manifest was offered: {names:?}");
     let _ = std::fs::remove_dir_all(&home);
@@ -194,7 +219,8 @@ fn inside_a_container_nothing_is_offered_as_a_leftover() {
 al.IN_CONTAINER = True\nprint(len(al.candidates({})))";
     let o = Command::new("python3")
         .args(["-c", code, exe().parent().unwrap().to_str().unwrap()])
-        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
+        .env("HOME", &home)
+        .env("PENJING_IN_CONTAINER", "0")
         .env("PENJING_APPS_PATH", home.join("apps"))
         .output()
         .unwrap();

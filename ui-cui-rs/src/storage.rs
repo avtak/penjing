@@ -2,11 +2,15 @@
 //! what it is: the app's own icon, a small picture of an image, or a coloured sign for the kind of file. A row opens to
 //! show its parts. Nothing is removed here but to the Trash.
 
-use crate::cui::{Align, B, Color, Dir, FILL, Font, Icon, Justify, L, SpinnerStyle, T, Texture, Token, Tone, Ui, Variant, alpha_of, color,
-    icon, px};
+use crate::cui::{
+    Align, B, Color, Dir, FILL, Font, Icon, Justify, L, SpinnerStyle, T, Texture, Token, Tone, Ui, Variant, alpha_of,
+    color, icon, px,
+};
 use crate::model::{AppEntry, Dup, FileEntry, Folder, OldGroup};
 use crate::pages::{card_title, glass, muted, panel, search_bar, secondary, size_text, title_block};
-use crate::rows::{AMBER, BLUE, ROSE, SLATE, TEAL, VIOLET, app_look, app_of, fold, inside, legend, split_bar, tile, tool};
+use crate::rows::{
+    AMBER, BLUE, ROSE, SLATE, TEAL, VIOLET, app_look, app_of, fold, inside, legend, split_bar, tile, tool,
+};
 use crate::util::{ago, base_name, clip_middle, clip_words, date, dir_name, found, home_dir, human, safe_arg, tilde};
 use crate::{Act, Cmd, Confirm, Data, ReadKind, View, argv, ask};
 use std::collections::HashMap;
@@ -130,7 +134,9 @@ fn shrink(path: &str) -> Pixels {
             let mut sum = [0u32; 4];
             for sy in 0..steps {
                 for sx in 0..steps {
-                    let at = |v: usize, s: usize, o: f32, max: usize| ((o + (v as f32 + (s as f32 + 0.5) / steps as f32) * scale) as usize).min(max - 1);
+                    let at = |v: usize, s: usize, o: f32, max: usize| {
+                        ((o + (v as f32 + (s as f32 + 0.5) / steps as f32) * scale) as usize).min(max - 1)
+                    };
                     let i = (at(y, sy, y0, h) * w + at(x, sx, x0, w)) * 4;
                     for (k, t) in sum.iter_mut().enumerate() {
                         *t += src[i + k] as u32;
@@ -164,8 +170,11 @@ fn file_look(path: &str, folder: bool) -> (Icon, Color, bool) {
         "iso" | "img" | "qcow2" | "vdi" | "vmdk" | "raw.xz" => (icon::SERVER, SLATE, false),
         "rpm" | "deb" | "appimage" | "flatpak" | "apk" | "exe" | "msi" | "dmg" => (icon::PACKAGE, AMBER, false),
         "pt" | "pth" | "safetensors" | "gguf" | "onnx" | "ckpt" | "h5" | "bin" => (icon::SPARKLES, VIOLET, false),
-        "parquet" | "db" | "sqlite" | "sqlite3" | "arrow" | "npy" | "npz" | "pkl" | "jsonl" => (icon::DATABASE, BLUE, false),
-        "ipynb" | "py" | "js" | "ts" | "rs" | "go" | "c" | "cpp" | "java" | "sh" | "json" | "toml" | "yaml" | "yml" | "html" | "css" => (icon::CODE, BLUE, false),
+        "parquet" | "db" | "sqlite" | "sqlite3" | "arrow" | "npy" | "npz" | "pkl" | "jsonl" => {
+            (icon::DATABASE, BLUE, false)
+        }
+        "ipynb" | "py" | "js" | "ts" | "rs" | "go" | "c" | "cpp" | "java" | "sh" | "json" | "toml" | "yaml" | "yml"
+        | "html" | "css" => (icon::CODE, BLUE, false),
         _ => (icon::FILE, SLATE, false),
     }
 }
@@ -200,7 +209,14 @@ fn file_tools(ui: &Ui, d: &Data, q: &mut Vec<Cmd>, f: &FileEntry, folder_too: bo
     let busy = d.act_running(Act::Trash, Some(&f.path));
     if tool(ui, icon::TRASH_2, "Move to the Trash", busy) && !busy {
         if f.path.starts_with('/') && safe_arg(&f.path) {
-            q.push(Cmd::Act { kind: Act::Trash, arg: f.path.clone(), label: String::new(), args: argv(&["trash", &f.path, "-y"]), input: None, flag: false });
+            q.push(Cmd::Act {
+                kind: Act::Trash,
+                arg: f.path.clone(),
+                label: String::new(),
+                args: argv(&["trash", &f.path, "-y"]),
+                input: None,
+                flag: false,
+            });
         } else {
             q.push(Cmd::Toast("Not a full path; move it from Files.".into(), Tone::Neutral));
         }
@@ -212,7 +228,11 @@ fn file_row(ui: &Ui, d: &Data, v: &mut View, f: &FileEntry, root: &str, copy: Op
     let place = clip_middle(&tilde(dir_name(&f.path), root), 48);
     let when = format!("{} ({})", ago(f.modified), date(f.modified));
     // Copies share a name: where each one lies is what tells them apart.
-    let (title, mut sub) = if copy.is_some() { (place, when) } else { (clip_words(base_name(&f.path), 44), format!("{place}  ·  {when}")) };
+    let (title, mut sub) = if copy.is_some() {
+        (place, when)
+    } else {
+        (clip_words(base_name(&f.path), 44), format!("{place}  ·  {when}"))
+    };
     if let Some(p) = &f.project {
         sub = format!("{sub}  ·  in the project ~/{p}");
     }
@@ -246,14 +266,23 @@ fn sort_files(list: &mut [&FileEntry], by: usize) {
 }
 
 fn big_files(ui: &Ui, d: &Data, v: &mut View, big: &[FileEntry], root: &str, q: &str) -> bool {
-    let mut list: Vec<&FileEntry> = big.iter().filter(|b| !v.trashed.contains(&b.path) && found(q, &[&b.path])).collect();
+    let mut list: Vec<&FileEntry> =
+        big.iter().filter(|b| !v.trashed.contains(&b.path) && found(q, &[&b.path])).collect();
     if list.is_empty() {
         return false;
     }
     sort_files(&mut list, v.files_sort);
     let sum: f64 = list.iter().map(|b| b.bytes).sum();
     let sub = format!("{} over 100 MB each", crate::ask::plural(list.len(), "file", "files"));
-    if fold(ui, &mut v.folds, "big", "Big files", &sub, |ui| tile(ui, icon::DATABASE, AMBER, 38.0), |ui| size_text(ui, &human(sum))) {
+    if fold(
+        ui,
+        &mut v.folds,
+        "big",
+        "Big files",
+        &sub,
+        |ui| tile(ui, icon::DATABASE, AMBER, 38.0),
+        |ui| size_text(ui, &human(sum)),
+    ) {
         inside(ui, "big", |ui| {
             for (i, b) in list.iter().enumerate() {
                 ui.id_scope(i, |ui| file_row(ui, d, v, b, root, None));
@@ -269,13 +298,15 @@ fn old_group(ui: &Ui, d: &Data, v: &mut View, g: &OldGroup, root: &str, q: &str)
     let key = format!("old:{}", g.id);
     let gone: Vec<&FileEntry> = g.items.iter().filter(|f| v.trashed.contains(&f.path)).collect();
     let (count, bytes) = (g.count - gone.len() as f64, g.bytes - gone.iter().map(|f| f.bytes).sum::<f64>());
-    let mut list: Vec<&FileEntry> = g.items.iter().filter(|f| !v.trashed.contains(&f.path) && found(q, &[&f.path])).collect();
+    let mut list: Vec<&FileEntry> =
+        g.items.iter().filter(|f| !v.trashed.contains(&f.path) && found(q, &[&f.path])).collect();
     if v.trashed.contains(&key) || count < 1.0 || list.is_empty() {
         return false;
     }
     sort_files(&mut list, v.files_sort);
     let shots = g.id == "screenshots";
-    let (title, i, c) = if shots { ("Old screenshots", icon::IMAGE, TEAL) } else { ("Old downloads", icon::DOWNLOAD, BLUE) };
+    let (title, i, c) =
+        if shots { ("Old screenshots", icon::IMAGE, TEAL) } else { ("Old downloads", icon::DOWNLOAD, BLUE) };
     let sub = format!("{count:.0} from more than {:.0} days ago", g.days);
     if !fold(ui, &mut v.folds, &key, title, &sub, |ui| tile(ui, i, c, 38.0), |ui| size_text(ui, &human(bytes))) {
         return true;
@@ -316,7 +347,13 @@ fn shot_tile(ui: &Ui, d: &Data, v: &mut View, f: &FileEntry) {
             match v.storage.thumbs.get(&f.path) {
                 Some(t) => ui.image_round(t, px(W), px(100.0), 10.0),
                 None => {
-                    let l = L::new().w(px(W)).h(px(100.0)).radius(10.0).bg(alpha_of(TEAL, 0.12)).align(Align::Center).justify(Justify::Center);
+                    let l = L::new()
+                        .w(px(W))
+                        .h(px(100.0))
+                        .radius(10.0)
+                        .bg(alpha_of(TEAL, 0.12))
+                        .align(Align::Center)
+                        .justify(Justify::Center);
                     ui.column(l, |ui| ui.icon(icon::IMAGE, 22.0, TEAL));
                 }
             }
@@ -333,7 +370,11 @@ fn shot_tile(ui: &Ui, d: &Data, v: &mut View, f: &FileEntry) {
                 muted(ui, &human(f.bytes), 11.5);
             });
             let busy = d.act_running(Act::Trash, Some(&f.path));
-            if tool(ui, icon::TRASH_2, "Move to the Trash", busy) && !busy && f.path.starts_with('/') && safe_arg(&f.path) {
+            if tool(ui, icon::TRASH_2, "Move to the Trash", busy)
+                && !busy
+                && f.path.starts_with('/')
+                && safe_arg(&f.path)
+            {
                 v.act(Act::Trash, &f.path, "", argv(&["trash", &f.path, "-y"]));
             }
         });
@@ -351,7 +392,15 @@ fn copies(ui: &Ui, d: &Data, v: &mut View, dups: &[Dup], root: &str, q: &str) ->
     }
     let could: f64 = groups.iter().map(|(g, left)| g.bytes * (left.len() - 1) as f64).sum();
     let sub = format!("{} you have more than once", crate::ask::plural(groups.len(), "file", "files"));
-    if !fold(ui, &mut v.folds, "copies", "Copies of the same file", &sub, |ui| tile(ui, icon::COPY, VIOLET, 38.0), |ui| size_text(ui, &format!("{} could go", human(could)))) {
+    if !fold(
+        ui,
+        &mut v.folds,
+        "copies",
+        "Copies of the same file",
+        &sub,
+        |ui| tile(ui, icon::COPY, VIOLET, 38.0),
+        |ui| size_text(ui, &format!("{} could go", human(could))),
+    ) {
         return true;
     }
     inside(ui, "copies", |ui| {
@@ -362,10 +411,18 @@ fn copies(ui: &Ui, d: &Data, v: &mut View, dups: &[Dup], root: &str, q: &str) ->
             let (i, c, _) = file_look(&first.path, false);
             let title = clip_middle(base_name(&first.path), 48);
             let thumb = v.storage.thumbs.get(&first.path);
-            let open = fold(ui, &mut v.folds, &key, &title, &sub, |ui| match thumb {
-                Some(t) => ui.image_round(t, px(48.0), px(34.0), 6.0),
-                None => tile(ui, i, c, 34.0),
-            }, |ui| size_text(ui, &format!("{} could go", human(g.bytes * (left.len() - 1) as f64))));
+            let open = fold(
+                ui,
+                &mut v.folds,
+                &key,
+                &title,
+                &sub,
+                |ui| match thumb {
+                    Some(t) => ui.image_round(t, px(48.0), px(34.0), 6.0),
+                    None => tile(ui, i, c, 34.0),
+                },
+                |ui| size_text(ui, &format!("{} could go", human(g.bytes * (left.len() - 1) as f64))),
+            );
             if open {
                 inside(ui, &key, |ui| {
                     muted(ui, "The same file, byte for byte. Keep one; the others can go to the Trash.", 12.0);
@@ -383,10 +440,20 @@ fn files_card(ui: &Ui, d: &Data, v: &mut View) {
     let edge = v.edge;
     panel(ui, edge, |ui| {
         ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(10.0), |ui| {
-            card_title(ui, "Your files", "What takes space in your home folder. Files go only to the Trash, from where you can restore them.");
+            card_title(
+                ui,
+                "Your files",
+                "What takes space in your home folder. Files go only to the Trash, from where you can restore them.",
+            );
         });
         let Some(files) = &d.files.data else {
-            waiting(ui, d.files.busy(), &d.files.err, "The search failed", "Press Look to find big files, copies of the same file, and old downloads and screenshots.");
+            waiting(
+                ui,
+                d.files.busy(),
+                &d.files.err,
+                "The search failed",
+                "Press Look to find big files, copies of the same file, and old downloads and screenshots.",
+            );
             return;
         };
         let home = home_dir();
@@ -399,7 +466,11 @@ fn files_card(ui: &Ui, d: &Data, v: &mut View) {
             }
             any |= copies(ui, d, v, &files.dups, root, &q);
             if !any {
-                let t = if q.trim().is_empty() { "No file over 100 MB, no copies, and nothing old in Downloads or Screenshots." } else { "No file of yours matches." };
+                let t = if q.trim().is_empty() {
+                    "No file over 100 MB, no copies, and nothing old in Downloads or Screenshots."
+                } else {
+                    "No file of yours matches."
+                };
                 ui.column(L::new().pad_x(12.0).pad_y(8.0), |ui| ui.text(t, T::new().color(color::TEXT_SECONDARY)));
             }
         });
@@ -446,7 +517,10 @@ fn part_row(ui: &Ui, d: &Data, v: &mut View, app: &str, f: &Folder) {
             }
             if f.clear && !cleared {
                 let busy = d.act_running(Act::Clear, Some(&f.id));
-                if ui.button("Clear", B::new().sm().loading(busy).disabled(d.appdata.busy())) && !busy && safe_arg(&f.id) {
+                if ui.button("Clear", B::new().sm().loading(busy).disabled(d.appdata.busy()))
+                    && !busy
+                    && safe_arg(&f.id)
+                {
                     v.ask(Confirm::Clear { id: f.id.clone(), app: app.to_string() }, ask::clear(app, &f.id, f.bytes));
                 }
             }
@@ -466,7 +540,12 @@ fn app_row(ui: &Ui, d: &Data, v: &mut View, a: &AppEntry, biggest: f64) {
     };
     let key = format!("app:{}", a.id);
     let icons = &mut v.apps;
-    let open = fold(ui, &mut v.folds, &key, &clip_words(&a.name, 44), &line,
+    let open = fold(
+        ui,
+        &mut v.folds,
+        &key,
+        &clip_words(&a.name, 44),
+        &line,
         |ui| match a.icon.as_deref().or_else(|| app.and_then(|r| r.icon.as_deref())) {
             Some(p) => crate::apps::icon_or(ui, icons, Some(p), 38.0, i),
             None => tile(ui, i, c, 38.0),
@@ -476,7 +555,8 @@ fn app_row(ui: &Ui, d: &Data, v: &mut View, a: &AppEntry, biggest: f64) {
                 size_text(ui, &human(a.bytes));
                 split_bar(ui, "meter", &[(a.clearable, TEAL), (a.bytes - a.clearable, BLUE)], biggest, 5.0);
             });
-        });
+        },
+    );
     if !open {
         return;
     }
@@ -499,7 +579,10 @@ fn app_row(ui: &Ui, d: &Data, v: &mut View, a: &AppEntry, biggest: f64) {
         }
         if let Some(r) = app {
             ui.row(L::new().pad_top(4.0), |ui| {
-                if ui.button(&format!("See {} in Apps", crate::util::label(&clip_words(&r.name, 30))), B::new().sm().icon(icon::PACKAGE)) {
+                if ui.button(
+                    &format!("See {} in Apps", crate::util::label(&clip_words(&r.name, 30))),
+                    B::new().sm().icon(icon::PACKAGE),
+                ) {
                     v.apps.search.set(&r.name);
                     v.page = crate::Page::Apps;
                 }
@@ -515,11 +598,21 @@ fn apps_card(ui: &Ui, d: &Data, v: &mut View) {
             card_title(ui, "What your apps keep", "Apps over 100 MB, biggest first. Only a cache can be cleared: the app makes it again. Settings and data go when you remove the app.");
         });
         let Some(ad) = &d.appdata.data else {
-            waiting(ui, d.appdata.busy(), &d.appdata.err, "Could not size the hidden folders", "Press Look to see what each app keeps. It takes a little while.");
+            waiting(
+                ui,
+                d.appdata.busy(),
+                &d.appdata.err,
+                "Could not size the hidden folders",
+                "Press Look to see what each app keeps. It takes a little while.",
+            );
             return;
         };
         let q = v.files_search.text();
-        let mut list: Vec<&AppEntry> = ad.apps.iter().filter(|a| found(&q, &[&a.name, &a.id, &a.about]) || a.folders.iter().any(|f| found(&q, &[&f.id]))).collect();
+        let mut list: Vec<&AppEntry> = ad
+            .apps
+            .iter()
+            .filter(|a| found(&q, &[&a.name, &a.id, &a.about]) || a.folders.iter().any(|f| found(&q, &[&f.id])))
+            .collect();
         if v.files_sort == 3 {
             list.sort_by_key(|a| a.name.to_lowercase());
         }
@@ -533,7 +626,9 @@ fn apps_card(ui: &Ui, d: &Data, v: &mut View) {
                 ui.column(L::new().pad_x(12.0).pad_y(8.0), |ui| ui.text(t, T::new().color(color::TEXT_SECONDARY)));
             }
         });
-        ui.column(L::new().w(FILL).pad_x(20.0).pad_y(12.0), |ui| muted(ui, &format!("Sized {:.0} hidden folders in {:.1} s.", ad.folders, ad.seconds), 12.0));
+        ui.column(L::new().w(FILL).pad_x(20.0).pad_y(12.0), |ui| {
+            muted(ui, &format!("Sized {:.0} hidden folders in {:.1} s.", ad.folders, ad.seconds), 12.0)
+        });
     });
 }
 
@@ -546,7 +641,11 @@ fn overview(ui: &Ui, d: &Data) {
     let mut parts: Vec<(&str, f64, Color)> = match &d.appdata.data {
         Some(a) if a.total > 0.0 && a.total <= used => {
             let caches: f64 = a.apps.iter().map(|x| x.clearable).sum();
-            vec![("App caches", caches, TEAL), ("App data", a.total - caches, BLUE), ("Files and system", used - a.total, VIOLET)]
+            vec![
+                ("App caches", caches, TEAL),
+                ("App data", a.total - caches, BLUE),
+                ("Files and system", used - a.total, VIOLET),
+            ]
         }
         _ => vec![("Used", used, BLUE)],
     };
@@ -564,7 +663,11 @@ pub fn page(ui: &Ui, d: &Data, v: &mut View) {
     let edge = v.edge;
     let looking = d.files.busy() || d.appdata.busy();
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
-        let sub = if d.home_total > 0.0 { format!("{} free of {} in your home folder.", human(d.home_free), human(d.home_total)) } else { String::new() };
+        let sub = if d.home_total > 0.0 {
+            format!("{} free of {} in your home folder.", human(d.home_free), human(d.home_total))
+        } else {
+            String::new()
+        };
         title_block(ui, "Storage", &sub);
         let label = if looking {
             "Looking"

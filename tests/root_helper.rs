@@ -68,13 +68,22 @@ fn a_cleanup_with_both_kinds_of_root_items_asks_once() {
         let script = format!(
             "eval \"$(sed -n '/^root_jobs()/,/^}}/p' \"$1\")\"; root_job() {{ echo \"$*\"; }}; HELPER_FILE=\"$2\"; cache=({cache}); lasting=({lasting}); root_jobs"
         );
-        let o = Command::new("bash").args(["-uc", &script, "x"]).arg(root().join("plugins/system-clean/system-clean.sh")).arg(dir.join(helper)).output().unwrap();
+        let o = Command::new("bash")
+            .args(["-uc", &script, "x"])
+            .arg(root().join("plugins/system-clean/system-clean.sh"))
+            .arg(dir.join(helper))
+            .output()
+            .unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         String::from_utf8_lossy(&o.stdout).lines().map(String::from).collect::<Vec<_>>()
     };
     assert_eq!(calls("new", "pkg-cache", "old-kernels journal"), ["remove-old pkg-cache old-kernels journal"]);
     assert_eq!(calls("old", "pkg-cache", "old-kernels"), ["clean pkg-cache", "remove-old old-kernels"]);
-    assert_eq!(calls("new", "pkg-cache", ""), ["clean pkg-cache"], "the cache alone stays with the job the setting may cover");
+    assert_eq!(
+        calls("new", "pkg-cache", ""),
+        ["clean pkg-cache"],
+        "the cache alone stays with the job the setting may cover"
+    );
     assert_eq!(calls("new", "", "journal"), ["remove-old journal"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -83,7 +92,8 @@ fn a_cleanup_with_both_kinds_of_root_items_asks_once() {
 fn path_without_package_managers(dir: &Path) -> PathBuf {
     let sys = dir.join("sysbin");
     std::fs::create_dir_all(&sys).unwrap();
-    let skip = ["dnf", "dnf4", "dnf5", "dnf-3", "yum", "apt-get", "apt", "zypper", "pacman", "rpm", "dpkg-query", "pkcon"];
+    let skip =
+        ["dnf", "dnf4", "dnf5", "dnf-3", "yum", "apt-get", "apt", "zypper", "pacman", "rpm", "dpkg-query", "pkcon"];
     for d in std::env::var("PATH").unwrap_or_default().split(':').filter(|d| !d.is_empty()) {
         let Ok(rd) = std::fs::read_dir(d) else { continue };
         for e in rd.flatten() {
@@ -174,6 +184,9 @@ fn an_older_helper_is_named_on_every_item_that_needs_remove_old() {
     let new = std::fs::read_to_string(root().join("helper/penjing-root")).unwrap();
     let v = system_clean_with_helper(&home, &new, &["clean", "--dry-run"]);
     let journal = v["items"].as_array().unwrap().iter().find(|i| i["id"] == "journal").unwrap();
-    assert!(journal.get("status").is_none() && !journal["detail"].as_str().unwrap().contains("older Penjing"), "{journal}");
+    assert!(
+        journal.get("status").is_none() && !journal["detail"].as_str().unwrap().contains("older Penjing"),
+        "{journal}"
+    );
     let _ = std::fs::remove_dir_all(&home);
 }

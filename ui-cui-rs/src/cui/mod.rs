@@ -13,6 +13,7 @@
 //!   clamped before CUI sees them, so CUI never gets a value it could index out of range with.
 //! - Buffers CUI writes into (text fields, the log) are owned here and always NUL terminated.
 
+#[rustfmt::skip] // made by bindgen
 #[allow(clippy::all, unsafe_op_in_unsafe_fn, unnecessary_transmutes)]
 #[path = "bindings.rs"]
 mod ffi;
@@ -252,7 +253,16 @@ c_enum!(Accent: ffi::cui_accent { Neutral = ffi::CUI_ACCENT_NEUTRAL, Violet = ff
 
 impl Accent {
     /// CUI's eight accents, in its order.
-    pub const ALL: [Accent; 8] = [Accent::Neutral, Accent::Violet, Accent::Blue, Accent::Green, Accent::Amber, Accent::Orange, Accent::Coral, Accent::Rose];
+    pub const ALL: [Accent; 8] = [
+        Accent::Neutral,
+        Accent::Violet,
+        Accent::Blue,
+        Accent::Green,
+        Accent::Amber,
+        Accent::Orange,
+        Accent::Coral,
+        Accent::Rose,
+    ];
 
     /// CUI's name for it (`cui_accent_name`): "green", "rose", ...
     pub fn name(self) -> &'static str {
@@ -272,7 +282,8 @@ c_enum!(Key: ffi::cui_key { Comma = ffi::CUI_KEY_COMMA, R = ffi::CUI_KEY_R, L = 
 
 impl Key {
     /// Ctrl+1 to Ctrl+9, then Ctrl+0 for the tenth: the digit keys in the order they sit on the keyboard.
-    pub const DIGITS: [Key; 10] = [Key::N1, Key::N2, Key::N3, Key::N4, Key::N5, Key::N6, Key::N7, Key::N8, Key::N9, Key::N0];
+    pub const DIGITS: [Key; 10] =
+        [Key::N1, Key::N2, Key::N3, Key::N4, Key::N5, Key::N6, Key::N7, Key::N8, Key::N9, Key::N0];
 }
 
 /// A font: one of CUI's roles, or one loaded with `Ui::load_font`.
@@ -293,7 +304,8 @@ impl Font {
 /// Alt, for moving between sections.
 pub const MOD_ALT: c_int = ffi::CUI_MOD_ALT as c_int;
 /// The shortcut modifier: Ctrl here (Command on macOS).
-pub const MOD_PRIMARY: c_int = if cfg!(target_os = "macos") { ffi::CUI_MOD_SUPER as c_int } else { ffi::CUI_MOD_CTRL as c_int };
+pub const MOD_PRIMARY: c_int =
+    if cfg!(target_os = "macos") { ffi::CUI_MOD_SUPER as c_int } else { ffi::CUI_MOD_CTRL as c_int };
 
 // ------------------------------------------------------------------------------------------------------------
 // Options
@@ -330,9 +342,25 @@ macro_rules! setters {
     };
 }
 
-setters!(L { width: Size, height: Size, max_width: f32, pad: f32, pad_x: f32, pad_y: f32, pad_top: f32, pad_right: f32,
-    pad_bottom: f32, pad_left: f32, gap: f32, wrap: bool, align: Align, justify: Justify, border: f32, radius: f32,
-    elevation: Elevation });
+setters!(L {
+    width: Size,
+    height: Size,
+    max_width: f32,
+    pad: f32,
+    pad_x: f32,
+    pad_y: f32,
+    pad_top: f32,
+    pad_right: f32,
+    pad_bottom: f32,
+    pad_left: f32,
+    gap: f32,
+    wrap: bool,
+    align: Align,
+    justify: Justify,
+    border: f32,
+    radius: f32,
+    elevation: Elevation
+});
 
 impl<'a> L<'a> {
     pub fn new() -> Self {
@@ -497,7 +525,9 @@ impl LogBuffer {
         let text = NonNull::from(Box::leak(vec![0u8; n_text].into_boxed_slice()));
         let buf = NonNull::from(Box::leak(Box::new(ffi::cui_log_buffer::default())));
         // SAFETY: three live allocations owned by the returned value until Drop; the counts are their real lengths.
-        unsafe { ffi::cui_log_init(buf.as_ptr(), lines.as_ptr().cast(), n_lines as c_int, text.as_ptr().cast(), n_text) };
+        unsafe {
+            ffi::cui_log_init(buf.as_ptr(), lines.as_ptr().cast(), n_lines as c_int, text.as_ptr().cast(), n_text)
+        };
         Self { buf, lines, text }
     }
 
@@ -630,7 +660,14 @@ impl Ui<'_> {
     }
 
     /// As `scroll`; with a colour, the content fades into it at an edge with more to scroll.
-    pub fn scroll_fade<R>(&self, id: &str, height: Size, gap: f32, fade: Option<Color>, f: impl FnOnce(&Self) -> R) -> R {
+    pub fn scroll_fade<R>(
+        &self,
+        id: &str,
+        height: Size,
+        gap: f32,
+        fade: Option<Color>,
+        f: impl FnOnce(&Self) -> R,
+    ) -> R {
         let o = ffi::cui_scroll_opts {
             fade_edges: fade.is_some(),
             fade_color: fade.unwrap_or_default(),
@@ -692,11 +729,7 @@ impl Ui<'_> {
     /// `cui_dialog(ui, title, open, ...) { f }`: a modal; the body runs while it is shown (also while it fades
     /// out after `open` turns false). Esc, a click outside and the corner x set `open` to false.
     pub fn dialog(&self, title: &str, open: &mut bool, description: Option<&str>, width: f32, f: impl FnOnce(&Self)) {
-        let o = ffi::cui_dialog_opts {
-            description: self.opt_s(description),
-            width,
-            ..Default::default()
-        };
+        let o = ffi::cui_dialog_opts { description: self.opt_s(description), width, ..Default::default() };
         let t = self.s(title);
         // SAFETY: live context; `open` valid for the call (no pointer kept); strings in the arena.
         if unsafe { ffi::cui_dialog_begin(self.ctx, t, open, &o) } {
@@ -825,20 +858,18 @@ impl Ui<'_> {
             let c = rgb(hex);
             let ink = mix(c, rgb(0xffffff), 0.35);
             let (h, pad) = if size == ControlSize::Sm { (20.0, 7.0) } else { (24.0, 9.0) };
-            self.row(L::new().h(px(h)).pad_x(pad).gap(4.0).radius(6.0).bg(alpha_of(c, 0.20)).align(Align::Center), |ui| {
-                if let Some(i) = icon {
-                    ui.icon(i, 12.0, ink);
-                }
-                ui.text(text, T::new().size(12.0).font(Font::MEDIUM).color(ink).nowrap(true));
-            });
+            self.row(
+                L::new().h(px(h)).pad_x(pad).gap(4.0).radius(6.0).bg(alpha_of(c, 0.20)).align(Align::Center),
+                |ui| {
+                    if let Some(i) = icon {
+                        ui.icon(i, 12.0, ink);
+                    }
+                    ui.text(text, T::new().size(12.0).font(Font::MEDIUM).color(ink).nowrap(true));
+                },
+            );
             return;
         }
-        let o = ffi::cui_badge_opts {
-            icon: icon_ptr(icon),
-            size: size.raw(),
-            tone: tone.raw(),
-            ..Default::default()
-        };
+        let o = ffi::cui_badge_opts { icon: icon_ptr(icon), size: size.raw(), tone: tone.raw(), ..Default::default() };
         let t = self.s(text);
         // SAFETY: live context; strings valid until the next frame.
         unsafe { ffi::cui_badge_ex(self.ctx, t, &o) };
@@ -846,13 +877,7 @@ impl Ui<'_> {
 
     /// A progress bar; `value` is 0..1 (ignored when indeterminate).
     pub fn progress(&self, value: f32, height: f32, tone: Tone, indeterminate: bool, dither: bool) {
-        let o = ffi::cui_progress_opts {
-            height,
-            tone: tone.raw(),
-            indeterminate,
-            dither,
-            ..Default::default()
-        };
+        let o = ffi::cui_progress_opts { height, tone: tone.raw(), indeterminate, dither, ..Default::default() };
         let v = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
         // SAFETY: live context.
         unsafe { ffi::cui_progress_ex(self.ctx, v, &o) };
@@ -866,11 +891,7 @@ impl Ui<'_> {
     }
 
     pub fn spinner(&self, size: f32, style: SpinnerStyle, c: Option<Color>) {
-        let o = ffi::cui_spinner_opts {
-            style: style.raw(),
-            color: c.unwrap_or_default(),
-            ..Default::default()
-        };
+        let o = ffi::cui_spinner_opts { style: style.raw(), color: c.unwrap_or_default(), ..Default::default() };
         // SAFETY: live context.
         unsafe { ffi::cui_spinner_ex(self.ctx, size, &o) };
     }
@@ -894,11 +915,7 @@ impl Ui<'_> {
     }
 
     pub fn alert(&self, title: &str, description: &str, tone: Tone) {
-        let o = ffi::cui_alert_opts {
-            description: self.s(description),
-            tone: tone.raw(),
-            ..Default::default()
-        };
+        let o = ffi::cui_alert_opts { description: self.s(description), tone: tone.raw(), ..Default::default() };
         let t = self.s(title);
         // SAFETY: live context; strings valid until the next frame.
         unsafe { ffi::cui_alert_ex(self.ctx, t, &o) };
@@ -906,10 +923,7 @@ impl Ui<'_> {
 
     /// A checkbox; true when it changed this frame.
     pub fn checkbox(&self, label: &str, value: &mut bool, description: Option<&str>) -> bool {
-        let o = ffi::cui_check_opts {
-            description: self.opt_s(description),
-            ..Default::default()
-        };
+        let o = ffi::cui_check_opts { description: self.opt_s(description), ..Default::default() };
         let l = self.s(label);
         // SAFETY: live context; `value` is a valid bool for the call, CUI keeps no pointer to it.
         unsafe { ffi::cui_checkbox_ex(self.ctx, l, value, &o) }
@@ -917,10 +931,7 @@ impl Ui<'_> {
 
     /// A switch; true when it changed this frame. A label starting with "##" is an id only.
     pub fn switch(&self, label: &str, value: &mut bool, disabled: bool) -> bool {
-        let o = ffi::cui_check_opts {
-            disabled,
-            ..Default::default()
-        };
+        let o = ffi::cui_check_opts { disabled, ..Default::default() };
         let l = self.s(label);
         // SAFETY: as in `checkbox`.
         unsafe { ffi::cui_switch_ex(self.ctx, l, value, &o) }
@@ -928,10 +939,7 @@ impl Ui<'_> {
 
     /// A slider; true when it changed this frame.
     pub fn slider(&self, label: &str, value: &mut f32, min: f32, max: f32, step: f32, format: &str) -> bool {
-        let mut o = ffi::cui_slider_opts {
-            step,
-            ..Default::default()
-        };
+        let mut o = ffi::cui_slider_opts { step, ..Default::default() };
         // CUI formats the value with this printf format and one double: only a single float conversion is safe.
         o.format = self.s(if format_is_one_float(format) { format } else { "%.0f" });
         let l = self.s(label);
@@ -945,12 +953,20 @@ impl Ui<'_> {
     }
 
     /// Segmented control; `index` is clamped into range first. True when the choice changed.
-    pub fn segmented(&self, id: &str, items: &[&str], icons: Option<&[Icon]>, index: &mut usize, full_width: bool) -> bool {
+    pub fn segmented(
+        &self,
+        id: &str,
+        items: &[&str],
+        icons: Option<&[Icon]>,
+        index: &mut usize,
+        full_width: bool,
+    ) -> bool {
         if items.is_empty() || items.len() > c_int::MAX as usize {
             return false;
         }
         let ptrs: Vec<*const c_char> = items.iter().map(|s| self.s(s)).collect();
-        let icon_ptrs: Option<Vec<*const c_char>> = icons.filter(|i| i.len() == items.len()).map(|i| i.iter().map(|x| x.ptr()).collect());
+        let icon_ptrs: Option<Vec<*const c_char>> =
+            icons.filter(|i| i.len() == items.len()).map(|i| i.iter().map(|x| x.ptr()).collect());
         let o = ffi::cui_segmented_opts {
             full_width,
             icons: icon_ptrs.as_ref().map_or(null(), |v| v.as_ptr()),
@@ -1039,10 +1055,7 @@ impl Ui<'_> {
 
     /// The log console (toolbar with filters, search, follow, copy and clear).
     pub fn log_view(&self, id: &str, log: &mut LogBuffer, height: f32) {
-        let o = ffi::cui_log_view_opts {
-            height,
-            ..Default::default()
-        };
+        let o = ffi::cui_log_view_opts { height, ..Default::default() };
         let i = self.s(id);
         // SAFETY: live context; `log` was set up by cui_log_init and its storage is owned by `log`.
         unsafe { ffi::cui_log_view_ex(self.ctx, i, log.buf.as_ptr(), &o) };
@@ -1054,12 +1067,7 @@ impl Ui<'_> {
 
     /// `image` with rounded corners.
     pub fn image_round(&self, t: Texture, w: Size, h: Size, radius: f32) {
-        let o = ffi::cui_image_opts {
-            width: w.0,
-            height: h.0,
-            radius,
-            ..Default::default()
-        };
+        let o = ffi::cui_image_opts { width: w.0, height: h.0, radius, ..Default::default() };
         // SAFETY: live context; the texture came from cui_image_create on this context.
         unsafe { ffi::cui_image_ex(self.ctx, t.0, &o) };
     }
@@ -1088,13 +1096,27 @@ impl Ui<'_> {
 
     /// A canvas the size of `w` x `h` that `paint` draws into when the frame is drawn. `data` is copied.
     /// A painted area. It takes the mouse: returns (hovered, pressed this frame) for it.
-    pub fn canvas<D: Copy + 'static>(&self, id: &str, w: Size, h: Size, data: D, paint: fn(&Painter, Rect, &D)) -> (bool, bool) {
+    pub fn canvas<D: Copy + 'static>(
+        &self,
+        id: &str,
+        w: Size,
+        h: Size,
+        data: D,
+        paint: fn(&Painter, Rect, &D),
+    ) -> (bool, bool) {
         let (h, p, _) = self.canvas_click(id, w, h, data, paint);
         (h, p)
     }
 
     /// Like `canvas`, and also whether it was clicked this frame: (hovered, pressed, clicked).
-    pub fn canvas_click<D: Copy + 'static>(&self, id: &str, w: Size, h: Size, data: D, paint: fn(&Painter, Rect, &D)) -> (bool, bool, bool) {
+    pub fn canvas_click<D: Copy + 'static>(
+        &self,
+        id: &str,
+        w: Size,
+        h: Size,
+        data: D,
+        paint: fn(&Painter, Rect, &D),
+    ) -> (bool, bool, bool) {
         #[repr(C)]
         struct Payload<D> {
             paint: fn(&Painter, Rect, &D),
@@ -1115,18 +1137,21 @@ impl Ui<'_> {
         // SAFETY: live context; CUI copies `size_of` bytes of the payload into its frame arena (D is Copy, so a
         // bitwise copy is a valid value) and calls the trampoline with that copy.
         let r = unsafe {
-            ffi::cui_canvas(self.ctx, i, w.0, h.0, Some(trampoline::<D>), (&payload as *const Payload<D>).cast(),
-                std::mem::size_of::<Payload<D>>())
+            ffi::cui_canvas(
+                self.ctx,
+                i,
+                w.0,
+                h.0,
+                Some(trampoline::<D>),
+                (&payload as *const Payload<D>).cast(),
+                std::mem::size_of::<Payload<D>>(),
+            )
         };
         (r.hovered, r.pressed, r.clicked)
     }
 
     pub fn toast(&self, title: &str, description: Option<&str>, tone: Tone) {
-        let o = ffi::cui_toast_opts {
-            description: self.opt_s(description),
-            tone: tone.raw(),
-            ..Default::default()
-        };
+        let o = ffi::cui_toast_opts { description: self.opt_s(description), tone: tone.raw(), ..Default::default() };
         let t = self.s(title);
         // SAFETY: live context; CUI copies title and description.
         unsafe { ffi::cui_toast_ex(self.ctx, t, &o) };
@@ -1158,7 +1183,11 @@ impl Ui<'_> {
 
     pub fn theme_mode(&self) -> ThemeMode {
         // SAFETY: live context.
-        if unsafe { ffi::cui_get_theme_mode(self.ctx) } == ffi::CUI_THEME_DARK { ThemeMode::Dark } else { ThemeMode::Light }
+        if unsafe { ffi::cui_get_theme_mode(self.ctx) } == ffi::CUI_THEME_DARK {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        }
     }
 
     pub fn accent(&self) -> Accent {
@@ -1301,12 +1330,22 @@ impl Painter {
     /// A circle's outline: an arc over the whole turn.
     pub fn ring(&self, x: f32, y: f32, radius: f32, thickness: f32, c: Color) {
         // SAFETY: as in `circle`.
-        unsafe { ffi::cui_draw_arc(self.ctx, ffi::cui_vec2 { x, y }, radius, 0.0, std::f32::consts::TAU, thickness, c) };
+        unsafe {
+            ffi::cui_draw_arc(self.ctx, ffi::cui_vec2 { x, y }, radius, 0.0, std::f32::consts::TAU, thickness, c)
+        };
     }
 
     pub fn line(&self, a: (f32, f32), b: (f32, f32), thickness: f32, c: Color) {
         // SAFETY: as in `circle`.
-        unsafe { ffi::cui_draw_line(self.ctx, ffi::cui_vec2 { x: a.0, y: a.1 }, ffi::cui_vec2 { x: b.0, y: b.1 }, thickness, c) };
+        unsafe {
+            ffi::cui_draw_line(
+                self.ctx,
+                ffi::cui_vec2 { x: a.0, y: a.1 },
+                ffi::cui_vec2 { x: b.0, y: b.1 },
+                thickness,
+                c,
+            )
+        };
     }
 
     /// A line through the points.

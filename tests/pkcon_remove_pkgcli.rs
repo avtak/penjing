@@ -18,14 +18,24 @@ fn lab(tag: &str, pkgcli: &str, dpkg_says_installed: bool) -> PathBuf {
         }
     }
     let l = d.display().to_string();
-    stub(&d, "rpm", &format!(
-        "case \"$1\" in\n  -qa) echo foo ;;\n  -q) if [ -e {l}/installed ] && [ \"$3\" = foo ]; then exit 0; fi; echo 'package foo is not installed'; exit 1 ;;\nesac"));
+    stub(
+        &d,
+        "rpm",
+        &format!(
+            "case \"$1\" in\n  -qa) echo foo ;;\n  -q) if [ -e {l}/installed ] && [ \"$3\" = foo ]; then exit 0; fi; echo 'package foo is not installed'; exit 1 ;;\nesac"
+        ),
+    );
     if dpkg_says_installed {
         stub(&d, "dpkg-query", "case \"$*\" in *Status*) echo 'install ok installed' ;; *) echo foo ;; esac");
     }
-    stub(&d, "pkgcli", &format!(
-        "L={l}\necho \"$*\" >> $L/calls\nask() {{ printf '%s [N/y] ' \"$1\" > /dev/tty; read -r a < /dev/tty; echo \"$a\" >> $L/answers; }}\n\
-         case \"$*\" in *resolve*) echo '{{\"name\":\"foo\",\"state\":\"installed\"}}'; exit 0;; esac\n{pkgcli}"));
+    stub(
+        &d,
+        "pkgcli",
+        &format!(
+            "L={l}\necho \"$*\" >> $L/calls\nask() {{ printf '%s [N/y] ' \"$1\" > /dev/tty; read -r a < /dev/tty; echo \"$a\" >> $L/answers; }}\n\
+         case \"$*\" in *resolve*) echo '{{\"name\":\"foo\",\"state\":\"installed\"}}'; exit 0;; esac\n{pkgcli}"
+        ),
+    );
     d
 }
 
@@ -54,7 +64,8 @@ fn remove(lab: &Path) -> (i32, String, Instant) {
     (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), start)
 }
 
-const PLAN: &str = "echo 'The following packages have to be removed:'; echo ' foo-1.0-1.amd64 the app'; ask 'Proceed with changes?'";
+const PLAN: &str =
+    "echo 'The following packages have to be removed:'; echo ' foo-1.0-1.amd64 the app'; ask 'Proceed with changes?'";
 
 #[test]
 fn a_package_that_dpkg_still_lists_is_not_taken_as_removed() {
@@ -94,8 +105,12 @@ fn a_package_choice_is_declined_and_not_waited_for() {
 #[test]
 fn a_terminal_escape_with_a_question_mark_is_not_part_of_the_plan() {
     // \x1b[?25l (cursor hidden) in front of a package line: the line is still the plan's package.
-    let d = lab("esc", "case \"$*\" in *remove*) echo 'The following packages have to be removed:'; \
-        printf '\\033[?25l foo-1.0-1.amd64 the app\\n'; ask 'Proceed with changes?'; echo Removed ;; esac", false);
+    let d = lab(
+        "esc",
+        "case \"$*\" in *remove*) echo 'The following packages have to be removed:'; \
+        printf '\\033[?25l foo-1.0-1.amd64 the app\\n'; ask 'Proceed with changes?'; echo Removed ;; esac",
+        false,
+    );
     let (code, out, _) = remove(&d);
     assert_eq!(code, 0, "{out}");
     assert_eq!(read(&d, "answers"), "y\n", "{out}");
