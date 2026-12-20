@@ -133,3 +133,7 @@ talked into things by what it reads, so:
 One change per pull request; say what changed, why, and how you tested it (system, commands or VM). See
 [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Do not push to `main`. Do not commit
 secrets or personal paths. Report a security problem privately ([SECURITY.md](SECURITY.md)), never in an issue.
+
+Copilot reviews each pull request by itself. Check every comment against the code and the tests before acting on it: fix
+what is real, and say in the pull request which comments you did not take and why. The maintainer decides the merge.
+Small fixes (a typo, a link) may go without a pull request, so the review is kept for changes that need one.
