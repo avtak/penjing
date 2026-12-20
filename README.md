@@ -87,7 +87,8 @@ sudo dnf copr enable avtak/penjing
 sudo dnf install penjing
 ```
 
-dnf says that COPR is not part of Fedora and asks first. For 64-bit PCs (x86_64); ARM comes with 0.4.
+dnf says that COPR is not part of Fedora and asks first. Fedora 45 also asks about packages from another vendor:
+`1` is right, as only this repository has Penjing. For 64-bit PCs (x86_64); ARM comes with 0.4.
 
 ### Ubuntu 24.04 or newer, Debian 12 or newer
 
