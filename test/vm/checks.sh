@@ -234,6 +234,20 @@ elif run get-vendor penjing get sublime-text -y && { rpm -q sublime-text >/dev/n
   run repo-remove penjing repo remove sublime-text || fail "repo remove" "$(tail -2 ~/checks/repo-remove.log | tr '\n' ';')"
 else fail "get: an app from its maker's repository" "$(tail -4 ~/checks/get-vendor.log | tr '\n' ';')"; fi
 
+# Penjing's own update, as the window's button does it, from the real COPR repository: it also holds source packages, so
+# the name alone fits two, and 0.3.8 waited for ever there. The version before the newest is installed first. (The penjing
+# that runs the update is this checkout's, in the home folder.)
+if command -v dnf >/dev/null && sudo dnf -y -q install 'dnf5-command(copr)' >/dev/null 2>&1 && sudo dnf -y copr enable avtak/penjing >/dev/null 2>&1; then
+  older="$(dnf -q repoquery --showduplicates --arch "$(uname -m)" --qf '%{version}-%{release}\n' penjing 2>/dev/null | sort -uV | tail -n 2 | head -n 1)"
+  if run own-install sudo dnf -y -q install "penjing-$older"; then
+    run own-update timeout 300 penjing update -p system -y penjing; rc=$?
+    now="$(rpm -q --qf '%{version}-%{release}' penjing)"
+    [ "$rc" = 0 ] && [ "$now" != "$older" ] && pass "own update: $older -> $now" || fail "own update" "exit $rc, still $now: $(tail -4 ~/checks/own-update.log | tr '\n' ';')"
+    sudo dnf -y -q remove penjing >/dev/null 2>&1
+  else fail "own update" "could not install $older first: $(tail -2 ~/checks/own-install.log | tr '\n' ';')"; fi
+  sudo dnf -y copr remove avtak/penjing >/dev/null 2>&1
+fi
+
 # A menu entry whose program is gone is offered; the projects map finds a project and its Node version.
 mkdir -p ~/.local/share/applications
 printf '[Desktop Entry]\nType=Application\nName=Ghost\nExec=/opt/nothing/ghost %%U\n' > ~/.local/share/applications/ghost.desktop

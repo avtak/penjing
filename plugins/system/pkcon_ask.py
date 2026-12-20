@@ -58,18 +58,30 @@ def said(*cmd):
         return ""
 
 
+def newer(a, b):
+    """RPM's own word on whether version a is newer than b."""
+    if not all(re.fullmatch(r"[\w.+~^:-]+", v, re.A) for v in (a, b)):
+        return False
+    return said("rpm", "--eval", f'%{{lua: print(rpm.vercmp("{a}", "{b}"))}}').strip() == "1"
+
+
 def choice(text, names):
     """The number to answer when a name fits several packages: the asked-for name, for this computer's processor, in the
-    version apt itself would take. A vendor's repository can list one package for every processor (Sublime Text, real
-    installs in Ubuntu and Debian, 20.12.2026). None of them unless exactly one fits."""
-    arch = said("dpkg", "--print-architecture").strip()
+    version the package manager itself would take. A repository can hold one package for every processor, and as a source
+    package (Sublime Text on Ubuntu and Debian, Penjing on COPR, 20.12.2026). None of them unless exactly one fits."""
+    # By the package manager, as system.sh: a Fedora can have dpkg too, and an Ubuntu rpm.
+    apt = not any(shutil.which(t) for t in ("dnf5", "dnf", "zypper"))
+    arch = said("dpkg", "--print-architecture").strip() if apt else os.uname().machine
     # pkgcli: "2. sublime-text_4215.amd64 [sublime_text-apt/stable-]"; pkcon: "2. sublime-text-4215.amd64 [...]"
     fit = [(n, name, ver) for name in names
-           for n, ver, a in re.findall(rf"^(\d+)\. {re.escape(name)}[-_](\d\S*)\.(\w+) \[", text, re.M) if a in (arch, "all")]
-    if len(fit) > 1:
+           for n, ver, a in re.findall(rf"^(\d+)\. {re.escape(name)}[-_](\d\S*)\.(\w+) \[", text, re.M)
+           if a in (arch, "all", "noarch")]
+    if len(fit) > 1 and apt:
         want = {name: re.search(r"Candidate: (\S+)", said("apt-cache", "policy", "--", name)) for _, name, _ in fit}
         fit = [f for f in fit if want[f[1]] and want[f[1]].group(1) == f[2]]
-    return fit[0][0].encode() + b"\n" if arch and len(fit) == 1 else NONE
+    elif len(fit) > 1:
+        fit = [f for f in fit if not any(newer(o[2], f[2]) for o in fit if o[1] == f[1])]
+    return fit[0][0].encode() + b"\n" if len(fit) == 1 else NONE
 
 
 class Lines:
@@ -132,7 +144,7 @@ def main(args):
             break
         log.feed(data)
         buf = (buf + data)[-400:]
-        listed = (listed + data)[-20000:]
+        listed = (listed + data)[-200000:]   # VS Code's repository holds hundreds of versions
         # Remembered once seen: a long plan cannot push the header out of a window. The whole read is searched
         # first; only then is a short tail kept, for a header split across two reads (review, 15.12.2026).
         seen = tail + data

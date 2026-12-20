@@ -110,6 +110,30 @@ pending_ids() {
   if [ "$PM" = apt ]; then apt_updates; else rpm_updates; fi | python3 -c 'import json,sys; [print(u["id"]) for u in json.load(sys.stdin)["updates"]]' 2>/dev/null
 }
 
+# The package ids of the updates with these names, one a line; a name with none stays a name. A name alone can fit
+# several packages: the same version for another processor (VS Code's repository) or as a source package (COPR keeps
+# them), and then PackageKit's command asks which. On 20.12.2026 Penjing's own update waited for ever there.
+update_targets() {
+  if [ "$PK" = pkgcli ]; then pk_json list-updates 2>/dev/null
+  else
+    # "Available    penjing-0.3.9-2.fc45.x86_64 (copr:...)": the id is "name;version;arch;source".
+    LC_ALL=C pkcon -p get-updates </dev/null 2>/dev/null | sed -n '/^Results:/,$p' | python3 -c 'import re, sys
+for l in sys.stdin:
+    m = re.search(r"(\S+)\.(\w+) \((\S+)\)\s*$", l)
+    for n in sys.argv[1:] if m else ():
+        # The rest after the name must be a version: "foo" is not "foo-tools-1.0".
+        if m[1].startswith(n + "-") and re.match(r"(\d+:)?\d[^-]*(-[^-]+)?$", m[1][len(n) + 1:]):
+            v = m[1][len(n) + 1:]
+            print(n, v, ";".join((n, v, m[2], m[3])), sep="\t")' "$@"
+  fi | python3 -c 'import sys
+ids = {}
+for l in sys.stdin:
+    f = l.rstrip("\n").split("\t")
+    ids.setdefault(f[0], []).append(f[2])
+for n in sys.argv[1:]:
+    print("\n".join(ids.get(n, [n])))' "$@"
+}
+
 # name<TAB>version of what the user chose and a repo updates. Packages installed from a file are left out:
 # no repo updates them, and listing them would make `penjing coverage` count them as covered (16.11.2026).
 user_installed() {
@@ -344,14 +368,9 @@ print(json.dumps(a))' "$j" "$held"
     if [ ${#go[@]} -gt 0 ]; then
       # No names when everything waiting is wanted: one transaction, as PackageKit plans it.
       # Not `pkcon -y`: that also forbids the password dialog (pkcon_ask.py says why).
-      if [ $# -gt 0 ] && [ "$PK" = pkgcli ]; then
-        # By package id, as PackageKit lists them: a name that fits several packages would make pkgcli ask which.
-        # A name with no id left goes by its name.
-        listed="$(pk_json list-updates 2>/dev/null)"
-        ids=(); for n in "${go[@]}"; do ids+=("$(awk -F'\t' -v n="$n" '$1 == n {print $3; exit}' <<<"$listed")"); done
-        for i in "${!ids[@]}"; do [ -n "${ids[i]}" ] || ids[i]="${go[i]}"; done
+      if [ $# -gt 0 ]; then
+        mapfile -t ids < <(update_targets "${go[@]}")
         out="$(python3 "$HERE/pkcon_ask.py" update "${ids[@]}" </dev/null 2>&1)"; rc=$?
-      elif [ $# -gt 0 ]; then out="$(python3 "$HERE/pkcon_ask.py" update "${go[@]}" </dev/null 2>&1)"; rc=$?
       else out="$(python3 "$HERE/pkcon_ask.py" update </dev/null 2>&1)"; rc=$?; fi
     fi
     if after_txt="$(pending_ids)"; then after_ok=1; else after_ok=0; fi

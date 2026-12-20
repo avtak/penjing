@@ -167,6 +167,7 @@ fn chosen(tool: &str, tag: &str, names: &[&str], list: &str) -> String {
     if tool == "pkcon" {
         std::fs::rename(d.join("bin/pkgcli"), d.join("bin/pkcon")).unwrap();
     }
+    std::fs::remove_file(d.join("bin/zypper")).unwrap(); // a Debian or Ubuntu
     stub(&d, "dpkg", "echo amd64");
     stub(&d, "apt-cache", "echo \"${*: -1}:\"; echo '  Installed: (none)'; echo '  Candidate: 4215'");
     Command::new("timeout")
@@ -201,4 +202,69 @@ fn a_package_for_several_processors_is_taken_for_this_one() {
         let other = ["sublime-text@4215.arm64", "sublime-text@3211.i386"];
         assert_eq!(ask(6, &["install", "sublime-text"], &other), "none", "{tool}");
     }
+}
+
+/// Fedora with pkcon, as on 20.12.2026: Penjing's own update waited for ever, because COPR keeps the source package
+/// beside the real one and the name fits both.
+const FEDORA: &str = r#"
+case "$*" in
+  *get-updates*)
+    echo 'Transaction: Getting updates'; echo 'Results:'
+    if [ ! -e $L/done ]; then
+      printf 'Available    penjing-tools-9.9-1.fc45.x86_64 (copr:x:avtak:penjing)\n'
+      printf 'Available    penjing-0.3.9-2.fc45.x86_64 (copr:x:avtak:penjing)\n'
+    fi ;;
+  *"update penjing;0.3.9-2.fc45;x86_64;copr:x:avtak:penjing"*) touch $L/done; echo 'Results:' ;;
+  *update*) echo 'More than one package matches:' ; printf 'Please choose the correct package: ' ; read -r a; exit 1 ;;
+esac
+"#;
+
+#[test]
+fn an_update_with_pkcon_names_the_exact_package() {
+    let d = lab("exact", FEDORA);
+    std::fs::rename(d.join("bin/pkgcli"), d.join("bin/pkcon")).unwrap();
+    let (v, err) = run(&d, &["update", "penjing"]);
+    let v = v.unwrap_or_else(|| panic!("no answer: {err}"));
+    assert_eq!(v["updated"], serde_json::json!(["penjing"]), "{v} {err}\n{}", read(&d, "calls"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn on_fedora_the_question_is_answered_with_this_computers_newest() {
+    let arch = std::env::consts::ARCH;
+    let ask = |tag: &str, rows: &[String]| {
+        let rows: String = rows.iter().enumerate().map(|(k, r)| format!("{}. {r} [code]\\n", k + 1)).collect();
+        let body = format!(
+            "case \"$*\" in *install*) echo 'More than one package matches:'; printf '{rows}'; \
+             printf 'Please choose the correct package: '; a=none; read -r a; echo \"$a\" >> $L/answers ;; esac"
+        );
+        let d = lab(tag, &body);
+        std::fs::rename(d.join("bin/pkgcli"), d.join("bin/pkcon")).unwrap();
+        stub(&d, "dpkg", "echo amd64"); // Fedora has it too when alien or apt tools are installed
+        // rpm's own comparison, as sort -V sees it.
+        stub(
+            &d,
+            "rpm",
+            "set -- $(grep -o '\"[^\"]*\"' <<<\"$2\" | tr -d '\"')\n[ \"$1\" = \"$2\" ] && { echo 0; exit; }\n\
+             [ \"$(printf '%s\\n' \"$1\" \"$2\" | sort -V | tail -n1)\" = \"$1\" ] && echo 1 || echo -1",
+        );
+        Command::new("timeout")
+            .args(["20", "python3"])
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/system/pkcon_ask.py"))
+            .args(["install", "code"])
+            .env("PATH", d.join("bin"))
+            .output()
+            .unwrap();
+        let answer = read(&d, "answers");
+        let _ = std::fs::remove_dir_all(&d);
+        answer.trim().to_string()
+    };
+    let row = |v: &str, a: &str| format!("code-{v}.{a}");
+    assert_eq!(ask("f1", &[row("1.2-1.el8", "src"), row("1.2-1.el8", arch), row("1.3-1.el8", "armv7hl")]), "2");
+    assert_eq!(
+        ask("f2", &[row("1.9.1-1", arch), row("1.151.1-1", arch), row("1.20.0-1", arch)]),
+        "2",
+        "1.151 is newer"
+    );
+    assert_eq!(ask("f3", &[row("1.2-1", arch), row("1.2-1", arch)]), "", "two sources: the user decides");
 }

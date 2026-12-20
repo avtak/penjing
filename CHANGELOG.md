@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Updating one system package no longer waits for ever** when a repository also holds it as a source package or for
+  other processors. That hit Penjing's own update on Fedora (COPR keeps source packages) and VS Code's **Update** button;
+  Update all was never affected. Penjing now names the exact package.
+
 ## 0.3.9
 
 - **The window opens at once** with what the last check found and says when that was ("Checked 3 hours ago"), instead of
