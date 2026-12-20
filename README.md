@@ -27,9 +27,10 @@
   <a href="#contributing">Contributing</a>
 </p>
 
+https://github.com/user-attachments/assets/a75570da-303d-4ad5-830e-09db305d82a1
+
 <p align="center">
-  <a href="https://youtu.be/OIIr0bF7Qyw"><img src="docs/media/tour-preview.gif" width="720" alt="A short loop of the tour: a coloured bar shows where the space went, then old screenshots as pictures"></a><br>
-  <a href="https://youtu.be/OIIr0bF7Qyw"><b>Watch the 76-second tour on YouTube</b></a> (with music), or <a href="https://avtak.github.io/penjing/tour.mp4">without YouTube</a>
+  The 76-second tour, with music. Also <a href="https://youtu.be/OIIr0bF7Qyw">on YouTube</a> and <a href="https://avtak.github.io/penjing/tour.mp4">on its own page</a>.
 </p>
 
 <picture>
