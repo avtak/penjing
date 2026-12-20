@@ -96,3 +96,17 @@ fn a_false_flathub_is_refused() {
     assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("example.com"));
     assert!(h.installs().is_empty());
 }
+
+#[test]
+fn an_agent_reads_the_list_and_cannot_install_from_it() {
+    let h = Home::new("agent", FLATHUB, true);
+    let read = |caller: &str| -> serde_json::Value {
+        serde_json::from_slice(&h.get(caller, &["--json"]).stdout).expect("a JSON list")
+    };
+    let app =
+        |v: &serde_json::Value| v["apps"].as_array().unwrap().iter().find(|a| a["id"] == "gimp").cloned().unwrap();
+    let (window, agent) = (app(&read("window")), app(&read("agent")));
+    assert!(agent.get("icon").is_none() && window.get("icon").is_some(), "{agent} {window}");
+    assert_eq!((&agent["name"], &agent["by"]), (&window["name"], &window["by"]));
+    assert!(h.installs().is_empty());
+}

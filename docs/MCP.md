@@ -30,6 +30,7 @@ Reading (marked read-only; a client may run them without asking):
 | `app_data` | what hidden folders hold, per app |
 | `projects` | the projects and the environments each uses, and what uses each environment (read from files) |
 | `list_apps` | the apps installed here that have a launcher: id, name, source, package or app ID, size, icon file. Reading only |
+| `app_catalogue` | the apps in **Get apps**: what each is, who makes it, whether it is installed or cannot be here, and why. Only the list: installing one stays yours |
 | `health_checks` | failed services, disk wear, battery health, boot time, filesystem errors; backup tools, and what exists on this computer only |
 | `uninstall_preview` | what removing an app would take with it, and the files it leaves behind, or why it is refused. Only the plan: uninstalling stays yours |
 | `doctor` | what a bug report needs (names no user, host or home folder) |
@@ -48,7 +49,8 @@ Changing (marked as changes, so the client asks you before each call):
 
 ## Suggesting an app
 
-An agent that finds an app online can suggest it with `suggest_app` and its link: a GitHub page or a download page.
+For an app that is in **Get apps** (`app_catalogue`), an agent only names it: you press Install there. An agent that
+finds another app online can suggest it with `suggest_app` and its link: a GitHub page or a download page.
 The link is all it gives: no name, no description. Penjing then:
 
 1. accepts only `https://` with a public web address, in plain ASCII: no `localhost`, no number address, no port,

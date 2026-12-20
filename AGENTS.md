@@ -8,11 +8,12 @@ root through polkit and changes people's computers, so safety comes before featu
 
 | Path | What |
 |---|---|
-| `src/` | the engine, binary `penjing`: commands (`main.rs`), plugin runner (`plugin.rs`), MCP server (`mcp.rs`), history (`history.rs`), adding and updating apps (`apps.rs`, with one file per job in `apps/`), repositories (`repos.rs`) |
+| `src/` | the engine, binary `penjing`: commands (`main.rs`), plugin runner (`plugin.rs`), MCP server (`mcp.rs`), history (`history.rs`), adding and updating apps (`apps.rs`, with one file per job in `apps/`), the apps to pick from (`catalogue.rs`), the last check's answer for the window's start (`last_check.rs`), repositories (`repos.rs`) |
 | `plugins/` | one folder per source or care tool: `plugin.toml` plus a program that prints JSON ([PLUGINS.md](PLUGINS.md)) |
 | `ui-cui-rs/` | the window, binary `penjing-cui`, a separate crate over the vendored CUI C library; `fake/penjing` is a fake engine ([ui-cui-rs/README.md](ui-cui-rs/README.md)) |
 | `helper/` | the optional root helper `penjing-root` and its polkit actions: one named job per action |
 | `apps/`, `repos/vendors.toml` | app manifests ([APPS.md](APPS.md)) and vendors' signed repositories with pinned key fingerprints |
+| `repos/catalogue.toml` | the apps in Get apps. Only an app its own maker publishes (a vendor above, or Flathub's "verified" mark); `tools/catalogue.py` asks Flathub again |
 | `tests/` | Rust integration tests of the plugins; unit tests are inside `src/` |
 | `test/vm/` | the VM round: a fresh cloud image per distribution (qemu and KVM) |
 | `test/distros/` | podman containers per distribution, for `penjing check` and the setup round trip |

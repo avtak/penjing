@@ -266,7 +266,7 @@ PY
 else note projects "git is not installed here"; fi
 
 n="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | penjing mcp 2>/dev/null | python3 -c 'import json,sys; ls=[json.loads(l) for l in sys.stdin]; print(len(ls[-1]["result"]["tools"]))' 2>/dev/null)"
-[ "$n" = 20 ] && pass "mcp (20 tools)" || fail mcp "tools: ${n:-none}"
+[ "$n" = 21 ] && pass "mcp (21 tools)" || fail mcp "tools: ${n:-none}"
 
 run history penjing history
 grep -qE "done +penjing (update|clean|add|setup|uninstall)" ~/checks/history.log && pass "history records changes" || fail history "$(head -3 ~/checks/history.log | tr '\n' ';')"

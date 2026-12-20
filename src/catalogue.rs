@@ -151,7 +151,13 @@ pub fn list(as_json: bool) -> Result<bool, String> {
     let (here, apps) = (Here::look(), crate::installed::all());
     let roots = crate::icons::Roots::system();
     let icon = |id: &str| crate::icons::resolve(&roots, id, None);
-    let rows: Vec<Value> = entries()?.iter().map(|e| row(e, &here, &apps, icon)).collect();
+    let mut rows: Vec<Value> = entries()?.iter().map(|e| row(e, &here, &apps, icon)).collect();
+    if crate::history::agent() {
+        // Where the pictures lie is for the window; to an agent it is only length.
+        for r in rows.iter_mut().filter_map(Value::as_object_mut) {
+            r.remove("icon");
+        }
+    }
     if as_json {
         say!("{}", json!({ "apps": rows }));
         return Ok(true);

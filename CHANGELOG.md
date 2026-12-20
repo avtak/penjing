@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **AI agents can read the Get apps list** (MCP's new `app_catalogue`), so they look there first when you ask for an app.
+  Installing from it stays yours.
+
 ## 0.3.10
 
 - **Updating one system package no longer waits for ever** when a repository also holds it as a source package or for

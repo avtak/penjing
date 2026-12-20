@@ -77,6 +77,29 @@ A vendor with an official signed repository (`repos/vendors.toml`) gives a repos
 it (`penjing repo add`): the vendor's key is checked against the fingerprint pinned there, and the app then updates
 with System packages.
 
+### The last check
+
+Each full `penjing check` keeps its answer in `~/.local/state/penjing/last-check.json`. `penjing check --last --json`
+prints it at once, with `checked` (when) and `old`. The window opens with it and checks again only when it is old: after
+20 hours, after another version of Penjing wrote it, or when a package, a Flatpak, Penjing's settings or its history
+changed since. A check of one source (`-p`) and the quiet checks of the reminder and the top bar icon put their answers
+in the place of the old ones; the time stays that of the last full check. A source that failed keeps what it said before.
+
+### One package of many
+
+A package name can fit several packages: for other processors (VS Code's repository), or a source package beside the real
+one (COPR). PackageKit's commands then ask which. Penjing updates by the exact package id from PackageKit's own list of
+updates. When it is asked all the same, it answers only if exactly one fits this computer's processor and is the version
+the package manager would take; otherwise nothing is done (`plugins/system/pkcon_ask.py`).
+
+### Get apps
+
+`penjing get` lists the apps in `repos/catalogue.toml`, which is built into Penjing, and `penjing get ID` installs one:
+from its maker's signed repository where there is one for this system and the root helper is installed (`penjing repo
+add`), else from Flathub, where the app has the "verified" mark (`flatpak install`, for everyone when Flathub is set up
+for the system, else for you). A Flatpak source that only calls itself "flathub" is refused. An app counts as installed
+when its Flatpak, one of its package names or its name is in `penjing apps`. Afterwards Penjing looks whether it arrived.
+
 ## Apps
 
 `penjing apps` lists the apps a person thinks of as apps: those with a visible launcher (a desktop entry that is not

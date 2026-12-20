@@ -112,6 +112,13 @@ fn tools() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "app_catalogue",
+            description: "The apps in Penjing's Get apps list, by kind: each published for Linux by its own maker (a signed repository, or verified on Flathub), with what it is, who makes it, whether it is open source, whether it is installed already, and why not when it cannot be installed here. Look here first when the user wants an app. Reading only: the user installs one in Penjing under Apps, Get apps. For an app that is not in it, use suggest_app.",
+            input: no_args,
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
             name: "health_checks",
             description: "Read-only checks: failed services, disk wear, battery health, boot time, filesystem errors (health); backup tools, and what exists on this computer only (backup).",
             input: no_args,
@@ -290,6 +297,7 @@ fn command_for(name: &str, a: &Value) -> Result<Vec<String>, String> {
         "app_data" => args_of(&["appdata", "--json"]),
         "projects" => args_of(&["projects", "--json"]),
         "list_apps" => args_of(&["apps", "--json"]),
+        "app_catalogue" => args_of(&["get", "--json"]),
         "health_checks" => args_of(&["checks", "--json"]),
         "uninstall_preview" => {
             vec!["uninstall".into(), plain(&string(a, "id")?)?.into(), "--dry-run".into(), "--json".into()]
@@ -447,7 +455,7 @@ fn answer(req: &Value) -> Option<Value> {
                 "protocolVersion": want,
                 "capabilities": {"tools": {"listChanged": false}},
                 "serverInfo": {"name": "penjing", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Penjing updates and looks after this Linux laptop. Read with check_updates, list_cleanup, care_status, list_sources and history; change only what the user asked for. Permanent cleanups, repositories, installs and the password setting are not available here: tell the user to use Penjing's window. To recommend an app you found, give its link to suggest_app: the user decides in Penjing's Apps."
+                "instructions": "Penjing updates and looks after this Linux laptop. Read with check_updates, list_cleanup, care_status, list_sources and history; change only what the user asked for. Permanent cleanups, repositories, installs and the password setting are not available here: tell the user to use Penjing's window. When the user wants an app, look in app_catalogue first; they install it in Penjing under Apps, Get apps. For an app that is not there, give its link to suggest_app: the user decides in Penjing's Apps."
             }))
         }
         "ping" => Ok(json!({})),
@@ -543,6 +551,10 @@ mod tests {
                 .any(|t| t.name.starts_with("install") || t.name.contains("accept") || t.name.contains("dismiss")),
             "no tool installs"
         );
+        // The list of apps to pick from: always the whole list, and never with an app's name, which would install it.
+        assert_eq!(command_for("app_catalogue", &json!({"id": "brave"})).unwrap(), args_of(&["get", "--json"]));
+        let cat = tools().into_iter().find(|t| t.name == "app_catalogue").unwrap();
+        assert!(cat.read_only && check_args(&cat, &json!({"id": "brave"})).is_err());
         let upd = tools().into_iter().find(|t| t.name == "update").unwrap();
         assert!(check_args(&upd, &json!({"plugin": "flatpak"})).is_err(), "an unknown key is refused, not ignored");
         assert!(check_args(&upd, &json!({"source": 5})).is_err());
