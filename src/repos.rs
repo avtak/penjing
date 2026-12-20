@@ -479,6 +479,11 @@ pub fn helper_here() -> bool {
     helper_state().0
 }
 
+/// Its own copy of the vendors' list is this penjing's: it knows every repository on it.
+pub fn helper_current() -> bool {
+    helper_state().1
+}
+
 fn install_cmd() -> String {
     crate::paths::helper_install_cmd()
 }

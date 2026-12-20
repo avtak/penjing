@@ -183,6 +183,7 @@ pub mod icon {
     pub const FOLDER: Icon = Icon(ffi::CUI_ICON_FOLDER);
     pub const FOLDER_OPEN: Icon = Icon(ffi::CUI_ICON_FOLDER_OPEN);
     pub const LINK: Icon = Icon(ffi::CUI_ICON_LINK);
+    pub const EXTERNAL_LINK: Icon = Icon(ffi::CUI_ICON_EXTERNAL_LINK);
     pub const INFO: Icon = Icon(ffi::CUI_ICON_INFO);
     pub const LOCK: Icon = Icon(ffi::CUI_ICON_LOCK);
     pub const PLUS: Icon = Icon(ffi::CUI_ICON_PLUS);

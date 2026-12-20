@@ -445,13 +445,15 @@ def cmd_get(rest):
         save_state(ST)
         print(f"{name} is installed.")
         return
-    here = {"firefox": "as a system package", "obsidian": "as a Flatpak", "google-chrome": "as a system package"}
+    here = {"firefox": "as a system package", "obsidian": "as a Flatpak", "google-chrome": "as a system package",
+            "claude-code": "as a command"}
     here.update({i: "as a Flatpak" for i in ST.get("got", [])})
     rows = []
     for a in apps:
         row = {k: a.get(k) for k in ("id", "name", "category", "about", "by", "page")}
         row.update(open_source=a.get("open_source", False), installed=here.get(a["id"]), icon=None, available=True,
-                   way="repository" if a.get("vendor") else "flathub")
+                   way="repository" if a.get("vendor") else "releases" if a.get("known") else "npm" if a.get("npm")
+                   else "flathub" if a.get("flatpak") else "page")
         if a["id"] in ("signal", "spotify"):
             row.update(available=False, why=f"{a['name']} publishes an official repository for apt only, not for dnf")
         rows.append(row)

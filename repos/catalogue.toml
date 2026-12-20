@@ -1,12 +1,16 @@
 # Apps the user can pick in Penjing's Apps, "Get apps" (`penjing get`). Nothing here is ever installed by itself.
 #
-# The rule: an app is here only when its own maker publishes it for Linux, in one of two ways:
-#   vendor = "brave"       the maker's signed repository, from vendors.toml (its key is pinned there). Used first.
+# The rule: an app is here only when its own maker publishes it for Linux. The first way that works here is used:
+#   vendor = "brave"       the maker's signed repository, from vendors.toml (its key is pinned there).
+#   known = "t3code"       the maker's releases or feed, as Penjing's own manifest in apps/ names them.
+#   npm = "@openai/codex"  the maker's own package on npm, under the maker's name (a command-line tool).
 #   flatpak = "org.x.App"  Flathub, where the app has the "verified" mark: Flathub checked that its maker publishes it.
+#   script = true          the maker installs it only with a script of its own: Penjing shows its page and runs nothing.
 # No unofficial clients. Popular apps that others package on Flathub (VLC, Steam, Spotify there) are not here.
 # tools/catalogue.py asks Flathub again whether every app still has its mark: run it before a release.
 #
-# packages: names of the same app as a system package, so one that is installed already says so.
+# packages: names of the same app as a system package, so one that is installed already says so. commands: the same
+# for a tool with no launcher, by the commands it puts on PATH.
 # pc_only: Flathub has it for PCs (x86_64) only. open_source: under a free licence, as its maker says.
 # Which apps people look for: partly after the list in https://github.com/ChrisTitusTech/winutil (MIT). The sources and
 # the words are Penjing's own.
@@ -115,6 +119,207 @@ page = "https://www.torproject.org"
 open_source = true
 flatpak = "org.torproject.torbrowser-launcher"
 packages = ["torbrowser-launcher"]
+
+[[app]]
+id = "vivaldi"
+name = "Vivaldi"
+category = "Browsers"
+about = "A browser you can arrange to your liking"
+by = "Vivaldi Technologies"
+page = "https://vivaldi.com"
+vendor = "vivaldi"
+packages = ["vivaldi-stable"]
+
+[[app]]
+id = "chatgpt"
+name = "ChatGPT"
+category = "AI assistants and agents"
+about = "ChatGPT and Codex in one app; a preview for Linux"
+by = "OpenAI"
+page = "https://learn.chatgpt.com/docs/linux/linux-app"
+vendor = "chatgpt"
+packages = ["chatgpt"]
+
+[[app]]
+id = "claude-desktop"
+name = "Claude"
+category = "AI assistants and agents"
+about = "Claude in a window of its own, with your files and tools"
+by = "Anthropic"
+page = "https://claude.com/download"
+known = "claude-desktop"
+packages = ["claude-desktop"]
+commands = ["claude-desktop"]
+
+[[app]]
+id = "claude-code"
+name = "Claude Code"
+category = "AI assistants and agents"
+about = "Claude as a coding agent in your terminal"
+by = "Anthropic"
+page = "https://code.claude.com"
+vendor = "claude-code"
+packages = ["claude-code"]
+commands = ["claude"]
+
+[[app]]
+id = "codex"
+name = "Codex CLI"
+category = "AI assistants and agents"
+about = "OpenAI's coding agent in your terminal"
+by = "OpenAI"
+page = "https://github.com/openai/codex"
+open_source = true
+npm = "@openai/codex"
+commands = ["codex"]
+
+[[app]]
+id = "gemini-cli"
+name = "Gemini CLI"
+category = "AI assistants and agents"
+about = "Google's Gemini as an agent in your terminal"
+by = "Google"
+page = "https://github.com/google-gemini/gemini-cli"
+open_source = true
+npm = "@google/gemini-cli"
+commands = ["gemini"]
+
+[[app]]
+id = "copilot-cli"
+name = "GitHub Copilot CLI"
+category = "AI assistants and agents"
+about = "GitHub Copilot as an agent in your terminal"
+by = "GitHub"
+page = "https://github.com/github/copilot-cli"
+npm = "@github/copilot"
+commands = ["copilot"]
+
+[[app]]
+id = "qwen-code"
+name = "Qwen Code"
+category = "AI assistants and agents"
+about = "Qwen's coding agent in your terminal"
+by = "Qwen, Alibaba"
+page = "https://github.com/QwenLM/qwen-code"
+open_source = true
+npm = "@qwen-code/qwen-code"
+commands = ["qwen"]
+
+[[app]]
+id = "deepseek-harness"
+name = "DeepSeek Harness"
+category = "AI assistants and agents"
+about = "DeepSeek's agent, in a page in your browser; a preview"
+by = "DeepSeek"
+page = "https://github.com/deepseek-ai/deepseek-harness"
+open_source = true
+npm = "@deepseek-ai/dsh"
+commands = ["dsh"]
+
+[[app]]
+id = "antigravity"
+name = "Antigravity"
+category = "AI assistants and agents"
+about = "Google's code editor built around agents"
+by = "Google"
+page = "https://antigravity.google"
+known = "antigravity"
+commands = ["antigravity-app", "antigravity"]
+
+[[app]]
+id = "antigravity-cli"
+name = "Antigravity CLI"
+category = "AI assistants and agents"
+about = "Google Antigravity's agent in your terminal"
+by = "Google"
+page = "https://antigravity.google"
+script = true
+commands = ["agy"]
+
+[[app]]
+id = "hermes"
+name = "Hermes Agent"
+category = "AI assistants and agents"
+about = "An agent that remembers and learns your tasks"
+by = "Nous Research"
+page = "https://hermes-agent.nousresearch.com"
+open_source = true
+script = true
+commands = ["hermes"]
+
+[[app]]
+id = "cursor"
+name = "Cursor"
+category = "AI assistants and agents"
+about = "A code editor with agents built in"
+by = "Anysphere"
+page = "https://cursor.com"
+vendor = "cursor"
+packages = ["cursor"]
+commands = ["cursor"]
+
+[[app]]
+id = "zcode"
+name = "ZCode"
+category = "AI assistants and agents"
+about = "Z.ai's app for coding with agents"
+by = "Z.ai"
+page = "https://zcode.z.ai"
+known = "zcode"
+
+[[app]]
+id = "opencode"
+name = "OpenCode"
+category = "AI assistants and agents"
+about = "A coding agent in a window of its own"
+by = "Anomaly"
+page = "https://opencode.ai"
+open_source = true
+known = "opencode"
+packages = ["opencode"]
+
+[[app]]
+id = "t3code"
+name = "T3 Code"
+category = "AI assistants and agents"
+about = "One window for your coding agents"
+by = "Ping.gg"
+page = "https://t3.codes"
+open_source = true
+known = "t3code"
+commands = ["t3code"]
+
+[[app]]
+id = "jan"
+name = "Jan"
+category = "AI assistants and agents"
+about = "Chat with AI models on your own computer"
+by = "Menlo Research"
+page = "https://jan.ai"
+open_source = true
+flatpak = "ai.jan.Jan"
+pc_only = true
+packages = ["jan"]
+
+[[app]]
+id = "alpaca"
+name = "Alpaca"
+category = "AI assistants and agents"
+about = "Chat with AI models, also on your own computer"
+by = "Jeffry Samuel"
+page = "https://jeffser.com/alpaca/"
+open_source = true
+flatpak = "com.jeffser.Alpaca"
+
+[[app]]
+id = "newelle"
+name = "Newelle"
+category = "AI assistants and agents"
+about = "An AI assistant for the GNOME desktop"
+by = "Qwersyk"
+page = "https://newelle.qsk.me"
+open_source = true
+flatpak = "io.github.qwersyk.Newelle"
 
 [[app]]
 id = "thunderbird"
@@ -821,6 +1026,134 @@ page = "https://www.freecad.org"
 open_source = true
 flatpak = "org.freecad.FreeCAD"
 packages = ["freecad"]
+
+[[app]]
+id = "github-cli"
+name = "GitHub CLI"
+category = "Developer tools"
+about = "GitHub in your terminal: pull requests, issues, actions"
+by = "GitHub"
+page = "https://cli.github.com"
+open_source = true
+vendor = "github-cli"
+packages = ["gh"]
+commands = ["gh"]
+
+[[app]]
+id = "gitbutler"
+name = "GitButler"
+category = "Developer tools"
+about = "Git with branches side by side, in a window"
+by = "GitButler"
+page = "https://gitbutler.com"
+flatpak = "com.gitbutler.gitbutler"
+
+[[app]]
+id = "gitg"
+name = "gitg"
+category = "Developer tools"
+about = "See and make Git commits in a window"
+by = "GNOME"
+page = "https://wiki.gnome.org/Apps/Gitg"
+open_source = true
+flatpak = "org.gnome.gitg"
+packages = ["gitg"]
+
+[[app]]
+id = "git-cola"
+name = "Git Cola"
+category = "Developer tools"
+about = "A fast Git window, line by line"
+by = "David Aguilar"
+page = "https://git-cola.gitlab.io"
+open_source = true
+flatpak = "com.github.git_cola.git-cola"
+pc_only = true
+packages = ["git-cola"]
+
+[[app]]
+id = "kate"
+name = "Kate"
+category = "Developer tools"
+about = "A text editor for code, with many languages"
+by = "KDE"
+page = "https://kate-editor.org"
+open_source = true
+flatpak = "org.kde.kate"
+packages = ["kate"]
+
+[[app]]
+id = "lapce"
+name = "Lapce"
+category = "Developer tools"
+about = "A fast code editor written in Rust"
+by = "Lapce"
+page = "https://lapce.dev"
+open_source = true
+flatpak = "dev.lapce.lapce"
+packages = ["lapce"]
+
+[[app]]
+id = "kdevelop"
+name = "KDevelop"
+category = "Developer tools"
+about = "An IDE for C, C++, Python and PHP"
+by = "KDE"
+page = "https://kdevelop.org"
+open_source = true
+flatpak = "org.kde.kdevelop"
+packages = ["kdevelop"]
+
+[[app]]
+id = "qt-creator"
+name = "Qt Creator"
+category = "Developer tools"
+about = "An IDE for C++ and Qt apps"
+by = "The Qt Project"
+page = "https://www.qt.io/product/development-tools"
+open_source = true
+flatpak = "io.qt.QtCreator"
+packages = ["qt-creator"]
+
+[[app]]
+id = "wezterm"
+name = "WezTerm"
+category = "Developer tools"
+about = "A terminal with tabs, splits and its own settings file"
+by = "Wez Furlong"
+page = "https://wezfurlong.org/wezterm/"
+open_source = true
+flatpak = "org.wezfurlong.wezterm"
+packages = ["wezterm"]
+
+[[app]]
+id = "dev-toolbox"
+name = "Dev Toolbox"
+category = "Developer tools"
+about = "Small developer helpers: JSON, Base64, hashes, colours"
+by = "Alessandro Iepure"
+page = "https://github.com/aleiepure/devtoolbox"
+open_source = true
+flatpak = "me.iepure.devtoolbox"
+
+[[app]]
+id = "pods"
+name = "Pods"
+category = "Developer tools"
+about = "Your Podman containers in a window"
+by = "Marcus Behrendt"
+page = "https://github.com/marhkb/pods"
+open_source = true
+flatpak = "com.github.marhkb.Pods"
+
+[[app]]
+id = "redis-insight"
+name = "Redis Insight"
+category = "Developer tools"
+about = "Look into and change Redis databases"
+by = "Redis"
+page = "https://redis.io/insight/"
+flatpak = "com.redis.RedisInsight"
 
 [[app]]
 id = "mission-center"

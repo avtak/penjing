@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Get apps has AI assistants and coding agents:** ChatGPT with Codex, Claude, Claude Code, Codex CLI, Gemini CLI, GitHub
+  Copilot CLI, Qwen Code, DeepSeek Harness, Antigravity, Cursor, ZCode, OpenCode, T3 Code, and apps that run AI models on
+  your own computer (Jan, Alpaca). Also Vivaldi, the GitHub CLI and more developer tools: over 110 apps. They come from
+  their makers' signed repositories (five new ones, so install the root helper again to use them), their own releases or
+  their own npm packages. Hermes and the Antigravity CLI come only with their makers' installer scripts, which Penjing
+  does not run: their Get it opens the page.
 - **AI agents can read the Get apps list** (MCP's new `app_catalogue`), so they look there first when you ask for an app.
   Installing from it stays yours.
 

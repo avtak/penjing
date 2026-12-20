@@ -1,7 +1,9 @@
 //! `penjing get`: apps the user can pick (repos/catalogue.toml), each from its own maker: the maker's signed repository
-//! (repos.rs adds it), or Flathub where it has the "verified" mark. The list is inside penjing, so what an app's source
-//! is cannot change without a new version. Installing goes the ways that were there already: `repo add`, and the
-//! Flatpak plugin's `restore`, which looks afterwards whether the app arrived.
+//! (repos.rs adds it), the maker's releases that Penjing already knows (apps/), the maker's own package on npm, or
+//! Flathub where it has the "verified" mark. A tool its maker installs only with a script of its own gets its page: Penjing
+//! runs no script from the internet. The list is inside penjing, so what an app's source is cannot change without a new
+//! version. Installing goes the ways that were there already (`repo add`, the plugins' `restore`, the first install of a
+//! known app), and each looks afterwards whether the app arrived.
 
 use crate::installed::App;
 use crate::{plugin, repos};
@@ -33,6 +35,16 @@ struct Entry {
     vendor: Option<String>,
     /// A Flathub app ID with the "verified" mark.
     flatpak: Option<String>,
+    /// An app of Penjing's own list (apps/), from its maker's releases or feed.
+    known: Option<String>,
+    /// The maker's own package on npm, for its command-line tool.
+    npm: Option<String>,
+    /// Its maker installs it only with a script of its own: the user is sent to its page.
+    #[serde(default)]
+    script: bool,
+    /// Commands it puts on PATH: one of them there means it is installed (a tool has no launcher).
+    #[serde(default)]
+    commands: Vec<String>,
     /// Flathub has it for x86_64 only.
     #[serde(default)]
     pc_only: bool,
@@ -44,16 +56,44 @@ struct Entry {
 /// Where an app would come from on this computer.
 #[derive(Debug, PartialEq, Clone)]
 enum Way {
-    Repository { vendor: String },
-    Flathub { app: String },
+    Repository {
+        vendor: String,
+    },
+    Known {
+        id: String,
+    },
+    Npm {
+        package: String,
+    },
+    Flathub {
+        app: String,
+    },
+    /// Only its page: the maker's own installer.
+    Page,
+}
+
+impl Way {
+    fn word(&self) -> &'static str {
+        match self {
+            Way::Repository { .. } => "repository",
+            Way::Known { .. } => "releases",
+            Way::Npm { .. } => "npm",
+            Way::Flathub { .. } => "flathub",
+            Way::Page => "page",
+        }
+    }
 }
 
 /// What this computer can install from.
 struct Here {
     system: Option<repos::System>,
-    /// The root helper, which adds repositories.
+    /// The root helper, which adds repositories, and whether its own list of vendors is this penjing's.
     helper: bool,
+    helper_current: bool,
     flatpak: bool,
+    npm: bool,
+    /// The apps of apps/ that cannot be installed on this system, with why (an .rpm on Ubuntu).
+    known_not_here: Vec<(String, String)>,
     arch: &'static str,
 }
 
@@ -62,7 +102,13 @@ impl Here {
         Here {
             system: repos::system(),
             helper: repos::helper_here(),
+            helper_current: repos::helper_current(),
             flatpak: plugin::on_path("flatpak"),
+            npm: plugin::on_path("npm"),
+            known_not_here: crate::apps::catalogue()
+                .into_iter()
+                .filter_map(|(id, text)| Some((id, crate::apps::recorded(&text).ok()?.wrong_system?)))
+                .collect(),
             arch: std::env::consts::ARCH,
         }
     }
@@ -72,10 +118,10 @@ fn entries() -> Result<Vec<Entry>, String> {
     toml::from_str::<Catalogue>(CATALOGUE).map(|c| c.app).map_err(|e| e.to_string())
 }
 
-/// The maker's own repository first: the app then updates with the system, outside a sandbox that may limit it. Flathub
-/// where there is no such repository, or no root helper to add one. Err: why it cannot be installed here.
+/// The maker's own repository first: the app then updates with the system, outside a sandbox that may limit it. Then
+/// its releases, its npm package, and Flathub. Err: why it cannot be installed here (the first way's reason).
 fn way(e: &Entry, here: &Here) -> Result<Way, String> {
-    let from_vendor = e.vendor.as_ref().map(|id| {
+    let vendor = e.vendor.as_ref().map(|id| {
         let v = repos::vendors().into_iter().find(|v| v.id == *id).ok_or("its repository is not known")?;
         let s = here.system.as_ref().ok_or("its maker has a repository for dnf, apt and zypper only")?;
         repos::resolve(&v, s)?;
@@ -84,9 +130,25 @@ fn way(e: &Entry, here: &Here) -> Result<Way, String> {
                 "Penjing's root helper adds its repository, and it is not installed (Preferences, Security)".into()
             );
         }
+        if !here.helper_current {
+            return Err(
+                "its repository is new: install Penjing's root helper again first (Preferences, Security)".into()
+            );
+        }
         Ok::<Way, String>(Way::Repository { vendor: id.clone() })
     });
-    let from_flathub = e.flatpak.as_ref().map(|app| {
+    let known = e.known.as_ref().map(|id| match here.known_not_here.iter().find(|(k, _)| k == id) {
+        Some((_, why)) => Err(why.clone()),
+        None => Ok(Way::Known { id: id.clone() }),
+    });
+    let npm = e.npm.as_ref().map(|p| {
+        if here.npm {
+            Ok(Way::Npm { package: p.clone() })
+        } else {
+            Err("it comes from npm, and npm is not installed (Preferences, Sources)".into())
+        }
+    });
+    let flathub = e.flatpak.as_ref().map(|app| {
         if e.pc_only && here.arch != "x86_64" {
             return Err("its maker publishes it for PCs (x86_64) only".into());
         }
@@ -95,14 +157,27 @@ fn way(e: &Entry, here: &Here) -> Result<Way, String> {
         }
         Ok::<Way, String>(Way::Flathub { app: app.clone() })
     });
-    match (from_vendor, from_flathub) {
-        (Some(Ok(w)), _) | (_, Some(Ok(w))) => Ok(w),
-        (_, Some(Err(why))) | (Some(Err(why)), None) => Err(why),
-        (None, None) => Err("it has no source".into()),
-    }
+    let page = e.script.then_some(Ok(Way::Page));
+    let tries: Vec<Result<Way, String>> = [vendor, known, npm, flathub, page].into_iter().flatten().collect();
+    let first_err = tries.iter().find_map(|t| t.as_ref().err().cloned());
+    tries.into_iter().find_map(Result::ok).ok_or_else(|| first_err.unwrap_or_else(|| "it has no source".into()))
 }
 
-/// The installed app this entry is, whatever it was installed from: its Flatpak ID, a package name, or its name.
+/// The installed app this entry is, whatever it was installed from: its Flatpak ID, a package name, its name, or (a tool
+/// with no launcher) one of its commands.
+fn installed_as(e: &Entry, apps: &[App], here: &Here) -> Option<&'static str> {
+    if let Some(a) = have(e, apps) {
+        return Some(source_words(a));
+    }
+    // A tool with no launcher (Docker, Tailscale) is in no list of apps: ask for its package.
+    let pm = here.system.as_ref().map(|s| s.pm.as_str());
+    if pm.is_some_and(|pm| e.packages.iter().any(|p| repos::installed_version(pm, p).is_some())) {
+        return Some("as a system package");
+    }
+    e.commands.iter().any(|c| plugin::on_path(c)).then_some("as a command")
+}
+
+/// The installed app with a launcher this entry is: its Flatpak ID, a package name, or its name.
 fn have<'a>(e: &Entry, apps: &'a [App]) -> Option<&'a App> {
     apps.iter().find(|a| {
         (a.source == "flatpak" && e.flatpak.as_deref() == Some(a.package.as_str()))
@@ -122,20 +197,13 @@ fn source_words(a: &App) -> &'static str {
 
 fn row(e: &Entry, here: &Here, apps: &[App], icon: impl Fn(&str) -> Option<std::path::PathBuf>) -> Value {
     let there = have(e, apps);
-    // A tool with no launcher (Docker, Tailscale) is in no list of apps: ask for its package.
-    let package = || {
-        let pm = &here.system.as_ref()?.pm;
-        e.packages.iter().find(|p| repos::installed_version(pm, p).is_some())
-    };
-    let installed = there
-        .map(source_words)
-        .or_else(|| (e.vendor.is_some() && package().is_some()).then_some("as a system package"));
+    let installed = installed_as(e, apps, here);
     let mut v = json!({"id": e.id, "name": e.name, "category": e.category, "about": e.about, "by": e.by, "page": e.page,
                        "open_source": e.open_source, "installed": installed,
                        "icon": there.and_then(|a| a.icon.clone()).or_else(|| e.flatpak.as_deref().and_then(&icon))});
     match way(e, here) {
         Ok(w) => {
-            v["way"] = json!(if matches!(w, Way::Flathub { .. }) { "flathub" } else { "repository" });
+            v["way"] = json!(w.word());
             v["available"] = json!(true);
         }
         Err(why) => {
@@ -208,14 +276,42 @@ fn remotes(inst: &str) -> String {
 /// `penjing get ID [-y]`: Ok(false) when the user said no or it did not arrive.
 pub fn install(id: &str, yes: bool) -> Result<bool, String> {
     let e = entries()?.into_iter().find(|e| e.id == id).ok_or_else(|| format!("no app \"{id}\" (see: penjing get)"))?;
-    if let Some(a) = have(&e, &crate::installed::all()) {
-        say!("{} is installed already, {}.", e.name, source_words(a));
+    let here = Here::look();
+    if let Some(how) = installed_as(&e, &crate::installed::all(), &here) {
+        say!("{} is installed already, {how}.", e.name);
         return Ok(true);
     }
-    match way(&e, &Here::look()).map_err(|why| format!("{} cannot be installed here: {why}", e.name))? {
+    match way(&e, &here).map_err(|why| format!("{} cannot be installed here: {why}", e.name))? {
         Way::Repository { vendor } => repos::add(&vendor, yes),
         Way::Flathub { app } => from_flathub(&e, &app, yes),
+        Way::Known { id } => by_plugin(&e, "github-release", "update", &id, "its maker's releases", yes),
+        Way::Npm { package } => by_plugin(&e, "npm", "restore", &package, "its maker's package on npm", yes),
+        Way::Page => Err(format!(
+            "{}'s maker installs it only with a script of its own, and Penjing runs none from the internet. It is on {}. Once it is there, Penjing keeps it up to date.",
+            e.name, e.page
+        )),
     }
+}
+
+/// The first install through a plugin that was there already: the known app's own update (github-release), or npm's
+/// restore. Each looks afterwards whether it arrived.
+fn by_plugin(e: &Entry, plugin_id: &str, sub: &str, item: &str, from: &str, yes: bool) -> Result<bool, String> {
+    eprintln!("{} by {}: from {from}.", e.name, e.by);
+    if !yes && !repos::ask(&format!("Install {}?", e.name)) {
+        say!("Nothing changed. Run again with -y to install it without asking.");
+        return Ok(false);
+    }
+    let p = plugin::find(plugin_id)?;
+    p.usable()?;
+    let said = p.call(sub, &[item], true)?;
+    let key = if sub == "update" { "updated" } else { "installed" };
+    if !said[key].as_array().is_some_and(|a| a.iter().any(|x| x == item)) {
+        let why = said["failed"][0]["error"].as_str().unwrap_or("see the log above");
+        eprintln!("{} was not installed: {why}", e.name);
+        return Ok(false);
+    }
+    say!("{} is installed. Penjing keeps it up to date.", e.name);
+    Ok(true)
 }
 
 fn from_flathub(e: &Entry, app: &str, yes: bool) -> Result<bool, String> {
@@ -253,7 +349,7 @@ mod tests {
             machine,
             releasever: "45".into(),
         });
-        Here { system, helper, flatpak, arch }
+        Here { system, helper, helper_current: true, flatpak, npm: true, known_not_here: vec![], arch }
     }
 
     fn entry(id: &str) -> Entry {
@@ -271,7 +367,18 @@ mod tests {
             assert!(!all[..k].iter().any(|o| o.id == e.id || o.name == e.name), "{} is there twice", e.id);
             assert!(e.page.starts_with("https://"), "{}", e.page);
             assert!(!e.by.is_empty() && (5..=90).contains(&e.about.len()) && !e.about.ends_with('.'), "{}", e.id);
-            assert!(e.vendor.is_some() || e.flatpak.is_some(), "{} has no source", e.id);
+            let ways = [e.vendor.is_some(), e.known.is_some(), e.npm.is_some(), e.flatpak.is_some(), e.script];
+            assert!(ways.contains(&true), "{} has no source", e.id);
+            if let Some(k) = &e.known {
+                assert!(crate::apps::catalogue().iter().any(|(id, _)| id == k), "{k} is not in apps/");
+            }
+            if let Some(p) = &e.npm {
+                // The maker's own scope, and a command to see that it is there.
+                assert!(p.starts_with('@') && p.contains('/') && !e.commands.is_empty(), "{}", e.id);
+            }
+            if e.script {
+                assert!(!e.commands.is_empty(), "{}: once it is there, it must be seen", e.id);
+            }
             if let Some(v) = &e.vendor {
                 let v = vendors.iter().find(|x| x.id == *v).unwrap_or_else(|| panic!("{v} is not in vendors.toml"));
                 assert!(e.packages.contains(&v.package), "{}: an installed {} must be seen", e.id, v.package);
@@ -304,12 +411,31 @@ mod tests {
         assert_eq!(way(&brave, &here("dnf", true, true, "x86_64")), repo("brave"));
         assert_eq!(way(&brave, &here("dnf", false, true, "x86_64")), hub("com.brave.Browser"), "no helper: Flathub");
         assert_eq!(way(&brave, &here("", true, true, "x86_64")), hub("com.brave.Browser"), "Arch: Flathub");
-        assert!(way(&brave, &here("dnf", false, false, "x86_64")).unwrap_err().contains("Flatpak"));
+        assert!(
+            way(&brave, &here("dnf", false, false, "x86_64")).unwrap_err().contains("root helper"),
+            "the first way's reason"
+        );
         // Signal's own repository is for apt only, and the Flathub one is not by its maker.
         assert_eq!(way(&entry("signal"), &here("apt", true, true, "x86_64")), repo("signal"));
         assert!(way(&entry("signal"), &here("dnf", true, true, "x86_64")).unwrap_err().contains("apt only"));
         assert!(way(&entry("obs-studio"), &here("dnf", true, true, "aarch64")).unwrap_err().contains("PCs"));
         assert!(way(&entry("google-chrome"), &here("dnf", false, true, "x86_64")).unwrap_err().contains("root helper"));
+        // A helper from an older version does not know the newer repositories yet.
+        let old = Here { helper_current: false, ..here("dnf", true, true, "x86_64") };
+        assert!(way(&entry("claude-code"), &old).unwrap_err().contains("again"));
+        assert_eq!(way(&entry("brave"), &old), hub("com.brave.Browser"));
+        // The maker's releases that Penjing knows, its npm package, or only its page.
+        assert_eq!(way(&entry("t3code"), &here("apt", false, false, "x86_64")), Ok(Way::Known { id: "t3code".into() }));
+        let rpm_only =
+            Here { known_not_here: vec![("opencode".into(), "an .rpm".into())], ..here("apt", true, true, "x86_64") };
+        assert_eq!(way(&entry("opencode"), &rpm_only), Err("an .rpm".into()));
+        assert_eq!(
+            way(&entry("codex"), &here("dnf", true, true, "x86_64")),
+            Ok(Way::Npm { package: "@openai/codex".into() })
+        );
+        let no_npm = Here { npm: false, ..here("dnf", true, true, "x86_64") };
+        assert!(way(&entry("codex"), &no_npm).unwrap_err().contains("npm"));
+        assert_eq!(way(&entry("hermes"), &here("dnf", true, true, "x86_64")), Ok(Way::Page));
     }
 
     #[test]

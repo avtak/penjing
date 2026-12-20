@@ -226,6 +226,10 @@ run get-list penjing get && pass "get: the list ($(grep -c '^  ' ~/checks/get-li
 PENJING_CALLER=agent penjing get flatseal -y >/dev/null 2>&1 && fail "get: refused to an agent" "an agent installed it" || pass "get: refused to an agent"
 if run get-flathub penjing get flatseal -y && flatpak info com.github.tchx84.Flatseal >/dev/null 2>&1; then pass "get: an app from Flathub"
 else fail "get: an app from Flathub" "$(tail -3 ~/checks/get-flathub.log | tr '\n' ';')"; fi
+# An app of Penjing's own list, from its maker's releases (a first install), and one whose maker has only a script.
+if run get-known penjing get t3code -y && [ -x ~/Applications/T3-Code.AppImage ]; then pass "get: an app from its maker's releases"
+else fail "get: an app from its maker's releases" "$(tail -3 ~/checks/get-known.log | tr '\n' ';')"; fi
+penjing get hermes -y >~/checks/get-page.log 2>&1 && fail "get: a script is never run" "it said it installed hermes" || pass "get: a tool with only an installer script is not installed, its page is named"
 if command -v pacman >/dev/null; then note "get: from a maker's repository" "there is none for pacman"
 elif run get-vendor penjing get sublime-text -y && { rpm -q sublime-text >/dev/null 2>&1 || dpkg-query -W sublime-text >/dev/null 2>&1; }; then
   pass "get: an app from its maker's repository"

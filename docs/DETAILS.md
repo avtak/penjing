@@ -94,11 +94,15 @@ the package manager would take; otherwise nothing is done (`plugins/system/pkcon
 
 ### Get apps
 
-`penjing get` lists the apps in `repos/catalogue.toml`, which is built into Penjing, and `penjing get ID` installs one:
-from its maker's signed repository where there is one for this system and the root helper is installed (`penjing repo
-add`), else from Flathub, where the app has the "verified" mark (`flatpak install`, for everyone when Flathub is set up
+`penjing get` lists the apps in `repos/catalogue.toml`, which is built into Penjing, and `penjing get ID` installs one, by
+the first way that works here: its maker's signed repository, where there is one for this system and the root helper
+knows it (`penjing repo add`); its maker's releases as Penjing's own manifest in `apps/` names them (their first install,
+through the github-release plugin); its maker's own package on npm (through the npm plugin); else Flathub, where the app
+has the "verified" mark (`flatpak install`, for everyone when Flathub is set up
 for the system, else for you). A Flatpak source that only calls itself "flathub" is refused. An app counts as installed
-when its Flatpak, one of its package names or its name is in `penjing apps`. Afterwards Penjing looks whether it arrived.
+when its Flatpak, one of its package names or its name is in `penjing apps`, or one of its commands is on PATH. Afterwards
+Penjing looks whether it arrived. A tool its maker installs only with a script (`script = true`) has no Install: the window
+opens its page.
 
 ## Apps
 

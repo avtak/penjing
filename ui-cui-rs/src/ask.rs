@@ -198,17 +198,22 @@ pub fn add_repo(id: &str, vendor: &str, package: &str, existing: bool) -> Words 
 }
 
 /// Install an app of the list in Get apps (`penjing get ID -y`).
-pub fn get(name: &str, by: &str, repository: bool) -> Words {
+pub fn get(name: &str, by: &str, way: &str) -> Words {
     Words {
         title: format!("Install {name}?"),
-        happens: if repository {
-            format!(
+        happens: match way {
+            "repository" => format!(
                 "Penjing checks the signing key of {by}, adds its repository, then installs {name}. It updates with System packages."
-            )
-        } else {
-            format!(
+            ),
+            "releases" => format!(
+                "Penjing downloads {name} from {by}'s own releases, checks it, and installs it. Penjing keeps it up to date."
+            ),
+            "npm" => format!(
+                "Penjing installs {name}, {by}'s own package on npm, with npm. It updates with npm global packages."
+            ),
+            _ => format!(
                 "Penjing installs {name} from Flathub, where {by} is verified as its maker. It updates with Flatpak apps."
-            )
+            ),
         },
         asks: password(false).into(),
         undo: "You can uninstall it later.".into(), // not "in Apps": Docker has no launcher, so it is not listed there

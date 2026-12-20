@@ -31,7 +31,8 @@
 #                 holds exactly these keys. Computed from the key fetched on 17.11.2026 (gpg --show-keys), and
 #                 compared with the fingerprint the vendor publishes where it publishes one (noted per vendor).
 #
-# Every repository below was checked on 17.11.2026: its metadata (repomd.xml.asc, or InRelease) verified with
+# Every repository below was checked when it was added (17.11.2026; the last five 20.12.2026): its metadata
+# (repomd.xml.asc, or InRelease) verified with
 # gpgv against exactly the pinned keys, and its package listed in it.
 
 [[vendor]]
@@ -382,3 +383,129 @@ components = ""
 arch = ["amd64", "arm64"]
 key_url = "https://download.sublimetext.com/sublimehq-pub.gpg"
 fingerprints = ["1EDDE2CDFC025D17F6DA9EC0ADAE6AD28A8F901A", "1B64279675A4299DCFC70858CA464A9A222D23D0", "EBC733B78AAB352DC773BF857FE2FA12CF6E38F2"]
+
+[[vendor]]
+id = "claude-code"
+name = "Claude Code"
+package = "claude-code"
+links = ["code.claude.com", "claude.com/claude-code", "downloads.claude.ai/claude-code"]
+# Source: https://code.claude.com/docs/en/setup (Install with Linux package managers), the stable channel. Anthropic
+# publishes the fingerprint there; the same key signs Claude Desktop's repository. Checked 20.12.2026.
+
+[[vendor.repo]]
+pm = "dnf"
+url = "https://downloads.claude.ai/claude-code/rpm/stable"
+arch = ["x86_64", "aarch64"]
+key_url = "https://downloads.claude.ai/keys/claude-code.asc"
+fingerprints = ["31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"]
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://downloads.claude.ai/claude-code/apt/stable"
+suite = "stable"
+components = "main"
+arch = ["amd64", "arm64"]
+key_url = "https://downloads.claude.ai/keys/claude-code.asc"
+fingerprints = ["31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"]
+
+[[vendor]]
+id = "chatgpt"
+name = "ChatGPT"
+package = "chatgpt"
+links = ["learn.chatgpt.com/docs/linux", "chatgpt.com/download", "persistent.oaistatic.com/codex-app-prod"]
+# Source: https://learn.chatgpt.com/docs/linux/linux-app (preview). Its packages add this repository; OpenAI's own Arch
+# installer (persistent.oaistatic.com/codex-app-prod/linux/install-arch.sh) pins the fingerprint. Checked 20.12.2026.
+
+[[vendor.repo]]
+pm = "dnf"
+url = "https://persistent.oaistatic.com/codex-app-prod/linux/rpm/$basearch"
+arch = ["x86_64", "aarch64"]
+key_url = "https://persistent.oaistatic.com/codex-app-prod/linux/repository-signing-key.gpg"
+fingerprints = ["3BFA0E4AE8B8CC16A2D9BA684A3B4A566C4660E4"]
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://persistent.oaistatic.com/codex-app-prod/linux/deb"
+suite = "stable"
+components = "main"
+arch = ["amd64", "arm64"]
+key_url = "https://persistent.oaistatic.com/codex-app-prod/linux/repository-signing-key.gpg"
+fingerprints = ["3BFA0E4AE8B8CC16A2D9BA684A3B4A566C4660E4"]
+
+[[vendor]]
+id = "cursor"
+name = "Cursor"
+package = "cursor"
+links = ["cursor.com", "cursor.sh", "downloads.cursor.com"]
+# Source: https://cursor.com/download; its packages add these repositories. Cursor publishes no fingerprint. Checked
+# 20.12.2026.
+
+[[vendor.repo]]
+pm = "dnf"
+url = "https://downloads.cursor.com/yumrepo"
+arch = ["x86_64", "aarch64"]
+key_url = "https://downloads.cursor.com/keys/anysphere.asc"
+fingerprints = ["380FF4BCDC34A4BD92A3565342A1772E62E492D6"]
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://downloads.cursor.com/aptrepo"
+suite = "stable"
+components = "main"
+arch = ["amd64", "arm64"]
+key_url = "https://downloads.cursor.com/keys/anysphere.asc"
+fingerprints = ["380FF4BCDC34A4BD92A3565342A1772E62E492D6"]
+
+[[vendor]]
+id = "github-cli"
+name = "GitHub CLI"
+package = "gh"
+links = ["cli.github.com"]
+# Source: https://github.com/cli/cli/blob/trunk/docs/install_linux.md, which lists both fingerprints. Checked 20.12.2026.
+
+[[vendor.repo]]
+pm = "dnf"
+url = "https://cli.github.com/packages/rpm"
+arch = ["x86_64", "aarch64"]
+key_url = "https://cli.github.com/packages/githubcli-archive-keyring.asc"
+fingerprints = ["2C6106201985B60E6C7AC87323F3D4EA75716059", "7F38BBB59D064DBCB3D84D725612B36462313325"]
+
+[[vendor.repo]]
+pm = "zypper"
+url = "https://cli.github.com/packages/rpm"
+arch = ["x86_64", "aarch64"]
+key_url = "https://cli.github.com/packages/githubcli-archive-keyring.asc"
+fingerprints = ["2C6106201985B60E6C7AC87323F3D4EA75716059", "7F38BBB59D064DBCB3D84D725612B36462313325"]
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://cli.github.com/packages"
+suite = "stable"
+components = "main"
+arch = ["amd64", "arm64", "armhf", "i386"]
+key_url = "https://cli.github.com/packages/githubcli-archive-keyring.asc"
+fingerprints = ["2C6106201985B60E6C7AC87323F3D4EA75716059", "7F38BBB59D064DBCB3D84D725612B36462313325"]
+
+[[vendor]]
+id = "vivaldi"
+name = "Vivaldi"
+package = "vivaldi-stable"
+links = ["vivaldi.com"]
+# Source: https://help.vivaldi.com/desktop/install-update/manual-setup-vivaldi-linux-repositories/. Vivaldi publishes
+# no fingerprint there. Its apt repository has no InRelease; Release with Release.gpg is used. Checked 20.12.2026.
+
+[[vendor.repo]]
+pm = "dnf"
+url = "https://repo.vivaldi.com/stable/rpm/$basearch"
+arch = ["x86_64", "aarch64"]
+key_url = "https://repo.vivaldi.com/archive/linux_signing_key.pub"
+fingerprints = ["8D1FA52AEF58A09D889DD4221256C34716BD9233"]
+
+[[vendor.repo]]
+pm = "apt"
+url = "https://repo.vivaldi.com/stable/deb"
+suite = "stable"
+components = "main"
+arch = ["amd64"]
+key_url = "https://repo.vivaldi.com/archive/linux_signing_key.pub"
+fingerprints = ["8D1FA52AEF58A09D889DD4221256C34716BD9233"]

@@ -82,6 +82,9 @@ fn origin(a: &Entry) -> String {
     match a.way.as_str() {
         "flathub" => parts.push("from Flathub, verified".into()),
         "repository" => parts.push("from its maker's signed repository".into()),
+        "releases" => parts.push("from its maker's releases".into()),
+        "npm" => parts.push("from its maker's package on npm".into()),
+        "page" => parts.push("installed with its maker's own script".into()),
         _ => {}
     }
     if a.open_source {
@@ -169,12 +172,20 @@ fn row(ui: &Ui, d: &Data, v: &mut View, a: &Entry) {
         }
         if let Some(how) = &a.installed {
             ui.button("Installed", B::new().sm().disabled(true).tooltip(&format!("It is here, {how}")));
+        } else if a.way == "page" {
+            // Penjing runs no installer from the internet: the user reads the maker's page and runs it.
+            let tip = "Its maker installs it with a script of its own. Penjing keeps it up to date once it is there.";
+            if a.page.starts_with("https://")
+                && ui.button("Get it", B::new().sm().icon(icon::EXTERNAL_LINK).tooltip(tip))
+            {
+                v.q.push(Cmd::MoreInfo { appstream: None, homepage: Some(a.page.clone()) });
+            }
         } else if a.available
             && ui.button("Install", B::new().sm().icon(icon::DOWNLOAD).disabled(d.job_busy()))
             && safe_arg(&a.id)
         {
             let name = visible(&a.name);
-            let words = ask::get(&name, &visible(&a.by), a.way == "repository");
+            let words = ask::get(&name, &visible(&a.by), &a.way);
             v.ask(Confirm::Get { id: a.id.clone(), name }, words);
         }
     });

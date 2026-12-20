@@ -177,10 +177,14 @@ History. **Cancel** or Esc changes nothing.
 
 ![Get apps](../ui-cui-rs/screenshots/get-light.png)
 
-Apps to pick from, by kind: browsers, chat, documents, pictures and video, passwords, games, developer tools and more.
-**Install** asks first and names the source. An app is in this list only when **its own maker** publishes it for Linux:
-in the maker's signed repository (Brave, Edge, VS Code, Docker), whose key Penjing knows, or on Flathub with the
-"verified" mark. So some well-known apps are missing: others package VLC, Steam or Audacity there, and your system's own
+Apps to pick from, by kind: browsers, AI assistants and coding agents, chat, documents, pictures and video, passwords,
+games, developer tools and more. **Install** asks first and names the source. An app is in this list only when **its own
+maker** publishes it for Linux: in the maker's signed repository (Brave, ChatGPT, Claude Code, VS Code), whose key Penjing
+knows; in the maker's own releases that Penjing already knows (Claude, Antigravity, T3 Code); as the maker's own package
+on npm (Codex CLI, Gemini CLI); or on Flathub with the "verified" mark. A few tools come only with an installer script of
+their maker (Hermes, the Antigravity CLI): Penjing runs no script from the internet, so **Get it** opens their page, and
+once they are there Penjing keeps them up to date. A repository added since your root helper was installed asks you to
+install the helper again (Preferences, Security). So some well-known apps are missing: others package VLC, Steam or Audacity there, and your system's own
 software centre has them. An app you have already says **Installed**, wherever it came from. One that cannot be installed
 here says why. On the command line: `penjing get`, and `penjing get brave`.
 
