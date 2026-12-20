@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Get apps:** a list of over 80 apps to pick from, in Apps (and `penjing get`). Each has an Install button and says who
+  makes it. An app is in it only when its own maker publishes it for Linux: in their signed repository, or on Flathub
+  with the "verified" mark. Before, Preferences named Brave, Edge or Docker without a way to get them, and Signal and
+  Spotify also on Fedora, for which they publish nothing.
 - **ARM computers** (Raspberry Pi 5, Snapdragon laptops, Asahi Linux). Every release now also has a `.deb`, an `.rpm` and
   a ready-built download for ARM (aarch64), and so have the COPR and apt repositories. The apps Penjing knows by itself
   take their ARM files there. Tested on GitHub's ARM machines; little tested on real laptops, so please report.

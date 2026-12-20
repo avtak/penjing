@@ -2,8 +2,19 @@
 
 #![cfg_attr(not(test), warn(clippy::too_many_lines, clippy::unwrap_used))]
 
+// Before the modules, so that they have it too.
+/// println! that goes on quietly when the reader goes away (`penjing list | head`): a change keeps running to its
+/// end, and to its history line, rather than stopping halfway because nobody reads its output.
+macro_rules! say {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout().lock(), $($t)*);
+    }};
+}
+
 mod apps;
 mod care;
+mod catalogue;
 mod config;
 mod coverage;
 mod doctor;
@@ -24,17 +35,7 @@ mod uninstall;
 
 use plugin::Plugin;
 use serde_json::{Value, json};
-use std::io::Write;
 use std::process::ExitCode;
-
-/// println! that ends quietly when the reader goes away (`penjing list | head`).
-/// println! that goes on quietly when the reader goes away (`penjing list | head`): a change keeps running to its
-/// end, and to its history line, rather than stopping halfway because nobody reads its output.
-macro_rules! say {
-    ($($t:tt)*) => {{
-        let _ = writeln!(std::io::stdout().lock(), $($t)*);
-    }};
-}
 
 const HELP: &str = "\
 penjing: update everything on this machine, one plugin per source.
@@ -65,6 +66,9 @@ Usage:
   penjing suggestions [--json]        the apps suggested and waiting, with where their updates come from
   penjing suggestions accept ID [-y]  install a suggested app, exactly as it was shown
   penjing suggestions dismiss ID      take a suggestion off the list
+  penjing get [--json]                apps to pick from, each published by its own maker: in a signed
+                                      repository, or on Flathub, verified there
+  penjing get ID [-y]                 install one of them
   penjing repo list [--json]          the vendors penjing knows, and which are added here
   penjing repo add ID [-y]            add a vendor's signed repository (key checked against its pinned
                                       fingerprint) and install its app; it then updates with System packages
@@ -121,6 +125,7 @@ unless it has -y.
 
 Plugins: PLUGINS.md. Config: ~/.config/penjing/config.toml";
 
+#[derive(Default)]
 struct Args {
     cmd: String,
     plugin: Option<String>,
@@ -148,22 +153,7 @@ struct Args {
 
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
-    let mut a = Args {
-        cmd: String::new(),
-        plugin: None,
-        json: false,
-        yes: false,
-        no_summary: false,
-        install_file: None,
-        known: None,
-        forget: None,
-        old: None,
-        until: None,
-        dry_run: false,
-        keep_leftovers: false,
-        leftovers: None,
-        rest: vec![],
-    };
+    let mut a = Args::default();
     while let Some(x) = it.next() {
         match x.as_str() {
             "--json" => a.json = true,
@@ -207,7 +197,8 @@ fn main() -> ExitCode {
     };
     // One change at a time: two updates at once would share the staging folder (apps.rs), and two package jobs
     // would wait on each other's lock. The lock goes when this process ends.
-    let accepting = args.cmd == "suggestions" && args.rest.first().is_some_and(|x| x == "accept");
+    let accepting = (args.cmd == "suggestions" && args.rest.first().is_some_and(|x| x == "accept"))
+        || (args.cmd == "get" && !args.rest.is_empty());
     let _one = if (matches!(args.cmd.as_str(), "update" | "clean" | "uninstall") && !args.dry_run) || accepting {
         match one_at_a_time() {
             Ok(f) => f,
@@ -320,6 +311,14 @@ fn run(a: Args) -> Result<bool, String> {
             let id = a.rest.first().ok_or("setup-source needs a plugin ID (see: penjing plugins)")?;
             sources::setup(id, a.yes)
         }
+        "get" => match a.rest.as_slice() {
+            [] => catalogue::list(a.json),
+            [id] => {
+                users_own("installing an app")?;
+                catalogue::install(id, a.yes)
+            }
+            _ => Err("get [--json] | get ID [-y]".into()),
+        },
         "repo" => match (a.rest.first().map(String::as_str), a.rest.get(1)) {
             (Some("list"), None) => repos::list(a.json),
             (Some("add"), Some(id)) if a.rest.len() == 2 => {
@@ -346,18 +345,10 @@ fn run(a: Args) -> Result<bool, String> {
                     suggest::Next::Install(app) => cmd_update(&Args {
                         cmd: "update".into(),
                         plugin: Some("github-release".into()),
-                        json: false,
                         yes: true,
                         no_summary: true,
-                        install_file: None,
-                        known: None,
-                        forget: None,
-                        old: None,
-                        until: None,
-                        dry_run: false,
-                        keep_leftovers: false,
-                        leftovers: None,
                         rest: vec![app],
+                        ..Args::default()
                     }),
                 }
             }

@@ -21,6 +21,8 @@ pub struct Target {
 }
 
 pub struct AppsView {
+    /// 0: the apps that are here; 1: Get apps (get.rs).
+    pub tab: usize,
     pub search: crate::cui::TextBuf,
     /// An index of `SORTS`.
     pub sort: usize,
@@ -41,6 +43,8 @@ pub struct AppsView {
 impl AppsView {
     pub fn new() -> Self {
         Self {
+            // For screenshots: PENJING_CUI_GET=1 opens Get apps.
+            tab: usize::from(std::env::var_os("PENJING_CUI_GET").is_some()),
             search: crate::cui::TextBuf::new(200),
             sort: crate::look::load_sort("apps_sort").min(SORTS.len() - 1),
             textures: HashMap::new(),
@@ -220,15 +224,24 @@ pub fn page(ui: &Ui, d: &Data, v: &mut View) {
     }
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
         let sub = match &d.apps.data {
+            _ if v.apps.tab == 1 => "Pick an app, and Penjing installs it from its maker.".into(),
             Some(a) => format!("{} apps with a launcher.", a.apps.len()),
             None => "The apps you have, and Uninstall.".into(),
         };
         title_block(ui, "Apps", &sub);
-        if ui.icon_button(icon::REFRESH_CW, B::new().tooltip("Look again").loading(d.apps.busy())) {
+        ui.segmented("apps-tab", &["Installed", "Get apps"], None, &mut v.apps.tab, false);
+        if ui.icon_button(icon::REFRESH_CW, B::new().tooltip("Look again").loading(d.apps.busy() || d.get.busy())) {
+            if v.apps.tab == 1 {
+                v.read(ReadKind::Get);
+            }
             v.read(ReadKind::Apps);
             v.read(ReadKind::Suggestions);
         }
     });
+    if v.apps.tab == 1 {
+        crate::get::page(ui, d, v);
+        return;
+    }
     // The list is a small local file: look again every 20 seconds while Apps is open.
     if ui.time() - v.apps.suggestions_at > 20.0 && !d.suggestions.busy() {
         v.apps.suggestions_at = ui.time();

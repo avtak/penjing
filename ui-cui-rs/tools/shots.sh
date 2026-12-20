@@ -176,6 +176,17 @@ if [ "${PENJING_SHOTS_ONLY:-}" = lists ]; then
     clicked confirm-clean-light 760x560 'xdotool mousemove 330 238 click 1; sleep 0.4; xdotool type 312; sleep 0.6; xdotool mousemove 111 380 click 1; sleep 0.5; xdotool mousemove 232 175 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
     exit 0
 fi
+# Get apps: the apps their own makers publish, with Install. PENJING_SHOTS_ONLY=get: just those.
+get_shots() {
+    for theme in light dark; do
+        shot "get-$theme" 3.5 CUI_THEME=$theme PENJING_CUI_PAGE=apps PENJING_CUI_GET=1
+        SIZE=640x560 shot "get-640-$theme" 4 CUI_THEME=$theme PENJING_CUI_PAGE=apps PENJING_CUI_GET=1
+    done
+}
+if [ "${PENJING_SHOTS_ONLY:-}" = get ]; then
+    get_shots
+    exit 0
+fi
 if [ "${PENJING_SHOTS_ONLY:-}" = battery ]; then
     battery_shots
     exit 0
@@ -221,6 +232,7 @@ shot cleanup-helper-old-light 3 CUI_THEME=light PENJING_CUI_PAGE=cleanup PENJING
 SIZE=640x560 shot cleanup-helper-old-640-dark 4 CUI_THEME=dark PENJING_CUI_PAGE=cleanup PENJING_FAKE_HELPER=old
 # Apps: the list, the dialogs built from the dry run (the smallest window too), a Persian name, a refusal.
 shot "apps-search-light" 3.5 CUI_THEME=light PENJING_CUI_PAGE=apps
+get_shots
 narrow_shots
 SIZE=760x560 shot "projects-760-light" 4 CUI_THEME=light PENJING_CUI_PAGE=projects
 for theme in light dark; do

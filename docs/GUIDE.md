@@ -169,6 +169,17 @@ two keep the name order.
 **Remove** does it, with the live log, and then Penjing checks that the app is really gone and records it in
 History. **Cancel** or Esc changes nothing.
 
+### Get apps
+
+![Get apps](../ui-cui-rs/screenshots/get-light.png)
+
+Apps to pick from, by kind: browsers, chat, documents, pictures and video, passwords, games, developer tools and more.
+**Install** asks first and names the source. An app is in this list only when **its own maker** publishes it for Linux:
+in the maker's signed repository (Brave, Edge, VS Code, Docker), whose key Penjing knows, or on Flathub with the
+"verified" mark. So some well-known apps are missing: others package VLC, Steam or Audacity there, and your system's own
+software centre has them. An app you have already says **Installed**, wherever it came from. One that cannot be installed
+here says why. On the command line: `penjing get`, and `penjing get brave`.
+
 ## Cleanup
 
 ![Cleanup](../ui-cui-rs/screenshots/cleanup-light.png)
@@ -358,7 +369,8 @@ Where updates come from. Each source shows its tool, its version and where its u
 a source on or off; a source that is off is never checked or updated. A source whose tool is missing says so. If
 Penjing can install what it needs (snapd for Snap, say), **Set up** asks first and then installs it through the
 system's password dialog. Under **Official repositories** are the vendors' repositories set up on this laptop; they
-update with System packages. More vendors are added from **+** on the Updates page.
+update with System packages. **Get apps from their makers** opens the list to pick more from (see Apps); **+** on the
+Updates page adds one by its link.
 
 ![The question before setting up a source](../ui-cui-rs/screenshots/confirm-setup-light.png)
 

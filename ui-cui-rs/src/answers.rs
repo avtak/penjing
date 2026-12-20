@@ -24,6 +24,7 @@ pub(crate) fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
         ReadKind::Helper => d.helper.start(&eng, &["helper", "--json"], 30),
         ReadKind::Apps => d.apps.start(&eng, &["apps", "--json"], 120),
         ReadKind::Suggestions => d.suggestions.start(&eng, &["suggestions", "--json"], 30),
+        ReadKind::Get => d.get.start(&eng, &["get", "--json"], 60),
         ReadKind::Projects => d.projects.start(&eng, &["projects", "--json"], 180),
         ReadKind::Plan => {
             // The plan of the app in the dialog; one for another app is dropped.
@@ -147,6 +148,7 @@ fn reads_ended(d: &mut Data, v: &mut View) {
     d.projects.take("projects");
     d.plan.take("uninstall");
     d.suggestions.take("suggestions");
+    d.get.take("get");
 }
 
 /// The installed version, asked at the start and after every job.
@@ -213,6 +215,9 @@ fn job_ended(ui: &Ui, d: &mut Data, v: &mut View) {
         // An app was removed (or not): the list says what is there now.
         if d.apps.data.is_some() {
             start_read(d, v, ReadKind::Apps);
+        }
+        if d.get.data.is_some() {
+            start_read(d, v, ReadKind::Get);
         }
         start_read(d, v, ReadKind::Suggestions); // one installed leaves the list
     }

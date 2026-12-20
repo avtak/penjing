@@ -474,6 +474,11 @@ fn helper_state() -> (bool, bool) {
     (ok, same)
 }
 
+/// The root helper is installed: it adds the repositories.
+pub fn helper_here() -> bool {
+    helper_state().0
+}
+
 fn install_cmd() -> String {
     crate::paths::helper_install_cmd()
 }
@@ -671,7 +676,7 @@ fn check_before(d: &Def, work: &Path) -> Result<PathBuf, String> {
     Ok(key)
 }
 
-fn ask(question: &str) -> bool {
+pub fn ask(question: &str) -> bool {
     use std::io::IsTerminal;
     if !std::io::stdin().is_terminal() {
         return false;

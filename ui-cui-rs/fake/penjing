@@ -16,6 +16,7 @@ import struct
 import subprocess
 import sys
 import time
+import tomllib
 import zlib
 
 HOME = "/home/user"
@@ -425,6 +426,30 @@ def cmd_repo_list():
     for vid, vname in [("brave", "Brave"), ("signal", "Signal"), ("docker", "Docker Engine"), ("tailscale", "Tailscale")]:
         vendors.append({"id": vid, "name": vname, "package": vid, "added": False, "existing": None, "installed": False, "version": None})
     out({"vendors": vendors})
+
+
+# Get apps: the real list (repos/catalogue.toml), as a Fedora PC with the root helper and Flatpak would show it.
+def cmd_get(rest):
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "repos", "catalogue.toml"), "rb") as f:
+        apps = tomllib.load(f)["app"]
+    if rest:
+        name = next(a["name"] for a in apps if a["id"] == rest[0])
+        err(f"{name}: from its maker ... (fake: nothing installed)", delay=0.6)
+        ST.setdefault("got", []).append(rest[0])
+        save_state(ST)
+        print(f"{name} is installed.")
+        return
+    here = {"firefox": "as a system package", "obsidian": "as a Flatpak", "google-chrome": "as a system package"}
+    here.update({i: "as a Flatpak" for i in ST.get("got", [])})
+    rows = []
+    for a in apps:
+        row = {k: a.get(k) for k in ("id", "name", "category", "about", "by", "page")}
+        row.update(open_source=a.get("open_source", False), installed=here.get(a["id"]), icon=None, available=True,
+                   way="repository" if a.get("vendor") else "flathub")
+        if a["id"] in ("signal", "spotify"):
+            row.update(available=False, why=f"{a['name']} publishes an official repository for apt only, not for dnf")
+        rows.append(row)
+    out({"apps": rows})
 
 
 def cmd_update(args):
@@ -888,6 +913,8 @@ def main():
         cmd_apps(rest)
     elif cmd == "uninstall":
         cmd_uninstall(rest)
+    elif cmd == "get":
+        cmd_get([x for x in rest if not x.startswith("-")])
     elif cmd == "suggestions":
         cmd_suggestions(rest)
     elif cmd == "suggest" and rest:

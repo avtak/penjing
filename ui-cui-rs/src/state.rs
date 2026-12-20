@@ -168,6 +168,11 @@ pub enum Confirm {
         id: String,
         name: String,
     },
+    /// An app of the list in Get apps.
+    Get {
+        id: String,
+        name: String,
+    },
 }
 
 pub struct Question {
@@ -200,6 +205,8 @@ pub struct Data {
     pub plan: Slot<model::Plan>,
     /// Apps an agent suggested, waiting for the user (`penjing suggestions --json`: a local file, quick).
     pub suggestions: Slot<model::Suggestions>,
+    /// The apps to pick from (`penjing get --json`), read when Get apps is opened.
+    pub get: Slot<crate::get::Catalogue>,
     pub(crate) version_task: Option<Task>,
     /// The engine's version when this window opened.
     pub version: String,
@@ -246,6 +253,7 @@ impl Data {
             projects: Slot::new(),
             plan: Slot::new(),
             suggestions: Slot::new(),
+            get: Slot::new(),
             version_task: Some(eng.run(&["--version"], false, None)),
             version: String::new(),
             version_now: String::new(),
@@ -303,6 +311,7 @@ impl Data {
                 self.apps.busy(),
                 self.plan.busy(),
                 self.suggestions.busy(),
+                self.get.busy(),
             ]
             .into_iter()
             .any(|b| b)
@@ -329,6 +338,7 @@ pub enum ReadKind {
     /// The dry run for the app in the uninstall dialog.
     Plan,
     Suggestions,
+    Get,
 }
 
 /// What drawing asks for; done after the frame's widgets, when nothing is borrowed.
@@ -427,6 +437,7 @@ pub struct View {
     pub log: LogBuffer,
     pub add: add::AddView,
     pub apps: apps::AppsView,
+    pub get: crate::get::GetView,
     pub storage: storage::StorageView,
     /// The rows opened on every page, by key.
     pub folds: rows::Folds,
@@ -486,6 +497,7 @@ impl View {
             log: LogBuffer::new(4096, 512 * 1024),
             add: add::AddView::new(),
             apps: apps::AppsView::new(),
+            get: crate::get::GetView::new(),
             storage: storage::StorageView::default(),
             folds: rows::Folds::default(),
             dark_hint: None,

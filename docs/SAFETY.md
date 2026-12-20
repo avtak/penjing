@@ -22,7 +22,8 @@ asks, and what it never does.
    Penjing (`repos/vendors.toml`), over https. A downloaded app installed as root (an `.rpm` or `.deb`) needs a
    matching published checksum or a signature the system trusts. One installed into your home folder (an AppImage,
    an archive) is checked against the vendor's published checksum where there is one, and only by its size where
-   the vendor publishes none.
+   the vendor publishes none. The apps in **Get apps** (`repos/catalogue.toml`) come from such a repository, or from
+   Flathub where their maker is verified; the list is inside Penjing and is checked again before a release.
 7. **A record.** Every change is a line in `~/.local/state/penjing/history.jsonl` (`penjing history`).
 
 ## Files Penjing writes as you

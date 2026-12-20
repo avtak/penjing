@@ -171,6 +171,7 @@ pub fn changes(cmd: &str, rest: &[String], dry_run: bool, known: bool, write: bo
     match cmd {
         "update" | "set" | "stop" | "trash" | "enable" | "disable" | "setup-source" | "save-app" => true,
         "clean" | "uninstall" => !dry_run,
+        "get" => first.is_some(),
         "repo" => matches!(first, Some("add" | "remove")),
         "appdata" => first == Some("clear"),
         "setup" => first == Some("save") || (first == Some("restore") && !dry_run),
@@ -199,6 +200,7 @@ mod tests {
         assert!(!changes("apps", &[], false, false, false));
         assert!(changes("clean", &s(&["journal"]), false, false, false));
         assert!(!changes("check", &[], false, false, false));
+        assert!(!changes("get", &[], false, false, false) && changes("get", &s(&["brave"]), false, false, false));
         assert!(!changes("repo", &s(&["list"]), false, false, false));
         assert!(changes("repo", &s(&["add", "anydesk"]), false, false, false));
         assert!(!changes("setup", &s(&["restore", "f"]), true, false, false));

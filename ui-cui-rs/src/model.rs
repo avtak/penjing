@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 /// A string from a string, a number or a bool; "" from null or anything else.
-fn s<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+pub(crate) fn s<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     Ok(match Value::deserialize(d)? {
         Value::String(s) => s,
         Value::Number(n) => n.to_string(),
@@ -17,7 +17,7 @@ fn s<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
 }
 
 /// Like `s`, but None for null, a missing field or "".
-fn os<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+pub(crate) fn os<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     Ok(Some(s(d)?).filter(|x| !x.is_empty()))
 }
 
@@ -35,7 +35,7 @@ fn on<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
 }
 
 /// true only for JSON true.
-fn b<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+pub(crate) fn b<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(matches!(Value::deserialize(d)?, Value::Bool(true)))
 }
 
@@ -60,7 +60,7 @@ fn vs<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
 }
 
 /// A list of T, skipping entries that do not read as one (and treating anything but an array as empty).
-fn v<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
+pub(crate) fn v<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
     Ok(match Value::deserialize(d)? {
         Value::Array(a) => a.into_iter().filter_map(|x| serde_json::from_value(x).ok()).collect(),
         _ => vec![],

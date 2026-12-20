@@ -220,6 +220,20 @@ PY
   fi
 else note uninstall "could not install btop here: $(tail -2 ~/checks/uninstall-prepare.log 2>/dev/null | tr '\n' ';')"; fi
 
+# Get apps, for real: one from Flathub, and where there is such a repository, one from its maker's (after the root helper,
+# which adds it). Small ones; Flathub's also brings its runtime.
+run get-list penjing get && pass "get: the list ($(grep -c '^  ' ~/checks/get-list.log) apps)" || fail "get: the list" "$(tail -2 ~/checks/get-list.log | tr '\n' ';')"
+PENJING_CALLER=agent penjing get flatseal -y >/dev/null 2>&1 && fail "get: refused to an agent" "an agent installed it" || pass "get: refused to an agent"
+if run get-flathub penjing get flatseal -y && flatpak info com.github.tchx84.Flatseal >/dev/null 2>&1; then pass "get: an app from Flathub"
+else fail "get: an app from Flathub" "$(tail -3 ~/checks/get-flathub.log | tr '\n' ';')"; fi
+if command -v pacman >/dev/null; then note "get: from a maker's repository" "there is none for pacman"
+elif run get-vendor penjing get sublime-text -y && { rpm -q sublime-text >/dev/null 2>&1 || dpkg-query -W sublime-text >/dev/null 2>&1; }; then
+  pass "get: an app from its maker's repository"
+  penjing get --json 2>/dev/null | python3 -c 'import json,sys; a={x["id"]: x for x in json.load(sys.stdin)["apps"]}; sys.exit(0 if a["sublime-text"]["installed"] and a["flatseal"]["installed"] and not a["krita"]["installed"] else 1)' \
+    && pass "get: both are shown as installed" || fail "get: both are shown as installed" "they are not"
+  run repo-remove penjing repo remove sublime-text || fail "repo remove" "$(tail -2 ~/checks/repo-remove.log | tr '\n' ';')"
+else fail "get: an app from its maker's repository" "$(tail -4 ~/checks/get-vendor.log | tr '\n' ';')"; fi
+
 # A menu entry whose program is gone is offered; the projects map finds a project and its Node version.
 mkdir -p ~/.local/share/applications
 printf '[Desktop Entry]\nType=Application\nName=Ghost\nExec=/opt/nothing/ghost %%U\n' > ~/.local/share/applications/ghost.desktop

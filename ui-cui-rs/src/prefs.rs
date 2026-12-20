@@ -443,15 +443,11 @@ fn prefs_sources(ui: &Ui, d: &Data, v: &mut View) {
             });
         });
     }
-    let more: Vec<&str> =
-        r.vendors.iter().filter(|x| !x.added && x.existing.is_none()).map(|x| x.name.as_str()).collect();
-    if !more.is_empty() {
-        ui.gap(4.0);
-        let s = format!(
-            "Also available: {}. Add one with + on the Updates page (its download link or a downloaded package).",
-            more.join(", ")
-        );
-        ui.text(&s, T::new().size(12.5).color(color::TEXT_MUTED));
+    ui.gap(4.0);
+    if ui.button("Get apps from their makers", B::new().sm().icon(icon::DOWNLOAD)) {
+        v.prefs_open = false;
+        v.page = crate::state::Page::Apps;
+        v.apps.tab = 1;
     }
 }
 

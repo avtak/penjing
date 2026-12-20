@@ -1,0 +1,910 @@
+# Apps the user can pick in Penjing's Apps, "Get apps" (`penjing get`). Nothing here is ever installed by itself.
+#
+# The rule: an app is here only when its own maker publishes it for Linux, in one of two ways:
+#   vendor = "brave"       the maker's signed repository, from vendors.toml (its key is pinned there). Used first.
+#   flatpak = "org.x.App"  Flathub, where the app has the "verified" mark: Flathub checked that its maker publishes it.
+# No unofficial clients. Popular apps that others package on Flathub (VLC, Steam, Spotify there) are not here.
+# tools/catalogue.py asks Flathub again whether every app still has its mark: run it before a release.
+#
+# packages: names of the same app as a system package, so one that is installed already says so.
+# pc_only: Flathub has it for PCs (x86_64) only. open_source: under a free licence, as its maker says.
+# Which apps people look for: partly after the list in https://github.com/ChrisTitusTech/winutil (MIT). The sources and
+# the words are Penjing's own.
+
+[[app]]
+id = "firefox"
+name = "Firefox"
+category = "Browsers"
+about = "The browser by Mozilla, private by default"
+by = "Mozilla"
+page = "https://www.firefox.com"
+open_source = true
+flatpak = "org.mozilla.firefox"
+packages = ["firefox"]
+
+[[app]]
+id = "brave"
+name = "Brave"
+category = "Browsers"
+about = "Blocks ads and trackers by itself"
+by = "Brave Software"
+page = "https://brave.com"
+open_source = true
+vendor = "brave"
+flatpak = "com.brave.Browser"
+packages = ["brave-browser"]
+
+[[app]]
+id = "google-chrome"
+name = "Google Chrome"
+category = "Browsers"
+about = "The browser by Google"
+by = "Google"
+page = "https://www.google.com/chrome/"
+vendor = "google-chrome"
+packages = ["google-chrome-stable"]
+
+[[app]]
+id = "microsoft-edge"
+name = "Microsoft Edge"
+category = "Browsers"
+about = "The browser by Microsoft"
+by = "Microsoft"
+page = "https://www.microsoft.com/edge"
+vendor = "microsoft-edge"
+packages = ["microsoft-edge-stable"]
+
+[[app]]
+id = "librewolf"
+name = "LibreWolf"
+category = "Browsers"
+about = "Firefox with stricter privacy settings"
+by = "LibreWolf Community"
+page = "https://librewolf.net"
+open_source = true
+flatpak = "io.gitlab.librewolf-community"
+packages = ["librewolf"]
+
+[[app]]
+id = "zen"
+name = "Zen Browser"
+category = "Browsers"
+about = "A calm browser built on Firefox, with tabs at the side"
+by = "Zen Team"
+page = "https://zen-browser.app"
+open_source = true
+flatpak = "app.zen_browser.zen"
+
+[[app]]
+id = "floorp"
+name = "Floorp"
+category = "Browsers"
+about = "A browser built on Firefox, with much to adjust"
+by = "Ablaze"
+page = "https://floorp.app"
+open_source = true
+flatpak = "one.ablaze.floorp"
+
+[[app]]
+id = "waterfox"
+name = "Waterfox"
+category = "Browsers"
+about = "A browser built on Firefox that sends no usage data"
+by = "BrowserWorks"
+page = "https://www.waterfox.com"
+open_source = true
+flatpak = "net.waterfox.waterfox"
+
+[[app]]
+id = "ungoogled-chromium"
+name = "Ungoogled Chromium"
+category = "Browsers"
+about = "Chromium without Google's services"
+by = "Ungoogled Software"
+page = "https://github.com/ungoogled-software/ungoogled-chromium"
+open_source = true
+flatpak = "io.github.ungoogled_software.ungoogled_chromium"
+
+[[app]]
+id = "tor-browser"
+name = "Tor Browser Launcher"
+category = "Browsers"
+about = "Downloads Tor Browser and keeps it current"
+by = "Tor Project"
+page = "https://www.torproject.org"
+open_source = true
+flatpak = "org.torproject.torbrowser-launcher"
+packages = ["torbrowser-launcher"]
+
+[[app]]
+id = "thunderbird"
+name = "Thunderbird"
+category = "Chat and mail"
+about = "Mail, calendar and contacts"
+by = "MZLA, part of Mozilla"
+page = "https://www.thunderbird.net"
+open_source = true
+flatpak = "org.mozilla.thunderbird"
+pc_only = true
+packages = ["thunderbird"]
+
+[[app]]
+id = "signal"
+name = "Signal"
+category = "Chat and mail"
+about = "Private messages and calls"
+by = "Signal"
+page = "https://signal.org"
+open_source = true
+vendor = "signal"
+packages = ["signal-desktop"]
+
+[[app]]
+id = "telegram"
+name = "Telegram"
+category = "Chat and mail"
+about = "Messages and groups, on all your devices"
+by = "Telegram"
+page = "https://desktop.telegram.org"
+open_source = true
+flatpak = "org.telegram.desktop"
+packages = ["telegram-desktop"]
+
+[[app]]
+id = "discord"
+name = "Discord"
+category = "Chat and mail"
+about = "Voice, video and chat for communities"
+by = "Discord"
+page = "https://discord.com"
+flatpak = "com.discordapp.Discord"
+pc_only = true
+packages = ["discord"]
+
+[[app]]
+id = "viber"
+name = "Viber"
+category = "Chat and mail"
+about = "Messages and calls"
+by = "Viber Media"
+page = "https://www.viber.com"
+flatpak = "com.viber.Viber"
+pc_only = true
+packages = ["viber"]
+
+[[app]]
+id = "jitsi-meet"
+name = "Jitsi Meet"
+category = "Chat and mail"
+about = "Video meetings without an account"
+by = "Jitsi"
+page = "https://jitsi.org"
+open_source = true
+flatpak = "org.jitsi.jitsi-meet"
+
+[[app]]
+id = "dino"
+name = "Dino"
+category = "Chat and mail"
+about = "Chat over XMPP, an open network"
+by = "Dino"
+page = "https://dino.im"
+open_source = true
+flatpak = "im.dino.Dino"
+packages = ["dino"]
+
+[[app]]
+id = "libreoffice"
+name = "LibreOffice"
+category = "Documents"
+about = "Texts, tables and slides; opens Word and Excel files"
+by = "The Document Foundation"
+page = "https://www.libreoffice.org"
+open_source = true
+flatpak = "org.libreoffice.LibreOffice"
+packages = ["libreoffice-writer", "libreoffice-core"]
+
+[[app]]
+id = "onlyoffice"
+name = "ONLYOFFICE"
+category = "Documents"
+about = "Office programs that look like Microsoft's"
+by = "ONLYOFFICE"
+page = "https://www.onlyoffice.com"
+open_source = true
+flatpak = "org.onlyoffice.desktopeditors"
+packages = ["onlyoffice-desktopeditors"]
+
+[[app]]
+id = "obsidian"
+name = "Obsidian"
+category = "Documents"
+about = "Notes as plain files, linked to each other"
+by = "Obsidian"
+page = "https://obsidian.md"
+flatpak = "md.obsidian.Obsidian"
+packages = ["obsidian"]
+
+[[app]]
+id = "logseq"
+name = "Logseq"
+category = "Documents"
+about = "Notes and tasks as an outline"
+by = "Logseq"
+page = "https://logseq.com"
+open_source = true
+flatpak = "com.logseq.Logseq"
+
+[[app]]
+id = "qownnotes"
+name = "QOwnNotes"
+category = "Documents"
+about = "Notes as plain files, works with Nextcloud"
+by = "Patrizio Bekerle"
+page = "https://www.qownnotes.org"
+open_source = true
+flatpak = "org.qownnotes.QOwnNotes"
+packages = ["qownnotes"]
+
+[[app]]
+id = "okular"
+name = "Okular"
+category = "Documents"
+about = "Reads PDFs and books, and signs and marks them"
+by = "KDE"
+page = "https://okular.kde.org"
+open_source = true
+flatpak = "org.kde.okular"
+packages = ["okular"]
+
+[[app]]
+id = "pdfarranger"
+name = "PDF Arranger"
+category = "Documents"
+about = "Join, split, turn and reorder PDF pages"
+by = "The PDF Arranger team"
+page = "https://github.com/pdfarranger/pdfarranger"
+open_source = true
+flatpak = "com.github.jeromerobert.pdfarranger"
+packages = ["pdfarranger"]
+
+[[app]]
+id = "xournalpp"
+name = "Xournal++"
+category = "Documents"
+about = "Handwritten notes, also on top of a PDF"
+by = "Xournal++"
+page = "https://xournalpp.github.io"
+open_source = true
+flatpak = "com.github.xournalpp.xournalpp"
+packages = ["xournalpp"]
+
+[[app]]
+id = "naps2"
+name = "NAPS2"
+category = "Documents"
+about = "Scan paper to PDF"
+by = "Ben Olden-Cooligan"
+page = "https://www.naps2.com"
+open_source = true
+flatpak = "com.naps2.Naps2"
+packages = ["naps2"]
+
+[[app]]
+id = "anki"
+name = "Anki"
+category = "Documents"
+about = "Learn with flash cards at the right moment"
+by = "Damien Elmes"
+page = "https://apps.ankiweb.net"
+open_source = true
+flatpak = "net.ankiweb.Anki"
+packages = ["anki"]
+
+[[app]]
+id = "gimp"
+name = "GIMP"
+category = "Pictures, music and video"
+about = "Edit photos and pictures"
+by = "The GIMP team"
+page = "https://www.gimp.org"
+open_source = true
+flatpak = "org.gimp.GIMP"
+packages = ["gimp"]
+
+[[app]]
+id = "krita"
+name = "Krita"
+category = "Pictures, music and video"
+about = "Draw and paint"
+by = "Krita Foundation"
+page = "https://krita.org"
+open_source = true
+flatpak = "org.kde.krita"
+packages = ["krita"]
+
+[[app]]
+id = "inkscape"
+name = "Inkscape"
+category = "Pictures, music and video"
+about = "Draw logos and other vector graphics"
+by = "The Inkscape Community"
+page = "https://inkscape.org"
+open_source = true
+flatpak = "org.inkscape.Inkscape"
+packages = ["inkscape"]
+
+[[app]]
+id = "pinta"
+name = "Pinta"
+category = "Pictures, music and video"
+about = "A simple picture editor, like Paint.NET"
+by = "The Pinta project"
+page = "https://www.pinta-project.com"
+open_source = true
+flatpak = "com.github.PintaProject.Pinta"
+packages = ["pinta"]
+
+[[app]]
+id = "flameshot"
+name = "Flameshot"
+category = "Pictures, music and video"
+about = "Take screenshots and draw on them"
+by = "Flameshot"
+page = "https://flameshot.org"
+open_source = true
+flatpak = "org.flameshot.Flameshot"
+packages = ["flameshot"]
+
+[[app]]
+id = "nomacs"
+name = "nomacs"
+category = "Pictures, music and video"
+about = "A fast picture viewer"
+by = "nomacs"
+page = "https://nomacs.org"
+open_source = true
+flatpak = "org.nomacs.ImageLounge"
+packages = ["nomacs"]
+
+[[app]]
+id = "obs-studio"
+name = "OBS Studio"
+category = "Pictures, music and video"
+about = "Record the screen and stream live"
+by = "OBS Project"
+page = "https://obsproject.com"
+open_source = true
+flatpak = "com.obsproject.Studio"
+pc_only = true
+packages = ["obs-studio"]
+
+[[app]]
+id = "kdenlive"
+name = "Kdenlive"
+category = "Pictures, music and video"
+about = "Cut videos, with many tracks"
+by = "KDE"
+page = "https://kdenlive.org"
+open_source = true
+flatpak = "org.kde.kdenlive"
+packages = ["kdenlive"]
+
+[[app]]
+id = "shotcut"
+name = "Shotcut"
+category = "Pictures, music and video"
+about = "Cut videos, simpler to start with"
+by = "Meltytech"
+page = "https://www.shotcut.org"
+open_source = true
+flatpak = "org.shotcut.Shotcut"
+packages = ["shotcut"]
+
+[[app]]
+id = "handbrake"
+name = "HandBrake"
+category = "Pictures, music and video"
+about = "Turn videos into other formats"
+by = "HandBrake Team"
+page = "https://handbrake.fr"
+open_source = true
+flatpak = "fr.handbrake.ghb"
+pc_only = true
+packages = ["handbrake", "handbrake-gui", "HandBrake-gui"]
+
+[[app]]
+id = "mpc-qt"
+name = "MPC-QT"
+category = "Pictures, music and video"
+about = "A plain video player, like Media Player Classic"
+by = "The MPC-QT developers"
+page = "https://mpc-qt.github.io"
+open_source = true
+flatpak = "io.github.mpc_qt.mpc-qt"
+packages = ["mpc-qt"]
+
+[[app]]
+id = "strawberry"
+name = "Strawberry"
+category = "Pictures, music and video"
+about = "Plays and sorts your own music"
+by = "Jonas Kvinge"
+page = "https://www.strawberrymusicplayer.org"
+open_source = true
+flatpak = "org.strawberrymusicplayer.strawberry"
+packages = ["strawberry"]
+
+[[app]]
+id = "spotify"
+name = "Spotify"
+category = "Pictures, music and video"
+about = "Music and podcasts"
+by = "Spotify"
+page = "https://www.spotify.com"
+vendor = "spotify"
+packages = ["spotify-client"]
+
+[[app]]
+id = "kodi"
+name = "Kodi"
+category = "Pictures, music and video"
+about = "Films, series and music on a big screen"
+by = "Team Kodi"
+page = "https://kodi.tv"
+open_source = true
+flatpak = "tv.kodi.Kodi"
+packages = ["kodi"]
+
+[[app]]
+id = "plex"
+name = "Plex"
+category = "Pictures, music and video"
+about = "Plays what your Plex server holds"
+by = "Plex"
+page = "https://www.plex.tv"
+flatpak = "tv.plex.PlexDesktop"
+pc_only = true
+
+[[app]]
+id = "jellyfin"
+name = "Jellyfin"
+category = "Pictures, music and video"
+about = "Plays what your Jellyfin server holds"
+by = "Jellyfin"
+page = "https://jellyfin.org"
+open_source = true
+flatpak = "org.jellyfin.JellyfinDesktop"
+
+[[app]]
+id = "bitwarden"
+name = "Bitwarden"
+category = "Passwords and backup"
+about = "Passwords on all your devices"
+by = "Bitwarden"
+page = "https://bitwarden.com"
+flatpak = "com.bitwarden.desktop"
+packages = ["bitwarden"]
+
+[[app]]
+id = "1password"
+name = "1Password"
+category = "Passwords and backup"
+about = "Passwords on all your devices, paid"
+by = "1Password"
+page = "https://1password.com"
+vendor = "1password"
+flatpak = "com.onepassword.OnePassword"
+packages = ["1password"]
+
+[[app]]
+id = "keepassxc"
+name = "KeePassXC"
+category = "Passwords and backup"
+about = "Passwords in a file that stays with you"
+by = "KeePassXC Team"
+page = "https://keepassxc.org"
+open_source = true
+flatpak = "org.keepassxc.KeePassXC"
+packages = ["keepassxc"]
+
+[[app]]
+id = "ente-auth"
+name = "Ente Auth"
+category = "Passwords and backup"
+about = "Codes for signing in with two steps"
+by = "Ente"
+page = "https://ente.io/auth"
+open_source = true
+flatpak = "io.ente.auth"
+pc_only = true
+
+[[app]]
+id = "pika-backup"
+name = "Pika Backup"
+category = "Passwords and backup"
+about = "Backs up your files to a drive or server"
+by = "Pika Backup"
+page = "https://apps.gnome.org/PikaBackup/"
+open_source = true
+flatpak = "org.gnome.World.PikaBackup"
+packages = ["pika-backup"]
+
+[[app]]
+id = "nextcloud"
+name = "Nextcloud"
+category = "Files and sharing"
+about = "Keeps folders the same on your own cloud"
+by = "Nextcloud"
+page = "https://nextcloud.com"
+open_source = true
+flatpak = "com.nextcloud.desktopclient.nextcloud"
+packages = ["nextcloud-client", "nextcloud-desktop"]
+
+[[app]]
+id = "syncthingy"
+name = "SyncThingy"
+category = "Files and sharing"
+about = "Syncthing with an icon in the top bar: the same folders on your devices, no cloud"
+by = "zocker_160"
+page = "https://github.com/zocker-160/SyncThingy"
+open_source = true
+flatpak = "com.github.zocker_160.SyncThingy"
+
+[[app]]
+id = "localsend"
+name = "LocalSend"
+category = "Files and sharing"
+about = "Send files to phones and computers nearby"
+by = "Tien Do Nam"
+page = "https://localsend.org"
+open_source = true
+flatpak = "org.localsend.localsend_app"
+packages = ["localsend"]
+
+[[app]]
+id = "qbittorrent"
+name = "qBittorrent"
+category = "Files and sharing"
+about = "Downloads over BitTorrent, no ads"
+by = "The qBittorrent project"
+page = "https://www.qbittorrent.org"
+open_source = true
+flatpak = "org.qbittorrent.qBittorrent"
+packages = ["qbittorrent"]
+
+[[app]]
+id = "peazip"
+name = "PeaZip"
+category = "Files and sharing"
+about = "Opens and makes archives (zip, 7z, rar and more)"
+by = "Giorgio Tani"
+page = "https://peazip.github.io"
+open_source = true
+flatpak = "io.github.peazip.PeaZip"
+packages = ["peazip"]
+
+[[app]]
+id = "rustdesk"
+name = "RustDesk"
+category = "Files and sharing"
+about = "Use another computer from far away"
+by = "RustDesk"
+page = "https://rustdesk.com"
+open_source = true
+flatpak = "com.rustdesk.RustDesk"
+packages = ["rustdesk"]
+
+[[app]]
+id = "anydesk"
+name = "AnyDesk"
+category = "Files and sharing"
+about = "Use another computer from far away"
+by = "AnyDesk"
+page = "https://anydesk.com"
+vendor = "anydesk"
+packages = ["anydesk"]
+
+[[app]]
+id = "tailscale"
+name = "Tailscale"
+category = "Files and sharing"
+about = "Connects your own devices in a private network"
+by = "Tailscale"
+page = "https://tailscale.com"
+vendor = "tailscale"
+packages = ["tailscale"]
+
+[[app]]
+id = "heroic"
+name = "Heroic Games Launcher"
+category = "Games"
+about = "Your games from Epic, GOG and Amazon"
+by = "Heroic Games Launcher"
+page = "https://heroicgameslauncher.com"
+open_source = true
+flatpak = "com.heroicgameslauncher.hgl"
+packages = ["heroic-games-launcher-bin"]
+
+[[app]]
+id = "lutris"
+name = "Lutris"
+category = "Games"
+about = "All your games in one place, Windows ones too"
+by = "Lutris Team"
+page = "https://lutris.net"
+open_source = true
+flatpak = "net.lutris.Lutris"
+pc_only = true
+packages = ["lutris"]
+
+[[app]]
+id = "bottles"
+name = "Bottles"
+category = "Games"
+about = "Runs Windows programs and games"
+by = "Bottles"
+page = "https://usebottles.com"
+open_source = true
+flatpak = "com.usebottles.bottles"
+pc_only = true
+packages = ["bottles"]
+
+[[app]]
+id = "protonup-qt"
+name = "ProtonUp-Qt"
+category = "Games"
+about = "Newer Proton and Wine versions for Steam and Lutris"
+by = "DavidoTek"
+page = "https://davidotek.github.io/protonup-qt/"
+open_source = true
+flatpak = "net.davidotek.pupgui2"
+packages = ["protonup-qt"]
+
+[[app]]
+id = "prism-launcher"
+name = "Prism Launcher"
+category = "Games"
+about = "Minecraft, with several versions and mods"
+by = "Prism Launcher"
+page = "https://prismlauncher.org"
+open_source = true
+flatpak = "org.prismlauncher.PrismLauncher"
+packages = ["prismlauncher"]
+
+[[app]]
+id = "modrinth"
+name = "Modrinth App"
+category = "Games"
+about = "Minecraft mods and mod packs"
+by = "Modrinth"
+page = "https://modrinth.com"
+open_source = true
+flatpak = "com.modrinth.ModrinthApp"
+
+[[app]]
+id = "moonlight"
+name = "Moonlight"
+category = "Games"
+about = "Play games that run on another PC"
+by = "Moonlight"
+page = "https://moonlight-stream.org"
+open_source = true
+flatpak = "com.moonlight_stream.Moonlight"
+packages = ["moonlight-qt"]
+
+[[app]]
+id = "sunshine"
+name = "Sunshine"
+category = "Games"
+about = "Sends this PC's games to Moonlight"
+by = "LizardByte"
+page = "https://app.lizardbyte.dev/Sunshine/"
+open_source = true
+flatpak = "dev.lizardbyte.app.Sunshine"
+packages = ["sunshine"]
+
+[[app]]
+id = "vscode"
+name = "Visual Studio Code"
+category = "Developer tools"
+about = "Code editor by Microsoft"
+by = "Microsoft"
+page = "https://code.visualstudio.com"
+vendor = "vscode"
+packages = ["code"]
+
+[[app]]
+id = "vscodium"
+name = "VSCodium"
+category = "Developer tools"
+about = "VS Code without Microsoft's usage data"
+by = "The VSCodium team"
+page = "https://vscodium.com"
+open_source = true
+flatpak = "com.vscodium.codium"
+packages = ["codium"]
+
+[[app]]
+id = "sublime-text"
+name = "Sublime Text"
+category = "Developer tools"
+about = "A very fast text editor, paid"
+by = "Sublime HQ"
+page = "https://www.sublimetext.com"
+vendor = "sublime-text"
+packages = ["sublime-text"]
+
+[[app]]
+id = "gnome-builder"
+name = "Builder"
+category = "Developer tools"
+about = "Make apps for GNOME"
+by = "GNOME"
+page = "https://apps.gnome.org/Builder/"
+open_source = true
+flatpak = "org.gnome.Builder"
+packages = ["gnome-builder"]
+
+[[app]]
+id = "docker"
+name = "Docker Engine"
+category = "Developer tools"
+about = "Runs containers; for the command line"
+by = "Docker"
+page = "https://docs.docker.com/engine/"
+open_source = true
+vendor = "docker"
+packages = ["docker-ce"]
+
+[[app]]
+id = "podman-desktop"
+name = "Podman Desktop"
+category = "Developer tools"
+about = "Containers in a window"
+by = "Red Hat"
+page = "https://podman-desktop.io"
+open_source = true
+flatpak = "io.podman_desktop.PodmanDesktop"
+
+[[app]]
+id = "bruno"
+name = "Bruno"
+category = "Developer tools"
+about = "Tries out web APIs, saved as plain files"
+by = "Bruno"
+page = "https://www.usebruno.com"
+flatpak = "com.usebruno.Bruno"
+pc_only = true
+packages = ["bruno"]
+
+[[app]]
+id = "sqlitebrowser"
+name = "DB Browser for SQLite"
+category = "Developer tools"
+about = "Look into and change SQLite databases"
+by = "DB Browser for SQLite"
+page = "https://sqlitebrowser.org"
+open_source = true
+flatpak = "org.sqlitebrowser.sqlitebrowser"
+packages = ["sqlitebrowser"]
+
+[[app]]
+id = "imhex"
+name = "ImHex"
+category = "Developer tools"
+about = "Look at the bytes of any file"
+by = "WerWolv"
+page = "https://imhex.werwolv.net"
+open_source = true
+flatpak = "net.werwolv.ImHex"
+packages = ["imhex"]
+
+[[app]]
+id = "kicad"
+name = "KiCad"
+category = "Developer tools"
+about = "Design electronic circuits and boards"
+by = "The KiCad Developers"
+page = "https://www.kicad.org"
+open_source = true
+flatpak = "org.kicad.KiCad"
+packages = ["kicad"]
+
+[[app]]
+id = "freecad"
+name = "FreeCAD"
+category = "Developer tools"
+about = "Design parts in 3D, for printing and building"
+by = "The FreeCAD Team"
+page = "https://www.freecad.org"
+open_source = true
+flatpak = "org.freecad.FreeCAD"
+packages = ["freecad"]
+
+[[app]]
+id = "mission-center"
+name = "Mission Center"
+category = "System tools"
+about = "Processor, memory and disks at a glance, like Task Manager"
+by = "Mission Center"
+page = "https://missioncenter.io"
+open_source = true
+flatpak = "io.missioncenter.MissionCenter"
+packages = ["mission-center"]
+
+[[app]]
+id = "extension-manager"
+name = "Extension Manager"
+category = "System tools"
+about = "Finds and switches GNOME extensions"
+by = "Matthew Jakeman"
+page = "https://mattjakeman.com/apps/extension-manager"
+open_source = true
+flatpak = "com.mattjakeman.ExtensionManager"
+packages = ["gnome-shell-extension-manager"]
+
+[[app]]
+id = "flatseal"
+name = "Flatseal"
+category = "System tools"
+about = "Decides what each Flatpak app may touch"
+by = "Martin Abente Lahaye"
+page = "https://github.com/tchx84/flatseal"
+open_source = true
+flatpak = "com.github.tchx84.Flatseal"
+packages = ["flatseal"]
+
+[[app]]
+id = "gear-lever"
+name = "Gear Lever"
+category = "System tools"
+about = "Puts AppImages into your app menu"
+by = "Lorenzo Paderi"
+page = "https://gearlever.mijorus.it"
+open_source = true
+flatpak = "it.mijorus.gearlever"
+
+[[app]]
+id = "virt-manager"
+name = "Virtual Machine Manager"
+category = "System tools"
+about = "Runs other systems in virtual machines"
+by = "virt-manager.org"
+page = "https://virt-manager.org"
+open_source = true
+flatpak = "org.virt_manager.virt-manager"
+packages = ["virt-manager"]
+
+[[app]]
+id = "copyq"
+name = "CopyQ"
+category = "System tools"
+about = "Remembers what you copied"
+by = "Lukas Holecek"
+page = "https://hluk.github.io/CopyQ/"
+open_source = true
+flatpak = "com.github.hluk.copyq"
+packages = ["copyq"]
+
+[[app]]
+id = "openrgb"
+name = "OpenRGB"
+category = "System tools"
+about = "Colours of lit keyboards, mice and parts"
+by = "OpenRGB Team"
+page = "https://openrgb.org"
+open_source = true
+flatpak = "org.openrgb.OpenRGB"
+packages = ["openrgb"]
+
+[[app]]
+id = "deskflow"
+name = "Deskflow"
+category = "System tools"
+about = "One keyboard and mouse for several computers"
+by = "Deskflow"
+page = "https://deskflow.org"
+open_source = true
+flatpak = "org.deskflow.deskflow"
+packages = ["deskflow"]

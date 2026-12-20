@@ -197,6 +197,27 @@ pub fn add_repo(id: &str, vendor: &str, package: &str, existing: bool) -> Words 
     }
 }
 
+/// Install an app of the list in Get apps (`penjing get ID -y`).
+pub fn get(name: &str, by: &str, repository: bool) -> Words {
+    Words {
+        title: format!("Install {name}?"),
+        happens: if repository {
+            format!(
+                "Penjing checks the signing key of {by}, adds its repository, then installs {name}. It updates with System packages."
+            )
+        } else {
+            format!(
+                "Penjing installs {name} from Flathub, where {by} is verified as its maker. It updates with Flatpak apps."
+            )
+        },
+        asks: password(false).into(),
+        undo: "You can uninstall it later.".into(), // not "in Apps": Docker has no launcher, so it is not listed there
+        final_: false,
+        danger: false,
+        action: "Install".into(),
+    }
+}
+
 /// Install an app an agent suggested (`penjing suggestions accept ID -y`). Names the source and the publisher
 /// again, as the engine read them: never words of the agent's.
 pub fn suggested(name: &str, source: &str, owner: &str, installed: bool, repo: bool) -> Words {

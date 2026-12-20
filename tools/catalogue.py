@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Asks Flathub whether every app in repos/catalogue.toml may still be there: it has the "verified" mark (its own maker
+publishes it), is not given up, and runs on the processors the list says. Reads only. Run it before a release:
+
+    tools/catalogue.py
+
+Prints what no longer fits and exits 1 then. Needs the network and Python 3.11.
+"""
+import concurrent.futures, json, os, sys, tomllib, urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+API = "https://flathub.org/api/v2"
+
+
+def get(path):
+    req = urllib.request.Request(f"{API}/{path}", headers={"User-Agent": "penjing-catalogue-check"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+
+def faults(app):
+    ref = app["flatpak"]
+    try:
+        verified = get(f"verification/{ref}/status").get("verified")
+        arches = get(f"summary/{ref}").get("arches") or []
+        gone = get(f"eol/rebase/{ref}") or get(f"eol/message/{ref}")
+    except (OSError, ValueError) as e:
+        return [f"{app['id']}: could not ask about {ref}: {e}"]
+    out = []
+    if verified is not True:
+        out.append(f"{app['id']}: {ref} has no verified mark any more: take it out")
+    if "x86_64" not in arches:
+        out.append(f"{app['id']}: {ref} has nothing for PCs: take it out")
+    if ("aarch64" not in arches) != app.get("pc_only", False):
+        out.append(f"{app['id']}: pc_only is wrong, Flathub has {', '.join(arches)}")
+    if gone:
+        out.append(f"{app['id']}: {ref} is given up: {gone}")
+    return out
+
+
+def main():
+    with open(os.path.join(ROOT, "repos", "catalogue.toml"), "rb") as f:
+        apps = [a for a in tomllib.load(f)["app"] if "flatpak" in a]
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        bad = [line for lines in pool.map(faults, apps) for line in lines]
+    print("\n".join(bad) if bad else f"all {len(apps)} apps from Flathub are verified")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
