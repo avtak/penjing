@@ -1,6 +1,7 @@
 //! Cleanup: what can go, sorted by how safe it is.
 
 use crate::cui::{Align, B, ControlSize, FILL, Icon, Justify, L, T, Tone, Ui, Variant, color, icon, px};
+use crate::model::{Clean, CleanItem};
 use crate::pages::blocks::{command_line, glass, muted, panel, refresh, size_text, skeletons, title_block};
 use crate::pages::find::search_bar;
 use crate::sidebar::NARROW_BELOW;
@@ -20,7 +21,7 @@ pub fn first_sentence(t: &str) -> &str {
 }
 
 /// The order Cleanup's rows are drawn in: indices into `items`, matching the search.
-pub fn clean_order(items: &[crate::model::CleanItem], q: &str, sort: usize) -> Vec<usize> {
+pub fn clean_order(items: &[CleanItem], q: &str, sort: usize) -> Vec<usize> {
     let mut idx: Vec<usize> = (0..items.len())
         .filter(|&k| {
             let i = &items[k];
@@ -54,10 +55,8 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     let edge = v.edge;
     let items = d.clean.data.as_ref().map_or(&[][..], |c| c.items.as_slice());
     v.clean_tick.resize(items.len(), false);
-    let total: f64 = d.clean.data.as_ref().map_or(0.0, crate::model::Clean::bytes);
-    let safe: f64 = d.clean.data.as_ref().map_or(0.0, crate::model::Clean::safe_bytes);
-    let picked: Vec<&crate::model::CleanItem> =
-        items.iter().zip(&v.clean_tick).filter(|(i, t)| **t && !i.info).map(|(i, _)| i).collect();
+    let total: f64 = d.clean.data.as_ref().map_or(0.0, Clean::bytes);
+    let safe: f64 = d.clean.data.as_ref().map_or(0.0, Clean::safe_bytes);
     let failed = d.clean.data.is_none() && !d.clean.busy() && !d.clean.err.is_empty();
     let sub = if failed {
         "Penjing could not look. Try again with the round arrow.".to_string()
@@ -68,37 +67,7 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     } else {
         clean_sub(safe, total)
     };
-    let cleaning = d.job_label() == Some("Cleanup");
-    let ids: Vec<String> = picked.iter().map(|i| i.id.clone()).collect();
-    let n_picked = picked.len();
-    let label = ask::clean_label(&picked);
-    let for_good = picked.iter().any(|i| i.permanent);
-    // In a narrow window the buttons go under the title: beside it the text had room for three words a line.
-    let narrow = ui.viewport().0 < NARROW_BELOW;
-    if narrow {
-        title_block(ui, "Cleanup", &sub);
-    }
-    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
-        if !narrow {
-            title_block(ui, "Cleanup", &sub);
-        }
-        if refresh(ui, "Look again", d.clean.busy(), false) {
-            v.read(ReadKind::Care);
-        }
-        let b = B::new()
-            .variant(if for_good { Variant::Danger } else { Variant::Primary })
-            .icon(icon::TRASH_2)
-            .disabled(n_picked == 0 || (d.job_busy() && !cleaning))
-            .loading(cleaning);
-        if ui.button(&label, b) {
-            if ids.iter().any(|i| !safe_arg(i)) {
-                v.toast("An item has an odd id; clean it from a terminal.");
-            } else {
-                // Always asked first; what goes for good (the Trash, a worktree folder) is named in the question.
-                v.ask(Confirm::Clean { ids }, ask::clean(&picked));
-            }
-        }
-    });
+    header(ui, d, v, items, &sub);
     if failed {
         ui.alert("Could not look", &d.clean.err, Tone::Danger);
         return;
@@ -118,48 +87,14 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
         });
         return;
     }
-    // An installed root helper older than this Penjing's: the rows it cleans need the new one first.
-    if d.helper.data.is_none() && !d.helper.busy() && d.helper.err.is_empty() {
-        v.read(ReadKind::Helper);
-    }
-    if let Some(cmd) = d.clean.data.as_ref().and_then(|c| c.helper_update(d.helper.data.as_ref())) {
-        glass(ui, edge, L::new().w(FILL).pad(16.0).gap(10.0), |ui| {
-            ui.row(L::new().w(FILL).gap(10.0).align(Align::Start), |ui| {
-                ui.column(L::new().pad_top(2.0), |ui| ui.icon(icon::TRIANGLE_ALERT, 15.0, color::WARNING));
-                ui.column(L::new().w(FILL), |ui| {
-                    ui.text(
-                        "Update the root helper first: unused packages, old kernels, logs and crash dumps need this version's. Run this once in a terminal; it asks before it changes anything:",
-                        T::new().size(13.0),
-                    );
-                });
-            });
-            command_line(ui, "copy-helper-clean", &cmd);
-        });
-    }
+    helper_note(ui, d, v);
     let order = clean_order(items, &v.clean_search.text(), v.clean_sort);
     ui.column(L::new().w(FILL).gap(8.0), |ui| {
         search_bar(ui, v.find, "clean", &mut v.clean_search, "Search what can go", &CLEAN_SORTS, &mut v.clean_sort);
         if order.is_empty() {
             return;
         }
-        // Select all and none act on the rows shown (the search narrows them). Select all ticks only the Safe rows:
-        // what cannot be undone and what the plugin leaves for you to look at first are always ticked by hand.
-        ui.row(L::new().w(FILL).pad_x(4.0).gap(4.0).align(Align::Center), |ui| {
-            let tip = "Ticks the Safe rows shown. Look first and Can't undo stay for you to tick.";
-            if ui.button("Select all", B::new().variant(Variant::Link).sm().tooltip(tip)) {
-                for &k in &order {
-                    if ask::select_all_ticks(&items[k]) {
-                        v.clean_tick[k] = true;
-                    }
-                }
-            }
-            muted(ui, "·", 12.0);
-            if ui.button("Select none", B::new().variant(Variant::Link).sm()) {
-                for &k in &order {
-                    v.clean_tick[k] = false;
-                }
-            }
-        });
+        select_row(ui, v, items, &order);
     });
     if order.is_empty() {
         ui.column(L::new().w(FILL).pad_x(4.0), |ui| {
@@ -181,6 +116,86 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     });
 }
 
+/// The title, and the button that cleans what is ticked.
+fn header(ui: &Ui, d: &Data, v: &mut View, items: &[CleanItem], sub: &str) {
+    let picked: Vec<&CleanItem> =
+        items.iter().zip(&v.clean_tick).filter(|(i, t)| **t && !i.info).map(|(i, _)| i).collect();
+    let cleaning = d.job_label() == Some("Cleanup");
+    let ids: Vec<String> = picked.iter().map(|i| i.id.clone()).collect();
+    let n_picked = picked.len();
+    let label = ask::clean_label(&picked);
+    let for_good = picked.iter().any(|i| i.permanent);
+    // In a narrow window the buttons go under the title: beside it the text had room for three words a line.
+    let narrow = ui.viewport().0 < NARROW_BELOW;
+    if narrow {
+        title_block(ui, "Cleanup", sub);
+    }
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        if !narrow {
+            title_block(ui, "Cleanup", sub);
+        }
+        if refresh(ui, "Look again", d.clean.busy(), false) {
+            v.read(ReadKind::Care);
+        }
+        let b = B::new()
+            .variant(if for_good { Variant::Danger } else { Variant::Primary })
+            .icon(icon::TRASH_2)
+            .disabled(n_picked == 0 || (d.job_busy() && !cleaning))
+            .loading(cleaning);
+        if ui.button(&label, b) {
+            if ids.iter().any(|i| !safe_arg(i)) {
+                v.toast("An item has an odd id; clean it from a terminal.");
+            } else {
+                // Always asked first; what goes for good (the Trash, a worktree folder) is named in the question.
+                v.ask(Confirm::Clean { ids }, ask::clean(&picked));
+            }
+        }
+    });
+}
+
+/// An installed root helper older than this Penjing's: the rows it cleans need the new one first.
+fn helper_note(ui: &Ui, d: &Data, v: &mut View) {
+    let edge = v.edge;
+    if d.helper.data.is_none() && !d.helper.busy() && d.helper.err.is_empty() {
+        v.read(ReadKind::Helper);
+    }
+    if let Some(cmd) = d.clean.data.as_ref().and_then(|c| c.helper_update(d.helper.data.as_ref())) {
+        glass(ui, edge, L::new().w(FILL).pad(16.0).gap(10.0), |ui| {
+            ui.row(L::new().w(FILL).gap(10.0).align(Align::Start), |ui| {
+                ui.column(L::new().pad_top(2.0), |ui| ui.icon(icon::TRIANGLE_ALERT, 15.0, color::WARNING));
+                ui.column(L::new().w(FILL), |ui| {
+                    ui.text(
+                        "Update the root helper first: unused packages, old kernels, logs and crash dumps need this version's. Run this once in a terminal; it asks before it changes anything:",
+                        T::new().size(13.0),
+                    );
+                });
+            });
+            command_line(ui, "copy-helper-clean", &cmd);
+        });
+    }
+}
+
+/// Select all and none act on the rows shown (the search narrows them). Select all ticks only the Safe rows:
+/// what cannot be undone and what the plugin leaves for you to look at first are always ticked by hand.
+fn select_row(ui: &Ui, v: &mut View, items: &[CleanItem], order: &[usize]) {
+    ui.row(L::new().w(FILL).pad_x(4.0).gap(4.0).align(Align::Center), |ui| {
+        let tip = "Ticks the Safe rows shown. Look first and Can't undo stay for you to tick.";
+        if ui.button("Select all", B::new().variant(Variant::Link).sm().tooltip(tip)) {
+            for &k in order {
+                if ask::select_all_ticks(&items[k]) {
+                    v.clean_tick[k] = true;
+                }
+            }
+        }
+        muted(ui, "·", 12.0);
+        if ui.button("Select none", B::new().variant(Variant::Link).sm()) {
+            for &k in order {
+                v.clean_tick[k] = false;
+            }
+        }
+    });
+}
+
 /// The line under the title: what the Safe rows free, and how much more waits for a look, never one sum of both.
 pub fn clean_sub(safe: f64, total: f64) -> String {
     let rest = (total - safe).max(0.0);
@@ -195,7 +210,7 @@ pub fn clean_sub(safe: f64, total: f64) -> String {
 
 /// What a row is, in one coloured word: blue shown only, red cannot be undone, green ticked and comes back by itself
 /// (a cache, a download), yellow left unticked so you look first.
-pub fn verdict(it: &crate::model::CleanItem) -> (&'static str, Option<Icon>, Tone) {
+pub fn verdict(it: &CleanItem) -> (&'static str, Option<Icon>, Tone) {
     if it.info {
         ("Information only", Some(icon::INFO), Tone::Info)
     } else if it.permanent {
@@ -208,7 +223,7 @@ pub fn verdict(it: &crate::model::CleanItem) -> (&'static str, Option<Icon>, Ton
 }
 
 /// The picture of a thing that can go: the app it belongs to, or a sign for what it is.
-fn clean_sign(ui: &Ui, d: &Data, apps: &mut crate::apps::AppsView, it: &crate::model::CleanItem, size: f32) {
+fn clean_sign(ui: &Ui, d: &Data, apps: &mut crate::apps::AppsView, it: &CleanItem, size: f32) {
     use crate::rows::{AMBER, BLUE, SLATE, TEAL, VIOLET, app_look, icon_or_tile};
     let list = d.apps.data.as_ref();
     // "Old antigravity 2.41.1 (...)", "Claude Code 2.1.349, an older version": the app is in the name.
@@ -254,7 +269,7 @@ fn clean_sign(ui: &Ui, d: &Data, apps: &mut crate::apps::AppsView, it: &crate::m
 
 /// One thing that can go: its box, its picture and name, one short line, when it last changed and its state. It opens to
 /// say what it is in plain words, and how it works on one more click.
-fn clean_row(ui: &Ui, d: &Data, v: &mut View, items: &[crate::model::CleanItem], k: usize) {
+fn clean_row(ui: &Ui, d: &Data, v: &mut View, items: &[CleanItem], k: usize) {
     let it = &items[k];
     // Paths in names and explanations give up their middle, so no row is wider than the window.
     let name = clip_words(if it.name.is_empty() { &it.id } else { &it.name }, 30);
@@ -349,7 +364,7 @@ fn status_tone(t: &str) -> Tone {
 }
 
 /// The rows of one kind (Safe, Look first, ...) under a line that names it, says what it means and sums it.
-fn clean_group(ui: &Ui, d: &Data, v: &mut View, items: &[crate::model::CleanItem], rows: &[usize]) {
+fn clean_group(ui: &Ui, d: &Data, v: &mut View, items: &[CleanItem], rows: &[usize]) {
     let Some(&first) = rows.first() else { return };
     let (word, glyph, tone) = verdict(&items[first]);
     let means = match word {
@@ -375,6 +390,7 @@ fn clean_group(ui: &Ui, d: &Data, v: &mut View, items: &[crate::model::CleanItem
 
 #[cfg(test)]
 mod tests {
+    use crate::model::CleanItem;
 
     #[test]
     fn the_cleanup_line_never_adds_safe_and_look_first_together() {
@@ -395,14 +411,13 @@ mod tests {
             r#"{"items":[{"id":"uv-cache","bytes":null,"holds":300},{"id":"pkg","bytes":100},{"id":"pnpm","bytes":50,"cleaned_at":5}]}"#,
         )
         .unwrap();
-        let ticks: Vec<bool> = c.items.iter().map(crate::model::CleanItem::ticked_at_first).collect();
+        let ticks: Vec<bool> = c.items.iter().map(CleanItem::ticked_at_first).collect();
         assert_eq!(ticks, [true, true, false]);
         assert_eq!(c.safe_bytes(), 100.0);
     }
 
     #[test]
     fn each_row_gets_the_colour_of_what_it_is() {
-        use crate::model::CleanItem;
         let it = |info, permanent, default| CleanItem { info, permanent, default, ..CleanItem::default() };
         assert_eq!(super::verdict(&it(true, true, Some(false))).0, "Information only");
         assert_eq!(super::verdict(&it(false, true, Some(false))).0, "Can't undo");

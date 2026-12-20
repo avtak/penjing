@@ -70,58 +70,8 @@ fn main() {
     };
     let mut d = Data::new(eng);
     let mut v = View::new(style, text_size);
-    if let Ok(p) = std::env::var("PENJING_CUI_PAGE") {
-        v.page = Page::ALL.into_iter().find(|x| x.name() == p).unwrap_or(Page::Updates);
-    }
-    if let Ok(p) = std::env::var("PENJING_CUI_PREFS") {
-        v.prefs_open = true;
-        v.prefs_tab = match p.as_str() {
-            "sources" => 1,
-            "history" => 2,
-            "about" => 3,
-            _ => 0,
-        };
-    }
-    for k in [
-        ReadKind::Check,
-        ReadKind::Care,
-        ReadKind::Plugins,
-        ReadKind::Checks,
-        ReadKind::Remind,
-        ReadKind::Apps,
-        ReadKind::Suggestions,
-    ] {
-        start_read(&mut d, &mut v, k);
-    }
-    if std::env::var_os("PENJING_CUI_LOOK").is_some() {
-        start_read(&mut d, &mut v, ReadKind::Look);
-    }
-    // The welcome, once: the first time the window opens (not when a link, a file or a screenshot hook sends it
-    // somewhere else). PENJING_CUI_WELCOME=1|2|3 shows that step without remembering, for screenshots.
-    let hooked = req != desktop::Request::Show
-        || [
-            "PENJING_CUI_PAGE",
-            "PENJING_CUI_PREFS",
-            "PENJING_CUI_LOOK",
-            "PENJING_CUI_LOG",
-            "PENJING_CUI_ADD",
-            "PENJING_CUI_UNINSTALL",
-        ]
-        .iter()
-        .any(|k| std::env::var_os(k).is_some());
-    let forced = std::env::var("PENJING_CUI_WELCOME").ok().filter(|s| !s.is_empty());
-    if let Some(f) = &forced {
-        v.welcome_remember = false;
-        welcome::open(&mut v, f.parse::<usize>().unwrap_or(1).saturating_sub(1));
-    } else if !hooked && !look::welcomed() {
-        welcome::open(&mut v, 0);
-    }
-    // `penjing-cui LINK-or-FILE`: straight to Add an app; `--page=updates`: that section.
-    match &req {
-        desktop::Request::Open(link) => add::open(&mut v, Some(link)),
-        desktop::Request::Page(p) => v.open_page(p),
-        desktop::Request::Show => {}
-    }
+    first_reads(&mut d, &mut v);
+    open_at_start(&mut v, &req);
 
     cui::os::x11_guard_errors();
     // The window draws its own frame (rounded, no GNOME title bar), unless PENJING_CUI_SYSTEM_FRAME=1.
@@ -169,6 +119,66 @@ fn main() {
             }
             std::process::exit(1)
         }
+    }
+}
+
+/// What the window asks the engine as it opens.
+fn first_reads(d: &mut Data, v: &mut View) {
+    for k in [
+        ReadKind::Check,
+        ReadKind::Care,
+        ReadKind::Plugins,
+        ReadKind::Checks,
+        ReadKind::Remind,
+        ReadKind::Apps,
+        ReadKind::Suggestions,
+    ] {
+        start_read(d, v, k);
+    }
+    if std::env::var_os("PENJING_CUI_LOOK").is_some() {
+        start_read(d, v, ReadKind::Look);
+    }
+}
+
+/// Where the window opens: the section, dialog or link it was started with, or the welcome the first time.
+fn open_at_start(v: &mut View, req: &desktop::Request) {
+    if let Ok(p) = std::env::var("PENJING_CUI_PAGE") {
+        v.page = Page::ALL.into_iter().find(|x| x.name() == p).unwrap_or(Page::Updates);
+    }
+    if let Ok(p) = std::env::var("PENJING_CUI_PREFS") {
+        v.prefs_open = true;
+        v.prefs_tab = match p.as_str() {
+            "sources" => 1,
+            "history" => 2,
+            "about" => 3,
+            _ => 0,
+        };
+    }
+    // The welcome, once: the first time the window opens (not when a link, a file or a screenshot hook sends it
+    // somewhere else). PENJING_CUI_WELCOME=1|2|3 shows that step without remembering, for screenshots.
+    let hooked = *req != desktop::Request::Show
+        || [
+            "PENJING_CUI_PAGE",
+            "PENJING_CUI_PREFS",
+            "PENJING_CUI_LOOK",
+            "PENJING_CUI_LOG",
+            "PENJING_CUI_ADD",
+            "PENJING_CUI_UNINSTALL",
+        ]
+        .iter()
+        .any(|k| std::env::var_os(k).is_some());
+    let forced = std::env::var("PENJING_CUI_WELCOME").ok().filter(|s| !s.is_empty());
+    if let Some(f) = &forced {
+        v.welcome_remember = false;
+        welcome::open(v, f.parse::<usize>().unwrap_or(1).saturating_sub(1));
+    } else if !hooked && !look::welcomed() {
+        welcome::open(v, 0);
+    }
+    // `penjing-cui LINK-or-FILE`: straight to Add an app; `--page=updates`: that section.
+    match req {
+        desktop::Request::Open(link) => add::open(v, Some(link)),
+        desktop::Request::Page(p) => v.open_page(p),
+        desktop::Request::Show => {}
     }
 }
 

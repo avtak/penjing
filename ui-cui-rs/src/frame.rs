@@ -1,5 +1,6 @@
 //! One frame: the window's own edge and title area, then every part of the window in order.
 
+use crate::Data;
 use crate::answers::{exec, poll};
 use crate::confirm::{confirmation, log_panel};
 use crate::cui::{Align, B, Dir, FILL, Font, Key, L, MOD_PRIMARY, ThemeMode, Ui, Variant, color, icon, px};
@@ -156,6 +157,46 @@ pub(crate) fn frame(ui: &Ui, app: &mut App) {
     }
 }
 
+/// What was asked of the desktop while the window opened: dark or light, and whether it has a top bar.
+fn hints_ended(ui: &Ui, app: &mut App) {
+    if app.v.dark_hint.as_ref().is_some_and(JoinHandle::is_finished)
+        && let Some(h) = app.v.dark_hint.take()
+    {
+        ui.set_theme_mode(if h.join().unwrap_or(false) { ThemeMode::Dark } else { ThemeMode::Light });
+    }
+    if app.v.tray_probe.as_ref().is_some_and(JoinHandle::is_finished)
+        && let Some(h) = app.v.tray_probe.take()
+    {
+        app.v.tray_avail = h.join().unwrap_or(tray::Avail::NoBus);
+        // Kept in the top bar: the icon shows while the window is open too, and stays after it.
+        if app.v.keep_in_tray && app.v.tray_avail == tray::Avail::Yes {
+            tray::start();
+        }
+    }
+}
+
+fn shortcuts(ui: &Ui, d: &Data, v: &mut View) {
+    if ui.wants_keyboard() {
+        return;
+    }
+    if ui.shortcut(MOD_PRIMARY, Key::Comma) {
+        v.prefs_open = true;
+    }
+    if !v.modal_open() {
+        if ui.shortcut(MOD_PRIMARY, Key::F) {
+            v.find.ask();
+        }
+        page_keys(ui, d, v);
+    }
+    if ui.shortcut(MOD_PRIMARY, Key::R) && !d.job_busy() {
+        v.read(ReadKind::Check);
+        v.read(ReadKind::Care);
+    }
+    if ui.shortcut(MOD_PRIMARY, Key::L) {
+        v.log_open = !v.log_open;
+    }
+}
+
 fn frame_inner(ui: &Ui, app: &mut App) {
     if app.first {
         app.first = false;
@@ -175,43 +216,13 @@ fn frame_inner(ui: &Ui, app: &mut App) {
             desktop::Request::Show => {}
         }
     }
-    if app.v.dark_hint.as_ref().is_some_and(JoinHandle::is_finished)
-        && let Some(h) = app.v.dark_hint.take()
-    {
-        ui.set_theme_mode(if h.join().unwrap_or(false) { ThemeMode::Dark } else { ThemeMode::Light });
-    }
-    if app.v.tray_probe.as_ref().is_some_and(JoinHandle::is_finished)
-        && let Some(h) = app.v.tray_probe.take()
-    {
-        app.v.tray_avail = h.join().unwrap_or(tray::Avail::NoBus);
-        // Kept in the top bar: the icon shows while the window is open too, and stays after it.
-        if app.v.keep_in_tray && app.v.tray_avail == tray::Avail::Yes {
-            tray::start();
-        }
-    }
+    hints_ended(ui, app);
     if !app.d.has_battery && app.v.page == Page::Battery {
         app.v.page = Page::Updates;
     }
 
     let (d, v) = (&app.d, &mut app.v);
-    if !ui.wants_keyboard() {
-        if ui.shortcut(MOD_PRIMARY, Key::Comma) {
-            v.prefs_open = true;
-        }
-        if !v.modal_open() {
-            if ui.shortcut(MOD_PRIMARY, Key::F) {
-                v.find.ask();
-            }
-            page_keys(ui, d, v);
-        }
-        if ui.shortcut(MOD_PRIMARY, Key::R) && !d.job_busy() {
-            v.read(ReadKind::Check);
-            v.read(ReadKind::Care);
-        }
-        if ui.shortcut(MOD_PRIMARY, Key::L) {
-            v.log_open = !v.log_open;
-        }
-    }
+    shortcuts(ui, d, v);
 
     let dark = ui.theme_mode() == ThemeMode::Dark;
     let own_frame = cui::frame::active();

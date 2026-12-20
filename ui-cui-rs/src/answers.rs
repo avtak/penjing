@@ -83,8 +83,37 @@ fn log_line(v: &mut View, ui: &Ui, lv: LogLevel, s: &str) {
     v.log.append(lv, s, ui.time());
 }
 
+/// Takes what the engine finished since the last frame.
 pub(crate) fn poll(ui: &Ui, app: &mut App) {
     let (d, v) = (&mut app.d, &mut app.v);
+    reads_ended(d, v);
+    version_ended(d, v);
+    for (err, line) in d.eng.drain_log() {
+        let lv = if line.starts_with("!!") || line.contains("error") || line.contains("failed") {
+            LogLevel::Error
+        } else if err && line.contains("warning") {
+            LogLevel::Warn
+        } else {
+            LogLevel::Info
+        };
+        log_line(v, ui, lv, &line);
+    }
+
+    job_ended(ui, d, v);
+    let mut i = 0;
+    while i < d.acts.len() {
+        if d.acts[i].task.done() {
+            let a = d.acts.remove(i);
+            act_ended(ui, d, v, &a);
+        } else {
+            i += 1;
+        }
+    }
+    add::poll(d, v);
+}
+
+/// The engine's answers to what the window asked to read.
+fn reads_ended(d: &mut Data, v: &mut View) {
     if d.check.take("check") {
         d.checked_at = Some(util::now());
         start_read(d, v, ReadKind::Coverage);
@@ -118,6 +147,10 @@ pub(crate) fn poll(ui: &Ui, app: &mut App) {
     d.projects.take("projects");
     d.plan.take("uninstall");
     d.suggestions.take("suggestions");
+}
+
+/// The installed version, asked at the start and after every job.
+fn version_ended(d: &mut Data, v: &mut View) {
     if d.version_task.as_ref().is_some_and(Task::done)
         && let Some(t) = d.version_task.take()
     {
@@ -132,18 +165,10 @@ pub(crate) fn poll(ui: &Ui, app: &mut App) {
             v.reopen = true;
         }
     }
+}
 
-    for (err, line) in d.eng.drain_log() {
-        let lv = if line.starts_with("!!") || line.contains("error") || line.contains("failed") {
-            LogLevel::Error
-        } else if err && line.contains("warning") {
-            LogLevel::Warn
-        } else {
-            LogLevel::Info
-        };
-        log_line(v, ui, lv, &line);
-    }
-
+/// The long job is done (an update, a cleanup): say how it went, and read again what it changed.
+fn job_ended(ui: &Ui, d: &mut Data, v: &mut View) {
     if d.job.as_ref().is_some_and(|(t, _)| t.done())
         && let Some((t, label)) = d.job.take()
     {
@@ -191,95 +216,89 @@ pub(crate) fn poll(ui: &Ui, app: &mut App) {
         }
         start_read(d, v, ReadKind::Suggestions); // one installed leaves the list
     }
+}
 
-    let mut i = 0;
-    while i < d.acts.len() {
-        if !d.acts[i].task.done() {
-            i += 1;
-            continue;
+/// A short action is done: its last line is the toast.
+fn act_ended(ui: &Ui, d: &mut Data, v: &mut View, a: &Action) {
+    let ok = a.task.ok();
+    let mut msg = a.task.last();
+    if msg.is_empty() {
+        msg = if ok { "Done.".into() } else { "It did not work.".into() };
+    }
+    log_line(v, ui, if ok { LogLevel::Info } else { LogLevel::Error }, &msg);
+    let tone = if ok { Tone::Neutral } else { Tone::Danger };
+    match a.kind {
+        Act::Set => {
+            ui.toast(&msg, None, tone);
+            start_read(d, v, ReadKind::Care); // show what is really set
         }
-        let a = d.acts.remove(i);
-        let ok = a.task.ok();
-        let mut msg = a.task.last();
-        if msg.is_empty() {
-            msg = if ok { "Done.".into() } else { "It did not work.".into() };
+        Act::Stop => {
+            ui.toast(&msg, None, tone);
+            start_read(d, v, ReadKind::Care);
         }
-        log_line(v, ui, if ok { LogLevel::Info } else { LogLevel::Error }, &msg);
-        let tone = if ok { Tone::Neutral } else { Tone::Danger };
-        match a.kind {
-            Act::Set => {
-                ui.toast(&msg, None, tone);
-                start_read(d, v, ReadKind::Care); // show what is really set
+        Act::Trash => {
+            ui.toast(&msg, None, tone);
+            if ok {
+                v.trashed.insert(a.arg.clone());
+                start_read(d, v, ReadKind::Clean); // the Trash in Cleanup grew
             }
-            Act::Stop => {
-                ui.toast(&msg, None, tone);
-                start_read(d, v, ReadKind::Care);
+        }
+        Act::Clear => {
+            ui.toast(&msg, None, tone);
+            if ok {
+                v.cleared.insert(a.arg.clone());
+                start_read(d, v, ReadKind::Clean);
             }
-            Act::Trash => {
-                ui.toast(&msg, None, tone);
-                if ok {
-                    v.trashed.insert(a.arg.clone());
-                    start_read(d, v, ReadKind::Clean); // the Trash in Cleanup grew
-                }
-            }
-            Act::Clear => {
-                ui.toast(&msg, None, tone);
-                if ok {
-                    v.cleared.insert(a.arg.clone());
-                    start_read(d, v, ReadKind::Clean);
-                }
-            }
-            Act::Enable => {
-                ui.toast(
-                    &if ok { format!("{}: {}", a.arg, a.label) } else { format!("{}: could not change it", a.arg) },
-                    None,
-                    tone,
-                );
-                start_read(d, v, ReadKind::Plugins);
-                start_read(d, v, ReadKind::Check);
-            }
-            Act::Known => {
-                ui.toast(
-                    &if ok && a.label == "forget" {
-                        format!("{}: Penjing names it again while nothing updates it", a.arg)
-                    } else if ok {
-                        format!("{}: on your by-hand list", a.arg)
-                    } else {
-                        format!("{}: could not save", a.arg)
-                    },
-                    None,
-                    tone,
-                );
-                start_read(d, v, ReadKind::Coverage);
-            }
-            Act::Save => {
-                let last = a.task.last_stdout();
-                if last.starts_with("Saved ") {
-                    d.backup_msg = last.clone();
-                }
-                if ok {
-                    ui.toast(&last, None, Tone::Success);
+        }
+        Act::Enable => {
+            ui.toast(
+                &if ok { format!("{}: {}", a.arg, a.label) } else { format!("{}: could not change it", a.arg) },
+                None,
+                tone,
+            );
+            start_read(d, v, ReadKind::Plugins);
+            start_read(d, v, ReadKind::Check);
+        }
+        Act::Known => {
+            ui.toast(
+                &if ok && a.label == "forget" {
+                    format!("{}: Penjing names it again while nothing updates it", a.arg)
+                } else if ok {
+                    format!("{}: on your by-hand list", a.arg)
                 } else {
-                    ui.toast(
-                        &format!("{last} (not everything: run penjing setup save in a terminal to see why)"),
-                        None,
-                        Tone::Warning,
-                    );
-                }
-                d.polled_at = 0.0; // stat the file again
+                    format!("{}: could not save", a.arg)
+                },
+                None,
+                tone,
+            );
+            start_read(d, v, ReadKind::Coverage);
+        }
+        Act::Save => {
+            let last = a.task.last_stdout();
+            if last.starts_with("Saved ") {
+                d.backup_msg = last.clone();
             }
-            Act::SaveApp => add::saved(ui, d, v, ok, &msg, &a.arg, a.flag),
-            Act::Remind => {
-                ui.toast(&msg, None, tone);
-                start_read(d, v, ReadKind::Remind); // show what the timer really is
+            if ok {
+                ui.toast(&last, None, Tone::Success);
+            } else {
+                ui.toast(
+                    &format!("{last} (not everything: run penjing setup save in a terminal to see why)"),
+                    None,
+                    Tone::Warning,
+                );
             }
-            Act::Dismiss => {
-                ui.toast(&msg, None, tone);
-                start_read(d, v, ReadKind::Suggestions);
-            }
+            d.polled_at = 0.0; // stat the file again
+        }
+        Act::SaveApp => add::saved(ui, d, v, ok, &msg, &a.arg, a.flag),
+        Act::Remind => {
+            ui.toast(&msg, None, tone);
+            start_read(d, v, ReadKind::Remind); // show what the timer really is
+        }
+        Act::Dismiss => {
+            ui.toast(&msg, None, tone);
+            start_read(d, v, ReadKind::Suggestions);
         }
     }
-    add::poll(d, v);
 }
 
 /// The name of the job that updates Penjing itself.
