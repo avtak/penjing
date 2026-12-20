@@ -20,3 +20,7 @@ exec = "antigravity-app"
 old_exec = ["antigravity"]   # the name before 2.42.0; launchers made for it keep working
 version_asar = "~/.local/share/antigravity/resources/app.asar"
 keep = ["icon.png"]
+
+[aarch64]
+url = "https://storage.googleapis.com/antigravity-public/antigravity-hub/{/0/version}-{/0/execution_id}/linux-arm/Antigravity.tar.gz"
+from = "Antigravity-arm64"

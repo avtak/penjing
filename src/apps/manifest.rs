@@ -24,6 +24,42 @@ pub(super) struct Manifest {
     /// A process whose command line has one of these is not "open" (Maia's --portal helper).
     #[serde(default)]
     pub(super) process_ignore: Vec<String>,
+    /// What the vendor's ARM file needs instead; `read` puts it in place on an ARM computer.
+    aarch64: Option<OnArm>,
+}
+
+/// The lines of a manifest that name a file for one processor, as they are on ARM.
+#[derive(Deserialize)]
+struct OnArm {
+    asset: Option<String>,
+    feed: Option<String>,
+    file: Option<String>,
+    url: Option<String>,
+    from: Option<String>,
+}
+
+impl Manifest {
+    /// A manifest as this computer needs it. Every manifest is read here, so none keeps the PC's files on ARM.
+    pub(super) fn read(text: &str) -> Result<Manifest, String> {
+        Manifest::read_on(text, std::env::consts::ARCH)
+    }
+
+    fn read_on(text: &str, arch: &str) -> Result<Manifest, String> {
+        let mut m: Manifest = toml::from_str(text).map_err(|e| e.to_string())?;
+        if let Some(arm) = m.aarch64.take().filter(|_| arch == "aarch64") {
+            let put = |here: &mut Option<String>, new: Option<String>| {
+                if new.is_some() {
+                    *here = new;
+                }
+            };
+            put(&mut m.source.asset, arm.asset);
+            put(&mut m.source.feed, arm.feed);
+            put(&mut m.source.file, arm.file);
+            put(&mut m.source.url, arm.url);
+            put(&mut m.install.from, arm.from);
+        }
+        Ok(m)
+    }
 }
 
 #[derive(Deserialize)]
@@ -45,7 +81,8 @@ pub(super) struct Source {
     /// json: pointer to a SHA-256, or else a response header of the download that gives its size.
     pub(super) sha256: Option<String>,
     pub(super) size_header: Option<String>,
-    /// apt: the package name, the architecture (amd64), and the signing key with its fingerprint.
+    /// apt: the package name, the architecture (by itself this computer's: amd64 or arm64), and the signing key with
+    /// its fingerprint.
     pub(super) package: Option<String>,
     pub(super) arch: Option<String>,
     /// apt: the distribution under dists/ (default "stable").
@@ -165,7 +202,7 @@ pub(super) fn manifests() -> Vec<Manifest> {
         for f in files {
             match std::fs::read_to_string(&f)
                 .map_err(|e| e.to_string())
-                .and_then(|t| toml::from_str::<Manifest>(&t).map_err(|e| e.to_string()))
+                .and_then(|t| Manifest::read(&t))
                 .and_then(|m| names_ok(&m).map(|()| m))
             {
                 Ok(mut m) if !out.iter().any(|o| o.id == m.id) => {
@@ -216,7 +253,7 @@ pub fn user_manifests() -> Vec<(String, String)> {
         .into_iter()
         .filter_map(|f| {
             let text = std::fs::read_to_string(&f).ok()?;
-            let m = toml::from_str::<Manifest>(&text).ok()?;
+            let m = Manifest::read(&text).ok()?;
             Some((m.id, text))
         })
         .collect()
@@ -235,7 +272,7 @@ pub fn catalogue() -> Vec<(String, String)> {
             .collect();
         files.sort();
         for text in files.iter().filter_map(|f| std::fs::read_to_string(f).ok()) {
-            if let Ok(m) = toml::from_str::<Manifest>(&text)
+            if let Ok(m) = Manifest::read(&text)
                 && names_ok(&m).is_ok()
                 && !out.iter().any(|(id, _)| *id == m.id)
             {
@@ -282,8 +319,38 @@ mod tests {
         assert!(recorded(snap).is_err(), "a snapshot from another computer");
         // Every manifest that ships with penjing passes.
         for f in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("apps")).unwrap().flatten() {
-            let m: Manifest = toml::from_str(&std::fs::read_to_string(f.path()).unwrap()).unwrap();
-            assert!(names_ok(&m).is_ok(), "{}", f.path().display());
+            let text = std::fs::read_to_string(f.path()).unwrap();
+            for arch in ["x86_64", "aarch64"] {
+                let m = Manifest::read_on(&text, arch).unwrap();
+                assert!(names_ok(&m).is_ok(), "{} on {arch}", f.path().display());
+            }
+        }
+    }
+
+    #[test]
+    fn an_arm_computer_gets_the_arm_files() {
+        let text = "id = \"x\"\nname = \"X\"\n[source]\ngithub = \"o/x\"\nasset = \"-x64.tar.gz\"\n\
+                    [install]\nkind = \"tar\"\nfrom = \"X-x64\"\npath = \"~/.local/opt/x\"\n\
+                    [aarch64]\nasset = \"-arm64.tar.gz\"\nfrom = \"X-arm64\"\n";
+        let parts = |arch: &str| {
+            let m = Manifest::read_on(text, arch).unwrap();
+            (m.source.asset.unwrap(), m.install.from.unwrap(), m.source.github.unwrap())
+        };
+        assert_eq!(parts("x86_64"), ("-x64.tar.gz".into(), "X-x64".into(), "o/x".into()));
+        assert_eq!(parts("aarch64"), ("-arm64.tar.gz".into(), "X-arm64".into(), "o/x".into()), "the rest stays");
+    }
+
+    #[test]
+    fn no_app_penjing_knows_names_a_pc_file_on_arm() {
+        for f in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("apps")).unwrap().flatten() {
+            let m = Manifest::read_on(&std::fs::read_to_string(f.path()).unwrap(), "aarch64").unwrap();
+            if m.id == "spotifast" {
+                continue; // its Flatpak comes for the PC only, so on ARM there is no install to update
+            }
+            let s = &m.source;
+            for v in [&s.asset, &s.feed, &s.file, &s.url, &s.arch, &m.install.from].into_iter().flatten() {
+                assert!(!["x64", "x86_64", "amd64"].iter().any(|w| v.contains(w)), "{}: {v}", f.path().display());
+            }
         }
     }
 }

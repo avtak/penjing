@@ -16,7 +16,7 @@ pub fn main(args: &[String]) -> i32 {
     // is in no other list, and an agent never installs one.
     let known: Vec<Manifest> =
         if sub == "update" && !crate::history::agent() && ids.iter().any(|i| !ms.iter().any(|m| m.id == *i)) {
-            catalogue().into_iter().filter_map(|(_, t)| toml::from_str(&t).ok()).collect()
+            catalogue().into_iter().filter_map(|(_, t)| Manifest::read(&t).ok()).collect()
         } else {
             vec![]
         };

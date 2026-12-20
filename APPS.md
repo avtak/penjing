@@ -30,10 +30,11 @@ version_file = "~/Applications/T3-Code.version"   # holds the installed tag
 link = "t3code"                 # optional: ~/.local/bin/t3code
 ```
 
+- **ARM computers:** a manifest names the PC's file. An `[aarch64]` table at the end gives what is different on ARM: any of `asset`, `feed`, `file`, `url` and `from`. Without it, a file whose name (or folder) says it is for another processor is refused. `penjing add` picks the file for the computer it runs on.
 - **appimage:** downloads to `<path>.part`, checks GitHub's SHA-256, keeps the previous file as `.AppImage.old`.
 - **The app menu:** an AppImage, and a tar whose program links a display library (X11, Wayland, SDL, GTK, Qt), gets `~/.local/share/applications/penjing-ID.desktop`, unless another menu entry already starts it. A command-line tool gets only its command. Uninstall removes the entry. For an Electron tar the entry names the app's windows (`StartupWMClass`), so the dock shows it once; when your own entry names them wrongly, the update note says what to set, and your file stays as it is.
 - **A vendor feed instead of GitHub:** `[source] feed = "<url>"`, `format = "electron"` (electron-updater's `latest-linux.yml`, used by most Electron apps: ZCode, OpenCode), `file = "<end of the file name>"`. The feed's SHA-512 is checked.
-- **An apt repository:** `format = "apt"`, `feed` = the repo base, `package`, `arch`, `dist` (default `stable`), `key_url`, `key_fingerprint`. penjing checks the whole chain: key fingerprint, signed InRelease, Packages hash, .deb hash.
+- **An apt repository:** `format = "apt"`, `feed` = the repo base, `package`, `arch` (default this computer's: `amd64` or `arm64`), `dist` (default `stable`), `key_url`, `key_fingerprint`. penjing checks the whole chain: key fingerprint, signed InRelease, Packages hash, .deb hash.
 - **A "latest" link:** `format = "redirect"`, `feed` = the link. penjing follows it with HEAD requests; the version is read from where it lands (the file name, else the path: `.../1.0.169/Discord.tar.gz`). Only the size is checked.
 - **A download page:** `format = "page"`, `feed` = the page, `file` = the file name with `{version}` (`"windscribe_{version}_amd64_fedora.rpm"`). The highest matching link wins. Only the size is checked.
 - **No source:** `format = "manual"`. Listed, never checked.

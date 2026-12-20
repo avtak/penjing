@@ -101,7 +101,7 @@ fn command_name(i: &Install) -> Option<String> {
 
 /// Where the manifest's updates come from. None for a manifest with no source to check (`manual`, `updater`).
 pub fn origin(toml: &str) -> Option<Origin> {
-    let m: Manifest = toml::from_str(toml).ok()?;
+    let m = Manifest::read(toml).ok()?;
     let s = &m.source;
     let link = command_name(&m.install);
     if let Some(g) = &s.github {
@@ -153,7 +153,7 @@ pub struct Recorded {
 /// Read a manifest from a snapshot. Runs nothing it names: a snapshot may come from another machine, and
 /// its dry run is how the user looks at it.
 pub fn recorded(toml: &str) -> Result<Recorded, String> {
-    let m: Manifest = toml::from_str(toml).map_err(|e| format!("the manifest has a mistake: {e}"))?;
+    let m = Manifest::read(toml).map_err(|e| format!("the manifest has a mistake: {e}"))?;
     if m.id.is_empty() || m.id.contains(['/', '.', ' ', '\\']) || m.id.starts_with('-') {
         return Err(format!("id \"{}\" must be one word without / or dots", m.id));
     }

@@ -12,3 +12,6 @@ kind = "appimage"
 path = "~/Applications/T3-Code.AppImage"
 version_file = "~/Applications/T3-Code.version"
 link = "t3code"
+
+[aarch64]
+asset = "-arm64.AppImage"

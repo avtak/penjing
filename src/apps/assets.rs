@@ -53,12 +53,28 @@ fn other_arch(file: &str, arch: &str) -> bool {
     !own && ARCHES.iter().any(|(a, words)| *a != arch && named(words))
 }
 
+/// The same for the folder a file lies in, when its own name says nothing (Antigravity: `linux-x64/Antigravity.tar.gz`).
+/// Only a folder named for the processor counts, not one that has the word in a longer name.
+fn other_arch_folder(url: &str, arch: &str) -> bool {
+    url.split('/').skip(3).any(|part| {
+        let l = part.to_lowercase();
+        let word = l.trim_start_matches("linux").trim_end_matches("linux").trim_matches(['-', '_']);
+        ARCHES.iter().any(|(a, words)| *a != arch && words.contains(&word))
+    })
+}
+
 /// Why a download is not for this computer, when its name says so. A manifest written for another computer (penjing's
 /// own name the x86_64 files) must not bring a program that cannot start here.
 pub(super) fn wrong_arch(url: &str) -> Option<String> {
-    let file = url.split(['?', '#']).next().unwrap_or(url).rsplit('/').next().unwrap_or(url);
-    let here = std::env::consts::ARCH;
-    other_arch(file, here).then(|| format!("{file} is for another kind of processor; this computer is {here}"))
+    wrong_for(std::env::consts::ARCH, url)
+}
+
+fn wrong_for(here: &str, url: &str) -> Option<String> {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
+    let silent = !ARCHES.iter().any(|(_, words)| words.iter().any(|w| file.to_lowercase().contains(w)));
+    let wrong = if silent { other_arch_folder(folder, here) } else { other_arch(file, here) };
+    wrong.then(|| format!("{file} is for another kind of processor; this computer is {here}"))
 }
 
 /// Which file of a release suits this machine, best first: AppImage, plain binary, rpm, tar.
@@ -200,5 +216,10 @@ mod tests {
         assert_eq!(pick_for("riscv64", &n, None, None), None);
         assert!(other_arch("maia-linux-x86_64", "aarch64") && !other_arch("maia-linux-x86_64", "x86_64"));
         assert!(!other_arch("app.tar.gz", "aarch64"), "a name that says nothing is no proof");
+        // The folder counts when the file's name says nothing, and only a folder named for the processor.
+        let wrong = |arch: &str, url: &str| wrong_for(arch, &format!("https://dl.example.com/{url}")).is_some();
+        assert!(wrong("aarch64", "hub/2.4/linux-x64/App.tar.gz") && !wrong("x86_64", "hub/2.4/linux-x64/App.tar.gz"));
+        assert!(wrong("x86_64", "arm64/App.tar.gz") && !wrong("x86_64", "arm64/App-x86_64.tar.gz"));
+        assert!(!wrong("x86_64", "me/arm64-tools/releases/download/v1/App.tar.gz"));
     }
 }

@@ -10,7 +10,6 @@ process_match = ["cowork-linux-helper"]   # the Cowork VM helper also holds the 
 format = "apt"
 feed = "https://downloads.claude.ai/claude-desktop/apt/stable"
 package = "claude-desktop"
-arch = "amd64"
 key_url = "https://downloads.claude.ai/claude-desktop/key.asc"
 key_fingerprint = "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
 

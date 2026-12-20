@@ -11,3 +11,7 @@ file = "-linux-x86_64.rpm"
 [install]
 kind = "rpm"
 rpm = "opencode"
+
+[aarch64]
+feed = "https://opencode.ai/update/api/latest/desktop/opencode/latest-linux-arm64.yml"
+file = "-linux-aarch64.rpm"

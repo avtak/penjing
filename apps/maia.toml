@@ -11,3 +11,6 @@ asset = "maia-linux-x86_64"
 kind = "binary"
 path = "~/.local/bin/maia"
 version_cmd = "maia -V"
+
+[aarch64]
+asset = "maia-linux-aarch64"

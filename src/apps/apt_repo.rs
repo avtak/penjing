@@ -15,7 +15,7 @@ pub(super) fn newest_apt(m: &Manifest) -> Result<Release, String> {
     let s = &m.source;
     let repo = s.feed.as_deref().ok_or("no source.feed")?.trim_end_matches('/');
     let pkg = s.package.as_deref().ok_or("no source.package")?;
-    let arch = s.arch.as_deref().unwrap_or("amd64");
+    let arch = s.arch.as_deref().unwrap_or(if cfg!(target_arch = "aarch64") { "arm64" } else { "amd64" });
     let dist = s.dist.as_deref().unwrap_or("stable");
     let want_fpr = s.key_fingerprint.as_deref().ok_or("no source.key_fingerprint")?.replace(' ', "");
     let key_url = s.key_url.as_deref().ok_or("no source.key_url")?;

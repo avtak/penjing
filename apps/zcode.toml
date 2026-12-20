@@ -12,3 +12,7 @@ file = "-linux-x64.AppImage"
 kind = "appimage"
 path = "~/Applications/ZCode.AppImage"
 version_file = "~/Applications/ZCode.version"
+
+[aarch64]
+feed = "https://zcode.z.ai/api/v1/releases/electron/manifest?platform=linux-arm64&channel=stable"
+file = "-linux-arm64.AppImage"

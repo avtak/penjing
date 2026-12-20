@@ -12,3 +12,6 @@ kind = "appimage"
 path = "~/Applications/OpenNOW.AppImage"
 version_file = "~/Applications/OpenNOW.version"
 link = "opennow"
+
+[aarch64]
+asset = "-Linux-arm64.AppImage"

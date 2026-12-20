@@ -47,7 +47,7 @@ fn written_ok(toml: &str) -> Result<(), String> {
     if toml.contains('\\') || toml.chars().any(|c| c.is_control() && c != '\n') {
         return Err("The page or feed names its file with characters penjing does not write into a manifest.".into());
     }
-    toml::from_str::<Manifest>(toml).map_err(|e| e.to_string()).and_then(|m| names_ok(&m)).map_err(|e| {
+    Manifest::read(toml).and_then(|m| names_ok(&m)).map_err(|e| {
         format!(
             "The draft does not read as a manifest ({e}). The page or feed names its file in a way penjing cannot use."
         )
@@ -63,7 +63,7 @@ fn draft(toml: String, mut notes: Vec<String>, file: Option<String>) -> Draft {
         .to_string();
     // Not `installed`, which runs `<name> --version`: a draft only looks, and its name came from a web page, so that
     // would start any program of that name, also for an agent's suggestion (review 20.12.2026).
-    let installed = toml::from_str::<Manifest>(&toml).ok().is_some_and(|m| {
+    let installed = Manifest::read(&toml).ok().is_some_and(|m| {
         let command = m.install.version_cmd.as_deref().and_then(|c| c.split_whitespace().next());
         m.install.kind == "updater" || on_disk(&m) || command.is_some_and(crate::plugin::on_path)
     });
@@ -314,7 +314,7 @@ fn manual(pkg: &str, file: &str, ver: &str) -> String {
 
 /// Check a manifest the user may have edited, write it, and install the downloaded file if given.
 pub fn save(toml: &str, file: Option<&str>) -> Result<String, String> {
-    let m: Manifest = toml::from_str(toml).map_err(|e| format!("The manifest has a mistake: {e}"))?;
+    let m = Manifest::read(toml).map_err(|e| format!("The manifest has a mistake: {e}"))?;
     if toml.contains("FILL IN") {
         return Err("Fill in the lines marked FILL IN first.".into());
     }
