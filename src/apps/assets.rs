@@ -1,0 +1,169 @@
+//! File names of downloads: which one suits this computer, and what its name says.
+
+use super::exec::{GUARD, apt_system};
+use super::github::starts_with_name;
+use super::version::find_version;
+
+pub(super) fn is_download(u: &str) -> bool {
+    let l = u.split(['?', '#']).next().unwrap_or(u).to_lowercase();
+    [".appimage", ".rpm", ".deb", ".tar.gz", ".tar.xz", ".tgz"].iter().any(|x| l.ends_with(x))
+}
+
+/// The file name with its version as {version}: "windscribe_{version}_amd64_fedora.rpm".
+pub(super) fn pattern(name: &str, ver: &str) -> String {
+    name.replacen(ver, "{version}", 1)
+}
+
+/// The name before the version, as the user would write it: "T3-Code-0.1.10.AppImage" -> "T3 Code".
+pub(super) fn pretty_name(file: &str) -> Option<(String, String)> {
+    let (a, _) = find_version(file)?;
+    let raw = file[..a].trim_end_matches(['-', '_', '.', 'v']);
+    if raw.is_empty() || !raw.chars().next()?.is_alphabetic() {
+        return None;
+    }
+    let id = raw.to_lowercase().replace('_', "-");
+    let mut name: String = raw.replace(['-', '_'], " ");
+    if let Some(c) = name.get(..1) {
+        name = c.to_uppercase() + &name[1..];
+    }
+    Some((id, name))
+}
+
+pub(super) fn kind_of(file: &str) -> &'static str {
+    let l = file.to_lowercase();
+    if l.ends_with(".appimage") {
+        "appimage"
+    } else if l.ends_with(".rpm") {
+        "rpm"
+    } else if l.ends_with(".deb") {
+        "deb"
+    } else {
+        "tar"
+    }
+}
+
+/// Which file of a release suits this machine, best first: AppImage, plain binary, rpm, tar.
+/// `name` (an installed or downloaded package) and `ext` narrow it to that package's file.
+pub(super) fn pick_asset(names: &[String], name: Option<&str>, ext: Option<&str>) -> Option<(String, &'static str)> {
+    let arch_ok = |n: &str| {
+        let l = n.to_lowercase();
+        let other_os = [
+            "darwin", "apple", "macos", "windows", "win64", "win32", "freebsd", "android", ".exe", ".dmg", ".msi",
+            ".pkg",
+        ];
+        (l.contains("x86_64") || l.contains("amd64") || l.contains("x64"))
+            && !l.contains("arm")
+            && !l.contains("aarch64")
+            && !other_os.iter().any(|o| l.contains(o))
+    };
+    let skip = |n: &str| {
+        [".sha256", ".sha512", ".sig", ".asc", ".txt", ".json", ".yml", ".zsync", ".blockmap"]
+            .iter()
+            .any(|x| n.ends_with(x))
+    };
+    let mut c: Vec<&String> = names.iter().filter(|n| arch_ok(n) && !skip(n)).collect();
+    if let Some(nm) = name {
+        c.retain(|n| starts_with_name(&n.to_lowercase(), &nm.to_lowercase()));
+    }
+    if let Some(e) = ext {
+        c.retain(|n| n.to_lowercase().ends_with(e));
+    }
+    // Prefer the app to its command-line twin, and Fedora's build to openSUSE's, when both exist.
+    for bad in ["-cli", "suse"] {
+        if c.iter().any(|n| !n.to_lowercase().contains(bad)) {
+            c.retain(|n| !n.to_lowercase().contains(bad));
+        }
+    }
+    let find = |f: &dyn Fn(&str) -> bool| c.iter().find(|n| f(n)).map(|n| n.to_string());
+    if let Some(n) = find(&|n| n.ends_with(".AppImage")) {
+        return Some((n, "appimage"));
+    }
+    if let Some(n) = find(&|n| n.to_lowercase().contains("linux") && !n.rsplit('/').next().unwrap_or(n).contains('.')) {
+        return Some((n, "binary"));
+    }
+    // The system's own package format only: a .deb is no use on Fedora, an .rpm none on Ubuntu. Not for a
+    // suggestion (GUARD): a system package installs as administrator, so the archive is taken where there is one,
+    // and an app with only a package is refused there (suggest.rs).
+    let tar = find(&|n| n.ends_with(".tar.gz") || n.ends_with(".tar.xz"));
+    if GUARD.get().is_some() && tar.is_some() {
+        return tar.map(|n| (n, "tar"));
+    }
+    if apt_system() {
+        if let Some(n) = find(&|n| n.ends_with(".deb")) {
+            return Some((n, "deb"));
+        }
+    } else if let Some(n) = find(&|n| n.ends_with(".rpm")) {
+        return Some((n, "rpm"));
+    }
+    tar.map(|n| (n, "tar"))
+}
+
+/// The part of a file name after its version, so the manifest matches every release:
+/// "Maia-0.7.0-x86_64.AppImage" -> "-x86_64.AppImage". A name without the version stays whole.
+pub(super) fn stable_suffix(name: &str, tag: &str) -> String {
+    let v = tag.trim_start_matches('v');
+    match name.find(v) {
+        Some(i) if !v.is_empty() => name[i + v.len()..].to_string(),
+        _ => name.to_string(),
+    }
+}
+
+/// ".tar.gz" for an archive penjing can install from a file name, else None.
+pub(super) fn archive_ext(file: &str) -> Option<&'static str> {
+    let l = file.to_lowercase();
+    [".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2", ".tgz"].into_iter().find(|e| l.ends_with(e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::exec::apt_system;
+    use super::super::github::github_repo;
+    use super::*;
+
+    #[test]
+    fn add_helpers() {
+        assert_eq!(stable_suffix("Maia-0.7.0-x86_64.AppImage", "v0.7.0"), "-x86_64.AppImage");
+        assert_eq!(stable_suffix("maia-linux-x86_64", "v0.7.0"), "maia-linux-x86_64");
+        assert_eq!(github_repo("https://github.com/yappologistic/Maia/releases"), Some("yappologistic/Maia".into()));
+        let n: Vec<String> = [
+            "maia-linux-aarch64",
+            "maia-linux-x86_64.sha256",
+            "maia-0.7.0-1.x86_64.rpm",
+            "Maia-0.7.0-x86_64.AppImage",
+            "maia-linux-x86_64",
+        ]
+        .iter()
+        .map(|x| x.to_string())
+        .collect();
+        assert_eq!(pick_asset(&n, None, None), Some(("Maia-0.7.0-x86_64.AppImage".into(), "appimage")));
+        let w: Vec<String> = [
+            "windscribe-cli_2.25.8_amd64_fedora.rpm",
+            "windscribe_2.25.8_amd64_opensuse.rpm",
+            "windscribe_2.25.8_amd64_fedora.rpm",
+            "windscribe_2.25.8_arm64_fedora.rpm",
+        ]
+        .iter()
+        .map(|x| x.to_string())
+        .collect();
+        // The system's own package format only: on Ubuntu or Debian an .rpm is no use.
+        if apt_system() {
+            assert_eq!(pick_asset(&w, None, None), None);
+        } else {
+            assert_eq!(pick_asset(&w, None, None).unwrap().0, "windscribe_2.25.8_amd64_fedora.rpm");
+        }
+        let mac: Vec<String> =
+            ["uv-x86_64-apple-darwin.tar.gz", "uv-x86_64-pc-windows-msvc.zip", "uv-x86_64-unknown-linux-gnu.tar.gz"]
+                .iter()
+                .map(|x| x.to_string())
+                .collect();
+        assert_eq!(pick_asset(&mac, None, None).unwrap().0, "uv-x86_64-unknown-linux-gnu.tar.gz");
+        if !apt_system() {
+            assert_eq!(
+                pick_asset(&w, Some("windscribe"), Some(".rpm")).unwrap().0,
+                "windscribe_2.25.8_amd64_fedora.rpm"
+            );
+        }
+        assert_eq!(pretty_name("T3-Code-0.1.10-x86_64.AppImage"), Some(("t3-code".into(), "T3 Code".into())));
+        assert_eq!(pretty_name("windscribe_2.25.8_amd64_fedora.rpm"), Some(("windscribe".into(), "Windscribe".into())));
+    }
+}
