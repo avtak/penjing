@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.11" date="2026-12-20" type="stable">
+      <description>
+        <p>Get apps has AI assistants and coding agents, such as ChatGPT, Claude, Claude Code, Codex and Antigravity, and more developer tools: over 110 apps, each from its own maker.</p>
+      </description>
+    </release>
     <release version="0.3.10" date="2026-12-20" type="stable">
       <description>
         <p>Penjing's own update button works on Fedora: it no longer waits for ever when the repository also holds the source package. The same for VS Code's Update button.</p>

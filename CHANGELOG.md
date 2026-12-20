@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.11
 
 - **Get apps has AI assistants and coding agents:** ChatGPT with Codex, Claude, Claude Code, Codex CLI, GitHub Copilot CLI,
   Qwen Code, DeepSeek Harness, Antigravity, Cursor, ZCode, OpenCode, T3 Code, and apps that run AI models on
