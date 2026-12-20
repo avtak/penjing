@@ -128,7 +128,7 @@ fn main() {
 /// What the window asks the engine as it opens.
 fn first_reads(d: &mut Data, v: &mut View) {
     for k in [
-        ReadKind::Check,
+        ReadKind::LastCheck, // and the check itself when that is old
         ReadKind::Care,
         ReadKind::Plugins,
         ReadKind::Checks,

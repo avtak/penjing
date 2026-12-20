@@ -5,10 +5,14 @@ use crate::engine::Task;
 use crate::state::{Act, Action, App, Cmd, Data, ReadKind, View};
 use crate::{add, cui, desktop, model, util};
 
+/// As the engine's own measure for an old check (src/last_check.rs), in seconds.
+const CHECK_AGAIN_AFTER: i64 = 20 * 3600;
+
 pub(crate) fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
     let eng = d.eng.clone();
     match k {
         ReadKind::Check => d.check.start(&eng, &["check", "--json"], 600),
+        ReadKind::LastCheck => d.last.start(&eng, &["check", "--last", "--json"], 30),
         ReadKind::Care => {
             d.care.start(&eng, &["care", "--json"], 120);
             d.clean.start(&eng, &["clean", "--dry-run", "--json"], 300);
@@ -88,6 +92,7 @@ fn log_line(v: &mut View, ui: &Ui, lv: LogLevel, s: &str) {
 pub(crate) fn poll(ui: &Ui, app: &mut App) {
     let (d, v) = (&mut app.d, &mut app.v);
     reads_ended(d, v);
+    check_when_old(d, v);
     version_ended(d, v);
     for (err, line) in d.eng.drain_log() {
         let lv = if line.starts_with("!!") || line.contains("error") || line.contains("failed") {
@@ -113,8 +118,36 @@ pub(crate) fn poll(ui: &Ui, app: &mut App) {
     add::poll(d, v);
 }
 
+/// The window opens with what the last check found. It looks again when that is old, or when there is none (the first
+/// start, or an engine that keeps none).
+fn last_check_read(d: &mut Data, v: &mut View) {
+    let last = d.last.data.take().filter(|l| l.checked > 0.0);
+    let fresh = last.as_ref().is_some_and(|l| !l.old);
+    if let Some(l) = last
+        && d.check.data.is_none()
+    {
+        d.check.data = Some(l.check);
+        d.checked_at = Some(l.checked as i64);
+        start_read(d, v, ReadKind::Coverage);
+    }
+    if !fresh {
+        start_read(d, v, ReadKind::Check);
+    }
+}
+
+/// A window that stays open looks again after most of a day. Not after a check that failed: then the user asks.
+fn check_when_old(d: &mut Data, v: &mut View) {
+    let old = d.checked_at.is_some_and(|t| util::now() - t > CHECK_AGAIN_AFTER);
+    if old && !d.check.busy() && d.check.err.is_empty() && !d.job_busy() {
+        start_read(d, v, ReadKind::Check);
+    }
+}
+
 /// The engine's answers to what the window asked to read.
 fn reads_ended(d: &mut Data, v: &mut View) {
+    if d.last.take("check --last") {
+        last_check_read(d, v);
+    }
     if d.check.take("check") {
         d.checked_at = Some(util::now());
         start_read(d, v, ReadKind::Coverage);

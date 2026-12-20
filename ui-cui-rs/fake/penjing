@@ -80,15 +80,21 @@ SOURCES = [
 ]
 
 
-def cmd_check():
-    time.sleep(float(os.environ.get("PENJING_FAKE_DELAY", "1.2")))
+def cmd_check(last=False):
+    # `check --last`: PENJING_FAKE_LAST=HOURS says when the last check was; without it none was kept.
+    hours = float(os.environ.get("PENJING_FAKE_LAST", "0"))
+    if last and not hours:
+        out({"plugins": [], "checked": 0, "old": True})
+        return
+    if not last:
+        time.sleep(float(os.environ.get("PENJING_FAKE_DELAY", "1.2")))
     plugins = []
     for pid, name, manual in SOURCES:
         if pid in ST["disabled"]:
             continue
         ups = [u for u in UPDATES.get(pid, []) if f"{pid}:{u['id']}" not in ST["updated"]]
         plugins.append({"plugin": pid, "name": name, "manual": manual, "result": {"updates": ups}})
-    out({"plugins": plugins})
+    out({"plugins": plugins, "checked": int(time.time() - hours * 3600), "old": hours > 20} if last else {"plugins": plugins})
 
 
 def cmd_coverage():
@@ -869,7 +875,7 @@ def main():
             out({"installed": False, "current": False, "state": "not installed (optional)",
                  "command": "sudo /usr/share/penjing/helper/install.sh"})
     elif cmd == "check":
-        cmd_check()
+        cmd_check("--last" in rest)
     elif cmd == "coverage":
         if "--known" in rest:
             name = rest[rest.index("--known") + 1]

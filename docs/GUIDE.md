@@ -84,6 +84,10 @@ One card for each source that has something to install: system packages, Flatpak
 pipx, npm, pnpm, Bun, cargo), apps you added from GitHub or a vendor, and firmware. Each row shows the app's own icon
 (from the Apps list, where Penjing knows the app), the version you have and the new one.
 
+The list is there as soon as the window opens: it is what the last check found, and the line under the title says when
+that was ("Checked 3 hours ago"). Penjing checks again by itself when that is older than most of a day, or when something
+was installed or removed since, with Penjing or without. The round arrow checks now.
+
 **Penjing's own update** stands at the top, when Penjing was installed with dnf or apt. **Update Penjing** asks first,
 installs it, closes the window and opens the new version; the rest of the list is still there. A copy installed from the
 download is updated by installing the new download over it: with reminders on, a quiet line under the title says when one

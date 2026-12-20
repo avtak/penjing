@@ -31,7 +31,7 @@ asks, and what it never does.
 | Where | What |
 |---|---|
 | `~/.config/penjing/` | `config.toml` (sources on or off, names you update by hand, whether reminders are on), `window.ini` (style, whether the welcome was shown, and whether the top bar icon stays when the window closes), `apps/` (apps you added), `plugins/` (your own plugins), `setup.toml` (a setup snapshot, when you save one) |
-| `~/.local/state/penjing/` | per-plugin state, downloads in progress, the history, `reminder.json` (the updates waiting per source: what the last reminder, `penjing check` or the top bar icon's check saw), and `suggestions.json` (apps an agent suggested: at most 10, each kept 14 days) |
+| `~/.local/state/penjing/` | per-plugin state, downloads in progress, the history, `reminder.json` (the updates waiting per source: what the last reminder, `penjing check` or the top bar icon's check saw), `last-check.json` (what the last check found, for the window's start), and `suggestions.json` (apps an agent suggested: at most 10, each kept 14 days) |
 | the install prefix (`~/.local` by default) | `bin/penjing`, `bin/penjing-cui`, `bin/penjing-tray`, `share/penjing/`, the launcher and icon, and the reminder's two systemd files (below) |
 | `~/.config/systemd/user/timers.target.wants/` | a link to the reminder's timer, only while you have reminders on |
 | `~/.config/autostart/app.penjing.Tray.desktop` | starts the top bar icon at login, only while **Start in the top bar at login** is on; removed when it is switched off, when **Quit** is chosen, and by `install.sh --uninstall` for the user who runs it. Removing the .deb, .rpm or AUR package cannot reach each user's home: the entry stays, but its `TryExec` makes the desktop skip it once `penjing-tray` is gone, and you can delete it |
@@ -81,7 +81,8 @@ Preferences > General has a switch, "Tell me when updates are waiting". On, it r
 - sends one desktop notification ("5 updates are waiting") through `notify-send`, or the
   `org.freedesktop.Notifications` D-Bus interface, and opens Penjing if you click it; it does not repeat the same
   count within 12 hours;
-- remembers only the counts per source, when it looked, and the newest Penjing it saw, in `reminder.json`.
+- remembers the counts per source, when it looked, and the newest Penjing it saw, in `reminder.json`, and the updates
+  it found in `last-check.json`, where the window reads them as it opens.
 
 **One network call, only with reminders on, at most once a day:** `GET https://api.github.com/repos/avtak/penjing/releases/latest`
 (https only, no token, the user agent `penjing`), to learn whether a newer Penjing exists. Like any web request it

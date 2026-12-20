@@ -8,7 +8,7 @@
 //! When reminders are on (`[reminders] on = true` in config.toml, set by `remind on`), it also looks, at most once a
 //! day, whether a newer Penjing exists: one request to GitHub's public API for the latest release, no token.
 
-use crate::{config, paths, plugin};
+use crate::{config, info, last_check, paths, plugin};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -170,6 +170,7 @@ fn check_counts(old: &BTreeMap<String, usize>) -> Result<BTreeMap<String, usize>
     plugin::set_quiet(true);
     let cfg = config::load()?;
     let mut out = BTreeMap::new();
+    let mut answers = vec![];
     for p in plugin::discover()? {
         // A source with its own button (firmware) is never counted; one that cannot check cannot be counted.
         if cfg.disabled.contains(&p.id)
@@ -181,8 +182,10 @@ fn check_counts(old: &BTreeMap<String, usize>) -> Result<BTreeMap<String, usize>
             continue;
         }
         match p.call("check", &[], false) {
-            Ok(v) => {
+            Ok(mut v) => {
                 out.insert(p.id.clone(), count_updates(&v));
+                info::add_pages(&p.id, &mut v);
+                answers.push(json!({"plugin": p.id, "name": p.name, "manual": p.manual, "result": v}));
             }
             Err(_) => {
                 if let Some(n) = old.get(&p.id) {
@@ -191,6 +194,7 @@ fn check_counts(old: &BTreeMap<String, usize>) -> Result<BTreeMap<String, usize>
             }
         }
     }
+    last_check::keep_some(&answers); // the window opens with them
     Ok(out)
 }
 

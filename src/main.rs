@@ -22,6 +22,7 @@ mod history;
 mod icons;
 mod info;
 mod installed;
+mod last_check;
 mod mcp;
 mod netguard;
 mod paths;
@@ -50,6 +51,7 @@ Usage:
                                       password dialog
   penjing list   [--plugin ID] [--json]
   penjing check  [--plugin ID] [--json]
+  penjing check --last --json         what the last full check found, at once, and whether it is old
   penjing update [--plugin ID] [-y] [--no-summary] [ITEM...]
                                       ITEM names need --plugin
   penjing add LINK|FILE [--write] [--file-only] [--json]
@@ -139,6 +141,8 @@ struct Args {
     known: Option<String>,
     /// coverage: a name to take off that list.
     forget: Option<String>,
+    /// check: the kept answer of the last one, at once.
+    last: bool,
     /// clean: only show.
     dry_run: bool,
     /// trash: a whole group of old files (downloads, screenshots), and the newest time that may be among them.
@@ -161,6 +165,7 @@ fn parse_args() -> Result<Args, String> {
             "--write" | "--file-only" => a.rest.push(x.clone()),
             "-y" | "--yes" => a.yes = true,
             "--dry-run" => a.dry_run = true,
+            "--last" => a.last = true,
             "--keep-leftovers" => a.keep_leftovers = true,
             "--leftovers" => a.leftovers = Some(it.next().ok_or("--leftovers needs a list of paths")?),
             "--old" => a.old = Some(it.next().ok_or("--old needs downloads or screenshots")?),
@@ -302,6 +307,10 @@ fn run(a: Args) -> Result<bool, String> {
             }
             config::set_enabled(id, a.cmd == "enable")?;
             say!("{id}: {}d", a.cmd);
+            Ok(true)
+        }
+        "check" if a.last => {
+            say!("{}", last_check::last());
             Ok(true)
         }
         "list" | "check" => cmd_query(&a),
@@ -542,6 +551,7 @@ fn cmd_plugins(as_json: bool) -> Result<bool, String> {
 fn cmd_query(a: &Args) -> Result<bool, String> {
     let mut ok = true;
     let mut all = vec![];
+    let began = last_check::now();
     // What a check finds is also the reminder's count (the top bar icon shows it): the sources `remind` counts.
     let mut counts: Vec<(String, Option<usize>)> = vec![];
     let off =
@@ -558,8 +568,9 @@ fn cmd_query(a: &Args) -> Result<bool, String> {
                 }
                 if !a.json {
                     print_result(&a.cmd, &v);
-                } else if a.cmd == "check" {
-                    info::add_pages(&p.id, &mut v);
+                }
+                if a.cmd == "check" {
+                    info::add_pages(&p.id, &mut v); // also for the kept answer, which the window shows
                 }
                 all.push(json!({"plugin": p.id, "name": p.name, "manual": p.manual, "result": v}));
             }
@@ -575,6 +586,11 @@ fn cmd_query(a: &Args) -> Result<bool, String> {
     }
     if a.cmd == "check" && !counts.is_empty() {
         remind::note_check(&counts, a.plugin.is_none());
+    }
+    match (a.cmd.as_str(), &a.plugin) {
+        ("check", None) => last_check::keep(&all, began),
+        ("check", Some(_)) => last_check::keep_some(&all),
+        _ => {}
     }
     if a.json {
         say!("{}", json!({ "plugins": all }));

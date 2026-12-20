@@ -32,7 +32,7 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
 fn header(ui: &Ui, d: &Data, v: &mut View) {
     let (n, failed) = d.check.data.as_ref().map_or((0, false), Check::pending);
     let mut sub = match &d.check.data {
-        None if d.check.busy() => "Checking every source ...".to_string(),
+        None if d.first_check() => "Checking every source ...".to_string(),
         None => "Penjing could not check.".into(),
         Some(_) if n == 0 && failed => "Up to date, but a source could not be checked.".into(),
         Some(_) if n == 0 => "Everything is up to date.".into(),
@@ -42,7 +42,13 @@ fn header(ui: &Ui, d: &Data, v: &mut View) {
     if d.check.data.is_some()
         && let Some(t) = d.checked_at
     {
-        sub = format!("{sub}  Checked at {}.", crate::util::clock(t as f64));
+        let again = match (d.check.busy(), d.check.err.is_empty()) {
+            (true, _) => "  Checking again ...",
+            (false, true) => "",
+            (false, false) => "  It could not check again.",
+        };
+        sub = format!("{sub}  Checked {}.{again}", crate::util::since(t as f64));
+        ui.request_wakeup(60.0); // the minutes go on
     }
 
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
@@ -90,7 +96,7 @@ fn newer_line(ui: &Ui, d: &Data, v: &mut View) {
 fn no_answer_yet(ui: &Ui, d: &Data, v: &mut View) {
     let edge = v.edge;
     glass(ui, edge, L::new().w(FILL).pad(40.0).gap(14.0).align(Align::Center), |ui| {
-        if d.check.busy() {
+        if d.first_check() {
             ui.spinner(40.0, SpinnerStyle::Radar, Some(color::ACCENT));
             ui.text("Checking every source", T::new().font(Font::MEDIUM).size(16.0));
             ui.text(

@@ -83,6 +83,9 @@ pub fn ago(unix: f64) -> String {
     if is_today(unix) {
         return "today".into();
     }
+    if is_today(unix + 86400.0) {
+        return "yesterday".into();
+    }
     let days = ((now() as f64 - unix) / 86400.0).max(0.0).ceil() as i64;
     match days {
         ..=1 => "yesterday".into(),
@@ -90,6 +93,22 @@ pub fn ago(unix: f64) -> String {
         14..=60 => format!("{} weeks ago", days / 7),
         61..=729 => format!("{} months ago", days / 30),
         _ => format!("{} years ago", days / 365),
+    }
+}
+
+/// `ago` to the minute, for something of today: "just now", "12 minutes ago", "3 hours ago", then as `ago`.
+pub fn since(unix: f64) -> String {
+    since_at(unix, now() as f64)
+}
+
+fn since_at(unix: f64, now: f64) -> String {
+    let s = now - unix;
+    let some = |n: f64, what: &str| format!("{n} {what}{} ago", if n == 1.0 { "" } else { "s" });
+    match s {
+        _ if (0.0..90.0).contains(&s) => "just now".into(),
+        _ if (90.0..3600.0).contains(&s) => some((s / 60.0).floor(), "minute"),
+        _ if (3600.0..20.0 * 3600.0).contains(&s) => some((s / 3600.0).floor(), "hour"),
+        _ => ago(unix),
     }
 }
 
@@ -166,6 +185,17 @@ pub fn visible(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_check_of_today_is_told_to_the_minute() {
+        let at = |s: f64| since_at(1e9 - s, 1e9);
+        assert_eq!(
+            (at(5.0), at(119.0), at(600.0)),
+            ("just now".into(), "1 minute ago".into(), "10 minutes ago".into())
+        );
+        assert_eq!((at(3700.0), at(3.0 * 3600.0)), ("1 hour ago".into(), "3 hours ago".into()));
+        assert_eq!(since_at(f64::NAN, 1e9), "?");
+    }
 
     #[test]
     fn outside_text_is_drawn_as_it_reads() {

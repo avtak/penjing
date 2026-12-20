@@ -98,6 +98,19 @@ pub struct Check {
     pub plugins: Vec<CheckPlugin>,
 }
 
+/// `penjing check --last --json`: what the last full check found, read at once.
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct LastCheck {
+    #[serde(flatten)]
+    pub check: Check,
+    /// When (0: none was kept), and whether to look again: long ago, or something changed since.
+    #[serde(deserialize_with = "n")]
+    pub checked: f64,
+    #[serde(deserialize_with = "b")]
+    pub old: bool,
+}
+
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(default)]
 pub struct CheckPlugin {

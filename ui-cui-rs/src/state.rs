@@ -184,6 +184,8 @@ pub struct Question {
 pub struct Data {
     pub eng: Engine,
     pub check: Slot<Check>,
+    /// The last check's answer, which the window opens with.
+    pub last: Slot<model::LastCheck>,
     pub coverage: Slot<Coverage>,
     pub care: Slot<Care>,
     /// Health and the backup check (`penjing checks`): read-only, a few seconds.
@@ -237,6 +239,7 @@ impl Data {
     pub(crate) fn new(eng: Engine) -> Data {
         Data {
             check: Slot::new(),
+            last: Slot::new(),
             coverage: Slot::new(),
             care: Slot::new(),
             checks: Slot::new(),
@@ -281,6 +284,10 @@ impl Data {
     pub fn newer_installed(&self) -> bool {
         !self.version.is_empty() && !self.version_now.is_empty() && self.version != self.version_now
     }
+    /// No list of updates yet, but one is on its way.
+    pub fn first_check(&self) -> bool {
+        self.check.data.is_none() && (self.check.busy() || self.last.busy())
+    }
     pub fn job_busy(&self) -> bool {
         self.job.is_some()
     }
@@ -296,6 +303,7 @@ impl Data {
             || self.version_task.is_some()
             || [
                 self.check.busy(),
+                self.last.busy(),
                 self.coverage.busy(),
                 self.care.busy(),
                 self.checks.busy(),
@@ -322,6 +330,7 @@ impl Data {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ReadKind {
     Check,
+    LastCheck,
     Care,
     Checks,
     Clean,
