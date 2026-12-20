@@ -13,7 +13,7 @@ fn lab(tag: &str, pkgcli: &str) -> PathBuf {
     std::fs::create_dir_all(d.join("bin")).unwrap();
     for t in [
         "bash", "sh", "env", "python3", "cat", "grep", "sed", "awk", "head", "tail", "sort", "cut", "tr", "comm",
-        "dirname", "sleep", "rm", "touch",
+        "dirname", "sleep", "rm", "touch", "timeout",
     ] {
         let p = std::env::var("PATH").unwrap().split(':').map(|d| Path::new(d).join(t)).find(|p| p.is_file()).unwrap();
         std::os::unix::fs::symlink(p, d.join("bin").join(t)).unwrap();
@@ -153,16 +153,24 @@ fn an_install_never_removes_unused_packages_and_never_waits_for_a_choice() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// What is answered when a name fits several packages, with pkgcli's own words (Sublime Text, Ubuntu 26.04).
-fn chosen(tag: &str, names: &[&str], list: &str) -> String {
+/// What is answered when a name fits several packages, with each tool's own words (Sublime Text, real installs in
+/// Ubuntu and Debian). "none": the question ended with no number.
+fn chosen(tool: &str, tag: &str, names: &[&str], list: &str) -> String {
+    // pkcon (pk_console_get_number) asks again until the number fits, or until the input ends.
     let body = format!(
         "case \"$*\" in *install*)\n  echo 'More than one package matches:'\n  printf '{list}'\n  \
-         printf 'Please choose the correct package: ' > /dev/tty\n  read -r a < /dev/tty\n  echo \"$a\" >> $L/answers ;;\nesac"
+         printf 'Please choose the correct package: '\n  a=none\n  while IFS= read -r x; do\n    \
+         [ {tool} = pkgcli ] || [ \"$x\" -gt 0 ] && {{ a=$x; break; }}\n    printf 'Please enter a number from 1 to 3: '\n  done\n  \
+         [ \"$a\" = 0 ] && a=none\n  echo \"$a\" >> $L/answers ;;\nesac"
     );
     let d = lab(tag, &body);
+    if tool == "pkcon" {
+        std::fs::rename(d.join("bin/pkgcli"), d.join("bin/pkcon")).unwrap();
+    }
     stub(&d, "dpkg", "echo amd64");
     stub(&d, "apt-cache", "echo \"${*: -1}:\"; echo '  Installed: (none)'; echo '  Candidate: 4215'");
-    Command::new("python3")
+    Command::new("timeout")
+        .args(["20", "python3"])
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/system/pkcon_ask.py"))
         .args(names)
         .env("PATH", d.join("bin"))
@@ -175,18 +183,22 @@ fn chosen(tag: &str, names: &[&str], list: &str) -> String {
 
 #[test]
 fn a_package_for_several_processors_is_taken_for_this_one() {
-    let three = "1. sublime-text_3211.i386 [x]\\n2. sublime-text_4215.amd64 [x]\\n3. sublime-text_4215.arm64 [x]\\n";
-    assert_eq!(chosen("c1", &["install", "sublime-text"], three), "2");
-    // A plan is only read, and a package of another name is never taken.
-    assert_eq!(chosen("c2", &["--plan", "install", "sublime-text"], three), "0");
-    assert_eq!(chosen("c3", &["install", "sublime-merge"], three), "0");
-    // Two versions: the one apt would take. Nothing for this processor: no.
-    let versions = "1. sublime-text_4200.amd64 [x]\\n2. sublime-text_4215.amd64 [x]\\n";
-    assert_eq!(chosen("c4", &["install", "--", "sublime-text"], versions), "2");
-    let twice = "1. sublime-text_4215.amd64 [x]\\n2. sublime-text_4215.amd64 [y]\\n";
-    assert_eq!(chosen("c5", &["install", "sublime-text"], twice), "0", "two sources: the user decides");
-    assert_eq!(
-        chosen("c6", &["install", "sublime-text"], "1. sublime-text_4215.arm64 [x]\\n2. sublime-text_3211.i386 [x]\\n"),
-        "0"
-    );
+    for (tool, sep) in [("pkgcli", "_"), ("pkcon", "-")] {
+        let list = |rows: &[&str]| {
+            let row = |(k, r): (usize, &&str)| format!("{}. {} [x]\\n", k + 1, r.replace('@', sep));
+            rows.iter().enumerate().map(row).collect::<String>()
+        };
+        let ask = |k: u8, names: &[&str], rows: &[&str]| chosen(tool, &format!("{tool}{k}"), names, &list(rows));
+        let three = ["sublime-text@3211.i386", "sublime-text@4215.amd64", "sublime-text@4215.arm64"];
+        assert_eq!(ask(1, &["install", "sublime-text"], &three), "2", "{tool}");
+        // A plan is only read, and a package of another name is never taken.
+        assert_eq!(ask(2, &["--plan", "install", "sublime-text"], &three), "none", "{tool}");
+        assert_eq!(ask(3, &["install", "sublime"], &three), "none", "{tool}");
+        // Two versions: the one apt would take. The same one from two sources: the user decides. None for here: no.
+        let versions = ["sublime-text@4200.amd64", "sublime-text@4215.amd64"];
+        assert_eq!(ask(4, &["install", "--", "sublime-text"], &versions), "2", "{tool}");
+        assert_eq!(ask(5, &["install", "sublime-text"], &["sublime-text@4215.amd64"; 2]), "none", "{tool}");
+        let other = ["sublime-text@4215.arm64", "sublime-text@3211.i386"];
+        assert_eq!(ask(6, &["install", "sublime-text"], &other), "none", "{tool}");
+    }
 }

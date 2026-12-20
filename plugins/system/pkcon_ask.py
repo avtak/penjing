@@ -18,10 +18,10 @@ import os, pty, re, shutil, subprocess, sys, time
 # pkcon where it exists, else pkgcli.
 TOOL = "pkcon" if shutil.which("pkcon") else "pkgcli"
 PROCEED = b"Proceed with changes? [N/y]"
-# pkgcli, for a name that fits several packages: it wants a number and would wait for one for ever. 0 ends it.
+# For a name that fits several packages both want a number, and would wait for one for ever. "None of them" is 0 for
+# pkgcli. pkcon asks again after a 0, so there it is the end of input (pk_console_get_number).
 CHOOSE = b"Please choose the correct package:"
-# "2. sublime-text_4215.amd64 [sublime_text-apt/stable-]"
-CHOICE = re.compile(r"^(\d+)\. (\S+?)_(\S+)\.(\w+) \[", re.M)
+NONE = b"\x04" if TOOL == "pkcon" else b"0\n"
 # The question is printed before the terminal is set up, and that drops what was typed until then
 # (pk_readline_unbuffered: tcsetattr with TCSAFLUSH). So never answer at once.
 PAUSE = 0.3
@@ -61,13 +61,15 @@ def said(*cmd):
 def choice(text, names):
     """The number to answer when a name fits several packages: the asked-for name, for this computer's processor, in the
     version apt itself would take. A vendor's repository can list one package for every processor (Sublime Text, real
-    install in Ubuntu 26.04, 20.12.2026). b"0", no, unless exactly one fits."""
+    installs in Ubuntu and Debian, 20.12.2026). None of them unless exactly one fits."""
     arch = said("dpkg", "--print-architecture").strip()
-    fit = [(n, name, ver) for n, name, ver, a in CHOICE.findall(text) if name in names and a in (arch, "all")]
+    # pkgcli: "2. sublime-text_4215.amd64 [sublime_text-apt/stable-]"; pkcon: "2. sublime-text-4215.amd64 [...]"
+    fit = [(n, name, ver) for name in names
+           for n, ver, a in re.findall(rf"^(\d+)\. {re.escape(name)}[-_](\d\S*)\.(\w+) \[", text, re.M) if a in (arch, "all")]
     if len(fit) > 1:
         want = {name: re.search(r"Candidate: (\S+)", said("apt-cache", "policy", "--", name)) for _, name, _ in fit}
         fit = [f for f in fit if want[f[1]] and want[f[1]].group(1) == f[2]]
-    return fit[0][0].encode() if arch and len(fit) == 1 else b"0"
+    return fit[0][0].encode() + b"\n" if arch and len(fit) == 1 else NONE
 
 
 class Lines:
@@ -154,12 +156,12 @@ def main(args):
             buf = listed = b""
         elif CHOOSE in buf:
             # Not for a plan: with nothing to add to the choice, PackageKit would go on and install.
-            number = b"0" if plan_only else choice(ESC.sub(b"", listed).decode(errors="replace").replace("\r", ""), args[1:])
-            if number == b"0" and not plan_only:
+            number = NONE if plan_only else choice(ESC.sub(b"", listed).decode(errors="replace").replace("\r", ""), args[1:])
+            if number == NONE and not plan_only:
                 declined = True
                 sys.stdout.write("penjing: not done: the name above fits more than one package.\n")
             time.sleep(PAUSE)
-            os.write(fd, number + b"\n")
+            os.write(fd, number)
             buf = listed = b""
     log.feed(b"", end=True)
     _, status = os.waitpid(pid, 0)

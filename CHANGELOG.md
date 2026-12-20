@@ -8,9 +8,9 @@
   makes it. An app is in it only when its own maker publishes it for Linux: in their signed repository, or on Flathub
   with the "verified" mark. Before, Preferences named Brave, Edge or Docker without a way to get them, and Signal and
   Spotify also on Fedora, for which they publish nothing.
-- **Ubuntu 26.04:** a package that a vendor's repository lists for several processors (Sublime Text) could not be
-  installed: the system's tool asks which one, and Penjing only said no. Now it takes the one for this computer, when
-  exactly one fits.
+- **Ubuntu and Debian:** a package that a vendor's repository lists for several processors (Sublime Text) could not be
+  installed: the system's tool asks which one. On Debian and Ubuntu 24.04 Penjing then waited for ever. Now it takes the
+  one for this computer when exactly one fits, and otherwise stops and says so.
 - **ARM computers** (Raspberry Pi 5, Snapdragon laptops, Asahi Linux). Every release now also has a `.deb`, an `.rpm` and
   a ready-built download for ARM (aarch64), and so have the COPR and apt repositories. The apps Penjing knows by itself
   take their ARM files there. Tested on GitHub's ARM machines; little tested on real laptops, so please report.
