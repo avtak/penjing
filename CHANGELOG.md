@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **ARM computers** (Raspberry Pi 5, Snapdragon laptops, Asahi Linux). Every release now also has a `.deb`, an `.rpm` and
+  a ready-built download for ARM (aarch64), and so have the COPR and apt repositories. The apps Penjing knows by itself
+  take their ARM files there. Tested on GitHub's ARM machines; little tested on real laptops, so please report.
+- An app whose download lies in a folder for another kind of processor (`linux-x64/App.tar.gz`) is refused, as one whose
+  file name says so already was.
+
 ## 0.3.8
 
 - **Penjing's own update comes first.** When Penjing is installed with dnf or apt and a new version is waiting, Updates

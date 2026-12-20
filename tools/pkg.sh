@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The .deb and .rpm, from a built checkout (make build first), into dist/ next to tools/dist.sh's tarball:
 #   dist/penjing_<version>_amd64.deb   dist/penjing-<version>-1.x86_64.rpm   and dist/SHA256SUMS for everything.
+# On an ARM machine: _arm64.deb and .aarch64.rpm. Each processor's files are built on its own kind of machine.
 # The files are laid out by install.sh itself (into a staging folder, prefix /usr), so the packages hold exactly
 # what ./install.sh --prefix /usr would. Needs dpkg-deb and rpmbuild (Debian: apt install rpm). Like the tarball,
 # build it on the oldest system it should run on (the release workflow: Debian 12).

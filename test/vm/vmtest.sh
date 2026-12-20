@@ -4,6 +4,7 @@
 #
 #   test/vm/vmtest.sh ubuntu|ubuntu26|debian|fedora|opensuse|arch [--keep]
 #
+# On ARM: runner.sh does the same round on GitHub's ARM machine itself.
 # Images: $PENJING_VM_DIR/images/<distro>.(img|qcow2), downloaded and checksum-checked beforehand with test/vm/fetch.sh.
 # PENJING_VM_CPUS=2 uses less power (a laptop on a small charger). The VM's disk is a throwaway overlay; --keep leaves the VM running (ssh command printed) instead of removing it.
 # Test-only shortcuts, inside the VM: the user "tester" may sudo without a password (the README's install steps

@@ -1,6 +1,8 @@
 # The VM round (test/vm/) and the packages in fresh containers, on GitHub's machines, for when a laptop has no room for
 # it. Only by hand: Actions -> VM round -> Run workflow, or `gh workflow run vm.yml -f distro=debian -f packages=false`.
-# It only reads the repository and publishes nothing. Each job has a time limit, so a stuck one stops by itself.
+# ARM: Ubuntu on GitHub's own ARM machine (distro "arm"; a VM there would be too slow), and every package and container
+# check runs on both kinds of machine. It only reads the repository and publishes nothing. Each job has a time limit, so a
+# stuck one stops by itself.
 name: VM round
 on:
   workflow_dispatch:
@@ -8,7 +10,7 @@ on:
       distro:
         description: "Which distribution's VM"
         type: choice
-        options: [all, none, ubuntu, ubuntu26, debian, fedora, opensuse, arch]
+        options: [all, none, ubuntu, ubuntu26, debian, fedora, opensuse, arch, arm]
         default: all
       packages:
         description: "Also build the .deb and .rpm and install them in fresh containers"
@@ -30,7 +32,7 @@ permissions:
   contents: read
 jobs:
   vm:
-    if: inputs.distro != 'none'
+    if: inputs.distro != 'none' && inputs.distro != 'arm'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     strategy:
@@ -61,9 +63,47 @@ jobs:
       - name: The logs, when something failed
         if: failure()
         run: tail -n 25 "$PENJING_VM_DIR/run-$DISTRO"/*.log "$PENJING_VM_DIR/run-$DISTRO"/checks/*.log || true
+  arm:
+    name: Ubuntu on ARM
+    if: inputs.distro == 'all' || inputs.distro == 'arm'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+    env:
+      PENJING_VM_GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The round, on the machine itself
+        run: |
+          test/vm/runner.sh | tee "$RUNNER_TEMP/round.txt"
+          echo "$(grep -c '^PASS' "$RUNNER_TEMP/round.txt") pass, $(grep -c '^FAIL' "$RUNNER_TEMP/round.txt") fail"
+          grep -q '^PASS purge' "$RUNNER_TEMP/round.txt" && ! grep '^FAIL' "$RUNNER_TEMP/round.txt"
+      - name: The logs, when something failed
+        if: failure()
+        run: sudo sh -c 'tail -n 25 /home/tester/checks/*.log' || true
+      - name: Pictures of the window, with its test engine
+        if: always()
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q xvfb xdotool imagemagick >/dev/null
+          sudo cp -r /home/tester/penjing-src "$RUNNER_TEMP/src" && sudo chown -R "$USER" "$RUNNER_TEMP/src"
+          "$RUNNER_TEMP/src/ui-cui-rs/tools/shots.sh" "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: window-arm
+          path: ${{ runner.temp }}/shots
+          retention-days: 3
   build:
-    if: inputs.packages
-    runs-on: ubuntu-24.04
+    name: Packages (${{ matrix.arch }})
+    if: inputs.packages || inputs.apt
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, machine: ubuntu-24.04 }
+          - { arch: aarch64, machine: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.machine }}
     container: debian:12
     timeout-minutes: 30
     steps:
@@ -83,17 +123,20 @@ jobs:
       - run: tools/pkg.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: packages
+          name: packages-${{ matrix.arch }}
           path: dist/*
           retention-days: 3
           if-no-files-found: error
   install:
+    name: ${{ matrix.image }} (${{ matrix.arch }})
     needs: build
-    runs-on: ubuntu-24.04
+    if: inputs.packages
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        arch: [x86_64, aarch64]
         image: ["debian:12", "debian:13", "ubuntu:24.04", "ubuntu:26.04", "fedora:45", "opensuse/tumbleweed"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,7 +144,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: packages
+          name: packages-${{ matrix.arch }}
           path: dist
       - run: docker run --rm -v "$PWD:/src:ro" "$IMAGE" bash /src/test/distros/pkgtest.sh /src/dist
         env:
@@ -110,12 +153,14 @@ jobs:
   # a container with no network, then the install and pkgtest.sh there. The build container's dependencies are
   # installed once (network) and saved as an image, so the build itself runs with --network none.
   copr:
+    name: COPR, Fedora ${{ matrix.fedora }} (${{ matrix.arch }})
     if: inputs.copr
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
+        arch: [x86_64, aarch64]
         fedora: ["44", "45"]   # the chroots of the COPR project
     env:
       FEDORA: ${{ matrix.fedora }}
@@ -149,42 +194,48 @@ jobs:
           docker run --rm --network none -v "$RUNNER_TEMP/copr:/out" penjing-copr-deps bash -c '
             set -e
             rpmbuild --rebuild --define "_topdir /tmp/rpm" --define "_sourcedir /out" /out/penjing-*.src.rpm
-            mkdir -p /out/rpms && cp /tmp/rpm/RPMS/x86_64/penjing-*.rpm /out/rpms/'
+            mkdir -p /out/rpms && cp /tmp/rpm/RPMS/"$(uname -m)"/penjing-*.rpm /out/rpms/'
           ls -la "$RUNNER_TEMP/copr/rpms"
-          size="$(docker run --rm -v "$RUNNER_TEMP/copr/rpms:/rpms:ro" penjing-copr-deps bash -c 'rpm -qp --qf "%{SIZE}" /rpms/penjing-*.x86_64.rpm')"
+          size="$(docker run --rm -v "$RUNNER_TEMP/copr/rpms:/rpms:ro" penjing-copr-deps bash -c 'rpm -qp --qf "%{SIZE}" /rpms/penjing-*.rpm')"
           echo "installed: $size bytes"
           [ "$size" -lt 12000000 ] || { echo "too big: were the programs stripped?"; exit 1; }
       - name: Install it, run it, remove it (pkgtest.sh)
         run: |
           docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/copr/rpms:/rpms:ro" penjing-copr-deps bash /src/test/distros/pkgtest.sh /rpms | tee "$RUNNER_TEMP/copr-round.txt"
           ! grep '^FAIL' "$RUNNER_TEMP/copr-round.txt" && grep -q '^PASS nothing of it left' "$RUNNER_TEMP/copr-round.txt"
-  # The apt repository of the latest release's own .deb, signed with a key made for this run, served on this machine.
+  # The apt repository of this run's own .debs, signed with a key made for this run, served on this machine.
   apt:
+    name: apt, ${{ matrix.image }} (${{ matrix.arch }})
+    needs: build
     if: inputs.apt
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        arch: [x86_64, aarch64]
         image: ["debian:12", "debian:13", "ubuntu:24.04", "ubuntu:26.04"]
     env:
       IMAGE: ${{ matrix.image }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: packages
       - name: The repository, and a copy with a changed list
         run: |
           command -v apt-ftparchive >/dev/null || { sudo apt-get update -q; sudo apt-get install -y -q apt-utils; }
           export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -m 700 "$GNUPGHOME"
           gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key 'Throwaway <test@invalid>' ed25519 sign 1d
           gpg --armor --export > "$RUNNER_TEMP/key.asc"
-          gh release download -p '*_amd64.deb' -D "$RUNNER_TEMP/deb" -R "$GITHUB_REPOSITORY"
-          packaging/apt/repo.sh "$RUNNER_TEMP/site/good" "$RUNNER_TEMP/key.asc" "$RUNNER_TEMP"/deb/*.deb
+          packaging/apt/repo.sh "$RUNNER_TEMP/site/good" "$RUNNER_TEMP/key.asc" packages/*.deb
           cp -a "$RUNNER_TEMP/site/good" "$RUNNER_TEMP/site/changed"
           # Same size, another version, under every name apt may ask for.
-          cd "$RUNNER_TEMP/site/changed/dists/stable/main/binary-amd64"
+          cd "$RUNNER_TEMP/site/changed/dists/stable/main/binary-$(dpkg --print-architecture)"
           plain="$(sha256sum < Packages | cut -d' ' -f1)"; gz="$(sha256sum < Packages.gz | cut -d' ' -f1)"; xz="$(sha256sum < Packages.xz | cut -d' ' -f1)"
           sed -i 's/^Version: ./Version: 9/' Packages
           gzip -9knf Packages; xz -9kf Packages
@@ -192,7 +243,7 @@ jobs:
       - name: Added, installed, run and removed as a user does; the changed copy refused
         run: |
           python3 -m http.server 8000 -d "$RUNNER_TEMP/site" > "$RUNNER_TEMP/http.log" 2>&1 &
-          version="$(basename "$RUNNER_TEMP"/deb/*.deb | cut -d_ -f2)"
+          version="$(basename packages/*_amd64.deb | cut -d_ -f2)"
           docker run --rm --add-host repo.test:host-gateway -v "$PWD/test/distros:/t:ro" "$IMAGE" \
             bash /t/apttest.sh http://repo.test:8000/good "$version" http://repo.test:8000/changed | tee "$RUNNER_TEMP/apt-round.txt"
           ! grep '^FAIL' "$RUNNER_TEMP/apt-round.txt" && grep -q '^PASS nothing of it left' "$RUNNER_TEMP/apt-round.txt"

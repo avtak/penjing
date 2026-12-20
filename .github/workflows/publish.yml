@@ -42,6 +42,7 @@ jobs:
     outputs:
       go: ${{ steps.v.outputs.go }}
       version: ${{ steps.v.outputs.version }}
+      arches: ${{ steps.have.outputs.arches }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,6 +67,7 @@ jobs:
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
           echo "go=yes" >> "$GITHUB_OUTPUT"
       - name: The files are there, match SHA256SUMS, and this repository built them
+        id: have
         if: steps.v.outputs.go == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -79,6 +81,9 @@ jobs:
           done
           sha256sum -c --ignore-missing --strict SHA256SUMS
           gh attestation verify "$tarball" --repo "$GITHUB_REPOSITORY"
+          # Releases up to 0.3.8 are for PCs only, and this can run for one of them by hand.
+          if grep -qF "_arm64.deb" SHA256SUMS; then arches='["x86_64", "aarch64"]'; else arches='["x86_64"]'; fi
+          echo "arches=$arches" >> "$GITHUB_OUTPUT"
       - name: The AUR files for this version
         if: steps.v.outputs.go == 'yes'
         env:
@@ -133,13 +138,14 @@ jobs:
           [ "${built%%-*}" = "$VERSION" ] || { echo "COPR built $built, not $VERSION"; exit 1; }
 
   copr-check:
-    name: From COPR in Fedora ${{ matrix.fedora }}
+    name: From COPR in Fedora ${{ matrix.fedora }} (${{ matrix.arch }})
     needs: [files, copr]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        arch: ${{ fromJSON(needs.files.outputs.arches) }}
         fedora: ["44", "45"]
     container: fedora:${{ matrix.fedora }}
     permissions: {}
@@ -173,16 +179,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: The release's .deb, checked
+      - name: The release's .debs, checked
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir deb && cd deb
-          for f in "penjing_${VERSION}_amd64.deb" SHA256SUMS; do
-            curl -fsSL --retry 5 --retry-all-errors -O "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$f"
+          get() { curl -fsSL --retry 5 --retry-all-errors -O "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$1"; }
+          get SHA256SUMS
+          for arch in amd64 arm64; do
+            f="penjing_${VERSION}_$arch.deb"
+            if [ "$arch" = amd64 ] || grep -qF " $f" SHA256SUMS; then get "$f"; fi
           done
           sha256sum -c --ignore-missing --strict SHA256SUMS
-          gh attestation verify ./*.deb --repo "$GITHUB_REPOSITORY"
+          for f in *.deb; do gh attestation verify "$f" --repo "$GITHUB_REPOSITORY"; done
           command -v apt-ftparchive >/dev/null || { sudo apt-get update -q; sudo apt-get install -y -q apt-utils; }
       - name: Sign
         env:
@@ -221,13 +230,14 @@ jobs:
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   apt-check:
-    name: With apt in ${{ matrix.image }}
+    name: With apt in ${{ matrix.image }} (${{ matrix.arch }})
     needs: [files, apt-deploy]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        arch: ${{ fromJSON(needs.files.outputs.arches) }}
         image: ["debian:12", "debian:13", "ubuntu:24.04", "ubuntu:26.04"]
     permissions:
       contents: read
@@ -242,7 +252,7 @@ jobs:
         run: |
           url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/apt"
           # Pages' web cache keeps the old lists for about ten minutes.
-          for try in $(seq 30); do curl -fsSL "$url/dists/stable/main/binary-amd64/Packages" | grep -qx "Version: $VERSION" && break; sleep 30; done
+          for try in $(seq 30); do curl -fsSL "$url/dists/stable/main/binary-$(dpkg --print-architecture)/Packages" | grep -qx "Version: $VERSION" && break; sleep 30; done
           docker run --rm -v "$PWD/test/distros:/t:ro" "$IMAGE" bash /t/apttest.sh "$url" "$VERSION" | tee round.txt
           ! grep '^FAIL' round.txt && grep -q '^PASS nothing of it left' round.txt
 

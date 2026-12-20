@@ -87,7 +87,7 @@ sudo dnf copr enable avtak/penjing
 sudo dnf install penjing
 ```
 
-dnf says that COPR is not part of Fedora and asks first. 64-bit PCs (x86_64) only.
+dnf says that COPR is not part of Fedora and asks first. For 64-bit PCs (x86_64); ARM comes with 0.4.
 
 ### Ubuntu 24.04 or newer, Debian 12 or newer
 
@@ -96,18 +96,19 @@ From the project's own signed apt repository, so new versions come with your nor
 ```bash
 sudo install -d /etc/apt/keyrings
 sudo curl -fsSL -o /etc/apt/keyrings/penjing.asc https://avtak.github.io/penjing/apt/penjing.asc
-echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/penjing.asc] https://avtak.github.io/penjing/apt stable main" | sudo tee /etc/apt/sources.list.d/penjing.list
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/penjing.asc] https://avtak.github.io/penjing/apt stable main" | sudo tee /etc/apt/sources.list.d/penjing.list
 sudo apt update
 sudo apt install penjing
 ```
 
 The key signs only this repository. Its fingerprint: `B0CF 73EC BFF5 745D 84AD A005 C4CD 7815 F640 2CD3`
-(`gpg --show-keys /etc/apt/keyrings/penjing.asc`). No `curl` yet: `sudo apt install curl`. 64-bit PCs (x86_64) only.
+(`gpg --show-keys /etc/apt/keyrings/penjing.asc`). No `curl` yet: `sudo apt install curl`. For 64-bit PCs
+(x86_64); ARM comes with 0.4.
 
 ### Every other system: pick the file
 
-From the [Releases page](../../releases), download the one file for your system (64-bit PCs, x86_64; ARM64 is
-planned). The newest is **0.3.8**.
+From the [Releases page](../../releases), download the one file for your system (64-bit PCs, x86_64; ARM
+comes with 0.4). The newest is **0.3.8**.
 Download it, and `SHA256SUMS` if you want to check it first: `sha256sum -c --ignore-missing SHA256SUMS`.
 
 | Your system | Download | Install it |

@@ -8,6 +8,7 @@
 set -uo pipefail
 [ "$(id -u)" = 0 ] && { [ -e /run/.containerenv ] || [ -e /.dockerenv ]; } || { echo "only as root in a throwaway container" >&2; exit 2; }
 dir="$(cd "${1:?folder with the packages}" && pwd)"; log="$(mktemp)"; bad=0
+rpm="$(uname -m)"; case "$rpm" in aarch64) deb=arm64 ;; *) deb=amd64 ;; esac   # this machine's, as the files name it
 check() { # name command...
   local n=$1; shift
   if "$@" >"$log" 2>&1; then echo "PASS $n"; else echo "FAIL $n: $(tail -n 4 "$log" | tr '\n' ';')"; bad=1; fi
@@ -15,17 +16,17 @@ check() { # name command...
 if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -q >/dev/null
-  check "install the .deb" apt-get install -y -q "$dir"/penjing_*_amd64.deb
+  check "install the .deb" apt-get install -y -q "$dir"/penjing_*_"$deb".deb
   remove=(apt-get remove -y -q penjing)
 elif command -v zypper >/dev/null; then
-  check "install the .rpm" zypper -n --no-gpg-checks install --allow-unsigned-rpm "$dir"/penjing-*.x86_64.rpm
+  check "install the .rpm" zypper -n --no-gpg-checks install --allow-unsigned-rpm "$dir"/penjing-*."$rpm".rpm
   remove=(zypper -n remove penjing)
 else
-  check "install the .rpm" dnf install -y -q --nogpgcheck "$dir"/penjing-*.x86_64.rpm
+  check "install the .rpm" dnf install -y -q --nogpgcheck "$dir"/penjing-*."$rpm".rpm
   remove=(dnf remove -y -q penjing)
 fi
-if ls "$dir"/penjing_*_amd64.deb >/dev/null 2>&1; then want="$(basename "$(ls "$dir"/penjing_*_amd64.deb)" | cut -d_ -f2)"
-else want="$(basename "$(ls "$dir"/penjing-*.x86_64.rpm)" | sed 's/^penjing-\([^-]*\)-.*/\1/')"; fi   # the version: the .deb's, or the rpm's (COPR's has .fc45 in it)
+if ls "$dir"/penjing_*_"$deb".deb >/dev/null 2>&1; then want="$(basename "$(ls "$dir"/penjing_*_"$deb".deb)" | cut -d_ -f2)"
+else want="$(basename "$(ls "$dir"/penjing-*."$rpm".rpm)" | sed 's/^penjing-\([^-]*\)-.*/\1/')"; fi   # the version: the .deb's, or the rpm's (COPR's has .fc45 in it)
 says_version() { penjing --version; penjing --version | grep -qF "$want"; }
 check "penjing says $want" says_version
 check "sources are listed" penjing plugins

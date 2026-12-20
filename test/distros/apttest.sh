@@ -16,7 +16,7 @@ apt-get update -q >/dev/null && apt-get install -y -q curl ca-certificates >/dev
 add() { # address
   install -d /etc/apt/keyrings &&
     curl -fsSL -o /etc/apt/keyrings/penjing.asc "$url/penjing.asc" && chmod 644 /etc/apt/keyrings/penjing.asc &&
-    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/penjing.asc] $1 stable main" > /etc/apt/sources.list.d/penjing.list
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/penjing.asc] $1 stable main" > /etc/apt/sources.list.d/penjing.list
 }
 # Only this repository's lists (List-Cleanup=0 keeps the system's), and any warning about it is an error.
 update() { apt-get update -q -o APT::Get::List-Cleanup=0 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/penjing.list -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any; }

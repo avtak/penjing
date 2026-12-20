@@ -12,7 +12,8 @@ COPR builds and signs packages for Fedora that are not in Fedora itself: https:/
 
 ## The project's settings on COPR
 
-- Project `penjing`, chroots `fedora-45-x86_64` and `fedora-44-x86_64`, internet access during builds off,
+- Project `penjing`, chroots `fedora-45-x86_64` and `fedora-44-x86_64`, from 0.4 on also `fedora-45-aarch64` and
+  `fedora-44-aarch64` (ARM; `publish.yml` checks them once a release has ARM files), internet access during builds off,
   "Generate AppStream metadata" on. (On 19.12.2026 COPR made none all the same: the repository's `repomd.xml` has no
   `appstream` entry, so software centres do not list Penjing. Others report it too:
   https://discussion.fedoraproject.org/t/199623.)
