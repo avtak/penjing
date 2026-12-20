@@ -3,8 +3,11 @@
 //! the whole answer, so a plugin with an odd field never blanks a page. The engine is a binary crate, so its own
 //! types cannot be imported; these follow the shapes it prints.
 
+mod suggestions;
+
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
+pub use suggestions::{Suggestion, Suggestions};
 
 /// A string from a string, a number or a bool; "" from null or anything else.
 pub(crate) fn s<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
@@ -1001,45 +1004,6 @@ pub struct AppRow {
     pub used: Option<f64>,
     #[serde(deserialize_with = "on")]
     pub usage: Option<f64>,
-}
-
-/// `penjing suggestions --json`: apps suggested (by an agent, through MCP) and waiting for the user.
-#[derive(Deserialize, Default, Debug, Clone)]
-#[serde(default)]
-pub struct Suggestions {
-    #[serde(deserialize_with = "v")]
-    pub suggestions: Vec<Suggestion>,
-}
-
-#[derive(Deserialize, Default, Debug, Clone)]
-#[serde(default)]
-pub struct Suggestion {
-    #[serde(deserialize_with = "s")]
-    pub id: String,
-    /// The link as the agent gave it.
-    #[serde(deserialize_with = "s")]
-    pub link: String,
-    /// agent, window or cli
-    #[serde(deserialize_with = "s")]
-    pub by: String,
-    #[serde(deserialize_with = "n")]
-    pub unix: f64,
-    #[serde(deserialize_with = "s")]
-    pub name: String,
-    /// app or repository
-    #[serde(deserialize_with = "s")]
-    pub kind: String,
-    /// Where updates would come from, and who publishes it, as the engine read them from the source.
-    #[serde(deserialize_with = "s")]
-    pub source: String,
-    #[serde(deserialize_with = "s")]
-    pub owner: String,
-    #[serde(deserialize_with = "s")]
-    pub owner_link: String,
-    #[serde(deserialize_with = "b")]
-    pub installed: bool,
-    #[serde(deserialize_with = "vs")]
-    pub notes: Vec<String>,
 }
 
 /// `penjing uninstall ID --dry-run --json`
