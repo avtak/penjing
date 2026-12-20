@@ -10,10 +10,11 @@ you to install. 0.2 was the first public version; the 0.1 versions before it wer
 
 ## Next
 
-- Penjing updates itself: through the package repositories below, and for the tarball from its own signed release.
+- Going back to an app's previous version with one button, for apps from GitHub and vendors (the old copy is kept now).
 - Smooth window corners on every wallpaper (today the window's outline is cut pixel by pixel).
-- ARM64 (aarch64) builds: Raspberry Pi 5, Snapdragon laptops, Asahi Linux. Adding an app from GitHub then picks
-  the aarch64 file. Marked untested until someone runs it on ARM hardware.
+- ARM64 (aarch64) downloads: Raspberry Pi 5, Snapdragon laptops, Asahi Linux. The code is built and tested on GitHub's
+  ARM machine with every change, and adding an app picks its ARM file; the packages for ARM come next. Marked as little
+  tested until someone uses it on a real ARM laptop.
 - Packages: the AUR (the PKGBUILD is ready in `packaging/aur/`, new accounts are paused there), then openSUSE's Build
   Service for more distributions. Fedora has its COPR repository; COPR publishes no AppStream data at the moment, so
   GNOME Software and Discover cannot list Penjing from there yet.
@@ -31,8 +32,10 @@ you to install. 0.2 was the first public version; the 0.1 versions before it wer
 
 - Interface languages.
 - Screen reader support and native Wayland for the window (with the CUI library).
-- macOS: the engine with a Homebrew source. Windows is further away.
-- Backing up your files, not only the list of what is installed.
+- Backing up your files, not only the list of what is installed. First step: a button for a program that does it well
+  (Restic or Borg), and a check that a backup can really be restored.
+- macOS: first the engine alone, with a Homebrew source. Then the window.
+- Windows: after macOS, with a winget source.
 
 ## Not planned
 

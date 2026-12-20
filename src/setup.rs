@@ -134,75 +134,101 @@ pub fn save(file: Option<&str>) -> Result<bool, String> {
     };
     let mut ok = true;
     for p in setup_plugins()? {
-        if let Err(why) = p.usable() {
-            // Quiet when the source is not used here (no snap; Arch's plugin on Fedora); said when its
-            // main tool is here but something else is missing (pacman without fakeroot).
-            let main_tool_here =
-                p.needs().first().is_some_and(|n| plugin::on_path(n)) && why != "not used on this machine";
-            // dnf, apt or zypper without PackageKit: the system plugin's detect says so before its needs.
-            let used_here =
-                p.answers("detect") && p.call("detect", &[], true).is_ok_and(|v| v["present"] == Value::Bool(true));
-            if main_tool_here || used_here {
-                ok = false;
-                eprintln!("!! {:<28} not recorded: {why}", p.name);
-            }
-            continue;
+        ok &= record_plugin(&p, &mut snap);
+    }
+    record_apps(&mut snap);
+    record_tools(&mut snap);
+    let path = write_snapshot(&snap, path)?;
+    let n: usize = snap.packages.iter().map(|s| s.items.len()).sum::<usize>() + snap.apps.len();
+    if !snap.tools.is_empty() {
+        let names: Vec<String> = snap.tools.iter().map(|t| safe(&t.name)).collect();
+        eprintln!("   {:<28} {} (by name only: each has its own installer)", "Tools", names.join(", "));
+    }
+    let noted = if snap.tools.is_empty() {
+        String::new()
+    } else {
+        format!(" (and {} tool{} by name only)", snap.tools.len(), if snap.tools.len() == 1 { "" } else { "s" })
+    };
+    out(format!("Saved {n} items{noted} to {}", path.display()));
+    Ok(ok)
+}
+
+/// What one package source has. False when it is used here and could not be read: said, as the file then lacks it.
+fn record_plugin(p: &Plugin, snap: &mut Snapshot) -> bool {
+    let mut ok = true;
+    if let Err(why) = p.usable() {
+        // Quiet when the source is not used here (no snap; Arch's plugin on Fedora); said when its
+        // main tool is here but something else is missing (pacman without fakeroot).
+        let main_tool_here = p.needs().first().is_some_and(|n| plugin::on_path(n)) && why != "not used on this machine";
+        // dnf, apt or zypper without PackageKit: the system plugin's detect says so before its needs.
+        let used_here =
+            p.answers("detect") && p.call("detect", &[], true).is_ok_and(|v| v["present"] == Value::Bool(true));
+        if main_tool_here || used_here {
+            ok = false;
+            eprintln!("!! {:<28} not recorded: {why}", p.name);
         }
-        match p.call("snapshot", &[], true) {
-            Ok(v) => {
-                let mut items = strings(&v["items"]);
-                let n = items.len();
-                items.retain(|i| valid_item(i));
-                if items.len() < n {
-                    eprintln!("   {}: {} name(s) with odd characters left out", p.name, n - items.len());
-                }
-                items.sort();
-                items.dedup();
-                let sources: Vec<SourceEntry> = v["sources"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|s| {
-                        Some(SourceEntry {
-                            name: s["name"].as_str()?.to_string(),
-                            url: s["url"].as_str()?.to_string(),
-                            kind: s["kind"].as_str().unwrap_or("").to_string(),
-                            detail: s["detail"].as_str().unwrap_or("").to_string(),
-                        })
+        return ok;
+    }
+    match p.call("snapshot", &[], true) {
+        Ok(v) => {
+            let mut items = strings(&v["items"]);
+            let n = items.len();
+            items.retain(|i| valid_item(i));
+            if items.len() < n {
+                eprintln!("   {}: {} name(s) with odd characters left out", p.name, n - items.len());
+            }
+            items.sort();
+            items.dedup();
+            let sources: Vec<SourceEntry> = v["sources"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| {
+                    Some(SourceEntry {
+                        name: s["name"].as_str()?.to_string(),
+                        url: s["url"].as_str()?.to_string(),
+                        kind: s["kind"].as_str().unwrap_or("").to_string(),
+                        detail: s["detail"].as_str().unwrap_or("").to_string(),
                     })
-                    .collect();
-                let extra =
-                    if sources.is_empty() { String::new() } else { format!(", {} extra source(s)", sources.len()) };
-                eprintln!("   {:<28} {} item(s){extra}", p.name, items.len());
-                if items.is_empty() && sources.is_empty() {
-                    continue;
-                }
-                snap.packages.push(Section {
-                    plugin: p.id.clone(),
-                    name: p.name.clone(),
-                    manager: v["manager"].as_str().map(String::from),
-                    items,
-                    sources,
-                });
+                })
+                .collect();
+            let extra = if sources.is_empty() { String::new() } else { format!(", {} extra source(s)", sources.len()) };
+            eprintln!("   {:<28} {} item(s){extra}", p.name, items.len());
+            if items.is_empty() && sources.is_empty() {
+                return ok;
             }
-            Err(e) => {
-                ok = false;
-                eprintln!("!! {}: {e}", p.id);
-            }
+            snap.packages.push(Section {
+                plugin: p.id.clone(),
+                name: p.name.clone(),
+                manager: v["manager"].as_str().map(String::from),
+                items,
+                sources,
+            });
+        }
+        Err(e) => {
+            ok = false;
+            eprintln!("!! {}: {e}", p.id);
         }
     }
+    ok
+}
+
+/// The apps with a manifest: the user's, and the ones penjing knows by itself (Maia, Claude Desktop) that are on this
+/// machine. Those were left out, without a word, until 0.3.8.
+fn record_apps(snap: &mut Snapshot) {
     for (id, manifest) in apps::user_manifests() {
         snap.apps.push(AppEntry { id, builtin: false, manifest });
     }
     let added = snap.apps.len();
-    // The apps penjing knows by itself (Maia, Claude Desktop): the ones on this machine. They were left out, without a
-    // word, until 0.3.8.
     for (id, manifest) in apps::catalogue() {
         if !snap.apps.iter().any(|a| a.id == id) && apps::recorded(&manifest).is_ok_and(|r| r.present) {
             snap.apps.push(AppEntry { id, builtin: true, manifest });
         }
     }
     eprintln!("   {:<28} {added} added by you, {} more Penjing knows", "Apps", snap.apps.len() - added);
+}
+
+fn record_tools(snap: &mut Snapshot) {
     if let Ok(p) = plugin::find("self-update")
         && p.usable().is_ok()
         && let Ok(v) = p.call("list", &[], true)
@@ -216,7 +242,11 @@ pub fn save(file: Option<&str>) -> Result<bool, String> {
             .filter(|t| !t.name.is_empty())
             .collect();
     }
-    let body = toml::to_string_pretty(&snap).map_err(|e| e.to_string())?;
+}
+
+/// Writes the file whole or not at all. Returns where it is.
+fn write_snapshot(snap: &Snapshot, path: PathBuf) -> Result<PathBuf, String> {
+    let body = toml::to_string_pretty(snap).map_err(|e| e.to_string())?;
     let text = format!(
         "# Penjing setup snapshot: what was installed on {}.\n\
          # Rebuild it on another machine: penjing setup restore FILE --dry-run, then without --dry-run.\n\
@@ -237,18 +267,7 @@ pub fn save(file: Option<&str>) -> Result<bool, String> {
     let tmp = PathBuf::from(tmp);
     std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let n: usize = snap.packages.iter().map(|s| s.items.len()).sum::<usize>() + snap.apps.len();
-    if !snap.tools.is_empty() {
-        let names: Vec<String> = snap.tools.iter().map(|t| safe(&t.name)).collect();
-        eprintln!("   {:<28} {} (by name only: each has its own installer)", "Tools", names.join(", "));
-    }
-    let noted = if snap.tools.is_empty() {
-        String::new()
-    } else {
-        format!(" (and {} tool{} by name only)", snap.tools.len(), if snap.tools.len() == 1 { "" } else { "s" })
-    };
-    out(format!("Saved {n} items{noted} to {}", path.display()));
-    Ok(ok)
+    Ok(path)
 }
 
 /// One step of a restore: what a plugin's dry run said.
@@ -507,12 +526,7 @@ pub fn restore(file: Option<&str>, dry_run: bool, yes: bool) -> Result<bool, Str
     if !snap.apps.is_empty() {
         print_plan("Apps", &app_plan, &[]);
     }
-    if !snap.tools.is_empty() {
-        out("\nInstall these yourself: each has an installer of its own, which Penjing does not run.".into());
-        for t in &snap.tools {
-            out(format!("    {:<24} {}", safe(&t.name), safe(&t.page)));
-        }
-    }
+    print_tools(&snap.tools);
     let to_install: usize = planned.iter().map(|x| x.2.install.len()).sum::<usize>() + app_plan.install.len();
     let skipped: usize = planned.iter().map(|x| x.2.skipped.len()).sum::<usize>() + app_plan.skipped.len();
     let have: usize = planned.iter().map(|x| x.2.have.len()).sum::<usize>() + app_plan.have.len();
@@ -537,124 +551,153 @@ pub fn restore(file: Option<&str>, dry_run: bool, yes: bool) -> Result<bool, Str
         return Ok(true);
     }
 
-    let mut done: Vec<String> = vec![];
-    let mut failed: Vec<(String, String)> = vec![];
+    let mut r = Restored::default();
     for (sec, p, plan) in planned {
-        // A plugin whose tool was missing gets a second chance now that the system packages are in.
         let (p, plan) = match p {
             Some(p) => (p, plan),
-            None if plan.retry => {
-                let fresh = plugin::discover()?;
-                match plan_section(sec, &fresh, &[]) {
-                    (Some(p), again) => {
-                        print_plan(&format!("{} (now that its tool is installed)", label(sec)), &again, &[]);
-                        // Items the question above did not count: they were shown as skipped, so they are asked about.
-                        if !plan.waiting && !again.install.is_empty() && !yes && !ask(again.install.len()) {
-                            out("Left out.".into());
-                            continue;
-                        }
-                        (p, again)
-                    }
-                    // Still no tool: a failure only where the system packages were to bring it.
-                    (None, _) if plan.waiting => {
-                        for (i, why) in plan.skipped {
-                            failed.push((format!("{}:{i}", sec.plugin), why));
-                        }
-                        continue;
-                    }
-                    (None, _) => continue,
-                }
-            }
+            None if plan.retry => match second_look(sec, &plan, yes, &mut r)? {
+                Some(x) => x,
+                None => continue,
+            },
             None => continue,
         };
-        if plan.install.is_empty() {
-            continue;
-        }
-        out(format!("\n== Installing: {}", label(sec)));
-        let names: Vec<&str> = plan.install.iter().map(String::as_str).collect();
-        let res = p.call("restore", &names, yes);
-        let mut errors: Vec<(String, String)> = vec![];
-        match &res {
-            Ok(v) => {
-                for f in v["failed"].as_array().into_iter().flatten() {
-                    if let Some(id) = f["id"].as_str() {
-                        errors.push((id.to_string(), f["error"].as_str().unwrap_or("").to_string()));
-                    }
-                }
-                for n in v["notes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                    out(format!("-> {n}"));
-                }
-            }
-            Err(e) => eprintln!("!! {}: {e}", p.id),
-        }
-        // The check: a dry run again. Whatever is not "already installed" now did not arrive.
-        let mut args = vec!["--dry-run"];
-        args.extend(&names);
-        let after = p.call("restore", &args, true).map(|v| plan_from(&v, &plan.install));
-        for i in &plan.install {
-            if after.as_ref().is_ok_and(|a| a.have.contains(i)) {
-                out(format!("  ok      {i}"));
-                done.push(i.clone());
-            } else {
-                let why = errors
-                    .iter()
-                    .find(|e| &e.0 == i)
-                    .map(|e| e.1.clone())
-                    .filter(|e| !e.is_empty())
-                    .or_else(|| res.as_ref().err().cloned())
-                    .or_else(|| after.as_ref().err().map(|e| format!("could not check: {e}")))
-                    .unwrap_or_else(|| "not installed after the restore; see the log above".into());
-                out(format!("  failed  {i}: {why}"));
-                failed.push((format!("{}:{i}", sec.plugin), why));
-            }
+        if !plan.install.is_empty() {
+            restore_section(sec, &p, &plan, yes, &mut r);
         }
     }
     if !app_steps.is_empty() {
         out("\n== Installing: Apps".into());
         let gh = plugins.iter().find(|p| p.id == "github-release");
         for s in app_steps {
-            if s.write
-                && let Err(e) = apps::save(&s.manifest, None)
-            {
-                out(format!("  failed  {}: {e}", s.entry_id));
-                failed.push((format!("apps:{}", s.entry_id), e));
-                continue;
-            }
-            if s.install {
-                match gh {
-                    Some(g) => {
-                        if let Ok(v) = g.call("update", &[s.entry_id.as_str()], yes) {
-                            for f in v["failed"].as_array().into_iter().flatten() {
-                                eprintln!("!! {}: {}", s.entry_id, f["error"].as_str().unwrap_or(""));
-                            }
-                        }
-                    }
-                    None => eprintln!("!! no github-release plugin here to install {}", s.entry_id),
-                }
-            }
-            match apps::recorded(&s.manifest) {
-                Ok(r) if r.updater && !r.present => {
-                    out(format!("  added   {}: the manifest only; its updater runs with penjing update", s.entry_id));
-                }
-                Ok(r) if r.present => {
-                    out(format!("  ok      {}", s.entry_id));
-                    done.push(s.entry_id);
-                }
-                _ => {
-                    let why =
-                        "the manifest is added, but the app is not installed; penjing update tries again".to_string();
-                    out(format!("  failed  {}: {why}", s.entry_id));
-                    failed.push((format!("apps:{}", s.entry_id), why));
-                }
-            }
+            restore_app(s, gh, yes, &mut r);
         }
     }
     out("\n== Done".into());
-    out(format!("Installed and checked: {}. Failed: {}.", done.len(), failed.len()));
-    for (i, why) in &failed {
+    out(format!("Installed and checked: {}. Failed: {}.", r.done.len(), r.failed.len()));
+    for (i, why) in &r.failed {
         out(format!("  {i}: {why}"));
     }
-    Ok(failed.is_empty())
+    Ok(r.failed.is_empty())
+}
+
+fn print_tools(tools: &[ToolEntry]) {
+    if tools.is_empty() {
+        return;
+    }
+    out("\nInstall these yourself: each has an installer of its own, which Penjing does not run.".into());
+    for t in tools {
+        out(format!("    {:<24} {}", safe(&t.name), safe(&t.page)));
+    }
+}
+
+/// How a restore went: what is there now, and what is not, with why.
+#[derive(Default)]
+struct Restored {
+    done: Vec<String>,
+    failed: Vec<(String, String)>,
+}
+
+/// A plugin whose tool was missing gets a second chance now that the system packages are in. None: nothing to do.
+fn second_look(sec: &Section, plan: &Plan, yes: bool, r: &mut Restored) -> Result<Option<(Plugin, Plan)>, String> {
+    let fresh = plugin::discover()?;
+    match plan_section(sec, &fresh, &[]) {
+        (Some(p), again) => {
+            print_plan(&format!("{} (now that its tool is installed)", label(sec)), &again, &[]);
+            // Items the question above did not count: they were shown as skipped, so they are asked about.
+            if !plan.waiting && !again.install.is_empty() && !yes && !ask(again.install.len()) {
+                out("Left out.".into());
+                return Ok(None);
+            }
+            Ok(Some((p, again)))
+        }
+        // Still no tool: a failure only where the system packages were to bring it.
+        (None, _) if plan.waiting => {
+            for (i, why) in &plan.skipped {
+                r.failed.push((format!("{}:{i}", sec.plugin), why.clone()));
+            }
+            Ok(None)
+        }
+        (None, _) => Ok(None),
+    }
+}
+
+/// Installs one section's items and looks at each afterwards.
+fn restore_section(sec: &Section, p: &Plugin, plan: &Plan, yes: bool, r: &mut Restored) {
+    out(format!("\n== Installing: {}", label(sec)));
+    let names: Vec<&str> = plan.install.iter().map(String::as_str).collect();
+    let res = p.call("restore", &names, yes);
+    let mut errors: Vec<(String, String)> = vec![];
+    match &res {
+        Ok(v) => {
+            for f in v["failed"].as_array().into_iter().flatten() {
+                if let Some(id) = f["id"].as_str() {
+                    errors.push((id.to_string(), f["error"].as_str().unwrap_or("").to_string()));
+                }
+            }
+            for n in v["notes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                out(format!("-> {n}"));
+            }
+        }
+        Err(e) => eprintln!("!! {}: {e}", p.id),
+    }
+    // The check: a dry run again. Whatever is not "already installed" now did not arrive.
+    let mut args = vec!["--dry-run"];
+    args.extend(&names);
+    let after = p.call("restore", &args, true).map(|v| plan_from(&v, &plan.install));
+    for i in &plan.install {
+        if after.as_ref().is_ok_and(|a| a.have.contains(i)) {
+            out(format!("  ok      {i}"));
+            r.done.push(i.clone());
+        } else {
+            let why = errors
+                .iter()
+                .find(|e| &e.0 == i)
+                .map(|e| e.1.clone())
+                .filter(|e| !e.is_empty())
+                .or_else(|| res.as_ref().err().cloned())
+                .or_else(|| after.as_ref().err().map(|e| format!("could not check: {e}")))
+                .unwrap_or_else(|| "not installed after the restore; see the log above".into());
+            out(format!("  failed  {i}: {why}"));
+            r.failed.push((format!("{}:{i}", sec.plugin), why));
+        }
+    }
+}
+
+/// Adds one app's manifest where it is the user's, installs the app, and looks whether it is there.
+fn restore_app(s: AppStep, gh: Option<&Plugin>, yes: bool, r: &mut Restored) {
+    if s.write
+        && let Err(e) = apps::save(&s.manifest, None)
+    {
+        out(format!("  failed  {}: {e}", s.entry_id));
+        r.failed.push((format!("apps:{}", s.entry_id), e));
+        return;
+    }
+    if s.install {
+        match gh {
+            Some(g) => {
+                if let Ok(v) = g.call("update", &[s.entry_id.as_str()], yes) {
+                    for f in v["failed"].as_array().into_iter().flatten() {
+                        eprintln!("!! {}: {}", s.entry_id, f["error"].as_str().unwrap_or(""));
+                    }
+                }
+            }
+            None => eprintln!("!! no github-release plugin here to install {}", s.entry_id),
+        }
+    }
+    match apps::recorded(&s.manifest) {
+        Ok(a) if a.updater && !a.present => {
+            out(format!("  added   {}: the manifest only; its updater runs with penjing update", s.entry_id));
+        }
+        Ok(a) if a.present => {
+            out(format!("  ok      {}", s.entry_id));
+            r.done.push(s.entry_id);
+        }
+        _ => {
+            let why = "the manifest is added, but the app is not installed; penjing update tries again".to_string();
+            out(format!("  failed  {}: {why}", s.entry_id));
+            r.failed.push((format!("apps:{}", s.entry_id), why));
+        }
+    }
 }
 
 fn read(path: &Path) -> Result<Snapshot, String> {

@@ -42,18 +42,42 @@ pub(super) fn kind_of(file: &str) -> &'static str {
     }
 }
 
+/// The processor names files use: (Rust's name, the words in file names).
+const ARCHES: [(&str, &[&str]); 2] = [("x86_64", &["x86_64", "amd64", "x64"]), ("aarch64", &["aarch64", "arm64"])];
+
+/// The file says it is for another kind of processor than `arch`.
+fn other_arch(file: &str, arch: &str) -> bool {
+    let l = file.to_lowercase();
+    let named = |words: &[&str]| words.iter().any(|w| l.contains(w));
+    let own = ARCHES.iter().any(|(a, words)| *a == arch && named(words));
+    !own && ARCHES.iter().any(|(a, words)| *a != arch && named(words))
+}
+
+/// Why a download is not for this computer, when its name says so. A manifest written for another computer (penjing's
+/// own name the x86_64 files) must not bring a program that cannot start here.
+pub(super) fn wrong_arch(url: &str) -> Option<String> {
+    let file = url.split(['?', '#']).next().unwrap_or(url).rsplit('/').next().unwrap_or(url);
+    let here = std::env::consts::ARCH;
+    other_arch(file, here).then(|| format!("{file} is for another kind of processor; this computer is {here}"))
+}
+
 /// Which file of a release suits this machine, best first: AppImage, plain binary, rpm, tar.
 /// `name` (an installed or downloaded package) and `ext` narrow it to that package's file.
 pub(super) fn pick_asset(names: &[String], name: Option<&str>, ext: Option<&str>) -> Option<(String, &'static str)> {
+    pick_for(std::env::consts::ARCH, names, name, ext)
+}
+
+fn pick_for(arch: &str, names: &[String], name: Option<&str>, ext: Option<&str>) -> Option<(String, &'static str)> {
+    let words = ARCHES.iter().find(|(a, _)| *a == arch)?.1;
     let arch_ok = |n: &str| {
         let l = n.to_lowercase();
         let other_os = [
             "darwin", "apple", "macos", "windows", "win64", "win32", "freebsd", "android", ".exe", ".dmg", ".msi",
             ".pkg",
         ];
-        (l.contains("x86_64") || l.contains("amd64") || l.contains("x64"))
-            && !l.contains("arm")
-            && !l.contains("aarch64")
+        words.iter().any(|w| l.contains(w))
+            && !other_arch(&l, arch)
+            && !l.contains("armv7")
             && !other_os.iter().any(|o| l.contains(o))
     };
     let skip = |n: &str| {
@@ -135,7 +159,7 @@ mod tests {
         .iter()
         .map(std::string::ToString::to_string)
         .collect();
-        assert_eq!(pick_asset(&n, None, None), Some(("Maia-0.7.0-x86_64.AppImage".into(), "appimage")));
+        assert_eq!(pick_for("x86_64", &n, None, None), Some(("Maia-0.7.0-x86_64.AppImage".into(), "appimage")));
         let w: Vec<String> = [
             "windscribe-cli_2.25.8_amd64_fedora.rpm",
             "windscribe_2.25.8_amd64_opensuse.rpm",
@@ -147,23 +171,34 @@ mod tests {
         .collect();
         // The system's own package format only: on Ubuntu or Debian an .rpm is no use.
         if apt_system() {
-            assert_eq!(pick_asset(&w, None, None), None);
+            assert_eq!(pick_for("x86_64", &w, None, None), None);
         } else {
-            assert_eq!(pick_asset(&w, None, None).unwrap().0, "windscribe_2.25.8_amd64_fedora.rpm");
+            assert_eq!(pick_for("x86_64", &w, None, None).unwrap().0, "windscribe_2.25.8_amd64_fedora.rpm");
         }
         let mac: Vec<String> =
             ["uv-x86_64-apple-darwin.tar.gz", "uv-x86_64-pc-windows-msvc.zip", "uv-x86_64-unknown-linux-gnu.tar.gz"]
                 .iter()
                 .map(std::string::ToString::to_string)
                 .collect();
-        assert_eq!(pick_asset(&mac, None, None).unwrap().0, "uv-x86_64-unknown-linux-gnu.tar.gz");
+        assert_eq!(pick_for("x86_64", &mac, None, None).unwrap().0, "uv-x86_64-unknown-linux-gnu.tar.gz");
         if !apt_system() {
             assert_eq!(
-                pick_asset(&w, Some("windscribe"), Some(".rpm")).unwrap().0,
+                pick_for("x86_64", &w, Some("windscribe"), Some(".rpm")).unwrap().0,
                 "windscribe_2.25.8_amd64_fedora.rpm"
             );
         }
         assert_eq!(pretty_name("T3-Code-0.1.10-x86_64.AppImage"), Some(("t3-code".into(), "T3 Code".into())));
         assert_eq!(pretty_name("windscribe_2.25.8_amd64_fedora.rpm"), Some(("windscribe".into(), "Windscribe".into())));
+    }
+
+    #[test]
+    fn each_processor_gets_its_own_file() {
+        let n: Vec<String> =
+            ["app-linux-x86_64", "app-linux-aarch64", "app-linux-armv7"].iter().map(ToString::to_string).collect();
+        assert_eq!(pick_for("x86_64", &n, None, None).unwrap().0, "app-linux-x86_64");
+        assert_eq!(pick_for("aarch64", &n, None, None).unwrap().0, "app-linux-aarch64");
+        assert_eq!(pick_for("riscv64", &n, None, None), None);
+        assert!(other_arch("maia-linux-x86_64", "aarch64") && !other_arch("maia-linux-x86_64", "x86_64"));
+        assert!(!other_arch("app.tar.gz", "aarch64"), "a name that says nothing is no proof");
     }
 }

@@ -8,7 +8,7 @@ root through polkit and changes people's computers, so safety comes before featu
 
 | Path | What |
 |---|---|
-| `src/` | the engine, binary `penjing`: commands (`main.rs`), plugin runner (`plugin.rs`), MCP server (`mcp.rs`), history (`history.rs`), adding apps (`apps.rs`), repositories (`repos.rs`) |
+| `src/` | the engine, binary `penjing`: commands (`main.rs`), plugin runner (`plugin.rs`), MCP server (`mcp.rs`), history (`history.rs`), adding and updating apps (`apps.rs`, with one file per job in `apps/`), repositories (`repos.rs`) |
 | `plugins/` | one folder per source or care tool: `plugin.toml` plus a program that prints JSON ([PLUGINS.md](PLUGINS.md)) |
 | `ui-cui-rs/` | the window, binary `penjing-cui`, a separate crate over the vendored CUI C library; `fake/penjing` is a fake engine ([ui-cui-rs/README.md](ui-cui-rs/README.md)) |
 | `helper/` | the optional root helper `penjing-root` and its polkit actions: one named job per action |
@@ -36,6 +36,25 @@ python3 -m py_compile $(git ls-files 'plugins/*.py' 'plugins/**/*.py')
 
 CI builds and tests on stable Rust and on 1.89; clippy, shellcheck and the Python check run on stable only. Fix warnings; do not silence them. Run `target/release/penjing check`
 to read what is waiting; it only reads.
+
+## Code rules
+
+The computer checks what it can (`make lint`, Clippy in CI), so a review can look at what the code does.
+
+- **One format.** `cargo fmt` in both crates, before every commit.
+- **One job for each file,** named after it: `src/apps/swap.rs` puts a new install in an old one's place. A folder of
+  files has its list in the file beside it (`src/apps.rs`), never a `mod.rs`. At most 800 lines before the tests; a few
+  older files are longer and may only shrink (`tools/lint.sh` names them).
+- **One job for each function,** at most 100 lines. A table (one arm for each command) may be longer, with
+  `#[expect(clippy::too_many_lines, reason = "...")]`.
+- **Nothing is public without a user:** no `pub`, then `pub(super)`, then `pub(crate)`.
+- **Errors are sentences for the user,** passed up with `?`. No `unwrap()` outside tests: say what to do instead.
+- **A folder or lock cleans up after itself** with `Drop` (`Work` in `src/apps/apt_repo.rs`), so no early return forgets it.
+- **Comments say why,** with the date when a real case taught it. What the code does, its names say.
+- **Tests sit beside the code they test;** a test of a whole command goes in `tests/`, with stand-in programs and a
+  throwaway home.
+- **Moving code and changing it are two commits,** so a move can be checked for being only a move.
+- **No new crate** for what 20 lines can do. Each one is more code that runs with the user's rights.
 
 ## Run the window safely
 

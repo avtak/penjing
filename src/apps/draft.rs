@@ -353,8 +353,9 @@ fn add_github(repo: &str, want: Option<(&str, &str)>) -> Result<String, String> 
     let tag = rel["tag_name"].as_str().unwrap_or("");
     let names: Vec<String> =
         rel["assets"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str().map(String::from)).collect();
-    let (asset, kind) = pick_asset(&names, want.map(|w| w.0), want.map(|w| w.1))
-        .ok_or_else(|| format!("{repo} {tag}: no Linux x86_64 file among {names:?}"))?;
+    let (asset, kind) = pick_asset(&names, want.map(|w| w.0), want.map(|w| w.1)).ok_or_else(|| {
+        format!("{repo} {tag}: no Linux file for this computer ({}) among {names:?}", std::env::consts::ARCH)
+    })?;
     let has_digest =
         rel["assets"].as_array().into_iter().flatten().any(|a| a["name"] == json!(asset) && a["digest"].is_string());
     let repo_name = repo.rsplit('/').next().unwrap_or(repo);
@@ -423,8 +424,9 @@ fn add_electron(feed: &str) -> Result<String, String> {
         .filter_map(|l| l.trim().strip_prefix("- url:"))
         .map(|u| u.trim().rsplit('/').next().unwrap_or("").to_string())
         .collect();
-    let (file, kind) =
-        pick_asset(&names, None, None).ok_or_else(|| format!("{feed}: no Linux x86_64 file among {names:?}"))?;
+    let (file, kind) = pick_asset(&names, None, None).ok_or_else(|| {
+        format!("{feed}: no Linux file for this computer ({}) among {names:?}", std::env::consts::ARCH)
+    })?;
     let (id, name) = pretty_name(&file).unwrap_or_else(|| {
         let h = host.split('.').rev().nth(1).unwrap_or(host).to_lowercase();
         (h.clone(), h)

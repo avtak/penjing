@@ -1,6 +1,7 @@
 //! Where new versions come from: one function per kind of source, each giving a `Release`.
 
 use super::apt_repo::newest_apt;
+use super::assets::wrong_arch;
 use super::exec::run_text;
 use super::github::newest_github;
 use super::manifest::Manifest;
@@ -38,6 +39,9 @@ pub(super) fn plain_url(url: &str) -> Result<(), String> {
 pub(super) fn newest(m: &Manifest) -> Result<Release, String> {
     let r = newest_of(m)?;
     plain_url(&r.url)?;
+    if let Some(why) = wrong_arch(&r.url) {
+        return Err(why);
+    }
     Ok(r)
 }
 

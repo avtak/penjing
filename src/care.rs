@@ -380,51 +380,12 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
             }
         })
         .collect();
-    let total: u64 = items.iter().filter(|i| !info(i)).filter_map(|i| i.v["bytes"].as_u64()).sum();
-    let ticked: u64 = items
-        .iter()
-        .filter(|i| {
-            !info(i) && i.v["permanent"] != json!(true) && i.v["default"] != json!(false) && i.v["cleaned_at"].is_null()
-        })
-        .filter_map(|i| i.v["bytes"].as_u64())
-        .sum();
     if !as_json {
         if items.is_empty() {
             out("Nothing to clean.".into());
             return Ok(true);
         }
-        out(format!("{:<18} {:>10}  {}", "ITEM", "SIZE", "WHAT"));
-        for i in &items {
-            let size = i.v["bytes"].as_u64().map_or("?".into(), human);
-            let mark = if info(i) {
-                "  (information only; not cleaned)"
-            } else if i.v["permanent"] == json!(true) {
-                "  (can't undo; only when named)"
-            } else if i.v["default"] == json!(false) || !i.v["cleaned_at"].is_null() {
-                "  (only when named)"
-            } else if i.v["root"] == json!(true) {
-                "  (root)"
-            } else {
-                ""
-            };
-            out(format!(
-                "{:<18} {:>10}  {}{mark}",
-                i.v["id"].as_str().unwrap_or(""),
-                size,
-                i.v["detail"].as_str().unwrap_or("").replace('\n', " ")
-            ));
-            // What is yours to decide gets the plain lines too.
-            if i.v["permanent"] == json!(true) || i.v["default"] == json!(false) {
-                for (label, key) in
-                    [("Advice", "advice"), ("From", "from"), ("You lose", "lose"), ("Get it back", "back")]
-                {
-                    if let Some(t) = i.v[key].as_str().filter(|t| !t.is_empty()) {
-                        out(format!("{:<31}{label}: {t}", ""));
-                    }
-                }
-            }
-        }
-        out(format!("About {} goes without names; {} more only when named.", human(ticked), human(total - ticked)));
+        print_items(&items);
     }
     if dry {
         out("Nothing changed. Clean what is not marked \"only when named\": penjing clean. Name items to choose: penjing clean journal autoremove".into());
@@ -440,11 +401,64 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
         return Ok(true);
     }
     let before = space();
+    let (ok, done_unknown) = clean_chosen(&chosen);
+    remember_pruned(&done_unknown);
+    let line = freed_line(before, space());
+    crate::history::note(format!("penjing: {line}"));
+    out(format!("-> {line}"));
+    Ok(ok)
+}
+
+/// The list as the command line shows it: size, what it is, and what goes only when it is named.
+fn print_items(items: &[Item]) {
+    let total: u64 = items.iter().filter(|i| !info(i)).filter_map(|i| i.v["bytes"].as_u64()).sum();
+    let ticked: u64 = items
+        .iter()
+        .filter(|i| {
+            !info(i) && i.v["permanent"] != json!(true) && i.v["default"] != json!(false) && i.v["cleaned_at"].is_null()
+        })
+        .filter_map(|i| i.v["bytes"].as_u64())
+        .sum();
+    out(format!("{:<18} {:>10}  {}", "ITEM", "SIZE", "WHAT"));
+    for i in items {
+        let size = i.v["bytes"].as_u64().map_or("?".into(), human);
+        let mark = if info(i) {
+            "  (information only; not cleaned)"
+        } else if i.v["permanent"] == json!(true) {
+            "  (can't undo; only when named)"
+        } else if i.v["default"] == json!(false) || !i.v["cleaned_at"].is_null() {
+            "  (only when named)"
+        } else if i.v["root"] == json!(true) {
+            "  (root)"
+        } else {
+            ""
+        };
+        out(format!(
+            "{:<18} {:>10}  {}{mark}",
+            i.v["id"].as_str().unwrap_or(""),
+            size,
+            i.v["detail"].as_str().unwrap_or("").replace('\n', " ")
+        ));
+        // What is yours to decide gets the plain lines too.
+        if i.v["permanent"] == json!(true) || i.v["default"] == json!(false) {
+            for (label, key) in [("Advice", "advice"), ("From", "from"), ("You lose", "lose"), ("Get it back", "back")]
+            {
+                if let Some(t) = i.v[key].as_str().filter(|t| !t.is_empty()) {
+                    out(format!("{:<31}{label}: {t}", ""));
+                }
+            }
+        }
+    }
+    out(format!("About {} goes without names; {} more only when named.", human(ticked), human(total - ticked)));
+}
+
+/// Cleans, one call per plugin, so a plugin can ask for the password once for all its root items. Returns whether all
+/// of it worked, and the cleaned items whose size was not known before.
+fn clean_chosen(chosen: &[&Item]) -> (bool, Vec<String>) {
     let mut done_unknown: Vec<String> = vec![];
-    // One call per plugin, so a plugin can ask for the password once for all its root items.
     let mut ok = true;
     let mut plugins: Vec<&Plugin> = vec![];
-    for i in &chosen {
+    for i in chosen {
         if !plugins.iter().any(|p| p.id == i.plugin.id) {
             plugins.push(&i.plugin);
         }
@@ -477,11 +491,7 @@ pub fn clean(only: Option<&str>, names: &[String], dry: bool, yes: bool, as_json
             }
         }
     }
-    remember_pruned(&done_unknown);
-    let line = freed_line(before, space());
-    crate::history::note(format!("penjing: {line}"));
-    out(format!("-> {line}"));
-    Ok(ok)
+    (ok, done_unknown)
 }
 
 fn remember_pruned(ids: &[String]) {

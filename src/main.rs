@@ -1,5 +1,7 @@
 //! penjing: update and look after a Linux machine through plugins (contract: PLUGINS.md).
 
+#![cfg_attr(not(test), warn(clippy::too_many_lines, clippy::unwrap_used))]
+
 mod apps;
 mod care;
 mod config;
@@ -285,6 +287,7 @@ fn users_own(what: &str) -> Result<(), String> {
 }
 
 /// Ok(false) = it ran, but a plugin failed.
+#[expect(clippy::too_many_lines, reason = "a table: one arm for each command")]
 fn run(a: Args) -> Result<bool, String> {
     match a.cmd.as_str() {
         "help" => {
@@ -653,109 +656,13 @@ fn cmd_update(a: &Args) -> Result<bool, String> {
             return Err(format!("{id} is not an update source"));
         }
     }
-    let mut failed = vec![];
-    let mut notes = vec![];
+    let mut ran = Ran::default();
     for p in selected(a, "update")? {
-        heading(&p);
-        if p.manual && a.plugin.is_none() {
-            match p.call("check", &[], a.yes) {
-                Ok(v) => print_result("check", &v),
-                Err(e) => eprintln!("!! {}: check failed: {e}", p.id),
-            }
-            say!("-> Only checked. Install with: penjing update -p {}", p.id);
-            continue;
-        }
-        // Ask what is new first, so an app that is open can be left alone.
-        let want: Vec<String> = if !a.rest.is_empty() {
-            a.rest.clone()
-        } else if p.answers("check") {
-            match p.call("check", &[], a.yes) {
-                Ok(v) => {
-                    print_result("check", &v);
-                    ids(&v["updates"])
-                }
-                Err(e) => {
-                    eprintln!("!! {}: check failed: {e}", p.id);
-                    failed.push(p.id.clone());
-                    if p.critical {
-                        eprintln!("!! {} is critical; stopping before anything else changes.", p.id);
-                        break;
-                    }
-                    continue;
-                }
-            }
-        } else {
-            vec![]
-        };
-        if p.answers("check") && want.is_empty() {
-            continue; // print_result said "Up to date."
-        }
-        let mut go = want.clone();
-        if p.answers("running") {
-            go.retain(|id| match p.call("running", &[id.as_str()], a.yes) {
-                Ok(v) if v["running"] == json!(true) => {
-                    say!("-> {id} is open, skipped. Close it and run: penjing update -p {} {id}", p.id);
-                    false
-                }
-                _ => true,
-            });
-            if go.is_empty() {
-                continue;
-            }
-        }
-        // Ask, as dnf did in update-all. -y is yes; with no terminal and no -y it is an error, not a yes.
-        let question = if p.answers("check") {
-            format!("Install {} update(s) from {}?", go.len(), p.name)
-        } else {
-            format!("Run the updaters of {}?", p.name) // no check: the count is unknown
-        };
-        if !care::confirm(&question, a.yes, true)? {
-            say!("-> Skipped.");
-            continue;
-        }
-        // Everything new: no names, so the plugin can do one transaction.
-        let names: Vec<&str> =
-            if a.rest.is_empty() && go.len() == want.len() { vec![] } else { go.iter().map(String::as_str).collect() };
-        match p.call("update", &names, a.yes) {
-            Ok(v) => {
-                let up: Vec<&str> = v["updated"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-                let failed_here = v["failed"].as_array().is_some_and(|f| !f.is_empty());
-                if !up.is_empty() {
-                    history::note(format!("{}: updated {}", p.id, up.join(", ")));
-                } else if !failed_here {
-                    // Some plugins do not list what they updated (flatpak, uv): what was asked for, then.
-                    history::note(format!(
-                        "{}: asked to update {}",
-                        p.id,
-                        if go.is_empty() { "everything waiting".into() } else { go.join(", ") }
-                    ));
-                }
-                for f in v["failed"].as_array().into_iter().flatten() {
-                    let id = f["id"].as_str().unwrap_or("?");
-                    eprintln!("!! {id}: {}", f["error"].as_str().unwrap_or(""));
-                    history::note(format!("{}: {id} failed: {}", p.id, f["error"].as_str().unwrap_or("")));
-                    failed.push(format!("{}:{id}", p.id));
-                }
-                // Each note shows in its plugin's section. One that asks the user to act
-                // (reboot, restart an app) is repeated at the end, where it is not missed.
-                for n in v["notes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                    say!("-> {n}");
-                    if n.contains("Reboot") || n.contains("Restart") {
-                        notes.push(n.to_string());
-                    }
-                }
-            }
-            Err(e) => {
-                eprintln!("!! {}: update failed: {e}", p.id);
-                history::note(format!("{}: update failed: {e}", p.id));
-                failed.push(p.id.clone());
-                if p.critical {
-                    eprintln!("!! {} is critical; stopping before anything else changes.", p.id);
-                    break;
-                }
-            }
+        if !update_source(a, &p, &mut ran)? {
+            break;
         }
     }
+    let Ran { failed, notes } = ran;
     if !a.no_summary {
         eprintln!("\n\x1b[1m== Done\x1b[0m");
     }
@@ -770,6 +677,123 @@ fn cmd_update(a: &Args) -> Result<bool, String> {
     } else {
         say!("Failed: {}", failed.join(" "));
         Ok(false)
+    }
+}
+
+/// What an update run has to say at its end.
+#[derive(Default)]
+struct Ran {
+    failed: Vec<String>,
+    notes: Vec<String>,
+}
+
+/// Updates one source: asks what is new, leaves open apps alone, asks the user, installs. False: a critical source
+/// failed, and nothing else may change after it.
+fn update_source(a: &Args, p: &plugin::Plugin, ran: &mut Ran) -> Result<bool, String> {
+    heading(p);
+    if p.manual && a.plugin.is_none() {
+        match p.call("check", &[], a.yes) {
+            Ok(v) => print_result("check", &v),
+            Err(e) => eprintln!("!! {}: check failed: {e}", p.id),
+        }
+        say!("-> Only checked. Install with: penjing update -p {}", p.id);
+        return Ok(true);
+    }
+    // Ask what is new first, so an app that is open can be left alone.
+    let want: Vec<String> = if !a.rest.is_empty() {
+        a.rest.clone()
+    } else if p.answers("check") {
+        match p.call("check", &[], a.yes) {
+            Ok(v) => {
+                print_result("check", &v);
+                ids(&v["updates"])
+            }
+            Err(e) => {
+                eprintln!("!! {}: check failed: {e}", p.id);
+                ran.failed.push(p.id.clone());
+                if p.critical {
+                    eprintln!("!! {} is critical; stopping before anything else changes.", p.id);
+                    return Ok(false);
+                }
+                return Ok(true);
+            }
+        }
+    } else {
+        vec![]
+    };
+    if p.answers("check") && want.is_empty() {
+        return Ok(true); // print_result said "Up to date."
+    }
+    let mut go = want.clone();
+    if p.answers("running") {
+        go.retain(|id| match p.call("running", &[id.as_str()], a.yes) {
+            Ok(v) if v["running"] == json!(true) => {
+                say!("-> {id} is open, skipped. Close it and run: penjing update -p {} {id}", p.id);
+                false
+            }
+            _ => true,
+        });
+        if go.is_empty() {
+            return Ok(true);
+        }
+    }
+    // Ask, as dnf did in update-all. -y is yes; with no terminal and no -y it is an error, not a yes.
+    let question = if p.answers("check") {
+        format!("Install {} update(s) from {}?", go.len(), p.name)
+    } else {
+        format!("Run the updaters of {}?", p.name) // no check: the count is unknown
+    };
+    if !care::confirm(&question, a.yes, true)? {
+        say!("-> Skipped.");
+        return Ok(true);
+    }
+    // Everything new: no names, so the plugin can do one transaction.
+    let names: Vec<&str> =
+        if a.rest.is_empty() && go.len() == want.len() { vec![] } else { go.iter().map(String::as_str).collect() };
+    match p.call("update", &names, a.yes) {
+        Ok(v) => {
+            report_update(p, &v, &go, ran);
+        }
+        Err(e) => {
+            eprintln!("!! {}: update failed: {e}", p.id);
+            history::note(format!("{}: update failed: {e}", p.id));
+            ran.failed.push(p.id.clone());
+            if p.critical {
+                eprintln!("!! {} is critical; stopping before anything else changes.", p.id);
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// One source's answer: what it updated, what failed, and what the user must read.
+fn report_update(p: &plugin::Plugin, v: &Value, go: &[String], ran: &mut Ran) {
+    let up: Vec<&str> = v["updated"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let failed_here = v["failed"].as_array().is_some_and(|f| !f.is_empty());
+    if !up.is_empty() {
+        history::note(format!("{}: updated {}", p.id, up.join(", ")));
+    } else if !failed_here {
+        // Some plugins do not list what they updated (flatpak, uv): what was asked for, then.
+        history::note(format!(
+            "{}: asked to update {}",
+            p.id,
+            if go.is_empty() { "everything waiting".into() } else { go.join(", ") }
+        ));
+    }
+    for f in v["failed"].as_array().into_iter().flatten() {
+        let id = f["id"].as_str().unwrap_or("?");
+        eprintln!("!! {id}: {}", f["error"].as_str().unwrap_or(""));
+        history::note(format!("{}: {id} failed: {}", p.id, f["error"].as_str().unwrap_or("")));
+        ran.failed.push(format!("{}:{id}", p.id));
+    }
+    // Each note shows in its plugin's section. One that asks the user to act
+    // (reboot, restart an app) is repeated at the end, where it is not missed.
+    for n in v["notes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        say!("-> {n}");
+        if n.contains("Reboot") || n.contains("Restart") {
+            ran.notes.push(n.to_string());
+        }
     }
 }
 

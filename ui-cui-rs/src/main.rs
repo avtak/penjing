@@ -8,6 +8,8 @@
 //! PENJING_CUI_DISK=PATH measures free space there. CUI_THEME=light|dark wins over the saved style.
 //! PENJING_CUI_FRAMES=1 prints the time between frames and to build one (every 30 frames) on stderr.
 
+#![cfg_attr(not(test), warn(clippy::too_many_lines, clippy::unwrap_used))]
+
 mod add;
 mod answers;
 mod apps;

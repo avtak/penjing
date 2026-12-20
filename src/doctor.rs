@@ -68,6 +68,20 @@ fn helper_json() -> serde_json::Value {
     serde_json::json!({ "installed": installed, "current": current, "state": state, "command": paths::helper_install_cmd() })
 }
 
+/// The programs penjing uses, with how each says its version.
+const TOOLS: [(&str, &[&str]); 10] = [
+    ("pkcon", &["--version"]),
+    ("pkgcli", &["--version"]),
+    ("pkexec", &["--version"]),
+    ("python3", &["--version"]),
+    ("dnf", &["--version"]),
+    ("apt", &["--version"]),
+    ("zypper", &["--version"]),
+    ("pacman", &["--version"]),
+    ("flatpak", &["--version"]),
+    ("snap", &["--version"]),
+];
+
 fn report() -> String {
     let mut r = String::new();
     let mut line = |k: &str, v: String| r.push_str(&format!("{k:<18} {v}\n"));
@@ -98,19 +112,7 @@ fn report() -> String {
         if admin { "yes".into() } else { "no (password dialogs ask for an admin's password)".into() },
     );
     line("root helper", helper_state());
-    let tools: [(&str, &[&str]); 10] = [
-        ("pkcon", &["--version"]),
-        ("pkgcli", &["--version"]),
-        ("pkexec", &["--version"]),
-        ("python3", &["--version"]),
-        ("dnf", &["--version"]),
-        ("apt", &["--version"]),
-        ("zypper", &["--version"]),
-        ("pacman", &["--version"]),
-        ("flatpak", &["--version"]),
-        ("snap", &["--version"]),
-    ];
-    for (t, args) in tools {
+    for (t, args) in TOOLS {
         if plugin::on_path(t) {
             let v = first_line(t, args).unwrap_or_else(|| "present".into());
             line(t, v.chars().take(80).collect());

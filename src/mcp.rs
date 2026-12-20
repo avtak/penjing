@@ -38,6 +38,7 @@ fn no_args() -> Value {
     json!({"type": "object", "properties": {}, "additionalProperties": false})
 }
 
+#[expect(clippy::too_many_lines, reason = "a table: one entry for each tool")]
 fn tools() -> Vec<Tool> {
     vec![
         Tool {

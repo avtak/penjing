@@ -55,6 +55,22 @@ jobs:
         run: |
           cargo clippy --release --all-targets -- -D warnings
           cd ui-cui-rs && cargo clippy --release --all-targets -- -D warnings
+  arm:
+    # The same tests on ARM (Raspberry Pi 5, Snapdragon laptops, Asahi Linux), on GitHub's own ARM machine.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q libx11-dev
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
+        with:
+          toolchain: stable
+      - name: Build
+        run: make build
+      - name: Test
+        run: make test
   advisories:
     # Known security problems in the crates Cargo.lock and ui-cui-rs/Cargo.lock name (the RustSec database).
     runs-on: ubuntu-24.04

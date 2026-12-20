@@ -15,6 +15,8 @@
 //! One icon per user: a lock in the runtime folder (which `penjing remind` also reads, so that a reminder does not
 //! repeat what the icon shows) and a name on the session bus.
 
+#![cfg_attr(not(test), warn(clippy::too_many_lines, clippy::unwrap_used))]
+
 mod dbus;
 
 use dbus::{Bus, Msg, Sender, Value};

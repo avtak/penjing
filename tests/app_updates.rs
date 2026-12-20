@@ -49,7 +49,7 @@ impl Home {
         std::fs::read_to_string(self.0.join(p)).unwrap_or_else(|e| format!("({e})"))
     }
 
-    /// The release GitHub has: its tag, with `asset` (a file in this home) as tool-x86_64.AppImage or tool.tar.gz.
+    /// The release GitHub has: its tag, with `asset` (a file in this home) as tool.AppImage or tool.tar.gz.
     fn release(&self, tag: &str, name: &str, asset: &Path) {
         if asset != self.0.join("asset") {
             std::fs::copy(asset, self.0.join("asset")).unwrap();
@@ -95,7 +95,7 @@ impl Home {
     fn appimage(&self) {
         self.write(
             ".config/penjing/apps/tool.toml",
-            "id = \"tool\"\nname = \"Tool\"\n[source]\ngithub = \"o/tool\"\nasset = \"tool-x86_64.AppImage\"\n[install]\nkind = \"appimage\"\npath = \"~/Applications/Tool.AppImage\"\nversion_file = \"~/Applications/Tool.version\"\nlink = \"tool\"\n",
+            "id = \"tool\"\nname = \"Tool\"\n[source]\ngithub = \"o/tool\"\nasset = \"tool.AppImage\"\n[install]\nkind = \"appimage\"\npath = \"~/Applications/Tool.AppImage\"\nversion_file = \"~/Applications/Tool.version\"\nlink = \"tool\"\n",
             false,
         );
     }
@@ -109,7 +109,7 @@ fn an_appimage_is_updated_and_the_old_one_kept() {
     h.write("Applications/Tool.version", "v1.0.0\n", false);
     h.write(".local/bin/tool", "my own script", true);
     let two = h.write("two", "two", false);
-    h.release("v2.0.0", "tool-x86_64.AppImage", &two);
+    h.release("v2.0.0", "tool.AppImage", &two);
     assert_eq!(h.plugin("", &["check"])["updates"][0]["available"], "v2.0.0");
     let v = h.plugin("agent", &["update", "tool"]);
     assert_eq!(v["updated"], json!(["tool"]), "{v}");
@@ -123,7 +123,7 @@ fn an_appimage_is_updated_and_the_old_one_kept() {
     );
     assert_eq!(h.read(".local/bin/tool.old"), "my own script", "{v}");
     // A file that is not the one GitHub names: nothing changes.
-    h.release("v3.0.0", "tool-x86_64.AppImage", &two);
+    h.release("v3.0.0", "tool.AppImage", &two);
     h.write("asset", "swapped", false);
     let v = h.plugin("", &["update", "tool"]);
     assert!(v["failed"][0]["error"].as_str().unwrap().contains("mismatch"), "{v}");
@@ -144,7 +144,7 @@ fn a_named_update_keeps_the_checks() {
             h.write("Applications/Tool.AppImage", "mine", true);
             h.write("Applications/Tool.version", v, false);
         }
-        h.release(tag, "tool-x86_64.AppImage", &new);
+        h.release(tag, "tool.AppImage", &new);
         let v = h.plugin(who, &["update", "tool"]);
         assert_eq!(v["updated"], json!([]), "{who} {have:?} {tag}: {v}");
         assert!(v["failed"][0]["error"].as_str().unwrap().contains(why), "{who} {have:?} {tag}: {v}");
@@ -171,6 +171,7 @@ fn a_named_update_keeps_the_checks() {
 
 /// Until 0.3.8 a snapshot left out the apps penjing knows by itself (Maia), and a restore could not bring them.
 #[test]
+#[cfg(target_arch = "x86_64")] // Maia's manifest names the x86_64 file
 fn a_snapshot_brings_back_an_app_penjing_knows() {
     let h = Home::new("snapshot");
     let bin = h.write("maia-1", "#!/bin/sh\necho maia 1.0.0\n", true);
@@ -227,7 +228,7 @@ fn an_archive_app_is_drafted_and_installed_in_a_folder_of_its_own() {
             .unwrap()
             .success()
     );
-    h.release("v1.0.0", "tool-1.0.0-linux-x86_64.tar.gz", &tar);
+    h.release("v1.0.0", &format!("tool-1.0.0-linux-{}.tar.gz", std::env::consts::ARCH), &tar);
     let (ok, out, err) = h.penjing("", &["add", "https://github.com/o/tool", "--write"]);
     assert!(ok, "{out}{err}");
     let toml = h.read(".config/penjing/apps/tool.toml");

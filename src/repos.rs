@@ -720,88 +720,108 @@ pub fn add(id: &str, yes: bool) -> Result<bool, String> {
         println!("{} is installed, and its repository is there: it updates with System packages.", v.package);
         return Ok(true);
     }
-    if !added(&d) && other.is_none() {
-        if !helper_state().0 {
-            return Err(format!(
-                "the root helper adds the repository, and it is not installed. Run once: {}",
-                install_cmd()
-            ));
-        }
-        eprintln!(
-            "{}: official signed repository {}\n  key {} ({})\n  as {}",
-            v.name,
-            d.url,
-            d.key_url,
-            d.fingerprints.join(", "),
-            d.file()
-        );
-        if !yes && !ask(&format!("Add it and install {}?", v.package)) {
-            println!("Nothing changed. Run again with -y to add it without asking.");
-            return Ok(false);
-        }
-        let parent = home().join(".local/state/penjing/repos");
-        let work = private_dir(&parent, "key-")?;
-        let result = (|| {
-            let work = std::fs::canonicalize(&work).map_err(|e| e.to_string())?;
-            let key = check_before(&d, &work)?;
-            eprintln!("Adding the repository (the password dialog asks) ...");
-            let fprs = d.fingerprints.join(",");
-            if !pkexec(&["add-repo", &v.id, &d.url, &fprs, &key.to_string_lossy()])? {
-                return Err("the root helper did not add the repository (see above, or the password dialog was closed). Nothing changed.".to_string());
-            }
-            Ok(())
-        })();
-        let _ = std::fs::remove_dir_all(&work);
-        result?;
-        // Check after: the helper's word is not proof.
-        if !added(&d) {
-            return Err(format!("{} is not there after the helper said it added it. Stopping.", d.file()));
-        }
-        eprintln!("Added {}.", d.file());
+    if !added(&d) && other.is_none() && !add_repository(&d, yes)? {
+        return Ok(false);
     }
     if have_pkg.is_none() {
-        let before = vendor_files(&d);
-        eprintln!("Installing {} from it ...", v.package);
-        let _ = pkcon_ask(&["refresh"]);
-        let _ = pkcon_ask(&["install", &v.package]);
-        if installed_version(&s.pm, &v.package).is_none() {
-            return Err(format!(
-                "{} did not install (see above). The repository stays, so you can try again; penjing repo remove {} takes it out.",
-                v.package, v.id
-            ));
+        install_package(&s.pm, &d)?;
+    }
+    say_where_from(&s.pm, &d);
+    Ok(true)
+}
+
+/// Adds the vendor's repository with the root helper, after the question. False: the user said no.
+fn add_repository(d: &Def, yes: bool) -> Result<bool, String> {
+    let v = &d.vendor;
+    if !helper_state().0 {
+        return Err(format!(
+            "the root helper adds the repository, and it is not installed. Run once: {}",
+            install_cmd()
+        ));
+    }
+    eprintln!(
+        "{}: official signed repository {}\n  key {} ({})\n  as {}",
+        v.name,
+        d.url,
+        d.key_url,
+        d.fingerprints.join(", "),
+        d.file()
+    );
+    if !yes && !ask(&format!("Add it and install {}?", v.package)) {
+        println!("Nothing changed. Run again with -y to add it without asking.");
+        return Ok(false);
+    }
+    let parent = home().join(".local/state/penjing/repos");
+    let work = private_dir(&parent, "key-")?;
+    let result = (|| {
+        let work = std::fs::canonicalize(&work).map_err(|e| e.to_string())?;
+        let key = check_before(d, &work)?;
+        eprintln!("Adding the repository (the password dialog asks) ...");
+        let fprs = d.fingerprints.join(",");
+        if !pkexec(&["add-repo", &v.id, &d.url, &fprs, &key.to_string_lossy()])? {
+            return Err("the root helper did not add the repository (see above, or the password dialog was closed). Nothing changed.".to_string());
         }
-        // Some vendors' packages add their own repository file when installed (Chrome, Edge, VS Code, 1Password
-        // may). Two apt sources for the same address with different keyrings stop apt altogether ("Conflicting
-        // values set for option Signed-By", Ubuntu container, 17.11.2026), so then penjing's copy goes.
-        if added(&d) {
-            let new: Vec<String> = vendor_files(&d).into_iter().filter(|f| !before.contains(f)).collect();
-            if d.pm == "apt" && existing(&d).is_some() {
-                eprintln!(
-                    "{} added its own source for the same address ({}). apt stops when two sources name one address with different keys, so penjing takes its copy out (the password dialog asks again); the vendor's file keeps {} updated.",
-                    v.package,
-                    new.join(", "),
-                    v.name
-                );
-                if !pkexec(&["remove-repo", &v.id])? || Path::new(&d.file()).exists() {
-                    return Err(format!(
-                        "{} is installed, but apt cannot read its sources until one of the two goes. Run: penjing repo remove {}",
-                        v.package, v.id
-                    ));
-                }
-            } else if !new.is_empty() {
-                eprintln!(
-                    "Note: {} also added its own repository file ({}). Updates come from either; `penjing repo remove {}` leaves only the vendor's.",
-                    v.package,
-                    new.join(", "),
-                    v.id
-                );
+        Ok(())
+    })();
+    let _ = std::fs::remove_dir_all(&work);
+    result?;
+    // Check after: the helper's word is not proof.
+    if !added(d) {
+        return Err(format!("{} is not there after the helper said it added it. Stopping.", d.file()));
+    }
+    eprintln!("Added {}.", d.file());
+    Ok(true)
+}
+
+/// Installs the vendor's package from the repository that is there now.
+fn install_package(pm: &str, d: &Def) -> Result<(), String> {
+    let v = &d.vendor;
+    let before = vendor_files(d);
+    eprintln!("Installing {} from it ...", v.package);
+    let _ = pkcon_ask(&["refresh"]);
+    let _ = pkcon_ask(&["install", &v.package]);
+    if installed_version(pm, &v.package).is_none() {
+        return Err(format!(
+            "{} did not install (see above). The repository stays, so you can try again; penjing repo remove {} takes it out.",
+            v.package, v.id
+        ));
+    }
+    // Some vendors' packages add their own repository file when installed (Chrome, Edge, VS Code, 1Password
+    // may). Two apt sources for the same address with different keyrings stop apt altogether ("Conflicting
+    // values set for option Signed-By", Ubuntu container, 17.11.2026), so then penjing's copy goes.
+    if added(d) {
+        let new: Vec<String> = vendor_files(d).into_iter().filter(|f| !before.contains(f)).collect();
+        if d.pm == "apt" && existing(d).is_some() {
+            eprintln!(
+                "{} added its own source for the same address ({}). apt stops when two sources name one address with different keys, so penjing takes its copy out (the password dialog asks again); the vendor's file keeps {} updated.",
+                v.package,
+                new.join(", "),
+                v.name
+            );
+            if !pkexec(&["remove-repo", &v.id])? || Path::new(&d.file()).exists() {
+                return Err(format!(
+                    "{} is installed, but apt cannot read its sources until one of the two goes. Run: penjing repo remove {}",
+                    v.package, v.id
+                ));
             }
+        } else if !new.is_empty() {
+            eprintln!(
+                "Note: {} also added its own repository file ({}). Updates come from either; `penjing repo remove {}` leaves only the vendor's.",
+                v.package,
+                new.join(", "),
+                v.id
+            );
         }
     }
-    let ver = installed_version(&s.pm, &v.package).unwrap_or_default();
+    Ok(())
+}
+
+fn say_where_from(pm: &str, d: &Def) {
+    let v = &d.vendor;
+    let ver = installed_version(pm, &v.package).unwrap_or_default();
     // Where the installed version came from: a package of that name in another enabled repository (the
     // distribution's, say) would satisfy "installed" too (safety review).
-    match installed_from(&d) {
+    match installed_from(d) {
         Origin::Ours => {
             println!(
                 "{} {ver} is installed from its official repository. It now updates with System packages.",
@@ -817,7 +837,6 @@ pub fn add(id: &str, yes: bool) -> Result<bool, String> {
             v.package
         ),
     }
-    Ok(true)
 }
 
 enum Origin {
