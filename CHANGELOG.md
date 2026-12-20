@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Two copies of Penjing on one computer** (the package, and one in your home folder or built from source) no longer
+  mix: each uses its own plugins. Before, a copy built from source ran the package's plugins.
 - **Get apps:** a list of over 80 apps to pick from, in Apps (and `penjing get`). Each has an Install button and says who
   makes it. An app is in it only when its own maker publishes it for Linux: in their signed repository, or on Flathub
   with the "verified" mark. Before, Preferences named Brave, Edge or Docker without a way to get them, and Signal and

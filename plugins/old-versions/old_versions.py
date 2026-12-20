@@ -36,7 +36,7 @@ def penjing_apps():
     """The folders in PLACES that a Penjing app manifest installs to (src/apps.rs search_path)."""
     cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
     dirs = [d for d in os.environ.get("PENJING_APPS_PATH", "").split(":") if d]
-    dirs += [os.path.join(cfg, "penjing", "apps"), "/usr/share/penjing/apps",
+    dirs += [os.path.join(cfg, "penjing", "apps"),
              os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "apps")]
     found = set()
     for d in dirs:

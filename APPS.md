@@ -10,7 +10,7 @@
 
 Nothing found: a file gets `format = "manual"` (listed, never checked). A page that builds its links with JavaScript shows none; give the link behind its Download button instead, or ask an agent once.
 
-One TOML file per app with no repo behind it. penjing reads them from, in order (first `id` wins): `$PENJING_APPS_PATH`, `~/.config/penjing/apps/`, `/usr/share/penjing/apps/`, and `apps/` in this checkout.
+One TOML file per app with no repo behind it. penjing reads them from, in order (first `id` wins): `$PENJING_APPS_PATH`, `~/.config/penjing/apps/`, and `apps/` of the penjing that runs (`/usr/share/penjing/apps/` in a package, or this checkout).
 
 ```toml
 id = "t3code"

@@ -205,9 +205,9 @@ In this order; the first folder with a given `id` wins:
 
 1. `$PENJING_PLUGIN_PATH` (colon-separated)
 2. `~/.config/penjing/plugins` (your own; an install never touches it)
-3. `<prefix>/share/penjing/plugins` of the installed penjing (found next to the binary: `~/.local` by default), then
-   `/usr/local/share/penjing/plugins` and `/usr/share/penjing/plugins`
-4. `plugins/` of the source checkout, only when penjing runs from that checkout's own `target/` (development)
+3. penjing's own: `<prefix>/share/penjing/plugins` next to an installed one (`/usr` for a package, `~/.local` for
+   `./install.sh`), or `plugins/` of the checkout when it runs from that checkout's `target/` (development). Two
+   penjings on one computer do not share theirs. A penjing with neither looks in `/usr/local/share` and `/usr/share`
 
 A plugin that hides another of the same `id` (yours replacing a shipped one, say) is said so: `penjing plugins` ends
 with a "Note:" line for each (`--json`: a `shadowed` list), and `penjing doctor` has a "note:" line under the sources.

@@ -19,34 +19,28 @@ pub fn self_exe() -> Option<PathBuf> {
     s.strip_suffix(" (deleted)").map(PathBuf::from).filter(|p| p.is_file())
 }
 
-/// Every folder that may hold penjing's data, best first; only those that exist.
-pub fn data_dirs() -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = vec![];
-    // Next to the binary only in an install layout (<prefix>/bin/penjing) and only a folder of the user or root
-    // that nobody else can write: a penjing copied to /tmp/x/ must not run plugins another user put in
-    // /tmp/share/penjing (review, 18.11.2026).
-    if let Some(exe) = self_exe().and_then(|e| e.canonicalize().ok())
-        && let Some(bin) = exe.parent()
-        && bin.file_name().is_some_and(|n| n == "bin")
-        && let Some(prefix) = bin.parent()
-    {
-        let share = prefix.join("share/penjing");
-        if trusted(&share) && share.parent().is_some_and(trusted) {
-            v.push(share);
-        }
+/// The folders that hold this penjing's data, only those that exist. Its own folder alone, when it has one: another
+/// penjing on the computer (the package, next to a copy in ~/.local or a checkout) is another version, and its plugins
+/// do not mix with this one's. Only a program that stands alone looks in the packages' places.
+fn data_dirs() -> Vec<PathBuf> {
+    match own_share().or_else(source_checkout) {
+        Some(own) => vec![own],
+        None => ["/usr/local/share/penjing", "/usr/share/penjing"]
+            .map(PathBuf::from)
+            .into_iter()
+            .filter(|d| d.is_dir())
+            .collect(),
     }
-    v.push("/usr/local/share/penjing".into());
-    v.push("/usr/share/penjing".into());
-    if let Some(src) = source_checkout() {
-        v.push(src);
-    }
-    let mut out: Vec<PathBuf> = vec![];
-    for d in v {
-        if d.is_dir() && !out.contains(&d) {
-            out.push(d);
-        }
-    }
-    out
+}
+
+/// `<prefix>/share/penjing` next to `<prefix>/bin/penjing`: only in that layout, and only a folder of the user or root
+/// that nobody else can write. A penjing copied to /tmp/x/ must not run plugins another user put in /tmp/share/penjing
+/// (review, 18.11.2026).
+fn own_share() -> Option<PathBuf> {
+    let exe = self_exe()?.canonicalize().ok()?;
+    let bin = exe.parent().filter(|b| b.file_name().is_some_and(|n| n == "bin"))?;
+    let share = bin.parent()?.join("share/penjing");
+    (trusted(&share) && share.parent().is_some_and(trusted)).then_some(share)
 }
 
 /// Owned by this user or root, not writable by others, and writable by its group only when that group is the

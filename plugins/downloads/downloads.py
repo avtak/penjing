@@ -299,11 +299,10 @@ def flatpak_match(path):
 
 def manifests():
     """penjing's own app manifests, in its order (first id wins): $PENJING_APPS_PATH, ~/.config/penjing/apps,
-    /usr/share/penjing/apps, and apps/ in this checkout."""
+    and apps/ of the penjing this plugin belongs to."""
     import tomllib
     dirs = [d for d in os.environ.get("PENJING_APPS_PATH", "").split(":") if d]
-    dirs += [os.path.join(HOME, ".config/penjing/apps"), "/usr/share/penjing/apps",
-             str(Path(__file__).resolve().parents[2] / "apps")]
+    dirs += [os.path.join(HOME, ".config/penjing/apps"), str(Path(__file__).resolve().parents[2] / "apps")]
     seen = {}
     for d in dirs:
         try:
