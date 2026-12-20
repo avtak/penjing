@@ -28,8 +28,8 @@
 </p>
 
 <p align="center">
-  <a href="https://avtak.github.io/penjing/tour.mp4"><img src="docs/media/tour-preview.gif" width="720" alt="A short loop of the tour: a coloured bar shows where the space went, then old screenshots as pictures"></a><br>
-  <a href="https://avtak.github.io/penjing/tour.mp4"><b>Watch the 76-second tour</b></a> (video with music)
+  <a href="https://youtu.be/OIIr0bF7Qyw"><img src="docs/media/tour-preview.gif" width="720" alt="A short loop of the tour: a coloured bar shows where the space went, then old screenshots as pictures"></a><br>
+  <a href="https://youtu.be/OIIr0bF7Qyw"><b>Watch the 76-second tour on YouTube</b></a> (with music), or <a href="https://avtak.github.io/penjing/tour.mp4">without YouTube</a>
 </p>
 
 <picture>
