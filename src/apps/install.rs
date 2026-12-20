@@ -5,10 +5,10 @@ use super::exec::{cmd, home, pkcon_ask, run_text, sh, sh_quiet};
 use super::manifest::{Manifest, expand};
 use super::menu::{has_window, own_icon, place_launcher, place_link};
 use super::presence::{installed, updater_check};
-use super::sources::{Hash, newest};
+use super::sources::{Hash, Release, newest};
 use super::swap::{keep_old_names, swap_in};
 use super::version::{order, version_in_url};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn write_version(m: &Manifest, tag: &str) -> Result<(), String> {
@@ -61,236 +61,267 @@ fn arrived(tag: &str, before: Option<&str>, now: Option<&str>) -> bool {
     })
 }
 
+/// Installs the newest release of one app, by the way its manifest names. Returns the sentence for the user.
 pub(super) fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
     match m.install.kind.as_str() {
-        "updater" => {
-            let mut p = m.source.updater.as_deref().unwrap_or("").split_whitespace();
-            let prog = p.next().ok_or("no source.updater")?;
-            sh(prog, &p.collect::<Vec<_>>())?;
-            // Its own word on whether that worked. One that cannot answer now is not called a failure.
-            if let Ok((_, want, true)) = updater_check(m.source.updater.as_deref().unwrap_or("")) {
-                return Err(format!(
-                    "{prog} ran, but still says {} is waiting; see the log above.",
-                    want.as_deref().unwrap_or("an update")
-                ));
-            }
-            Ok(format!("{}: updated by {prog}.", m.name))
-        }
-        "appimage" => {
-            let r = newest(m)?;
-            let dest = expand(m.install.path.as_deref().ok_or("no install.path")?);
-            std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
-            let part = dest.with_extension("AppImage.part");
-            fetch(&r, &part)?;
-            sh("chmod", &["+x", &part.to_string_lossy()])?;
-            let had = dest.exists();
-            if had {
-                std::fs::rename(&dest, dest.with_extension("AppImage.old")).map_err(|e| e.to_string())?;
-            }
-            std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
-            write_version(m, &r.tag)?;
-            let linked = match &m.install.link {
-                Some(l) => place_link(&home().join(".local/bin"), l, &dest, &dest)?,
-                None => String::new(),
-            };
-            let kept = if had {
-                format!(" The previous one is kept as {}.", dest.with_extension("AppImage.old").display())
-            } else {
-                String::new()
-            };
-            // An AppImage is an app with a window: it goes in the app menu, with a picture of its name beside it if any.
-            let icon = dest.file_stem().and_then(|s| s.to_str()).and_then(|s| {
-                ["png", "svg"].iter().map(|e| dest.with_file_name(format!("{s}.{e}"))).find(|p| p.is_file())
-            });
-            let menu = place_launcher(m, &dest, &dest, dest.parent().unwrap_or(&dest), icon.as_deref());
-            Ok(format!("{}: now on {}.{kept}{linked}{menu}", m.name, r.tag))
-        }
-        "binary" => {
-            let r = newest(m)?;
-            let dest = expand(m.install.path.as_deref().ok_or("no install.path")?);
-            // A fresh machine may have no ~/.local/bin yet (setup restore).
-            std::fs::create_dir_all(dest.parent().ok_or("install.path has no folder")?).map_err(|e| e.to_string())?;
-            let part = state.join(format!("{}.part", m.id));
-            fetch(&r, &part)?;
-            sh("chmod", &["+x", &part.to_string_lossy()])?;
-            // The old binary goes to the state folder, not next to the new one, so ~/.local/bin stays clean.
-            let old = state.join(format!("{}.old", m.id));
-            let had = dest.exists();
-            if had {
-                std::fs::copy(&dest, &old).map_err(|e| e.to_string())?;
-            }
-            // rename over the old file: a running copy keeps its open inode.
-            std::fs::copy(&part, dest.with_extension("penjing-new")).map_err(|e| e.to_string())?;
-            std::fs::rename(dest.with_extension("penjing-new"), &dest).map_err(|e| e.to_string())?;
-            let _ = std::fs::remove_file(&part);
-            write_version(m, &r.tag)?;
-            let kept = if had { format!(" The previous one is kept as {}.", old.display()) } else { String::new() };
-            Ok(format!("{}: now on {}.{kept}", m.name, r.tag))
-        }
-        "deb-unpack" => {
-            let r = newest(m)?;
-            let deb = state.join(r.url.rsplit('/').next().unwrap_or("package.deb"));
-            fetch(&r, &deb)?;
-            let dest = expand(m.install.path.as_deref().ok_or("no install.path")?);
-            let from = m.install.from.as_deref().ok_or("no install.from")?;
-            let stage = state.join("stage");
-            let _ = std::fs::remove_dir_all(&stage);
-            std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
-            eprintln!("Unpacking ...");
-            // A .deb is an ar archive; data.tar.* holds the files.
-            let list = run_text("ar", &["t", &deb.to_string_lossy()]).ok_or("not a .deb (ar t failed)")?;
-            let data = list.lines().find(|l| l.starts_with("data.tar")).ok_or("no data.tar in the .deb")?.to_string();
-            let st = Command::new("ar")
-                .args(["x", &deb.to_string_lossy(), &data])
-                .current_dir(&stage)
-                .status()
-                .map_err(|e| e.to_string())?;
-            if !st.success() {
-                return Err("ar x failed".into());
-            }
-            sh("tar", &["-xf", &stage.join(&data).to_string_lossy(), "-C", &stage.to_string_lossy()])?;
-            let kept = swap_in(m, &stage, from, &dest)?;
-            write_version(m, &r.tag)?; // the new install is in place: a failing link below must not hide that
-            let kept = kept + &keep_old_names(&m.install, &dest);
-            // The launcher entry and icons the .deb would put in /usr/share, into ~/.local/share.
-            let share = home().join(".local/share");
-            let apps = stage.join("usr/share/applications");
-            if let Ok(rd) = std::fs::read_dir(&apps) {
-                std::fs::create_dir_all(share.join("applications")).map_err(|e| e.to_string())?;
-                for e in rd.flatten() {
-                    let _ = std::fs::copy(e.path(), share.join("applications").join(e.file_name()));
-                }
-            }
-            if stage.join("usr/share/icons").is_dir() {
-                std::fs::create_dir_all(share.join("icons")).map_err(|e| e.to_string())?;
-                sh(
-                    "cp",
-                    &[
-                        "-rf",
-                        &stage.join("usr/share/icons/hicolor").to_string_lossy(),
-                        &share.join("icons").to_string_lossy(),
-                    ],
-                )?;
-            }
-            let linked = match (&m.install.link, &m.install.exec) {
-                (Some(l), Some(x)) => place_link(&home().join(".local/bin"), l, &dest.join(x), &dest)?,
-                _ => String::new(),
-            };
-            let _ = sh_quiet("update-desktop-database", &["-q", &share.join("applications").to_string_lossy()]);
-            let _ = std::fs::remove_dir_all(&stage);
-            let _ = std::fs::remove_file(&deb);
-            Ok(format!("{}: now on {}.{kept}{linked}", m.name, r.tag))
-        }
-        "tar" => {
-            let r = newest(m)?;
-            let file = state.join(r.url.rsplit('/').next().unwrap_or("app.tar"));
-            fetch(&r, &file)?;
-            let dest = expand(m.install.path.as_deref().ok_or("no install.path")?);
-            // "ripgrep-{version}-x86_64-unknown-linux-musl": the folder carries the version.
-            let from =
-                m.install.from.as_deref().ok_or("no install.from")?.replace("{version}", r.tag.trim_start_matches('v'));
-            let stage = state.join("stage");
-            let _ = std::fs::remove_dir_all(&stage);
-            std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
-            eprintln!("Unpacking ...");
-            sh("tar", &["-xf", &file.to_string_lossy(), "-C", &stage.to_string_lossy()])?;
-            let kept = swap_in(m, &stage, &from, &dest)?;
-            write_version(m, &r.tag)?; // the new install is in place: a failing link below must not hide that
-            let kept = kept + &keep_old_names(&m.install, &dest);
-            let linked = match (&m.install.link, &m.install.exec) {
-                (Some(l), Some(x)) => place_link(&home().join(".local/bin"), l, &dest.join(x), &dest)?,
-                _ => String::new(),
-            };
-            // A program with a window goes in the app menu too; a command-line tool only gets its command.
-            let menu = match &m.install.exec {
-                Some(x) if has_window(&dest.join(x)) => {
-                    let icon = own_icon(&dest, &[m.id.as_str(), x.as_str(), m.name.as_str()]);
-                    place_launcher(m, &dest.join(x), &dest, &dest, icon.as_deref())
-                }
-                _ => String::new(),
-            };
-            let _ = std::fs::remove_dir_all(&stage);
-            let _ = std::fs::remove_file(&file);
-            Ok(format!("{}: now on {}.{kept}{linked}{menu}", m.name, r.tag))
-        }
-        "deb" => {
-            let r = newest(m)?;
-            let file = state.join(r.url.rsplit('/').next().unwrap_or("package.deb"));
-            fetch(&r, &file)?;
-            // A .deb carries no signature of its own (apt checks repositories, not files), so as root only
-            // with a real published checksum that matched; a size alone is no proof.
-            if !matches!(r.hash, Hash::Sha256Hex(_) | Hash::Sha512B64(_)) {
-                return Err(format!(
-                    "{} publishes no checksum for {}; penjing will not install it as root. Kept the file.",
-                    m.name,
-                    file.display()
-                ));
-            }
-            let before = installed(m);
-            let fs = file.to_string_lossy().to_string();
-            let st = pkcon_ask(&["install-local", "--allow-untrusted", &fs])?;
-            took(m, &r.tag, before.as_deref(), st, &file)?;
-            let _ = std::fs::remove_file(&file);
-            Ok(format!("{}: now on {}.", m.name, r.tag))
-        }
-        "rpm" => {
-            let r = newest(m)?;
-            let file = state.join(r.url.rsplit('/').next().unwrap_or("package.rpm"));
-            fetch(&r, &file)?;
-            // PackageKit installs it as root. A signature from a key the system trusts is checked as usual;
-            // an unsigned RPM (Windscribe's) only when the source published a real checksum that matched.
-            let untrusted = rpm_trust(&file, &r.hash)?;
-            let mut args = vec!["install-local"];
-            if untrusted {
-                args.push("--allow-untrusted");
-            }
-            let fs = file.to_string_lossy().to_string();
-            args.push(&fs);
-            let before = installed(m);
-            let st = pkcon_ask(&args)?;
-            took(m, &r.tag, before.as_deref(), st, &file)?;
-            let _ = std::fs::remove_file(&file);
-            Ok(format!("{}: now on {}.", m.name, r.tag))
-        }
-        "flatpak-bundle" => {
-            let r = newest(m)?;
-            let file = state.join(r.url.rsplit('/').next().unwrap_or("bundle.flatpak"));
-            fetch(&r, &file)?;
-            // --system: flatpak's own helper asks polkit; no sudo.
-            // Into the user's own installation: no root, no polkit. A bundle into the system installation
-            // needs an admin (install-bundle, auth_admin_keep), and from an app started in the menu polkit
-            // refused without even a dialog (Spotifast 0.17.2, twice, 17.11.2026). Settings in ~/.var/app
-            // are the same for both, and flatpak runs the user's copy first.
-            let id = m.install.flatpak.as_deref().ok_or("no install.flatpak")?;
-            // Flatpak names what is installed by its commit; a version is only what the app says of itself, if anything.
-            let commit = || run_text("flatpak", &["info", "--user", "--show-commit", id]);
-            let before = commit();
-            sh(
-                "flatpak",
-                &["install", "--user", "-y", "--noninteractive", "--reinstall", "--bundle", &file.to_string_lossy()],
-            )?;
-            let now = commit();
-            if now.is_none() {
-                return Err(format!(
-                    "the install did not take: {id} is not among your user's Flatpaks. Kept {}.",
-                    file.display()
-                ));
-            }
-            // The same commit as before, and the app calls itself older than this release: nothing was installed.
-            if now == before && installed(m).is_some_and(|v| order(&r.tag, &v) == Some(std::cmp::Ordering::Greater)) {
-                return Err(format!(
-                    "the install did not take: {} is the version it was. Kept {}.",
-                    m.name,
-                    file.display()
-                ));
-            }
-            let _ = std::fs::remove_file(&file);
-            let mut note = format!("{}: now on {}, installed for your user.", m.name, r.tag);
-            note.push_str(&system_copy_note(id, run_text("flatpak", &["info", "--system", id]).is_some()));
-            Ok(note)
-        }
+        "updater" => run_updater(m),
+        "appimage" => install_appimage(m),
+        "binary" => install_binary(m, state),
+        "deb-unpack" => unpack_deb(m, state),
+        "tar" => unpack_tar(m, state),
+        "deb" => install_deb(m, state),
+        "rpm" => install_rpm(m, state),
+        "flatpak-bundle" => install_bundle(m, state),
         k => Err(format!("unknown install.kind {k}")),
     }
+}
+
+/// The newest release and its file, downloaded into the state folder and checked. `fallback`: the file's name when the
+/// address has none.
+fn download(m: &Manifest, state: &Path, fallback: &str) -> Result<(Release, PathBuf), String> {
+    let r = newest(m)?;
+    let file = state.join(r.url.rsplit('/').next().unwrap_or(fallback));
+    fetch(&r, &file)?;
+    Ok((r, file))
+}
+
+fn install_path(m: &Manifest) -> Result<PathBuf, String> {
+    Ok(expand(m.install.path.as_deref().ok_or("no install.path")?))
+}
+
+/// An empty folder to unpack into.
+fn fresh_stage(state: &Path) -> Result<PathBuf, String> {
+    let stage = state.join("stage");
+    let _ = std::fs::remove_dir_all(&stage);
+    std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
+    eprintln!("Unpacking ...");
+    Ok(stage)
+}
+
+/// The command for an unpacked app, when its manifest names one. Returns the sentence for the user.
+fn link_program(m: &Manifest, dest: &Path) -> Result<String, String> {
+    match (&m.install.link, &m.install.exec) {
+        (Some(l), Some(x)) => place_link(&home().join(".local/bin"), l, &dest.join(x), dest),
+        _ => Ok(String::new()),
+    }
+}
+
+/// The launcher entry and icons the .deb would put in /usr/share, into ~/.local/share.
+fn copy_desktop_files(stage: &Path) -> Result<(), String> {
+    let share = home().join(".local/share");
+    let apps = stage.join("usr/share/applications");
+    if let Ok(rd) = std::fs::read_dir(&apps) {
+        std::fs::create_dir_all(share.join("applications")).map_err(|e| e.to_string())?;
+        for e in rd.flatten() {
+            let _ = std::fs::copy(e.path(), share.join("applications").join(e.file_name()));
+        }
+    }
+    if stage.join("usr/share/icons").is_dir() {
+        std::fs::create_dir_all(share.join("icons")).map_err(|e| e.to_string())?;
+        sh(
+            "cp",
+            &["-rf", &stage.join("usr/share/icons/hicolor").to_string_lossy(), &share.join("icons").to_string_lossy()],
+        )?;
+    }
+    Ok(())
+}
+
+/// The app's own updater.
+fn run_updater(m: &Manifest) -> Result<String, String> {
+    let mut p = m.source.updater.as_deref().unwrap_or("").split_whitespace();
+    let prog = p.next().ok_or("no source.updater")?;
+    sh(prog, &p.collect::<Vec<_>>())?;
+    // Its own word on whether that worked. One that cannot answer now is not called a failure.
+    if let Ok((_, want, true)) = updater_check(m.source.updater.as_deref().unwrap_or("")) {
+        return Err(format!(
+            "{prog} ran, but still says {} is waiting; see the log above.",
+            want.as_deref().unwrap_or("an update")
+        ));
+    }
+    Ok(format!("{}: updated by {prog}.", m.name))
+}
+
+/// One file, kept beside the old one; it gets its command and its menu entry.
+fn install_appimage(m: &Manifest) -> Result<String, String> {
+    let r = newest(m)?;
+    let dest = install_path(m)?;
+    std::fs::create_dir_all(dest.parent().ok_or("install.path has no folder")?).map_err(|e| e.to_string())?;
+    let part = dest.with_extension("AppImage.part");
+    fetch(&r, &part)?;
+    sh("chmod", &["+x", &part.to_string_lossy()])?;
+    let had = dest.exists();
+    if had {
+        std::fs::rename(&dest, dest.with_extension("AppImage.old")).map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
+    write_version(m, &r.tag)?;
+    let linked = match &m.install.link {
+        Some(l) => place_link(&home().join(".local/bin"), l, &dest, &dest)?,
+        None => String::new(),
+    };
+    let kept = if had {
+        format!(" The previous one is kept as {}.", dest.with_extension("AppImage.old").display())
+    } else {
+        String::new()
+    };
+    // An AppImage is an app with a window: it goes in the app menu, with a picture of its name beside it if any.
+    let icon = dest
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .and_then(|s| ["png", "svg"].iter().map(|e| dest.with_file_name(format!("{s}.{e}"))).find(|p| p.is_file()));
+    let menu = place_launcher(m, &dest, &dest, dest.parent().unwrap_or(&dest), icon.as_deref());
+    Ok(format!("{}: now on {}.{kept}{linked}{menu}", m.name, r.tag))
+}
+
+/// A plain program: the file itself is the command.
+fn install_binary(m: &Manifest, state: &Path) -> Result<String, String> {
+    let r = newest(m)?;
+    let dest = install_path(m)?;
+    // A fresh machine may have no ~/.local/bin yet (setup restore).
+    std::fs::create_dir_all(dest.parent().ok_or("install.path has no folder")?).map_err(|e| e.to_string())?;
+    let part = state.join(format!("{}.part", m.id));
+    fetch(&r, &part)?;
+    sh("chmod", &["+x", &part.to_string_lossy()])?;
+    // The old binary goes to the state folder, not next to the new one, so ~/.local/bin stays clean.
+    let old = state.join(format!("{}.old", m.id));
+    let had = dest.exists();
+    if had {
+        std::fs::copy(&dest, &old).map_err(|e| e.to_string())?;
+    }
+    // rename over the old file: a running copy keeps its open inode.
+    std::fs::copy(&part, dest.with_extension("penjing-new")).map_err(|e| e.to_string())?;
+    std::fs::rename(dest.with_extension("penjing-new"), &dest).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&part);
+    write_version(m, &r.tag)?;
+    let kept = if had { format!(" The previous one is kept as {}.", old.display()) } else { String::new() };
+    Ok(format!("{}: now on {}.{kept}", m.name, r.tag))
+}
+
+/// A .deb's files without its package: for an app that comes only as a .deb, on Fedora.
+fn unpack_deb(m: &Manifest, state: &Path) -> Result<String, String> {
+    let (r, deb) = download(m, state, "package.deb")?;
+    let dest = install_path(m)?;
+    let from = m.install.from.as_deref().ok_or("no install.from")?;
+    let stage = fresh_stage(state)?;
+    // A .deb is an ar archive; data.tar.* holds the files.
+    let list = run_text("ar", &["t", &deb.to_string_lossy()]).ok_or("not a .deb (ar t failed)")?;
+    let data = list.lines().find(|l| l.starts_with("data.tar")).ok_or("no data.tar in the .deb")?.to_string();
+    let st = Command::new("ar")
+        .args(["x", &deb.to_string_lossy(), &data])
+        .current_dir(&stage)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !st.success() {
+        return Err("ar x failed".into());
+    }
+    sh("tar", &["-xf", &stage.join(&data).to_string_lossy(), "-C", &stage.to_string_lossy()])?;
+    let kept = swap_in(m, &stage, from, &dest)?;
+    write_version(m, &r.tag)?; // the new install is in place: a failing link below must not hide that
+    let kept = kept + &keep_old_names(&m.install, &dest);
+    copy_desktop_files(&stage)?;
+    let linked = link_program(m, &dest)?;
+    let apps = home().join(".local/share/applications");
+    let _ = sh_quiet("update-desktop-database", &["-q", &apps.to_string_lossy()]);
+    let _ = std::fs::remove_dir_all(&stage);
+    let _ = std::fs::remove_file(&deb);
+    Ok(format!("{}: now on {}.{kept}{linked}", m.name, r.tag))
+}
+
+/// An archive, into the app's own folder.
+fn unpack_tar(m: &Manifest, state: &Path) -> Result<String, String> {
+    let (r, file) = download(m, state, "app.tar")?;
+    let dest = install_path(m)?;
+    // "ripgrep-{version}-x86_64-unknown-linux-musl": the folder carries the version.
+    let from = m.install.from.as_deref().ok_or("no install.from")?.replace("{version}", r.tag.trim_start_matches('v'));
+    let stage = fresh_stage(state)?;
+    sh("tar", &["-xf", &file.to_string_lossy(), "-C", &stage.to_string_lossy()])?;
+    let kept = swap_in(m, &stage, &from, &dest)?;
+    write_version(m, &r.tag)?; // the new install is in place: a failing link below must not hide that
+    let kept = kept + &keep_old_names(&m.install, &dest);
+    let linked = link_program(m, &dest)?;
+    // A program with a window goes in the app menu too; a command-line tool only gets its command.
+    let menu = match &m.install.exec {
+        Some(x) if has_window(&dest.join(x)) => {
+            let icon = own_icon(&dest, &[m.id.as_str(), x.as_str(), m.name.as_str()]);
+            place_launcher(m, &dest.join(x), &dest, &dest, icon.as_deref())
+        }
+        _ => String::new(),
+    };
+    let _ = std::fs::remove_dir_all(&stage);
+    let _ = std::fs::remove_file(&file);
+    Ok(format!("{}: now on {}.{kept}{linked}{menu}", m.name, r.tag))
+}
+
+/// A .deb, through PackageKit.
+fn install_deb(m: &Manifest, state: &Path) -> Result<String, String> {
+    let (r, file) = download(m, state, "package.deb")?;
+    // A .deb carries no signature of its own (apt checks repositories, not files), so as root only
+    // with a real published checksum that matched; a size alone is no proof.
+    if !matches!(r.hash, Hash::Sha256Hex(_) | Hash::Sha512B64(_)) {
+        return Err(format!(
+            "{} publishes no checksum for {}; penjing will not install it as root. Kept the file.",
+            m.name,
+            file.display()
+        ));
+    }
+    let before = installed(m);
+    let fs = file.to_string_lossy().to_string();
+    let st = pkcon_ask(&["install-local", "--allow-untrusted", &fs])?;
+    took(m, &r.tag, before.as_deref(), st, &file)?;
+    let _ = std::fs::remove_file(&file);
+    Ok(format!("{}: now on {}.", m.name, r.tag))
+}
+
+/// An RPM, through PackageKit.
+fn install_rpm(m: &Manifest, state: &Path) -> Result<String, String> {
+    let (r, file) = download(m, state, "package.rpm")?;
+    // PackageKit installs it as root. A signature from a key the system trusts is checked as usual;
+    // an unsigned RPM (Windscribe's) only when the source published a real checksum that matched.
+    let untrusted = rpm_trust(&file, &r.hash)?;
+    let mut args = vec!["install-local"];
+    if untrusted {
+        args.push("--allow-untrusted");
+    }
+    let fs = file.to_string_lossy().to_string();
+    args.push(&fs);
+    let before = installed(m);
+    let st = pkcon_ask(&args)?;
+    took(m, &r.tag, before.as_deref(), st, &file)?;
+    let _ = std::fs::remove_file(&file);
+    Ok(format!("{}: now on {}.", m.name, r.tag))
+}
+
+/// A .flatpak file, for this user.
+fn install_bundle(m: &Manifest, state: &Path) -> Result<String, String> {
+    let (r, file) = download(m, state, "bundle.flatpak")?;
+    // --system: flatpak's own helper asks polkit; no sudo.
+    // Into the user's own installation: no root, no polkit. A bundle into the system installation
+    // needs an admin (install-bundle, auth_admin_keep), and from an app started in the menu polkit
+    // refused without even a dialog (Spotifast 0.17.2, twice, 17.11.2026). Settings in ~/.var/app
+    // are the same for both, and flatpak runs the user's copy first.
+    let id = m.install.flatpak.as_deref().ok_or("no install.flatpak")?;
+    // Flatpak names what is installed by its commit; a version is only what the app says of itself, if anything.
+    let commit = || run_text("flatpak", &["info", "--user", "--show-commit", id]);
+    let before = commit();
+    sh(
+        "flatpak",
+        &["install", "--user", "-y", "--noninteractive", "--reinstall", "--bundle", &file.to_string_lossy()],
+    )?;
+    let now = commit();
+    if now.is_none() {
+        return Err(format!(
+            "the install did not take: {id} is not among your user's Flatpaks. Kept {}.",
+            file.display()
+        ));
+    }
+    // The same commit as before, and the app calls itself older than this release: nothing was installed.
+    if now == before && installed(m).is_some_and(|v| order(&r.tag, &v) == Some(std::cmp::Ordering::Greater)) {
+        return Err(format!("the install did not take: {} is the version it was. Kept {}.", m.name, file.display()));
+    }
+    let _ = std::fs::remove_file(&file);
+    let mut note = format!("{}: now on {}, installed for your user.", m.name, r.tag);
+    note.push_str(&system_copy_note(id, run_text("flatpak", &["info", "--system", id]).is_some()));
+    Ok(note)
 }
 
 /// What to say about a system-wide copy of a bundle that is now installed for the user. It is left where it is:
@@ -378,8 +409,8 @@ mod tests {
         assert_eq!(system_copy_note("io.example.App", false), "");
         // Nothing in the update path runs an uninstall.
         let src = include_str!("install.rs");
-        let start = src.find("\"flatpak-bundle\" => {\n            let r = newest(m)?;").unwrap();
-        let end = start + src[start..].find("k => Err(").unwrap();
+        let start = src.find("fn install_bundle(").unwrap();
+        let end = start + src[start..].find("\n}\n").unwrap();
         assert!(!src[start..end].contains("\"uninstall\""), "the bundle update still uninstalls something");
     }
 

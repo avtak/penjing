@@ -6,7 +6,7 @@
 //! - `exec`: starting other programs the one safe way: curl over https only, output in English, installs through PackageKit.
 //! - `version`: version numbers: which is newer, and where one sits in a name or a link.
 //! - `sources`: where new versions come from: one function per kind of source, each giving a `Release`.
-//! - `apt_repo`: An apt repository as a source, checked from the signing key down to the file.
+//! - `apt_repo`: an apt repository as a source, checked from the signing key down to the file.
 //! - `github`: GitHub: its API, an app's newest release, and finding the repository an app comes from.
 //! - `assets`: file names of downloads: which one suits this computer, and what its name says.
 //! - `presence`: what is on this computer: an app's installed version, whether it is open, and what its files say about it.

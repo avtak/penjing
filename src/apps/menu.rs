@@ -116,9 +116,6 @@ fn launcher_text(name: &str, program: &Path, workdir: &Path, icon: Option<&Path>
     )
 }
 
-/// Puts an app penjing unpacked (a tar, an AppImage) in the desktop's app menu, as an installed app would be:
-/// `~/.local/share/applications/penjing-ID.desktop`. Not when another menu entry already starts it (the user's own,
-/// or one the app's own install made). Uninstall finds the entry by its Exec (it points into `own`) and removes it.
 /// A menu entry's text starts the app installed at `own` (its folder, or its AppImage itself), or its command `link`:
 /// past `env VAR=value`, and through links. Not a neighbour whose name starts the same.
 fn entry_starts(text: &str, own: &Path, link: Option<&str>) -> bool {
@@ -165,6 +162,9 @@ fn window_note(name: &str, entries: &[(PathBuf, String)], window: &str) -> Strin
     )
 }
 
+/// Puts an app penjing unpacked (a tar, an AppImage) in the desktop's app menu, as an installed app would be:
+/// `~/.local/share/applications/penjing-ID.desktop`. Not when another menu entry already starts it (the user's own,
+/// or one the app's own install made). Uninstall finds the entry by its Exec (it points into `own`) and removes it.
 pub(super) fn place_launcher(m: &Manifest, program: &Path, own: &Path, workdir: &Path, icon: Option<&Path>) -> String {
     let apps = home().join(".local/share/applications");
     let ours = apps.join(format!("penjing-{}.desktop", m.id));
