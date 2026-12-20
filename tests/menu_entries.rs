@@ -138,3 +138,61 @@ fn a_broken_entry_is_ticked_only_on_strong_proof() {
     }
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// The dry run with a fake `flatpak` first on PATH: `flatpak info ID` succeeds only for org.kept.App.
+fn items_with_fake_flatpak(home: &Path) -> Vec<serde_json::Value> {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = home.join("fakebin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("flatpak"), "#!/bin/sh\n[ \"$2\" = org.kept.App ] || exit 1\nexit 0\n").unwrap();
+    std::fs::set_permissions(bin.join("flatpak"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let o = Command::new("python3")
+        .args([exe().to_str().unwrap(), "clean", "--dry-run"])
+        .env("HOME", home)
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env("PENJING_MENU_SYSTEM_DIRS", home.join("sysapps"))
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("XDG_CONFIG_HOME")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    v["items"].as_array().unwrap().clone()
+}
+
+#[test]
+fn a_flatpak_launcher_with_an_option_is_judged_by_its_app_id() {
+    // `flatpak run --branch stable ID`: the ID is the word after the option, not the value of --branch.
+    let home = temp_home("menu-flatpak");
+    sh(&home, r#"
+        A=~/.local/share/applications; mkdir -p $A ~/sysapps
+        printf '[Desktop Entry]\nType=Application\nName=Kept\nExec=%s/fakebin/flatpak run --branch stable org.kept.App\n' "$HOME" > $A/kept.desktop
+        printf '[Desktop Entry]\nType=Application\nName=Gone\nExec=%s/fakebin/flatpak run org.gone.App\n' "$HOME" > $A/gone.desktop
+    "#);
+    let its = items_with_fake_flatpak(&home);
+    let names = ids(&its);
+    assert!(!names.iter().any(|n| n.contains("kept.desktop")), "a working launcher was offered: {names:?}");
+    assert!(names.iter().any(|n| n.contains("gone.desktop")), "{names:?}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_launcher_with_a_backslash_outside_quotes_is_not_judged() {
+    // Desktop Entry escapes are not read here: `/opt/My\ App/run` would be taken as the program `/opt/My\`.
+    let code = "import sys; sys.path.insert(0, sys.argv[1]); import menu_entries as m\n\
+print(m.judge({'Type': 'Application', 'Exec': '/opt/My\\\\ App/run'}))";
+    let o = Command::new("python3").args(["-c", code, exe().parent().unwrap().to_str().unwrap()]).env("PATH", "/usr/bin:/bin").output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).trim().starts_with("('unknown'"), "{}", String::from_utf8_lossy(&o.stdout));
+}
+
+#[test]
+fn inside_a_container_no_host_program_or_flatpak_app_is_proven_gone() {
+    // Toolbox and Distrobox share the home folder, not the programs: a host app is not missing from the container.
+    let code = "import sys; sys.path.insert(0, sys.argv[1]); import menu_entries as m\n\
+m.IN_CONTAINER = True\n\
+print(m.flatpak_state('org.kept.App'), m.doubt('/usr/nothere/program') is not None)";
+    let o = Command::new("python3").args(["-c", code, exe().parent().unwrap().to_str().unwrap()]).env("PATH", "/usr/bin:/bin").output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "unknown True");
+}

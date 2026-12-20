@@ -16,6 +16,9 @@ Everything goes to the Trash (`gio trash`), never deleted, and each file is chec
 
 clean --dry-run   {"items": [...]}       clean [ID...]   {"cleaned": [...], "failed": [...]}"""
 import hashlib, json, os, re, shutil, stat, subprocess, sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from care_common import emit  # noqa: E402
 from pathlib import Path
 
 HOME = os.path.realpath(os.path.expanduser("~"))
@@ -341,7 +344,11 @@ def appimage_match(path, st, apps):
             continue
         if (ist.st_dev, ist.st_ino) == (st.st_dev, st.st_ino) or ist.st_size != st.st_size:
             continue
-        if sha256(p) == sha256(path):
+        try:
+            same = sha256(p) == sha256(path)
+        except OSError:
+            continue  # a file that cannot be read is no proof: the installer stays
+        if same:
             return f"{m.get('name') or m['id']} is installed at {p.replace(HOME, '~', 1)}, the very same file"
     return None
 
@@ -453,9 +460,9 @@ def clean(ids):
 def main(argv):
     sub = argv[1] if len(argv) > 1 else ""
     if sub == "clean" and argv[2:3] == ["--dry-run"]:
-        print(json.dumps(dry_run()))
+        emit(dry_run())
     elif sub == "clean":
-        print(json.dumps(clean(argv[2:])))
+        emit(clean(argv[2:]))
     else:
         print(f"downloads: unknown subcommand {sub!r}", file=sys.stderr)
         return 2

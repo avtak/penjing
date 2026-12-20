@@ -174,3 +174,31 @@ fn clean_moves_one_folder_to_the_trash_and_checks_the_rules_again() {
     assert!(out.contains("\"cleaned\": []"), "{out}");
     assert!(home.join(".config/oldapp/settings").exists());
 }
+
+#[test]
+fn an_app_with_a_manifest_in_the_config_folder_is_known_not_a_leftover() {
+    // The engine reads ~/.config/penjing/apps too (src/apps.rs search_path); a manifest there names an installed app.
+    let home = world("cfg-manifest");
+    sh(&home, "mkdir -p \"$HOME/.config/penjing/apps\" && printf 'id = \"oldapp\"\\n' > \"$HOME/.config/penjing/apps/oldapp.toml\"");
+    let names: Vec<String> = items(&home).iter().map(|i| i["name"].as_str().unwrap_or("").to_string()).collect();
+    assert!(!names.iter().any(|n| n.contains("oldapp")), "an app with a manifest was offered: {names:?}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn inside_a_container_nothing_is_offered_as_a_leftover() {
+    // The home is shared with the host, but the packages and snaps are the container's: nothing is proven gone there.
+    let home = temp_home("in-container");
+    sh(&home, "mkdir -p .cache/someapp && echo x > .cache/someapp/f");
+    let code = "import sys; sys.path.insert(0, sys.argv[1]); import app_leftovers as al\n\
+al.IN_CONTAINER = True\nprint(len(al.candidates({})))";
+    let o = Command::new("python3")
+        .args(["-c", code, exe().parent().unwrap().to_str().unwrap()])
+        .env("HOME", &home)
+        .env("PENJING_APPS_PATH", home.join("apps"))
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "0");
+    let _ = std::fs::remove_dir_all(&home);
+}

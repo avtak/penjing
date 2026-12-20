@@ -13,6 +13,9 @@ files are read in chunks, so memory stays small. PENJING_FILES_ROOT points it at
 import hashlib, json, os, re, stat, subprocess, sys, time, urllib.parse
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from care_common import emit, mounts_within  # noqa: E402
+
 ROOT = Path(os.environ.get("PENJING_FILES_ROOT", Path.home())).resolve()
 SKIP = {"node_modules", "target", "__pycache__", "venv", "site-packages", "dist-packages", "build"}
 BIG = 100 * 1024 * 1024
@@ -111,14 +114,14 @@ def scan():
                 break
             d = d.parent
         return {"path": f[0], "modified": int(f[2]), "project": proj}
-    print(json.dumps({
+    emit({
         "root": str(ROOT),
         "files": len(files),
         "seconds": round(time.time() - t0, 1),
         "big": [{**show(f), "bytes": f[1]} for f in big],
         "dups": [{"bytes": g[0][1], "paths": [show(f) for f in sorted(g, key=lambda f: f[2])]} for g in dups[:SHOW]],
         "old": old(),
-    }))
+    })
 
 
 # ---- old downloads and screenshots ------------------------------------------------------------------------------
@@ -269,7 +272,7 @@ def trash_old(group, until):
                 failed.append({"path": p, "error": (r.stderr.strip().splitlines() or ["gio trash failed"])[0]})
             else:
                 done.append(p)
-    print(json.dumps({"trashed": done, "failed": failed}))
+    emit({"trashed": done, "failed": failed})
 
 
 def trash(paths):
@@ -282,6 +285,9 @@ def trash(paths):
             if folders is None:
                 folders = {i[0] for i in old_items("downloads")[1] if i[3]}
             if str(q) in folders:
+                if mounts_within(str(q)):  # gio trash moves or copies what is mounted inside, and an empty Trash deletes it
+                    failed.append({"path": p, "error": "a disk or folder is mounted inside it; left alone"})
+                    continue
                 r = subprocess.run(["gio", "trash", "--", str(q)], capture_output=True, text=True)
                 if r.returncode == 0 and not os.path.lexists(q):
                     done.append(p)
@@ -300,7 +306,7 @@ def trash(paths):
             done.append(p)
         else:
             failed.append({"path": p, "error": r.stderr.strip() or "gio trash failed"})
-    print(json.dumps({"trashed": done, "failed": failed}))
+    emit({"trashed": done, "failed": failed})
 
 
 if __name__ == "__main__":

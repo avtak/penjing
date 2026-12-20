@@ -23,8 +23,10 @@ def run(cmd, cwd=None, timeout=300, env=None):
 # reads, so listing a cleanup would run them. These switches turn each of them off for every git call here (git
 # passes -c on to the git programs it starts itself):
 # - core.fsmonitor: started by ls-files, check-ignore and status;
-# - hooks (core.hooksPath): post-index-change runs when status refreshes the index, reference-transaction when a
-#   branch is deleted, pre-auto-gc with automatic gc, which is off too;
+# - hooks: core.hooksPath=/dev/null stops the hook files in .git/hooks, but git 2.54 and later also run hooks that a
+#   config names (hook.<name>.command, from any scope or an include). Every event git knows is switched off with
+#   hook.<event>.enabled, and every hook name the repository defines by config with hook.<name>.enabled, by git_filters()
+#   (older gits ignore these keys);
 # - log.showSignature: git log would start gpg.program;
 # - the pager (--no-pager, pager.<command>);
 # - every transport (protocol.*.allow=never, GIT_NO_LAZY_FETCH): a partial clone fetches a missing object by itself,
@@ -32,37 +34,52 @@ def run(cmd, cwd=None, timeout=300, env=None):
 # - the clean filters a repository defines itself (filter.<name>.clean, .process), which status runs on changed
 #   files: emptied per repository by git_filters(). The user's own global or system filters (git-lfs) stay.
 # No call here makes git show a diff, so diff.external and textconv are never started.
+# Every hook event git 2.56 knows (git help githooks). A newer git may know more: git_filters() covers the names.
+GIT_HOOK_EVENTS = (
+    "applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg",
+    "commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge", "pre-push", "pre-receive", "update",
+    "proc-receive", "post-receive", "post-update", "reference-transaction", "push-to-checkout", "pre-auto-gc",
+    "post-rewrite", "sendemail-validate", "fsmonitor-watchman", "post-index-change")
 GIT_SAFE = ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false",
             "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "protocol.allow=never",
-            *[x for p in ("file", "git", "ssh", "http", "https", "ext") for x in ("-c", f"protocol.{p}.allow=never")]]
+            *[x for p in ("file", "git", "ssh", "http", "https", "ext") for x in ("-c", f"protocol.{p}.allow=never")],
+            *[x for e in GIT_HOOK_EVENTS for x in ("-c", f"hook.{e}.enabled=false")]]
 GIT_ENV = {"GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
 _git_filters = {}
 
 
+def _config_names(repo, pattern, env):
+    """(scope, key) of the repository's config keys matching pattern, from the repository's own config and any file it
+    includes; None when git cannot list them."""
+    cmd = ["git", *GIT_SAFE, "-C", repo, "config", "-z", "--show-scope", "--get-regexp", pattern]
+    r = run(cmd, timeout=30, env=env)
+    scoped = r.returncode in (0, 1)  # 1: no such key at all
+    if not scoped:  # git before 2.26 has no --show-scope: every key counts, the user's own too
+        r = run([c for c in cmd if c != "--show-scope"], timeout=30, env=env)
+    if r.returncode not in (0, 1):
+        return None
+    parts = [p for p in r.stdout.split("\0") if p]
+    entries = zip(parts[0::2], parts[1::2]) if scoped else (("local", p) for p in parts)
+    return [(scope, entry.split("\n", 1)[0]) for scope, entry in entries]
+
+
 def git_filters(repo):
-    """The -c switches that empty every filter the repository's own config (or a file it includes) defines, or None
-    when they cannot be listed or carried safely: then git is not run there at all."""
+    """The -c switches that empty every filter, and switch off every config hook, the repository's own config (or a
+    file it includes) defines, or None when they cannot be listed or carried safely: then git is not run there at all."""
     if repo in _git_filters:
         return _git_filters[repo]
     env = {**os.environ, **GIT_ENV}
-    cmd = ["git", *GIT_SAFE, "-C", repo, "config", "-z", "--show-scope", "--get-regexp", r"^filter\."]
-    r = run(cmd, timeout=30, env=env)
-    scoped = r.returncode in (0, 1)  # 1: no filter at all
-    if not scoped:  # git before 2.26 has no --show-scope: every filter is emptied, the user's own too
-        r = run([c for c in cmd if c != "--show-scope"], timeout=30, env=env)
+    filters = _config_names(repo, r"^filter\.", env)
+    hooks = _config_names(repo, r"^hook\..+\.(command|event)$", env)
     out = None
-    if r.returncode in (0, 1):
-        parts = [p for p in r.stdout.split("\0") if p]
-        entries = zip(parts[0::2], parts[1::2]) if scoped else (("local", p) for p in parts)
-        names = set()
-        for scope, entry in entries:
-            if scope in ("global", "system"):
-                continue  # the user's own
-            key = entry.split("\n", 1)[0]
-            names.add(key[len("filter."):].rsplit(".", 1)[0])
-        if all("=" not in n and "\n" not in n for n in names):
+    if filters is not None and hooks is not None:
+        # A hook may have any name: its own switch goes in, whatever the event (the event switches are in GIT_SAFE).
+        names = {k[len("filter."):].rsplit(".", 1)[0] for scope, k in filters if scope not in ("global", "system")}
+        hook_names = {k[len("hook."):].rsplit(".", 1)[0] for _scope, k in hooks}
+        if all("=" not in n and "\n" not in n for n in names | hook_names):
             out = [x for n in sorted(names) for v in ("clean=", "smudge=", "process=", "required=false")
                    for x in ("-c", f"filter.{n}.{v}")]
+            out += [x for n in sorted(hook_names) for x in ("-c", f"hook.{n}.enabled=false")]
     _git_filters[repo] = out
     return out
 
@@ -196,12 +213,16 @@ class Processes:
             except OSError:
                 pass
             try:
-                for fd in os.listdir(f"/proc/{pid}/fd"):
-                    t = os.readlink(f"/proc/{pid}/fd/{fd}")
-                    if t.startswith("/"):
-                        row["maps"].add(t.removesuffix(" (deleted)"))
+                fds = os.listdir(f"/proc/{pid}/fd")
             except OSError:
-                pass
+                fds = []
+            for fd in fds:
+                try:
+                    t = os.readlink(f"/proc/{pid}/fd/{fd}")
+                except OSError:
+                    continue  # closed meanwhile: the others still count
+                if t.startswith("/"):
+                    row["maps"].add(t.removesuffix(" (deleted)"))
             # Arguments that are paths, resolved once: absolute ones, and relative ones against the process's own
             # folder (`dev/a/.venv/bin/python` started from home).
             # Only the folder part is resolved: a venv's bin/python is a link out of the venv, and it is the venv

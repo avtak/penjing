@@ -150,7 +150,8 @@ Trash; what cannot be undone is never ticked by default and is refused to an age
 Unused packages, the package cache and old kernels (old kernels with dnf5 only). Root, through the helper: clearing the
 cache is its clean job, the rest its remove-old job, which always asks for the password. System logs beyond
 200 MB, oldest first, and crash dumps older than 7 days, with what keeps crashing: both deleted for good, so never
-ticked by default. Thumbnail previews, the Trash (emptied for good), and Flatpak runtimes nothing uses.
+ticked by default. The Trash, emptied for good and so never ticked either. Thumbnail previews, and Flatpak runtimes
+nothing uses.
 
 ### Downloads and removed apps
 

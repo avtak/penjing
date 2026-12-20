@@ -38,7 +38,7 @@ size of the layers only its images use: for podman's overlay storage from the la
 The detail says "up to" the full size, which more goes once the other images on the same layers go too.
 
 clean --dry-run   {"items": [...]}       clean [ID...]   {"cleaned": [...], "failed": [...]}"""
-import datetime, json, os, re, shutil, subprocess, sys
+import datetime, hashlib, json, os, re, shutil, subprocess, sys
 
 STOPPED = {"exited", "created", "configured", "stopped", "dead"}
 ENV = dict(os.environ, LC_ALL="C")
@@ -426,6 +426,10 @@ def survey(tool, sizes=True):
         known = frees(ids_)
         full_size = max(images[i].get("Size") or 0 for i in ids_)
         n = len(ids_)
+        # The ID names the members too: a set that changed since the list was shown gets a new ID, so a clean by the old
+        # one refuses instead of removing images the user never saw.
+        stem = {"old": "untagged", "local": "replaced-local", "unnamed": "unnamed"}[kind]
+        bid = f"{t}-{stem}-" + hashlib.sha256("\0".join(ids_).encode()).hexdigest()[:12]
         names = sorted({real_names(images[i])[0] for i in ids_ if real_names(images[i])})
         size = (f"Frees about {human(known)}; layers they share with other images stay. " if known is not None
                 else f"Up to {human(full_size)} or more; layers they share with other images stay. ")
@@ -435,8 +439,8 @@ def survey(tool, sizes=True):
         mod = {"modified": max(made)} if made else {}
         if kind == "old":
             shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
-            items[f"{t}-untagged"] = {
-                "id": f"{t}-untagged", "name": f"Old {t} images ({n})", "bytes": known,
+            items[bid] = {
+                "id": bid, "name": f"Old {t} images ({n})", "bytes": known,
                 "detail": (f"{n} image{'s' if n > 1 else ''} without a name any more: older versions of {shown} that a "
                            f"newer build or pull of the same name replaced, and the unnamed build steps only they use. "
                            f"No container uses them. {size}{how}"),
@@ -447,8 +451,8 @@ def survey(tool, sizes=True):
                 "_kind": "untagged", "_group": "old"}
         elif kind == "local":
             shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
-            items[f"{t}-replaced-local"] = {
-                "id": f"{t}-replaced-local", "name": f"Replaced {t} images built here ({n})",
+            items[bid] = {
+                "id": bid, "name": f"Replaced {t} images built here ({n})",
                 "bytes": known,
                 "detail": (f"{n} image{'s' if n > 1 else ''} built on this computer, or never pulled from a registry, "
                            f"that a newer build of the same name replaced: older versions of {shown}, and the unnamed "
@@ -461,8 +465,8 @@ def survey(tool, sizes=True):
                 "lose": "Only the old versions. The newer ones and your project folders stay.", "back": "Maybe by building the old code again.",
                 "_kind": "untagged", "_group": "local"}
         else:
-            items[f"{t}-unnamed"] = {
-                "id": f"{t}-unnamed", "name": f"Unnamed {t} images ({n})", "bytes": known,
+            items[bid] = {
+                "id": bid, "name": f"Unnamed {t} images ({n})", "bytes": known,
                 "detail": (f"{n} image{'s' if n > 1 else ''} that never had a name: build steps, or what `{t} commit`, "
                            f"`load` or `import` made without a name, which may be the only copy of a container's "
                            f"state. No container uses them. {size}{how}"),
@@ -471,7 +475,7 @@ def survey(tool, sizes=True):
                 "advice": "Leave it, unless you know what they are.", "from": "Built or loaded on this computer. Penjing can't tell by which project.",
                 "lose": "Penjing can't tell. Often only build steps, but one may be a saved container.", "back": "Maybe not possible.",
                 "_kind": "untagged", "_group": "unnamed"}
-        items[{"old": f"{t}-untagged", "local": f"{t}-replaced-local", "unnamed": f"{t}-unnamed"}[kind]]["_ids"] = ids_
+        items[bid]["_ids"] = ids_
 
     # Stopped containers, one item each.
     for c in containers:
@@ -591,8 +595,9 @@ def survey(tool, sizes=True):
         newest = max((ts for m in members if (ts := when_unix(m["_created"]))), default=None)
         frees_text = (f"Removed together they free about {human(together)}." if together
                       else "Removed together they free little: other images still use their layers.")
-        items[f"{t}-shared-images"] = {
-            "id": f"{t}-shared-images", "name": f"{T} images that share their layers ({len(members)})",
+        bid = f"{t}-shared-images-" + hashlib.sha256("\0".join(sorted(m["_iid"] for m in members)).encode()).hexdigest()[:12]
+        items[bid] = {
+            "id": bid, "name": f"{T} images that share their layers ({len(members)})",
             "bytes": together,
             "detail": (f"{shown}. No container uses them, and each frees nothing alone: its layers are shared with other "
                        f"images. {frees_text} "
@@ -704,7 +709,7 @@ def act(tool, item):
 def clean(ids):
     # Judged again: something may have changed since the dry run. Without sizes it is faster, but which images free
     # nothing alone needs them, so a clean of that row measures again.
-    found = everything(sizes=any(i.endswith("-shared-images") for i in ids))
+    found = everything(sizes=any("-shared-images-" in i for i in ids))
     current = {iid: (tool, item) for tool, items in found for iid, item in items.items()}
     if not ids:  # what the engine cleans without names: the ticked items, nothing lost for good
         ids = [i for i, (_t, it) in current.items() if it["default"] and not it["permanent"]]

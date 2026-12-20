@@ -24,6 +24,9 @@ from outside home, or under another name cannot be told; each item says so, and 
 
 clean --dry-run   {"items": [...]}       clean [ID...]   {"cleaned": [...], "failed": [...]}"""
 import datetime, hashlib, json, os, re, shutil, struct, subprocess, sys, urllib.parse
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from care_common import emit  # noqa: E402
 import xml.etree.ElementTree as ET
 
 HOME = os.path.realpath(os.path.expanduser("~"))
@@ -160,12 +163,12 @@ def domains():
     for uri, where in (("qemu:///session", ""), ("qemu:///system", " (system)")):
         names = virsh(uri, "list", "--all", "--name")
         for name in [n.strip() for n in (names or "").splitlines() if n.strip()]:
-            state = (virsh(uri, "domstate", name) or "").strip() or None
-            for line in (virsh(uri, "domblklist", name, "--details") or "").splitlines():
+            state = (virsh(uri, "domstate", "--domain", name) or "").strip() or None
+            for line in (virsh(uri, "domblklist", "--domain", name, "--details") or "").splitlines():
                 parts = line.split(None, 3)
                 if len(parts) == 4 and parts[0] == "file" and parts[3].startswith("/"):
                     add(parts[3], name + where, state)
-            xml = virsh(uri, "dumpxml", name)
+            xml = virsh(uri, "dumpxml", "--domain", name)
             try:
                 dom = ET.fromstring(xml) if xml else None
             except ET.ParseError:
@@ -476,9 +479,9 @@ def clean(ids):
 def main(argv):
     sub = argv[1] if len(argv) > 1 else ""
     if sub == "clean" and argv[2:3] == ["--dry-run"]:
-        print(json.dumps(dry_run()))
+        emit(dry_run())
     elif sub == "clean":
-        print(json.dumps(clean(argv[2:])))
+        emit(clean(argv[2:]))
     else:
         print(f"vm-disks: unknown subcommand {sub!r}", file=sys.stderr)
         return 2
