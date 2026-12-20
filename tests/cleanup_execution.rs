@@ -410,7 +410,7 @@ f.trash([p])";
 #[test]
 fn downloads_duplicate_check_takes_an_unreadable_installed_copy_as_no_proof() {
     use std::os::unix::fs::PermissionsExt;
-    if Command::new("id").arg("-u").output().map(|o| o.stdout == b"0\n").unwrap_or(true) {
+    if Command::new("id").arg("-u").output().map_or(true, |o| o.stdout == b"0\n") {
         return; // root reads every file
     }
     let home = temp_home("downloads-unreadable");

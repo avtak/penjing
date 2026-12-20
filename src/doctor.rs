@@ -72,14 +72,13 @@ fn report() -> String {
     let mut r = String::new();
     let mut line = |k: &str, v: String| r.push_str(&format!("{k:<18} {v}\n"));
     line("penjing", env!("CARGO_PKG_VERSION").to_string());
-    line("installed at", std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "?".into()));
+    line("installed at", std::env::current_exe().map_or_else(|_| "?".into(), |p| p.display().to_string()));
     line(
         "plugins from",
         paths::under("plugins")
             .into_iter()
             .find(|p| p.is_dir())
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "none found".into()),
+            .map_or_else(|| "none found".into(), |p| p.display().to_string()),
     );
     line(
         "system",

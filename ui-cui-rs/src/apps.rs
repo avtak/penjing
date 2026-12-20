@@ -100,7 +100,7 @@ fn title_block(ui: &Ui, title: &str, sub: &str) {
 }
 
 fn row_sep(ui: &Ui) {
-    ui.column(L::new().w(FILL).pad_x(20.0), |ui| ui.separator());
+    ui.column(L::new().w(FILL).pad_x(20.0), super::cui::Ui::separator);
 }
 
 /// The app's own icon, or a plain one when it has none (or it is not loaded yet).
@@ -432,7 +432,7 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
     ui.dialog(&title, &mut open, None, 560.0, |ui| {
         match &plan {
             None if !d.plan.err.is_empty() => {
-                ui.alert("Could not look at what removing it takes", &d.plan.err, Tone::Danger)
+                ui.alert("Could not look at what removing it takes", &d.plan.err, Tone::Danger);
             }
             None => glass(ui, edge, L::new().w(FILL).pad(18.0).gap(12.0), |ui| {
                 ui.text("Looking at what removing it takes ...", T::new().color(color::TEXT_SECONDARY));

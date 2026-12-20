@@ -273,7 +273,7 @@ fn run_limited(mut c: Command, limit: Option<Duration>) -> Result<(bool, String,
 }
 
 fn args_of(a: &[&str]) -> Vec<String> {
-    a.iter().map(|s| s.to_string()).collect()
+    a.iter().map(std::string::ToString::to_string).collect()
 }
 
 /// What a tool call runs, after its checks: the penjing command line.

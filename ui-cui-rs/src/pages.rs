@@ -89,7 +89,7 @@ pub fn size_text(ui: &Ui, s: &str) {
 }
 
 pub fn row_sep(ui: &Ui) {
-    ui.column(L::new().w(FILL).pad_x(20.0), |ui| ui.separator());
+    ui.column(L::new().w(FILL).pad_x(20.0), super::cui::Ui::separator);
 }
 
 fn refresh(ui: &Ui, tip: &str, loading: bool, disabled: bool) -> bool {
@@ -113,7 +113,7 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
     }
     v.apps.begin_frame();
     let edge = v.edge;
-    let (n, failed) = d.check.data.as_ref().map_or((0, false), |c| c.pending());
+    let (n, failed) = d.check.data.as_ref().map_or((0, false), super::model::Check::pending);
     let mut sub = match &d.check.data {
         None if d.check.busy() => "Checking every source ...".to_string(),
         None => "Penjing could not check.".into(),
@@ -209,7 +209,7 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
                 );
                 if let Some(e) = &p.error {
                     ui.column(L::new().w(FILL).pad_x(20.0).pad_y(8.0), |ui| {
-                        ui.alert("The check failed", e, Tone::Danger)
+                        ui.alert("The check failed", e, Tone::Danger);
                     });
                 }
                 // An item that could not be looked up: said, so it is never taken for up to date.
@@ -338,7 +338,7 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
         .filter(|p| {
             p.others().is_empty() && p.result.held.is_empty() && p.result.errors.is_empty() && p.error.is_none()
         })
-        .map(|p| p.title())
+        .map(super::model::CheckPlugin::title)
         .collect();
     if !quiet.is_empty() {
         glass(ui, edge, L::new().pad(20.0).gap(12.0).w(FILL), |ui| {
@@ -553,7 +553,7 @@ pub fn clean_order(items: &[crate::model::CleanItem], q: &str, sort: usize) -> V
 
 pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     let edge = v.edge;
-    let items = d.clean.data.as_ref().map(|c| c.items.as_slice()).unwrap_or(&[]);
+    let items = d.clean.data.as_ref().map_or(&[][..], |c| c.items.as_slice());
     v.clean_tick.resize(items.len(), false);
     let total: f64 = d.clean.data.as_ref().map_or(0.0, crate::model::Clean::bytes);
     let safe: f64 = d.clean.data.as_ref().map_or(0.0, crate::model::Clean::safe_bytes);
@@ -1243,7 +1243,7 @@ pub fn memory(ui: &Ui, d: &Data, v: &mut View) {
         });
         if res.items.is_empty() {
             ui.column(L::new().pad(20.0), |ui| {
-                ui.text("No app uses more than 20 MB.", T::new().color(color::TEXT_SECONDARY))
+                ui.text("No app uses more than 20 MB.", T::new().color(color::TEXT_SECONDARY));
             });
         }
         for (k, it) in res.items.iter().enumerate() {
@@ -1279,7 +1279,7 @@ pub fn memory(ui: &Ui, d: &Data, v: &mut View) {
 pub fn startup(ui: &Ui, d: &Data, v: &mut View) {
     let edge = v.edge;
     let res = d.care.data.as_ref().and_then(|c| c.result("startup"));
-    let settings = res.map(|r| r.settings.as_slice()).unwrap_or(&[]);
+    let settings = res.map_or(&[][..], |r| r.settings.as_slice());
     v.startup_on.resize(settings.len(), false);
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
         let on = v.startup_on.iter().filter(|b| **b).count();
@@ -1373,7 +1373,7 @@ pub fn battery(ui: &Ui, d: &Data, v: &mut View) {
     let prof = care.and_then(|c| c.setting("power", "profile"));
     let lim = care.and_then(|c| c.setting("battery", "charge-limit"));
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
-        title_block(ui, "Battery", "How this laptop uses power, and where charging stops.")
+        title_block(ui, "Battery", "How this laptop uses power, and where charging stops.");
     });
     if care.is_none() {
         skeletons(ui, edge, 3, |_| 70.0);
@@ -1411,7 +1411,7 @@ pub fn battery(ui: &Ui, d: &Data, v: &mut View) {
         let (min, max, step) =
             (l.min.unwrap_or(0.0) as f32, l.max.unwrap_or(100.0) as f32, l.step.unwrap_or(1.0) as f32);
         let busy = d.act_running(Act::Set, Some("charge-limit"));
-        let warnings = care.and_then(|c| c.result("battery")).map(|r| r.warnings.as_slice()).unwrap_or(&[]);
+        let warnings = care.and_then(|c| c.result("battery")).map_or(&[][..], |r| r.warnings.as_slice());
         glass(ui, edge, L::new().w(FILL).pad(20.0).gap(16.0), |ui| {
             ui.row(L::new().w(FILL).gap(16.0).align(Align::Start), |ui| {
                 card_title(ui, "Charge limit", &l.note);
@@ -1504,7 +1504,7 @@ fn checks_card(ui: &Ui, d: &Data, edge: Color, plugin: &str, green: bool) {
             ui.alert("Could not look", p.error.as_deref().unwrap_or(""), Tone::Danger);
         }
         _ if d.checks.busy() || data.is_none() && d.checks.err.is_empty() => {
-            skeletons(ui, edge, 4, |k| if k % 2 == 1 { 55.0 } else { 80.0 })
+            skeletons(ui, edge, 4, |k| if k % 2 == 1 { 55.0 } else { 80.0 });
         }
         _ if !d.checks.err.is_empty() => ui.alert("Could not look", &d.checks.err, Tone::Danger),
         _ => muted(ui, "This check is not installed or is switched off (Preferences > Sources).", 12.5),

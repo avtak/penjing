@@ -105,7 +105,7 @@ fn launcher_text(name: &str, program: &Path, workdir: &Path, icon: Option<&Path>
         .replace('`', "\\`")
         .replace('$', "\\$")
         .replace('%', "%%");
-    let icon = icon.map(|p| p.display().to_string()).unwrap_or_else(|| "application-x-executable".into());
+    let icon = icon.map_or_else(|| "application-x-executable".into(), |p| p.display().to_string());
     format!(
         "[Desktop Entry]\nType=Application\nName={}\nExec=\"{}\"\nPath={}\nIcon={}\nTerminal=false\nComment=Installed and kept updated by Penjing\n{}",
         one(name),

@@ -12,8 +12,7 @@ pub(crate) fn home() -> PathBuf {
 pub(super) fn state_dir() -> PathBuf {
     std::env::var_os("PENJING_STATE")
         .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".local/state/penjing/github-release"))
+        .map_or_else(|| home().join(".local/state/penjing/github-release"), PathBuf::from)
 }
 
 /// A new folder only this user can enter, mkdtemp-style: made fresh (an existing one is never reused)

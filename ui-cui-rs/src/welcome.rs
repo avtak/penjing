@@ -66,10 +66,10 @@ fn step_choices(ui: &Ui, d: &Data, v: &mut View) {
             );
             match d.helper.data.as_ref() {
                 Some(h) if h.installed && h.current => {
-                    ui.badge("Installed", None, crate::cui::ControlSize::Sm, crate::cui::Tone::Neutral)
+                    ui.badge("Installed", None, crate::cui::ControlSize::Sm, crate::cui::Tone::Neutral);
                 }
                 Some(h) if h.installed => {
-                    ui.badge("Older one installed", None, crate::cui::ControlSize::Sm, crate::cui::Tone::Neutral)
+                    ui.badge("Older one installed", None, crate::cui::ControlSize::Sm, crate::cui::Tone::Neutral);
                 }
                 Some(_) => ui.badge("Not installed", None, crate::cui::ControlSize::Sm, crate::cui::Tone::Neutral),
                 None => ui.text(

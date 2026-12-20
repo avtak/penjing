@@ -912,7 +912,7 @@ fn cmd_add_repo(
         if pkg.is_some() {
             eprintln!(
                 "To install only this file instead (no updates): penjing add {link} --file-only --write",
-                link = a.rest.iter().find(|x| !x.starts_with("--")).map(String::as_str).unwrap_or("FILE")
+                link = a.rest.iter().find(|x| !x.starts_with("--")).map_or("FILE", String::as_str)
             );
         }
         return Ok(true);

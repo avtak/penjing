@@ -85,12 +85,10 @@ pub struct System {
 
 fn on_path(prog: &str) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    std::env::var_os("PATH")
-        .map(|p| {
-            std::env::split_paths(&p)
-                .any(|d| d.join(prog).metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
-        })
-        .unwrap_or(false)
+    std::env::var_os("PATH").is_some_and(|p| {
+        std::env::split_paths(&p)
+            .any(|d| d.join(prog).metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+    })
 }
 
 fn os_release(text: &str) -> HashMap<String, String> {
@@ -522,11 +520,12 @@ pub fn draft(d: &Def) -> Value {
     }
     match (there, &have) {
         (true, Some(ver)) => {
-            notes.push(format!("Added already, and {} {ver} is installed: it updates with System packages.", v.package))
+            notes
+                .push(format!("Added already, and {} {ver} is installed: it updates with System packages.", v.package));
         }
         (true, None) => notes.push("The repository is added already; penjing installs the app from it.".into()),
         (false, Some(ver)) if other.is_none() => {
-            notes.push(format!("{} {ver} is installed already; adding the repository keeps it up to date.", v.package))
+            notes.push(format!("{} {ver} is installed already; adding the repository keeps it up to date.", v.package));
         }
         _ => {}
     }
@@ -804,7 +803,10 @@ pub fn add(id: &str, yes: bool) -> Result<bool, String> {
     // distribution's, say) would satisfy "installed" too (safety review).
     match installed_from(&d) {
         Origin::Ours => {
-            println!("{} {ver} is installed from its official repository. It now updates with System packages.", v.name)
+            println!(
+                "{} {ver} is installed from its official repository. It now updates with System packages.",
+                v.name
+            );
         }
         Origin::Elsewhere(from) => println!(
             "{} {ver} is installed, but not from {}'s repository ({from}). Its official repository is set up; updates come from whichever repository has the newest version.",
@@ -966,7 +968,7 @@ mod tests {
     fn sys(pm: &str, os: &[&str], codename: &str, machine: &str) -> System {
         System {
             pm: pm.into(),
-            os: os.iter().map(|s| s.to_string()).collect(),
+            os: os.iter().map(std::string::ToString::to_string).collect(),
             codename: codename.into(),
             machine: machine.into(),
             releasever: "45".into(),

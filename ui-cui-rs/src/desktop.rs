@@ -59,7 +59,7 @@ pub struct Inbox {
 
 impl Inbox {
     pub fn take(&self) -> Vec<Request> {
-        std::mem::take(&mut *self.q.lock().unwrap_or_else(|e| e.into_inner()))
+        std::mem::take(&mut *self.q.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
     }
 
     /// Removes this window's socket when it closes: a start from then on opens a new window. A socket another
@@ -297,7 +297,7 @@ fn serve(conn: UnixStream, q: &Inbox) {
         _ if line == "show" => Request::Show,
         _ => return,
     };
-    q.q.lock().unwrap_or_else(|e| e.into_inner()).push(item);
+    q.q.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(item);
     // Answer and hang up before raising: a slow X server must not make the caller give up and open a window.
     let _ = (&conn).write_all(b"ok\n");
     drop(conn);
@@ -353,7 +353,7 @@ impl Chooser {
 
 pub fn choose_file(title: &str, filter_name: &str, patterns: &[&str], parent: u64) -> Chooser {
     let (title, filter_name) = (title.to_string(), filter_name.to_string());
-    let patterns: Vec<String> = patterns.iter().map(|p| p.to_string()).collect();
+    let patterns: Vec<String> = patterns.iter().map(std::string::ToString::to_string).collect();
     let pid = Arc::new(AtomicU32::new(0));
     let pid2 = pid.clone();
     let handle = std::thread::spawn(move || {

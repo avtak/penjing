@@ -585,7 +585,7 @@ pub fn session_address() -> Option<String> {
 
 fn my_uid() -> u32 {
     use std::os::unix::fs::MetadataExt;
-    std::fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(u32::MAX)
+    std::fs::metadata("/proc/self").map_or(u32::MAX, |m| m.uid())
 }
 
 /// The sending half: shared by the threads that send.
@@ -599,7 +599,7 @@ impl Sender {
     pub fn send(&self, m: &Out) -> io::Result<u32> {
         let serial = self.serial.fetch_add(1, Ordering::Relaxed);
         let bytes = encode(serial, m);
-        let mut s = self.stream.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = self.stream.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.write_all(&bytes)?;
         Ok(serial)
     }

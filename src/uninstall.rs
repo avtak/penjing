@@ -1142,7 +1142,7 @@ mod tests {
             name: package.into(),
             source,
             package: package.into(),
-            desktop_ids: desktop.iter().map(|s| s.to_string()).collect(),
+            desktop_ids: desktop.iter().map(std::string::ToString::to_string).collect(),
             ..App::default()
         }
     }

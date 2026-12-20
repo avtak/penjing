@@ -111,7 +111,7 @@ pub struct Found {
 }
 
 fn norm(s: &str) -> String {
-    s.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect()
+    s.to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect()
 }
 
 /// Search GitHub for an app by name: the best repo that publishes its Linux file.

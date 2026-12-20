@@ -430,7 +430,8 @@ fn plan_apps(entries: &[AppEntry]) -> (Plan, Vec<AppStep>) {
         };
         match same {
             Some(false) => {
-                plan.skipped.push((r.id.clone(), format!("a different manifest with this id is in {}", path.display())))
+                plan.skipped
+                    .push((r.id.clone(), format!("a different manifest with this id is in {}", path.display())));
             }
             Some(true) if r.present || r.updater => plan.have.push(r.id.clone()),
             _ => {

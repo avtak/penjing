@@ -526,7 +526,7 @@ impl LogBuffer {
         let buf = NonNull::from(Box::leak(Box::new(ffi::cui_log_buffer::default())));
         // SAFETY: three live allocations owned by the returned value until Drop; the counts are their real lengths.
         unsafe {
-            ffi::cui_log_init(buf.as_ptr(), lines.as_ptr().cast(), n_lines as c_int, text.as_ptr().cast(), n_text)
+            ffi::cui_log_init(buf.as_ptr(), lines.as_ptr().cast(), n_lines as c_int, text.as_ptr().cast(), n_text);
         };
         Self { buf, lines, text }
     }
@@ -969,7 +969,7 @@ impl Ui<'_> {
             icons.filter(|i| i.len() == items.len()).map(|i| i.iter().map(|x| x.ptr()).collect());
         let o = ffi::cui_segmented_opts {
             full_width,
-            icons: icon_ptrs.as_ref().map_or(null(), |v| v.as_ptr()),
+            icons: icon_ptrs.as_ref().map_or(null(), std::vec::Vec::as_ptr),
             ..Default::default()
         };
         let mut idx = (*index).min(items.len() - 1) as c_int;
@@ -1331,7 +1331,7 @@ impl Painter {
     pub fn ring(&self, x: f32, y: f32, radius: f32, thickness: f32, c: Color) {
         // SAFETY: as in `circle`.
         unsafe {
-            ffi::cui_draw_arc(self.ctx, ffi::cui_vec2 { x, y }, radius, 0.0, std::f32::consts::TAU, thickness, c)
+            ffi::cui_draw_arc(self.ctx, ffi::cui_vec2 { x, y }, radius, 0.0, std::f32::consts::TAU, thickness, c);
         };
     }
 
@@ -1344,7 +1344,7 @@ impl Painter {
                 ffi::cui_vec2 { x: b.0, y: b.1 },
                 thickness,
                 c,
-            )
+            );
         };
     }
 

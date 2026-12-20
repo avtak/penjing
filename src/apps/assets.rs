@@ -74,7 +74,7 @@ pub(super) fn pick_asset(names: &[String], name: Option<&str>, ext: Option<&str>
             c.retain(|n| !n.to_lowercase().contains(bad));
         }
     }
-    let find = |f: &dyn Fn(&str) -> bool| c.iter().find(|n| f(n)).map(|n| n.to_string());
+    let find = |f: &dyn Fn(&str) -> bool| c.iter().find(|n| f(n)).map(|n| (*n).clone());
     if let Some(n) = find(&|n| n.ends_with(".AppImage")) {
         return Some((n, "appimage"));
     }
@@ -133,7 +133,7 @@ mod tests {
             "maia-linux-x86_64",
         ]
         .iter()
-        .map(|x| x.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
         assert_eq!(pick_asset(&n, None, None), Some(("Maia-0.7.0-x86_64.AppImage".into(), "appimage")));
         let w: Vec<String> = [
@@ -143,7 +143,7 @@ mod tests {
             "windscribe_2.25.8_arm64_fedora.rpm",
         ]
         .iter()
-        .map(|x| x.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
         // The system's own package format only: on Ubuntu or Debian an .rpm is no use.
         if apt_system() {
@@ -154,7 +154,7 @@ mod tests {
         let mac: Vec<String> =
             ["uv-x86_64-apple-darwin.tar.gz", "uv-x86_64-pc-windows-msvc.zip", "uv-x86_64-unknown-linux-gnu.tar.gz"]
                 .iter()
-                .map(|x| x.to_string())
+                .map(std::string::ToString::to_string)
                 .collect();
         assert_eq!(pick_asset(&mac, None, None).unwrap().0, "uv-x86_64-unknown-linux-gnu.tar.gz");
         if !apt_system() {

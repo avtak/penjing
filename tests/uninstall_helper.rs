@@ -27,7 +27,7 @@ fn fake_pkcon(dir: &Path, header: &str, listed: &[&str]) -> PathBuf {
     std::fs::write(bin.join("pkcon"), script).unwrap();
     Command::new("chmod").arg("+x").arg(bin.join("pkcon")).status().unwrap();
     // The system's own records (a stand-in rpm, first on PATH): every package these tests print is installed.
-    let mut names: Vec<String> = INSTALLED.iter().map(|s| s.to_string()).collect();
+    let mut names: Vec<String> = INSTALLED.iter().map(std::string::ToString::to_string).collect();
     names.extend((0..400).map(|i| format!("package-number-{i}")));
     std::fs::write(bin.join("installed"), names.join("\n") + "\n").unwrap();
     let rpm = format!(

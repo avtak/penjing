@@ -10,7 +10,7 @@ use serde_json::json;
 /// Entry point: prints one JSON object, as every plugin does. Returns the exit code.
 pub fn main(args: &[String]) -> i32 {
     let ms = manifests();
-    let sub = args.first().map(String::as_str).unwrap_or("");
+    let sub = args.first().map_or("", String::as_str);
     let ids: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
     // Named by the user (a setup restore): also an app penjing knows but that is not on this machine yet. Such an app
     // is in no other list, and an agent never installs one.

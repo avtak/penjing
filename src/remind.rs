@@ -70,7 +70,7 @@ fn save_state(s: &State) {
 }
 
 fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 // ---- pure parts ---------------------------------------------------------------------------------------------
@@ -237,7 +237,7 @@ pub fn notify_args(title: &str, body: &str, actions: bool) -> Vec<String> {
         "--urgency=low",
     ]
     .iter()
-    .map(|s| s.to_string())
+    .map(std::string::ToString::to_string)
     .collect();
     if actions {
         a.push("--action=default=Open Penjing".into());
@@ -376,7 +376,7 @@ fn notify(n: &Note) -> bool {
             match child.try_wait() {
                 Ok(Some(s)) => break Some(s),
                 Ok(None) if start.elapsed() < WAIT_FOR_CLICK => {
-                    std::thread::sleep(std::time::Duration::from_millis(250))
+                    std::thread::sleep(std::time::Duration::from_millis(250));
                 }
                 _ => {
                     let _ = child.kill();

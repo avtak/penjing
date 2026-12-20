@@ -121,7 +121,7 @@ fn read_known(path: &Path) -> Known {
 }
 
 fn now() -> i64 {
-    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 fn mtime(p: &Path) -> Option<SystemTime> {
@@ -365,8 +365,7 @@ impl Tray {
             return;
         }
         let t = now();
-        let failed_recently =
-            self.check_failed.lock().map(|f| f.is_some_and(|at| t - at < RETRY_AFTER)).unwrap_or(false);
+        let failed_recently = self.check_failed.lock().is_ok_and(|f| f.is_some_and(|at| t - at < RETRY_AFTER));
         let old = t - self.shown.known.checked >= CHECK_EVERY;
         let due = old && !failed_recently && t - self.last_try >= 60 && Instant::now() >= self.first_check_at;
         if !(now_asked || due) {
@@ -638,10 +637,7 @@ fn run(login: bool) -> i32 {
     register(&tray.tx, &item_name);
     let mut last_tick = Instant::now();
     while !tray.quit {
-        let msg = match bus.next(TICK) {
-            Ok(m) => m,
-            Err(_) => break, // the session ended
-        };
+        let Ok(msg) = bus.next(TICK) else { break }; // the session ended
         let before = tray.shown;
         if let Some(m) = msg {
             tray.handle(&m);

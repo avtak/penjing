@@ -124,7 +124,7 @@ fn scan(skip_links_into: &[PathBuf]) -> Vec<Hit> {
     // ~/.local/bin: commands put there by hand or by an installer. uv's tools and Pythons are uv's.
     let uv = home().join(".local/share/uv");
     let mut bins: Vec<_> = std::fs::read_dir(home().join(".local/bin")).into_iter().flatten().flatten().collect();
-    bins.sort_by_key(|e| e.file_name());
+    bins.sort_by_key(std::fs::DirEntry::file_name);
     for e in bins {
         let n = e.file_name().to_string_lossy().to_string();
         if n.ends_with(".old") {
@@ -145,7 +145,7 @@ fn scan(skip_links_into: &[PathBuf]) -> Vec<Hit> {
 
 fn first_file(dir: &Path, depth: u32) -> Option<PathBuf> {
     let mut entries: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
-    entries.sort_by_key(|e| e.file_name());
+    entries.sort_by_key(std::fs::DirEntry::file_name);
     for e in &entries {
         if e.file_type().is_ok_and(|t| t.is_file()) {
             return Some(e.path());

@@ -24,7 +24,7 @@ fn fake(bin: &Path, name: &str, text: &str) {
 }
 
 fn is_root() -> bool {
-    Command::new("id").arg("-u").output().map(|o| o.stdout == b"0\n").unwrap_or(false)
+    Command::new("id").arg("-u").output().is_ok_and(|o| o.stdout == b"0\n")
 }
 
 /// Calls the health check's kernel-log reading with a fake journalctl. Like a real one for an account outside the
@@ -134,7 +134,7 @@ fn the_trash_is_never_ticked_by_default() {
 #[test]
 fn backup_check_reads_snapper_configs_it_cannot_list() {
     // openSUSE keeps /etc/snapper/configs for root only: the check must say so, not crash.
-    if Command::new("id").arg("-u").output().map(|o| o.stdout == b"0\n").unwrap_or(true) {
+    if Command::new("id").arg("-u").output().map_or(true, |o| o.stdout == b"0\n") {
         return;
     }
     let home = temp_home("backup-snapper");

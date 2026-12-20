@@ -35,3 +35,16 @@ strip = true
 [profile.dev]
 # Never unwind through CUI (the frame callback is extern "C"); tests still unwind.
 panic = "abort"
+
+# Rules beyond Clippy's own defaults; CI fails on any of them (AGENTS.md, "Code rules"). src/main.rs adds two that
+# tests need not keep.
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+implicit_clone = "warn"
+manual_let_else = "warn"
+map_unwrap_or = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+uninlined_format_args = "warn"
+wildcard_imports = "warn"

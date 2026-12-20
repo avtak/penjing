@@ -232,7 +232,7 @@ impl Plugin {
 fn no_controls(v: &mut Value) {
     match v {
         Value::String(s) if s.chars().any(|c| c.is_control() && c != '\n' && c != '\t') => {
-            s.retain(|c| !c.is_control() || c == '\n' || c == '\t')
+            s.retain(|c| !c.is_control() || c == '\n' || c == '\t');
         }
         Value::Array(a) => a.iter_mut().for_each(no_controls),
         Value::Object(o) => o.values_mut().for_each(no_controls),

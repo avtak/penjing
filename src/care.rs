@@ -512,8 +512,7 @@ fn space() -> (u64, u64) {
         .args(places)
         .stderr(std::process::Stdio::null())
         .output()
-        .map(|o| disk_free(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or(0);
+        .map_or(0, |o| disk_free(&String::from_utf8_lossy(&o.stdout)));
     let data = crate::paths::data_home().unwrap_or_else(|| std::path::PathBuf::from(&home).join(".local/share"));
     (free, tree_size(&data.join("Trash/files"), 0))
 }
@@ -822,7 +821,7 @@ mod agent_tests {
     fn a_row_that_went_by_itself_is_skipped_and_the_rest_is_cleaned() {
         let (a, vm) = (json!({"id": "a"}), json!({"id": "vm", "info": true}));
         let rows = [&a, &vm];
-        let n = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let n = |v: &[&str]| v.iter().map(std::string::ToString::to_string).collect::<Vec<_>>();
         assert_eq!(still_listed(&rows, &n(&["gone", "a"])).unwrap(), (n(&["a"]), n(&["gone"])));
         assert_eq!(still_listed(&rows, &[]).unwrap(), (vec![], vec![]));
         // Never an empty list of names where some were given: that would mean "clean everything".

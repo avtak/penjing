@@ -1,1 +1,2 @@
+# A function longer than this does more than one thing (src/main.rs turns the rule on).
 too-many-lines-threshold = 100

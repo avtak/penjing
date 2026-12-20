@@ -470,7 +470,7 @@ impl View {
 }
 
 pub fn argv(a: &[&str]) -> Vec<String> {
-    a.iter().map(|s| s.to_string()).collect()
+    a.iter().map(std::string::ToString::to_string).collect()
 }
 
 /// Bold text: whether it is applied to CUI's font roles now, and the heavier Inter from the system's fonts.
@@ -1080,7 +1080,7 @@ fn sidebar_narrow(ui: &Ui, d: &Data, v: &mut View) {
         let pages = shown_pages(d);
         for (k, p) in pages.iter().enumerate() {
             if k > 0 && matches!(p, Page::Cleanup | Page::Health) {
-                ui.column(L::new().w(FILL).pad_y(if compact { 3.0 } else { 6.0 }).pad_x(6.0), |ui| ui.separator());
+                ui.column(L::new().w(FILL).pad_y(if compact { 3.0 } else { 6.0 }).pad_x(6.0), cui::Ui::separator);
             }
             nav_row(ui, d, v, *p, compact, true);
         }
@@ -1148,7 +1148,7 @@ fn sidebar(ui: &Ui, d: &Data, v: &mut View) {
             ui.row(L::new().w(FILL).h(px(32.0)).pad_left(12.0).pad_right(4.0).gap(8.0).align(Align::Center), |ui| {
                 ui.spinner(14.0, cui::SpinnerStyle::Comet, Some(color::ACCENT));
                 ui.column(L::new().w(FILL), |ui| {
-                    ui.text(&util::clip_middle(label, 20), T::new().size(13.0).font(Font::MEDIUM).nowrap(true))
+                    ui.text(&util::clip_middle(label, 20), T::new().size(13.0).font(Font::MEDIUM).nowrap(true));
                 });
                 if ui.button(if v.log_open { "Hide log" } else { "Log" }, B::new().variant(Variant::Link).sm()) {
                     v.log_open = !v.log_open;
@@ -1168,7 +1168,7 @@ fn sidebar(ui: &Ui, d: &Data, v: &mut View) {
 }
 
 fn separator_pad(ui: &Ui) {
-    ui.column(L::new().w(FILL).pad_y(8.0).pad_x(10.0), |ui| ui.separator());
+    ui.column(L::new().w(FILL).pad_y(8.0).pad_x(10.0), cui::Ui::separator);
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -1411,7 +1411,7 @@ fn prefs_more(ui: &Ui, d: &Data, v: &mut View) {
                 if let Some(desc) = r.and_then(|r| r.description.as_deref()) {
                     ui.text(desc, T::new().size(13.0).color(color::TEXT_SECONDARY));
                 }
-                let settings = r.map(|r| r.settings.as_slice()).unwrap_or(&[]);
+                let settings = r.map_or(&[][..], |r| r.settings.as_slice());
                 if settings.is_empty() {
                     let why = r
                         .and_then(|r| r.note.clone())
@@ -1800,10 +1800,10 @@ fn confirmation(ui: &Ui, v: &mut View) {
             }
             Confirm::UpdateAll => v.job("Update all", argv(&["update", "-y", "--no-summary"]), None),
             Confirm::UpdateOne { plugin, id, name } => {
-                v.job(name.clone(), argv(&["update", "-p", plugin, "-y", "--no-summary", id]), None)
+                v.job(name.clone(), argv(&["update", "-p", plugin, "-y", "--no-summary", id]), None);
             }
             Confirm::UpdateOwn => {
-                v.job(OWN_JOB, argv(&["update", "-p", "system", "-y", "--no-summary", "penjing"]), None)
+                v.job(OWN_JOB, argv(&["update", "-p", "system", "-y", "--no-summary", "penjing"]), None);
             }
             Confirm::AddRepo { id, name } => {
                 v.add.open = false;
@@ -1811,7 +1811,7 @@ fn confirmation(ui: &Ui, v: &mut View) {
                 v.job_with_note(format!("Add {name}"), argv(&["repo", "add", id, "-y"]), note);
             }
             Confirm::SetupSource { id, name, note } => {
-                v.job_with_note(format!("Set up {name}"), argv(&["setup-source", id, "-y"]), note.clone())
+                v.job_with_note(format!("Set up {name}"), argv(&["setup-source", id, "-y"]), note.clone());
             }
             Confirm::ChargeLimit { value } => v.set_value("charge-limit", value),
             Confirm::Suggested { id, name } => {
@@ -2101,7 +2101,7 @@ fn frame_inner(ui: &Ui, app: &mut App) {
                 });
                 if v.log_open {
                     ui.column(L::new().w(FILL).pad_left(10.0).pad_top(if own_frame { 10.0 } else { 0.0 }), |ui| {
-                        log_panel(ui, d, v)
+                        log_panel(ui, d, v);
                     });
                 }
             });
@@ -2190,8 +2190,7 @@ fn main() {
         backup_msg: String::new(),
         polled_at: 0.0,
         has_battery: std::fs::read_dir("/sys/class/power_supply")
-            .map(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with("BAT")))
-            .unwrap_or(false),
+            .is_ok_and(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with("BAT"))),
         eng,
     };
     let mut v = View {

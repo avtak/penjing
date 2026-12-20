@@ -627,7 +627,7 @@ fn apps_card(ui: &Ui, d: &Data, v: &mut View) {
             }
         });
         ui.column(L::new().w(FILL).pad_x(20.0).pad_y(12.0), |ui| {
-            muted(ui, &format!("Sized {:.0} hidden folders in {:.1} s.", ad.folders, ad.seconds), 12.0)
+            muted(ui, &format!("Sized {:.0} hidden folders in {:.1} s.", ad.folders, ad.seconds), 12.0);
         });
     });
 }

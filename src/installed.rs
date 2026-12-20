@@ -145,7 +145,7 @@ pub fn parse_entry(file: &Path, text: &str, langs: &[String]) -> Option<Entry> {
     Some(Entry {
         file: file.to_path_buf(),
         name: if name.is_empty() { id.clone() } else { name },
-        icon: kv.get("Icon").filter(|i| !i.is_empty()).map(|i| i.to_string()),
+        icon: kv.get("Icon").filter(|i| !i.is_empty()).map(std::string::ToString::to_string),
         exec: kv.get("Exec").copied().unwrap_or("").to_string(),
         visible: !flag("NoDisplay") && !flag("Hidden") && kv.contains_key("Name"),
         id,
@@ -553,7 +553,7 @@ fn appimage_apps(langs: &[String], icons: &mut Ctx, skip: &[PathBuf]) -> Vec<App
             let shown = mine.iter().find(|e| e.visible);
             App {
                 id: format!("appimage:{file}"),
-                name: shown.map(|e| e.name.clone()).unwrap_or_else(|| appimage_title(&file)),
+                name: shown.map_or_else(|| appimage_title(&file), |e| e.name.clone()),
                 source: "appimage",
                 icon: shown.and_then(|e| e.icon.as_deref()).and_then(|i| icons.icon(i, None)),
                 bytes: std::fs::metadata(&f).ok().map(|m| m.len()),
@@ -571,9 +571,7 @@ fn appimage_apps(langs: &[String], icons: &mut Ctx, skip: &[PathBuf]) -> Vec<App
 /// Size of a file, or of a folder and what is in it (not following links).
 pub fn tree_bytes(p: &Path) -> u64 {
     match std::fs::symlink_metadata(p) {
-        Ok(m) if m.is_dir() => {
-            std::fs::read_dir(p).map(|rd| rd.flatten().map(|e| tree_bytes(&e.path())).sum()).unwrap_or(0)
-        }
+        Ok(m) if m.is_dir() => std::fs::read_dir(p).map_or(0, |rd| rd.flatten().map(|e| tree_bytes(&e.path())).sum()),
         Ok(m) => m.len(),
         Err(_) => 0,
     }
@@ -584,7 +582,7 @@ fn penjing_apps(langs: &[String], icons: &mut Ctx) -> Vec<App> {
     crate::apps::own()
         .into_iter()
         .filter(|o| {
-            o.path.as_deref().is_some_and(|p| p.exists())
+            o.path.as_deref().is_some_and(std::path::Path::exists)
                 && !matches!(o.kind.as_str(), "rpm" | "deb" | "flatpak-bundle")
         })
         .map(|o| {

@@ -35,7 +35,7 @@ pub fn caller() -> String {
 }
 
 pub(crate) fn now() -> (i64, String) {
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     let out = std::process::Command::new("date").args(["-d", &format!("@{t}"), "+%Y-%m-%d %H:%M:%S %z"]).output();
     let human = out
         .ok()
@@ -191,7 +191,7 @@ mod tests {
 
     #[test]
     fn only_changes_are_recorded() {
-        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let s = |v: &[&str]| v.iter().map(std::string::ToString::to_string).collect::<Vec<_>>();
         assert!(changes("update", &[], false, false, false));
         assert!(!changes("clean", &[], true, false, false));
         assert!(changes("uninstall", &s(&["system:cowsay"]), false, false, false));

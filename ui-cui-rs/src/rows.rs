@@ -217,7 +217,7 @@ pub fn fold(
                     if open { (icon::CHEVRON_UP, "Show less") } else { (icon::CHEVRON_DOWN, "Show what is in it") };
                 flip |= ui.icon_button(arrow, B::new().tooltip(tip).sm());
             });
-        })
+        });
     });
     if flip {
         open = !open;
@@ -230,7 +230,7 @@ pub fn fold(
 /// row must never answer for the same button in another (the Trash, Clear).
 pub fn inside(ui: &Ui, key: &str, f: impl FnOnce(&Ui)) {
     ui.key_scope(&format!("{key}/in"), |ui| {
-        ui.column(L::new().w(FILL).pad_left(12.0).pad_right(8.0).pad_top(2.0).pad_bottom(12.0).gap(4.0), f)
+        ui.column(L::new().w(FILL).pad_left(12.0).pad_right(8.0).pad_top(2.0).pad_bottom(12.0).gap(4.0), f);
     });
 }
 

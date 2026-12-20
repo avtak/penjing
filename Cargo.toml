@@ -12,3 +12,16 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.1"
 toml = "1.2.1"
+
+# Rules beyond Clippy's own defaults; CI fails on any of them (AGENTS.md, "Code rules"). src/main.rs adds two that
+# tests need not keep.
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+implicit_clone = "warn"
+manual_let_else = "warn"
+map_unwrap_or = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+uninlined_format_args = "warn"
+wildcard_imports = "warn"

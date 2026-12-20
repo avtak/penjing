@@ -673,7 +673,7 @@ print(w.copy_of_main(os.path.join(os.environ['HOME'], 'dev/app'), os.path.join(o
 #[test]
 fn a_folder_that_cannot_be_listed_is_not_proven_a_copy() {
     use std::os::unix::fs::PermissionsExt;
-    if Command::new("id").arg("-u").output().map(|o| o.stdout == b"0\n").unwrap_or(true) {
+    if Command::new("id").arg("-u").output().map_or(true, |o| o.stdout == b"0\n") {
         return; // root reads every folder: nothing to test
     }
     let home = temp_home("wt-unreadable");
