@@ -26,7 +26,7 @@ clean --dry-run   {"items": [...]}       clean [ID...]   {"cleaned": [...], "fai
 import json, os, re, shutil, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from care_common import HOME, run, emit, human, inside, tilde, short, trash  # noqa: E402
+from care_common import HOME, IN_CONTAINER, run, emit, human, inside, tilde, short, trash  # noqa: E402
 
 DATA = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share")
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
@@ -111,9 +111,6 @@ def program_state(prog):
 
 
 _flatpak = {}
-# In a Toolbox or Distrobox the home folder is shared, but the programs and paths are the container's own: nothing
-# there proves that a host program is gone.
-IN_CONTAINER = os.path.exists("/run/.containerenv") or os.path.exists("/.dockerenv")
 FLATPAK_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$")
 # The flatpak run options that take no value. Any other option, or one given as `--branch stable`, hides the ID.
 FLATPAK_FLAGS = {"--devel", "--user", "--system", "--verbose", "-v", "--file-forwarding", "--sandbox", "--die-with-parent"}

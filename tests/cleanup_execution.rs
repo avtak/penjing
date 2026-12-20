@@ -30,7 +30,7 @@ mkdir -p \"$HOME/fake-trash\" && mv -- \"$1\" \"$HOME/fake-trash/\"\n";
 /// Runs a plugin with HOME and PATH (the fake programs first, then the system's) set; `envs` are added.
 fn run(home: &Path, exe: &Path, args: &[&str], envs: &[(&str, String)]) -> Output {
     let mut c = Command::new("python3");
-    c.arg(exe).args(args).env("HOME", home).env("PATH", format!("{}:/usr/bin:/bin", home.join("fakebin").display()));
+    c.arg(exe).args(args).env("HOME", home).env("PENJING_IN_CONTAINER", "0").env("PATH", format!("{}:/usr/bin:/bin", home.join("fakebin").display()));
     for k in ["DOCKER_HOST", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "PENJING_APPS_PATH"] {
         c.env_remove(k);
     }
@@ -243,7 +243,7 @@ ad.mounts_within = lambda p: ['/fake/mount']\n\
 try:\n    ad.clear('.cache/share')\nexcept SystemExit as e:\n    print('exit', e.code)";
     let o = Command::new("python3")
         .args(["-c", code, plugin("app-data", "").to_str().unwrap()])
-        .env("HOME", &home)
+        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
         .env("PENJING_APPDATA_ROOT", &home)
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .output()
@@ -305,7 +305,7 @@ fn py_with_fake_gio(home: &Path, plugin_dir: &str, code: &str) -> std::process::
     fake(&bin, "gio", FAKE_GIO);
     Command::new("python3")
         .args(["-c", code, plugin_dir])
-        .env("HOME", home)
+        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .output()
         .unwrap()
@@ -389,7 +389,7 @@ m = {'id': 'tool', 'name': 'Tool', 'install': {'kind': 'appimage', 'path': '~/ap
 print(d.appimage_match(sys.argv[2], st, [m]))";
     let o = Command::new("python3")
         .args(["-c", code, plugin("downloads", "").to_str().unwrap(), installer.to_str().unwrap()])
-        .env("HOME", &home)
+        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
         .output()
         .unwrap();
     std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -408,7 +408,7 @@ fn vm_disks_names_the_domain_to_virsh() {
     let code = "import sys; sys.path.insert(0, sys.argv[1]); import vm_disks as v\nv.domains()";
     let o = Command::new("python3")
         .args(["-c", code, plugin("vm-disks", "").to_str().unwrap()])
-        .env("HOME", &home)
+        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .output()
         .unwrap();

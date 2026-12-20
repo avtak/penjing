@@ -27,7 +27,7 @@ fn sh(home: &Path, script: &str) -> String {
     let o = Command::new("bash")
         .args(["-euo", "pipefail", "-c", script])
         .current_dir(home)
-        .env("HOME", home)
+        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
         .env("PENJING_APPS_PATH", home.join("apps"))
         .env("PENJING_LEFTOVERS_LOGS", home.join("logs"))
         .env("PENJING_LEFTOVERS_HISTORY", home.join("history.json"))
@@ -194,7 +194,7 @@ fn inside_a_container_nothing_is_offered_as_a_leftover() {
 al.IN_CONTAINER = True\nprint(len(al.candidates({})))";
     let o = Command::new("python3")
         .args(["-c", code, exe().parent().unwrap().to_str().unwrap()])
-        .env("HOME", &home)
+        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
         .env("PENJING_APPS_PATH", home.join("apps"))
         .output()
         .unwrap();

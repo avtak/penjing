@@ -9,7 +9,7 @@ clean --dry-run   {"items": [...]}       clean [ID...]   {"cleaned": [...], "fai
 import json, os, re, stat, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from care_common import emit, mounts_within  # noqa: E402
+from care_common import IN_CONTAINER, emit, mounts_within  # noqa: E402
 
 HOME = os.path.realpath(os.path.expanduser("~"))
 VAR_APP = os.path.join(HOME, ".var", "app")
@@ -29,7 +29,7 @@ def installed():
     """Every installed app ID (user, system and other system installations), or None when flatpak cannot say.
     Inside a container (toolbox, distrobox) the home is shared but the system installation is not the host's: there
     flatpak cannot say either (review)."""
-    if os.path.exists("/run/.containerenv") or os.path.exists("/.dockerenv"):
+    if IN_CONTAINER:
         print("flatpak-leftovers: inside a container the host's Flatpak apps are not visible; nothing offered", file=sys.stderr)
         return None
     r = run(["flatpak", "list", "--app", "--columns=application"])

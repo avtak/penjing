@@ -160,6 +160,12 @@ def newest_mtime(folder, depth=1):
     return newest
 
 
+# In a Toolbox, a Distrobox or a build container the home folder may be the computer's, but the programs, packages and
+# snaps are the container's own: nothing there proves that something of the computer's is gone. The variable is for the
+# tests, which also run inside containers.
+IN_CONTAINER = os.environ.get("PENJING_IN_CONTAINER", "1" if os.path.exists("/run/.containerenv") or os.path.exists("/.dockerenv") else "0") == "1"
+
+
 def mounts_within(path):
     """Mount points at or below path, from the kernel's own table. A bind mount of a folder on the same disk has the
     same device number, so du -x, find -xdev and rm --one-file-system cannot see it; this does."""

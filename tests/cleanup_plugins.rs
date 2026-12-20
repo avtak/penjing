@@ -19,7 +19,7 @@ fn temp_home(tag: &str) -> PathBuf {
 fn sh(home: &Path, script: &str) -> String {
     let o = Command::new("bash")
         .args(["-euo", "pipefail", "-c", script])
-        .env("HOME", home)
+        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
         .env("PENJING_STATE", home.join("state"))
         .env("PENJING_APPS_PATH", home.join("apps"))
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -296,7 +296,7 @@ fn containers_untick_and_mark_for_good_what_podman_rm_and_rmi_cannot_give_back()
     let exe = plugin("containers", "containers.py");
     let o = Command::new("python3")
         .args([exe.to_str().unwrap(), "clean", "--dry-run"])
-        .env("HOME", &home)
+        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .env_remove("DOCKER_HOST")
         .output()
@@ -348,7 +348,7 @@ fn an_image_a_command_of_the_users_starts_is_not_called_unused() {
         .args(["-c", code, plugin("containers", "").to_str().unwrap()])
         .args(["localhost/divan-tex:latest", "localhost/divan:latest", "localhost/divan-tex:old", "localhost/tool-x:2"])
         .args(["localhost/tool-x:latest", "docker.io/library/alpine:latest", "docker.io/library/redis:7", "localhost/other:latest"])
-        .env("HOME", &home)
+        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -372,7 +372,7 @@ fn dry_run_with_fakes(home: &Path, exe: &Path, fakes: &[(&str, &str)]) -> Vec<se
     }
     let o = Command::new(exe)
         .args(["clean", "--dry-run"])
-        .env("HOME", home)
+        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
         .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()))
         .env_remove("XDG_DATA_HOME")
         .env_remove("XDG_CACHE_HOME")
@@ -479,7 +479,7 @@ fn git_calls_of_the_cleanups_start_no_hook_a_repository_names_in_its_config() {
 ['log', '-g', '--format=%H', '-n', '5', 'HEAD'], ['rev-list', '--count', 'main..side'], ['ls-files', '-v'], ['worktree', 'list', '--porcelain']]]";
     let o = Command::new("python3")
         .args(["-c", code, module.to_str().unwrap(), repo.to_str().unwrap()])
-        .env("HOME", &home)
+        .env("HOME", &home).env("PENJING_IN_CONTAINER", "0")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
@@ -495,7 +495,7 @@ fn py_in(home: &Path, code: &str, extra: &[&str]) -> String {
     let o = Command::new("python3")
         .args(["-c", code, plugins.to_str().unwrap()])
         .args(extra)
-        .env("HOME", home)
+        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_AUTHOR_NAME", "t")
         .env("GIT_AUTHOR_EMAIL", "t@t")

@@ -19,7 +19,7 @@ on:
         type: boolean
         default: false
       copr_tag:
-        description: "The release tag the COPR source package is made from (empty: the latest release)"
+        description: "The release tag the COPR source package is made from (empty: the latest release; HEAD: this branch, before a release)"
         type: string
         default: ""
       apt:
@@ -125,6 +125,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0   # the tags: the source package is made from $COPR_TAG
+      - name: This branch as if it were released (a tag only on this machine)
+        if: inputs.copr_tag == 'HEAD'
+        run: |
+          tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          git tag -f "$tag" HEAD
+          echo "COPR_TAG=$tag" >> "$GITHUB_ENV"
       - name: The source package, as COPR makes it (network), and the build dependencies saved as an image
         run: |
           mkdir -p "$RUNNER_TEMP/copr"

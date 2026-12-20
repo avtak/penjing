@@ -14,7 +14,7 @@ fn temp_home(tag: &str) -> PathBuf {
 fn sh(home: &Path, script: &str) -> String {
     let o = Command::new("bash")
         .args(["-euo", "pipefail", "-c", script])
-        .env("HOME", home)
+        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
         .env("PENJING_MENU_SYSTEM_DIRS", home.join("sysapps"))
         .env("PATH", "/usr/bin:/bin")
         .env_remove("XDG_DATA_HOME")
@@ -148,7 +148,7 @@ fn items_with_fake_flatpak(home: &Path) -> Vec<serde_json::Value> {
     std::fs::set_permissions(bin.join("flatpak"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let o = Command::new("python3")
         .args([exe().to_str().unwrap(), "clean", "--dry-run"])
-        .env("HOME", home)
+        .env("HOME", home).env("PENJING_IN_CONTAINER", "0")
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .env("PENJING_MENU_SYSTEM_DIRS", home.join("sysapps"))
         .env_remove("XDG_DATA_HOME")
@@ -181,7 +181,7 @@ fn a_launcher_with_a_backslash_outside_quotes_is_not_judged() {
     // Desktop Entry escapes are not read here: `/opt/My\ App/run` would be taken as the program `/opt/My\`.
     let code = "import sys; sys.path.insert(0, sys.argv[1]); import menu_entries as m\n\
 print(m.judge({'Type': 'Application', 'Exec': '/opt/My\\\\ App/run'}))";
-    let o = Command::new("python3").args(["-c", code, exe().parent().unwrap().to_str().unwrap()]).env("PATH", "/usr/bin:/bin").output().unwrap();
+    let o = Command::new("python3").args(["-c", code, exe().parent().unwrap().to_str().unwrap()]).env("PATH", "/usr/bin:/bin").env("PENJING_IN_CONTAINER", "0").output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(String::from_utf8_lossy(&o.stdout).trim().starts_with("('unknown'"), "{}", String::from_utf8_lossy(&o.stdout));
 }
@@ -192,7 +192,7 @@ fn inside_a_container_no_host_program_or_flatpak_app_is_proven_gone() {
     let code = "import sys; sys.path.insert(0, sys.argv[1]); import menu_entries as m\n\
 m.IN_CONTAINER = True\n\
 print(m.flatpak_state('org.kept.App'), m.doubt('/usr/nothere/program') is not None)";
-    let o = Command::new("python3").args(["-c", code, exe().parent().unwrap().to_str().unwrap()]).env("PATH", "/usr/bin:/bin").output().unwrap();
+    let o = Command::new("python3").args(["-c", code, exe().parent().unwrap().to_str().unwrap()]).env("PATH", "/usr/bin:/bin").env("PENJING_IN_CONTAINER", "0").output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "unknown True");
 }

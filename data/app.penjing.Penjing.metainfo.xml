@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.7" date="2026-12-20" type="stable">
+      <description>
+        <p>Safer and more honest after a review of the whole code: Cleanup removes only what its list showed, an app you add never deletes or hides what you have, and "updated" is said only when it is so.</p>
+      </description>
+    </release>
     <release version="0.3.6" date="2026-12-19" type="stable">
       <description>
         <p>Penjing works on Ubuntu 26.04: it updates, installs and removes system packages with PackageKit's new command. Fedora users can install Penjing from its own COPR repository.</p>

@@ -37,7 +37,7 @@ INFO_MIN = 100 * 1024 * 1024
 WALK_LIMIT = 300000
 WALK_SECONDS = 20
 PREFIX = "app-leftover:"
-IN_CONTAINER = os.path.exists("/run/.containerenv") or os.path.exists("/.dockerenv")
+IN_CONTAINER = cc.IN_CONTAINER
 
 # Shared or system names, never offered (lowercase; a trailing * is a prefix).
 DENY = ["autostart", "systemd", "dconf", "gtk-*", "fontconfig", "pulse*", "pipewire*", "wireplumber", "mime",

@@ -66,7 +66,8 @@ fn ask(lab: &Path, args: &[&str]) -> (i32, String) {
 }
 
 /// A removal plan that also takes chrony out: refused by pkcon_ask.py, for every caller.
-const REFUSED_PLAN: &str = "case \"$*\" in *update*) echo 'The following packages have to be removed:'; echo ' chrony-4.5-1.amd64 time'; \
+/// Reading the list asks nothing: on a terminal of the developer's own the question would wait there for ever.
+const REFUSED_PLAN: &str = "case \"$*\" in *list-updates*) ;; *update*) echo 'The following packages have to be removed:'; echo ' chrony-4.5-1.amd64 time'; \
     ask 'Proceed with changes?'; echo 'The transaction did not proceed.' ;; esac";
 
 #[test]

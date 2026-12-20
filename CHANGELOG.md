@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.7
 
 A review of the whole code (20.12.2026). Nothing here is known to have harmed anyone; each point could have.
 
