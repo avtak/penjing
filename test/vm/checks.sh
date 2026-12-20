@@ -191,8 +191,10 @@ PY
   PENJING_CALLER=agent penjing uninstall system:btop -y >/dev/null 2>&1; pkg_here() { command -v btop >/dev/null; }
   pkg_here && pass "uninstall: refused to an agent" || fail "uninstall: refused to an agent" "an agent removed btop"
   PENJING_CALLER=agent penjing uninstall system:btop --dry-run --json 2>/dev/null | grep -q '"removes"' && pass "uninstall: an agent may read the plan" || fail "uninstall plan for an agent" "no plan"
+  # dpkg first: an Ubuntu can have the rpm tool too (GitHub's machines), and its list is empty there.
+  pkg_present() { if command -v apt-get >/dev/null; then dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; elif command -v rpm >/dev/null; then rpm -q "$1" >/dev/null 2>&1; else pacman -Q "$1" >/dev/null 2>&1; fi; }
+  { pkg_present btop && pkg_present tree; } || fail "uninstall: the check itself" "btop or tree is not in this system's list before the removal"
   run uninstall-btop penjing uninstall system:btop -y
-  pkg_present() { if command -v rpm >/dev/null; then rpm -q "$1" >/dev/null 2>&1; elif command -v dpkg-query >/dev/null; then dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; else pacman -Q "$1" >/dev/null 2>&1; fi; }
   pkg_present btop && fail "uninstall" "btop is still installed: $(tail -4 ~/checks/uninstall-btop.log | tr '\n' ';')" || pass "uninstall: btop is gone"
   { [ ! -e ~/.config/btop ] && [ ! -e ~/.cache/btop ] && [ -e ~/.local/share/Trash/files/btop ]; } && pass "uninstall: its folders went to the Trash" || note "uninstall leftovers" "$(tail -3 ~/checks/uninstall-btop.log | tr '\n' ';') (gio: $(command -v gio || echo missing))"
   pkg_present tree && pass "uninstall: an unrelated orphan (tree) is still installed" || fail "uninstall removed an unrelated package" "tree is gone: $(tail -4 ~/checks/uninstall-btop.log | tr '\n' ';')"
