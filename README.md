@@ -27,7 +27,7 @@
   <a href="#contributing">Contributing</a>
 </p>
 
-https://github.com/user-attachments/assets/a75570da-303d-4ad5-830e-09db305d82a1
+https://github.com/user-attachments/assets/6afbe65e-9b77-450a-b8c4-ef3dbfcdbdff
 
 <p align="center">
   The 76-second tour, with music. Also <a href="https://youtu.be/OIIr0bF7Qyw">on YouTube</a> and <a href="https://avtak.github.io/penjing/tour.mp4">on its own page</a>.
