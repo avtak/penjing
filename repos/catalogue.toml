@@ -174,17 +174,6 @@ npm = "@openai/codex"
 commands = ["codex"]
 
 [[app]]
-id = "gemini-cli"
-name = "Gemini CLI"
-category = "AI assistants and agents"
-about = "Google's Gemini as an agent in your terminal"
-by = "Google"
-page = "https://github.com/google-gemini/gemini-cli"
-open_source = true
-npm = "@google/gemini-cli"
-commands = ["gemini"]
-
-[[app]]
 id = "copilot-cli"
 name = "GitHub Copilot CLI"
 category = "AI assistants and agents"
