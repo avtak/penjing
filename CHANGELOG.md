@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+A review of the whole code (20.12.2026). Nothing here is known to have harmed anyone; each point could have.
+
+- **An app you add no longer deletes or hides what you have.** A chosen AppImage replaced a command of the same name in
+  `~/.local/bin` for good; now that is kept as `.old`, as with updates. An app from an archive gets a folder of its own
+  (`~/.local/opt/NAME`): many programs keep their data in `~/.local/share/NAME`, and an update moved that folder aside
+  and later removed it. What an app saved inside its own folder now comes along into the new version.
+- **An agent cannot suggest an app that takes the place of a command** (`sudo`, `git`), also when the app is a plain
+  program. Looking at a suggested link starts no program, and an agent's update of a named app keeps every check.
+- **"Updated" and "removed" mean it.** When Penjing cannot look again after an update, or PackageKit's plan was refused,
+  it now says so. Before, both could be shown as done (system packages, Arch, Snap, apps from an .rpm).
+- **Cleanup removes only what the list showed.** A container image made after the list was drawn could go with a group.
+  Nothing with a disk or folder mounted inside is moved to the Trash. A worktree with a file open in it, or with a link
+  that holds the only copy, is kept. Working launchers with extra Flatpak options are no longer called broken. The
+  Trash itself is never ticked for you.
+- **A repository in your home cannot start its own programs** through the hooks that Git 2.54 and later read from its
+  settings. (The older kinds were off already.)
+- **Arch:** the upgrade stops when pacman's plan cannot be read, and no longer stops for a package that only carries an
+  old package's name. Needs the root helper installed again: `sudo /usr/share/penjing/helper/install.sh`.
+- **Other languages:** a signed .rpm you add is recognised as signed on a desktop that is not in English.
+- **Firmware** installs while a laptop charges over USB-C, also when its other plug is empty. **Flatpak:** restoring or
+  removing a system-wide app may ask for your password instead of failing.
+- **The window** shows file and app names without characters that hide or turn around a part of them.
+- New tests for the root helper's repositories, the Arch upgrade, app updates, the cleanups and the agent server.
+
 ## 0.3.6
 
 - **Ubuntu 26.04 works.** It ships PackageKit's new command, `pkgcli`, and no longer the old one, `pkcon`. Penjing lists,
