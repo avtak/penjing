@@ -672,7 +672,8 @@ fn remove_app(plan: &Plan) -> Result<(), String> {
         "flatpak" => {
             let scope = if app.installation.as_deref() == Some("user") { "--user" } else { "--system" };
             eprintln!("-> Removing {} with Flatpak.", app.package);
-            let _ = Command::new("flatpak").args(["uninstall", "-y", "--noninteractive", scope, "--", &app.package]).stdin(Stdio::null()).status();
+            // No --noninteractive: it forbids the password dialog, which a system-wide app may need.
+            let _ = Command::new("flatpak").args(["uninstall", "-y", scope, "--", &app.package]).stdin(Stdio::null()).status();
             let still = Command::new("flatpak").args(["info", scope, "--", &app.package]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
             if still { Err(format!("{} is still installed; see the log above.", app.package)) } else { Ok(()) }
         }
