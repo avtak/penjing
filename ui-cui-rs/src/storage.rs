@@ -499,7 +499,7 @@ fn app_row(ui: &Ui, d: &Data, v: &mut View, a: &AppEntry, biggest: f64) {
         }
         if let Some(r) = app {
             ui.row(L::new().pad_top(4.0), |ui| {
-                if ui.button(&format!("See {} in Apps", clip_words(&r.name, 30)), B::new().sm().icon(icon::PACKAGE)) {
+                if ui.button(&format!("See {} in Apps", crate::util::label(&clip_words(&r.name, 30))), B::new().sm().icon(icon::PACKAGE)) {
                     v.apps.search.set(&r.name);
                     v.page = crate::Page::Apps;
                 }

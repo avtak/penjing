@@ -39,7 +39,7 @@ Changing (marked as changes, so the client asks you before each call):
 
 | Tool | Does |
 |---|---|
-| `update` | installs waiting updates: all, one source, or named items |
+| `update` | installs waiting updates: all, one source, or named items. An app from GitHub or a vendor's page only when its update is waiting: never a first install, an older version or a local build |
 | `clean` | cleans the named Cleanup items |
 | `set` | changes a care setting (power mode, charge limit, an app or job at startup). The charge limit is refused while the system's own battery setting is on |
 | `stop_app` | stops an app from the memory list |
@@ -57,10 +57,12 @@ The link is all it gives: no name, no description. Penjing then:
    after a redirect or to a feed the page names, goes only to a public address on port 443. So a link an agent was
    given cannot make Penjing reach this computer or your local network. It reads without your GitHub login, takes
    no page or feed over 5 MB, looks into an archive only up to 50 MB, and stops after 3 minutes;
-3. suggests only what installs into your home folder (an AppImage, a program, an archive). An app that comes only
-   as a system package (`.rpm`, `.deb`), which would be installed as administrator and may be unsigned, is refused:
-   you can add it yourself with the **+** in Apps. The app gets no command in `~/.local/bin` whose name is a command
-   already (`sudo`, `git`, anything on your PATH);
+3. suggests what installs into your home folder (an AppImage, a program, an archive), or the official signed
+   repository of a vendor on Penjing's own list (its key is pinned, the card says so, and Install asks for your
+   password). An app that comes only as a system package (`.rpm`, `.deb`) from anywhere else, which would be
+   installed as administrator and may be unsigned, is refused: you can add it yourself with the **+** in Apps. The
+   app gets no command in `~/.local/bin` whose name is a command already (`sudo`, `git`, anything on your PATH);
+   a plain program that would be that command itself is refused. Looking at a link starts no program;
 4. keeps what it found on a short list (`~/.local/state/penjing/suggestions.json`, readable only by you, at most
    10, each for 14 days). A full list refuses a new one, and a link already waiting is refused, not replaced, so an
    agent can neither push yours out nor change a card while you look at it. An agent may try 20 suggestions a day.

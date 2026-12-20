@@ -335,9 +335,10 @@ The gear in the sidebar, or Ctrl+,. Four tabs.
 
   ![Preferences > General > Top bar](../ui-cui-rs/screenshots/preferences-topbar-light.png)
 
-- **Security.** **Ask for the password** is a switch for the battery limit and the root cleanups. On, every one
-  asks. Off, they run without the dialog. It needs the root helper (see below); without it the page says so and
-  every root job asks. Installing or removing software always asks. Changing this switch asks for the password
+- **Security.** **Ask for the password** is a switch for the battery limit and the package cache cleanup. On, both
+  ask. Off, they run without the dialog. It needs the root helper (see below); without it the page says so and
+  every root job asks. Cleaning old kernels, logs, crash dumps or unused packages, and installing or removing
+  software, always asks. Changing this switch asks for the password
   once.
 
 Another care tool you installed may add its own settings here.

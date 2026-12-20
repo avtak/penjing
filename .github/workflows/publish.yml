@@ -273,6 +273,10 @@ jobs:
           runuser -u builder -- makepkg --syncdeps --install --noconfirm
           out="$(runuser -u builder -- penjing --version)"; echo "$out"
           grep -qF "$VERSION" <<<"$out"
+          # Every tool the Arch updates and the package cache cleanup call is there.
+          plugins="$(runuser -u builder -- penjing plugins)"; echo "$plugins"
+          grep -E '^ *pacman ' <<<"$plugins" | grep -qv 'not installed'
+          command -v paccache
 
   aur:
     name: AUR

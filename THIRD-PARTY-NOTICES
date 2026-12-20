@@ -2,7 +2,7 @@ THIRD-PARTY NOTICES
 
 Penjing itself is free software under the GPL-3.0-or-later (see LICENSE). The programs `penjing` and
 `penjing-cui` also contain the works below, each under its own licence, whose texts follow. Penjing does
-not change them, except that the fonts are subsets of the originals and CUI has three small patches
+not change them, except that the fonts are subsets of the originals and CUI has four small patches
 (ui-cui-rs/third_party/patches). This file is written by tools/notices.py.
 
 ==============================================================================

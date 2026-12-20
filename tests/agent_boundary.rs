@@ -243,3 +243,63 @@ fn an_agent_has_a_daily_limit_of_suggestions() {
     let hist = std::fs::read_to_string(t.home().join(".local/state/penjing/history.jsonl")).unwrap();
     assert_eq!(hist.lines().filter(|l| l.contains("\"failed\"")).count(), 20, "the 21st is not recorded");
 }
+
+/// `penjing mcp` as a client talks to it: one JSON-RPC line in, one out. The requests run one after another.
+fn mcp(t: &Tmp, calls: &[(&str, serde_json::Value)]) -> Vec<serde_json::Value> {
+    use std::io::Write;
+    let h = t.home();
+    let mut p = Command::new(env!("CARGO_BIN_EXE_penjing"))
+        .arg("mcp")
+        .env("HOME", &h)
+        .env("XDG_STATE_HOME", h.join(".local/state"))
+        .env("XDG_CONFIG_HOME", h.join(".config"))
+        .env("XDG_DATA_HOME", h.join(".local/share"))
+        .env("PENJING_PLUGIN_PATH", t.plugins())
+        .env_remove("PENJING_CALLER")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut w = p.stdin.take().unwrap();
+    for (i, (name, args)) in calls.iter().enumerate() {
+        writeln!(w, "{}", serde_json::json!({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name, "arguments": args}})).unwrap();
+    }
+    drop(w);
+    let out = p.wait_with_output().unwrap();
+    let v: Vec<serde_json::Value> = String::from_utf8_lossy(&out.stdout).lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(v.len(), calls.len(), "one answer each");
+    v
+}
+
+#[test]
+fn the_mcp_server_updates_and_cleans_and_keeps_its_limits() {
+    use serde_json::json;
+    let t = Tmp::new("mcp");
+    fake(&t, "pk", "packages", "[\"check\", \"update\"]");
+    fake(&t, "care", "care", "[\"clean --dry-run\", \"clean\"]");
+    let refused = |r: &serde_json::Value| r["error"].is_object() || r["result"]["isError"] == true;
+    let r = mcp(
+        &t,
+        &[
+            ("history", json!({})),
+            ("update", json!({"source": "pk", "item": ["a"]})),
+            ("update", json!({"source": "care"})),
+            ("update", json!({"source": "pk", "items": ["--all"]})),
+            ("clean", json!({"items": ["trash"]})),
+            ("set_source", json!({"id": "pk", "on": true})),
+            ("uninstall", json!({"id": "x"})),
+            ("set", json!({"setting": "password", "value": "ask"})),
+        ],
+    );
+    assert!(!refused(&r[0]), "{}", r[0]);
+    for (i, a) in r.iter().enumerate().skip(1) {
+        assert!(refused(a), "call {i}: {a}");
+    }
+    assert!(!exists(&t.home().join("updated")) && !exists(&t.home().join("cleaned")), "a refused call changed something");
+    let r = mcp(&t, &[("update", json!({"source": "pk", "items": ["a"]})), ("clean", json!({"items": ["junk"]})), ("history", json!({}))]);
+    assert!(!refused(&r[0]) && exists(&t.home().join("updated")), "{}", r[0]);
+    assert!(!refused(&r[1]) && exists(&t.home().join("cleaned")), "{}", r[1]);
+    let log = r[2]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(log.contains("\"agent\""), "the history says who: {log}");
+}

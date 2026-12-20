@@ -133,12 +133,37 @@ fn report() -> String {
         && home.len() > 1
     {
         r = r.replace(&home, "~");
-        // And the user's name on its own (an error line may say it), as a whole word.
-        if let Some(user) = home.rsplit('/').next().filter(|u| u.len() > 2 && *u != "root" && *u != "penjing") {
-            r = r.split_inclusive(|c: char| !c.is_alphanumeric()).map(|w| if w.trim_end_matches(|c: char| !c.is_alphanumeric()) == user { w.replace(user, "USER") } else { w.into() }).collect();
+        // And the user's name on its own (an error line may say it).
+        if let Some(user) = home.rsplit('/').next() {
+            r = hide_word(&r, user, "USER");
         }
     }
+    let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+    // One that says nothing about the person (the installer's own) stays: "fedora" is also the system's name.
+    let plain = ["localhost", "fedora", "ubuntu", "debian", "archlinux", "opensuse", "linux"];
+    if !plain.contains(&host.trim().to_lowercase().as_str()) {
+        r = hide_word(&r, host.trim(), "HOST");
+    }
     r
+}
+
+/// `name` as a whole word becomes `with`: names may hold - _ and dots themselves ("anna-lena"), and "anna" is not
+/// hidden inside "hosanna". Very short names, and ones the report itself is made of, stay.
+fn hide_word(text: &str, name: &str, with: &str) -> String {
+    if name.len() < 3 || matches!(name, "root" | "penjing") {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find(name) {
+        let (before, after) = (&rest[..i], &rest[i + name.len()..]);
+        let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+        let whole = edge(before.chars().next_back().or_else(|| out.chars().next_back())) && edge(after.chars().next());
+        out.push_str(before);
+        out.push_str(if whole { with } else { name });
+        rest = after;
+    }
+    out + rest
 }
 
 /// `penjing doctor`.
@@ -155,6 +180,15 @@ mod tests {
         let v = super::helper_json();
         assert!(v["installed"].is_boolean() && v["current"].is_boolean());
         assert!(v["command"].as_str().is_some_and(|c| c.starts_with("sudo ")), "{v}");
+    }
+
+    #[test]
+    fn a_name_is_hidden_as_a_whole_word() {
+        use super::hide_word;
+        assert_eq!(hide_word("user anna-lena said, anna-lena: no", "anna-lena", "USER"), "user USER said, USER: no");
+        assert_eq!(hide_word("anna_b@host hosanna anna annas", "anna", "USER"), "USER_b@host hosanna USER annas");
+        assert_eq!(hide_word("annaanna", "anna", "USER"), "annaanna");
+        assert_eq!(hide_word("penjing 0.3", "penjing", "USER"), "penjing 0.3");
     }
 
     #[test]

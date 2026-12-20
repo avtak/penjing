@@ -1,0 +1,173 @@
+//! Apps without a package manager (the built-in github-release plugin), end to end: check, update and the files that
+//! land in the home folder, with a stand-in curl for GitHub and a throwaway home. Nothing here uses the network.
+
+use serde_json::{Value, json};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+struct Home(PathBuf);
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Answers GitHub's release list from `releases.json` and a download from `asset`; anything else fails.
+const CURL: &str = r#"#!/bin/sh
+for a in "$@"; do [ "$prev" = -o ] && out="$a"; prev="$a"; url="$a"; done
+echo "$url" >> "$HOME/curl.log"
+case "$url" in
+  https://api.github.com/*) cat "$HOME/releases.json" ;;
+  https://github.com/o/tool/releases/*) cp "$HOME/asset" "$out" ;;
+  *) exit 22 ;;
+esac
+"#;
+
+impl Home {
+    fn new(name: &str) -> Home {
+        let h = Home(std::env::temp_dir().join(format!("penjing-test-apps-{name}-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&h.0);
+        h.write("bin/curl", CURL, true);
+        h.write("bin/pgrep", "#!/bin/sh\nexit 1\n", true);
+        h.write("bin/update-desktop-database", "#!/bin/sh\n", true);
+        h
+    }
+
+    fn write(&self, p: &str, text: &str, run: bool) -> PathBuf {
+        let f = self.0.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, text).unwrap();
+        if run {
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        f
+    }
+
+    fn read(&self, p: &str) -> String {
+        std::fs::read_to_string(self.0.join(p)).unwrap_or_else(|e| format!("({e})"))
+    }
+
+    /// The release GitHub has: its tag, with `asset` (a file in this home) as tool-x86_64.AppImage or tool.tar.gz.
+    fn release(&self, tag: &str, name: &str, asset: &Path) {
+        if asset != self.0.join("asset") {
+            std::fs::copy(asset, self.0.join("asset")).unwrap();
+        }
+        let o = Command::new("sha256sum").arg(self.0.join("asset")).output().unwrap();
+        let sha = String::from_utf8_lossy(&o.stdout).split_whitespace().next().unwrap().to_string();
+        let r = json!([{"tag_name": tag, "draft": false, "prerelease": false, "assets": [
+            {"name": name, "digest": format!("sha256:{sha}"), "browser_download_url": format!("https://github.com/o/tool/releases/download/{tag}/{name}"), "size": 10}]}]);
+        self.write("releases.json", &r.to_string(), false);
+    }
+
+    fn penjing(&self, who: &str, args: &[&str]) -> (bool, String, String) {
+        let o = Command::new(env!("CARGO_BIN_EXE_penjing"))
+            .args(args)
+            .env("HOME", &self.0)
+            .env("PATH", format!("{}:{}", self.0.join("bin").display(), std::env::var("PATH").unwrap()))
+            .env("PENJING_STATE", self.0.join("state"))
+            .env("PENJING_CALLER", who)
+            .env("GITHUB_TOKEN", "x")
+            .env("TMPDIR", self.0.join("tmp"))
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("XDG_STATE_HOME")
+            .env_remove("PENJING_APPS_PATH")
+            .output()
+            .unwrap();
+        (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    }
+
+    fn plugin(&self, who: &str, args: &[&str]) -> Value {
+        let (_, out, err) = self.penjing(who, &[&["plugin-github-release"], args].concat());
+        serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}{err}"))
+    }
+
+    fn appimage(&self) {
+        self.write(
+            ".config/penjing/apps/tool.toml",
+            "id = \"tool\"\nname = \"Tool\"\n[source]\ngithub = \"o/tool\"\nasset = \"tool-x86_64.AppImage\"\n[install]\nkind = \"appimage\"\npath = \"~/Applications/Tool.AppImage\"\nversion_file = \"~/Applications/Tool.version\"\nlink = \"tool\"\n",
+            false,
+        );
+    }
+}
+
+#[test]
+fn an_appimage_is_updated_and_the_old_one_kept() {
+    let h = Home::new("update");
+    h.appimage();
+    h.write("Applications/Tool.AppImage", "one", true);
+    h.write("Applications/Tool.version", "v1.0.0\n", false);
+    h.write(".local/bin/tool", "my own script", true);
+    let two = h.write("two", "two", false);
+    h.release("v2.0.0", "tool-x86_64.AppImage", &two);
+    assert_eq!(h.plugin("", &["check"])["updates"][0]["available"], "v2.0.0");
+    let v = h.plugin("agent", &["update", "tool"]);
+    assert_eq!(v["updated"], json!(["tool"]), "{v}");
+    assert_eq!((h.read("Applications/Tool.AppImage"), h.read("Applications/Tool.AppImage.old"), h.read("Applications/Tool.version")), ("two".into(), "one".into(), "v2.0.0\n".into()));
+    assert_eq!(h.read(".local/bin/tool.old"), "my own script", "{v}");
+    // A file that is not the one GitHub names: nothing changes.
+    h.release("v3.0.0", "tool-x86_64.AppImage", &two);
+    h.write("asset", "swapped", false);
+    let v = h.plugin("", &["update", "tool"]);
+    assert!(v["failed"][0]["error"].as_str().unwrap().contains("mismatch"), "{v}");
+    assert_eq!(h.read("Applications/Tool.AppImage"), "two");
+}
+
+/// Naming an app is no way around what `check` leaves alone.
+#[test]
+fn a_named_update_keeps_the_checks() {
+    let h = Home::new("named");
+    h.appimage();
+    let new = h.write("new", "release", false);
+    let refused = |who: &str, have: Option<&str>, tag: &str, why: &str| {
+        for f in ["Applications/Tool.AppImage", "Applications/Tool.version"] {
+            let _ = std::fs::remove_file(h.0.join(f));
+        }
+        if let Some(v) = have {
+            h.write("Applications/Tool.AppImage", "mine", true);
+            h.write("Applications/Tool.version", v, false);
+        }
+        h.release(tag, "tool-x86_64.AppImage", &new);
+        let v = h.plugin(who, &["update", "tool"]);
+        assert_eq!(v["updated"], json!([]), "{who} {have:?} {tag}: {v}");
+        assert!(v["failed"][0]["error"].as_str().unwrap().contains(why), "{who} {have:?} {tag}: {v}");
+        assert_eq!(h.0.join("Applications/Tool.AppImage").exists(), have.is_some());
+    };
+    for who in ["", "agent"] {
+        refused(who, Some("2.0.0"), "v1.0.0", if who.is_empty() { "newer" } else { "no update" });
+        refused(who, Some("1.0.0+local"), "v2.0.0", if who.is_empty() { "local build" } else { "no update" });
+    }
+    refused("agent", None, "v1.0.0", "the user's to do");
+    refused("agent", Some("my-build"), "v1.0.0", "the user's to choose");
+    refused("agent", Some("1.0.0"), "v1.0.0", "no update");
+    // The user may install it for the first time.
+    let _ = std::fs::remove_file(h.0.join("Applications/Tool.AppImage"));
+    let _ = std::fs::remove_file(h.0.join("Applications/Tool.version"));
+    assert_eq!(h.plugin("", &["update", "tool"])["updated"], json!(["tool"]));
+    assert_eq!(h.read("Applications/Tool.AppImage"), "release");
+}
+
+#[test]
+fn an_archive_app_is_drafted_and_installed_in_a_folder_of_its_own() {
+    let h = Home::new("tar");
+    let dir = h.0.join("pack/tool-1.0.0");
+    h.write("pack/tool-1.0.0/tool", "#!/bin/sh\necho tool\n", true);
+    h.write("pack/tool-1.0.0/README", "x", false);
+    h.write(".local/share/tool/data.db", "the program's own data", false);
+    std::fs::create_dir_all(h.0.join("tmp")).unwrap();
+    let tar = h.0.join("tool.tar.gz");
+    assert!(Command::new("tar").arg("-czf").arg(&tar).arg("-C").arg(dir.parent().unwrap()).arg("tool-1.0.0").status().unwrap().success());
+    h.release("v1.0.0", "tool-1.0.0-linux-x86_64.tar.gz", &tar);
+    let (ok, out, err) = h.penjing("", &["add", "https://github.com/o/tool", "--write"]);
+    assert!(ok, "{out}{err}");
+    let toml = h.read(".config/penjing/apps/tool.toml");
+    assert!(toml.contains("path = \"~/.local/opt/tool\"") && toml.contains("from = \"tool-{version}\""), "{toml}");
+    assert!(std::fs::read_dir(h.0.join("tmp")).unwrap().next().is_none(), "nothing of the look is in the shared temp folder");
+    let v = h.plugin("", &["update", "tool"]);
+    assert_eq!(v["updated"], json!(["tool"]), "{v}");
+    assert!(h.0.join(".local/opt/tool/tool").is_file());
+    assert_eq!(std::fs::read_link(h.0.join(".local/bin/tool")).unwrap(), h.0.join(".local/opt/tool/tool"));
+    assert_eq!(h.read(".local/share/tool/data.db"), "the program's own data");
+}

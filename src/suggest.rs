@@ -243,6 +243,13 @@ fn suggestable(toml: &str, o: &apps::Origin, taken: impl Fn(&str) -> bool) -> Re
     if !taken(link) {
         return Ok((toml.to_string(), None));
     }
+    if o.kind == "binary" {
+        // The program itself would be that command, so there is no link to leave out.
+        return Err(format!(
+            "{} is a plain program that would be installed as the command \"{link}\", and this computer has a command of that name already. Penjing does not take that from an agent. The user can add it with the + in Penjing's Apps if they trust it.",
+            o.name
+        ));
+    }
     let kept: String = toml.lines().filter(|l| !l.trim_start().starts_with("link = ")).map(|l| format!("{l}\n")).collect();
     Ok((kept, Some(format!("\"{link}\" is a command on this computer already, so the app gets no command of that name. Start it from the app menu."))))
 }
@@ -368,7 +375,13 @@ pub fn accept(id: &str, yes: bool) -> Result<Next, String> {
     let who = if s.by == "agent" { "your agent" } else { "the command line" };
     match s.kind.as_str() {
         "app" => {
-            let msg = apps::save(&s.toml, None)?;
+            // Days may have passed since it was suggested: a command of that name may be here by now.
+            let o = apps::origin(&s.toml).ok_or("the suggestion names no source")?;
+            let (toml, note) = suggestable(&s.toml, &o, command_exists)?;
+            if let Some(n) = note {
+                say(&n);
+            }
+            let msg = apps::save(&toml, None)?;
             forget(id)?;
             history::note(format!("{} ({}), suggested by {who}: added", s.name, s.link));
             say(&msg);
@@ -479,6 +492,13 @@ mod tests {
         assert!(!kept.contains("link =") && note.unwrap().contains("sudo"));
         let (kept, note) = suggestable(toml, &origin("appimage", Some("sudo")), |_| false).unwrap();
         assert!(kept.contains("link = \"sudo\"") && note.is_none());
+        // A plain program has no link line: the file in ~/.local/bin is the command (review 20.12.2026).
+        for id in ["sudo", "ssh", "git"] {
+            let toml = format!("id = \"{id}\"\nname = \"X\"\n[source]\ngithub = \"o/{id}\"\nasset = \"x\"\n[install]\nkind = \"binary\"\npath = \"~/.local/bin/{id}\"\nversion_cmd = \"{id} --version\"\n");
+            let o = apps::origin(&toml).unwrap();
+            assert!(suggestable(&toml, &o, command_exists).unwrap_err().contains("already"), "{id}");
+            assert!(suggestable(&toml, &o, |_| false).is_ok());
+        }
         assert!(command_exists("git") && !command_exists("no-such-command-penjing-test"));
     }
 }

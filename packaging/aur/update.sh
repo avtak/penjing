@@ -23,7 +23,10 @@ awk -v old="$old" -v ver="$ver" -v rel="$rel" -v a="$tarball" -v b="$list" '
   $1 == "pkgver" { print "\tpkgver = " ver; next }
   $1 == "pkgrel" { print "\tpkgrel = " rel; next }
   $1 == "sha256sums" { print "\tsha256sums = " (n++ ? b : a); next }
-  $1 == "source" { while ((i = index($0, old)) > 0 && old != ver) $0 = substr($0, 1, i - 1) ver substr($0, i + length(old)) }
+  # Left to right, each place once: 0.3.50 holds 0.3.5, so looking again from the start would never end.
+  $1 == "source" { done = ""; rest = $0
+    while ((i = index(rest, old)) > 0) { done = done substr(rest, 1, i - 1) ver; rest = substr(rest, i + length(old)) }
+    $0 = done rest }
   { print }' "$here/.SRCINFO" > "$out/.SRCINFO"
 for f in PKGBUILD .SRCINFO; do
   grep -q "$tarball" "$out/$f" && grep -q "$list" "$out/$f" || { echo "$f did not take the checksums" >&2; exit 1; }

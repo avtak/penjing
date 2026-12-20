@@ -22,7 +22,8 @@ fn expand(p: &str) -> PathBuf {
 }
 
 fn text(cmd: &str, args: &[&str]) -> Option<String> {
-    let o = Command::new(cmd).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    // Read by its English words ("[installed,local]"), whatever the user's language.
+    let o = Command::new(cmd).args(args).env("LC_ALL", "C.UTF-8").env_remove("LANGUAGE").stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 

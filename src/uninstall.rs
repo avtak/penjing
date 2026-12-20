@@ -183,7 +183,8 @@ fn simulate(m: Manager, pkg: &str) -> Sim {
 /// `plain`: the package and what needs it. `deep`: and the dependencies nothing else uses. `already`: what the
 /// manager would remove anyway, with or without this package (apt's orphans of today): never this app's.
 fn from_two(pkg: &str, plain: Vec<String>, deep: Vec<String>, already: &[String], err: Option<String>) -> Sim {
-    if plain.is_empty() {
+    // An error with names beside it is a plan that was not finished: never shown as the whole plan.
+    if plain.is_empty() || err.is_some() {
         return Sim { error: Some(err.unwrap_or_else(|| "the package manager lists nothing to remove".into())), ..Sim::default() };
     }
     let dependents = plain.iter().filter(|n| *n != pkg).cloned().collect();
@@ -868,6 +869,8 @@ mod tests {
         assert_eq!(s.dependents, ["hello-plugin"]);
         assert_eq!(s.unused, ["libhello"]);
         assert!(from_two("x", vec![], vec![], &[], Some("Unable to locate".into())).error.is_some());
+        let half = from_two("x", vec!["x".into()], vec![], &[], Some("Could not read the status file".into()));
+        assert!(half.removes.is_empty() && half.error.is_some(), "half a plan is no plan");
     }
 
     #[test]

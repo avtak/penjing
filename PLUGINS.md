@@ -324,8 +324,8 @@ config files under `~/.config` (not editors' recent lists or history), running c
 Penjing itself runs from `~/dev/penjing/target`, so that is kept. One item per repository over 10 MB, unticked, naming
 each folder and the command that makes it again; processes and references are looked at again right before each
 repository, and each folder is checked again right before `rm -rf --one-file-system`.
-`plugins/tool-caches`: `pnpm store prune` and `npm cache verify` (bytes `null`: the tool decides; the size before and after
-goes to stderr), never while that tool runs (a node tool's title `npm install x`, `python -m pip`). Unticked: Gradle version
+`plugins/tool-caches`: `pnpm store prune` (bytes `null`: the tool decides; the size before and after goes to stderr) and,
+unticked, `npm cache clean --force`, which empties the whole cache, never while that tool runs (a node tool's title `npm install x`, `python -m pip`). Unticked: Gradle version
 folders (`caches/<ver>`, `wrapper/dists/gradle-<ver>-*`) older than the newest version a `gradle-wrapper.properties` under
 home names (linked folders followed), named by none, not a `gradle` command's or sdkman's version, unused for 30 days,
 never while Gradle runs; `pip cache purge`; `go clean -cache`.

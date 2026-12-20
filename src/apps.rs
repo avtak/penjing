@@ -187,6 +187,36 @@ fn present(m: &Manifest) -> bool {
         || m.install.flatpak.as_deref().is_some_and(|f| run_text("flatpak", &["info", f]).is_some())
 }
 
+/// What a manifest may name, whoever wrote it (a draft, a snapshot from another computer, the user): a command is one
+/// plain name, and a path inside the download or the install stays inside it. `stage.join("/home/u/Documents")` is
+/// that folder itself, and installing would have moved it away (review 20.12.2026).
+fn names_ok(m: &Manifest) -> Result<(), String> {
+    let i = &m.install;
+    for n in i.link.iter() {
+        if !one_name(n) {
+            return Err(format!("link \"{n}\" must be one plain name, without /"));
+        }
+    }
+    let inside = |p: &str| !p.is_empty() && Path::new(p).components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
+    for (what, p) in i.from.iter().map(|p| ("from", p)).chain(i.exec.iter().map(|p| ("exec", p))).chain(i.keep.iter().map(|p| ("keep", p))) {
+        if !inside(p) {
+            return Err(format!("{what} \"{p}\" must be a path inside the app, without .. or a / at the start"));
+        }
+    }
+    for (what, p) in i.path.iter().map(|p| ("path", p)).chain(i.version_file.iter().map(|p| ("version_file", p))) {
+        let p = expand(p);
+        if !p.is_absolute() || p.components().any(|c| c == std::path::Component::ParentDir) {
+            return Err(format!("{what} \"{}\" must be a full path (~/...), without ..", p.display()));
+        }
+    }
+    Ok(())
+}
+
+/// One file name: nothing that leads to another folder.
+fn one_name(n: &str) -> bool {
+    !n.is_empty() && n != "." && n != ".." && !n.contains('/')
+}
+
 fn manifests() -> Vec<Manifest> {
     let mut out: Vec<Manifest> = vec![];
     let catalogue = catalogue_dirs();
@@ -196,7 +226,7 @@ fn manifests() -> Vec<Manifest> {
             rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
         files.sort();
         for f in files {
-            match std::fs::read_to_string(&f).map_err(|e| e.to_string()).and_then(|t| toml::from_str::<Manifest>(&t).map_err(|e| e.to_string())) {
+            match std::fs::read_to_string(&f).map_err(|e| e.to_string()).and_then(|t| toml::from_str::<Manifest>(&t).map_err(|e| e.to_string())).and_then(|m| names_ok(&m).map(|()| m)) {
                 Ok(mut m) if !out.iter().any(|o| o.id == m.id) => {
                     m.builtin = catalogue.contains(&dir);
                     if !m.builtin || present(&m) {
@@ -266,6 +296,9 @@ pub(crate) fn cmd(prog: &str) -> Command {
         // -g: a link is one address. Without it, curl reads [1-1000] or {a,b} in a link as many addresses.
         c.args(["-g", "--proto", "=https", "--proto-redir", "=https"]);
     }
+    // Their output is read by its English words ("signatures OK", "Version:"). As a plugin this process has that
+    // already (plugin.rs); `penjing add` and Save run here with the user's own language.
+    c.env("LC_ALL", "C.UTF-8").env_remove("LANGUAGE");
     c
 }
 
@@ -274,8 +307,23 @@ pub(crate) fn run_text(prog: &str, args: &[&str]) -> Option<String> {
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
+/// An address from a feed, a page or a template, before it goes to curl: https, and nothing curl could read as an
+/// option or as more than one address.
+fn plain_url(url: &str) -> Result<(), String> {
+    if url.starts_with("https://") && !url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Ok(());
+    }
+    Err(format!("the source gave no https:// address to download from: {:?}", url.chars().take(200).collect::<String>()))
+}
+
 /// The newest release that has the asset; stable always counts, prereleases only for `pre`.
 fn newest(m: &Manifest) -> Result<Release, String> {
+    let r = newest_of(m)?;
+    plain_url(&r.url)?;
+    Ok(r)
+}
+
+fn newest_of(m: &Manifest) -> Result<Release, String> {
     match (m.source.github.is_some(), m.source.format.as_deref()) {
         (true, _) => newest_github(m),
         (false, Some("electron")) => newest_electron(m),
@@ -292,7 +340,7 @@ fn newest(m: &Manifest) -> Result<Release, String> {
 fn newest_electron(m: &Manifest) -> Result<Release, String> {
     let feed = m.source.feed.as_deref().ok_or("no source.feed")?;
     let suffix = m.source.file.as_deref().ok_or("no source.file")?;
-    let body = run_text("curl", &["-fsSL", "-m", "30", feed]).ok_or_else(|| format!("could not read {feed}"))?;
+    let body = run_text("curl", &["-fsSL", "-m", "30", "--", feed]).ok_or_else(|| format!("could not read {feed}"))?;
     let (mut version, mut files) = (None, vec![]);
     let mut cur: Option<(String, Option<String>)> = None;
     for line in body.lines() {
@@ -324,7 +372,7 @@ fn newest_electron(m: &Manifest) -> Result<Release, String> {
 fn newest_json(m: &Manifest) -> Result<Release, String> {
     let s = &m.source;
     let feed = s.feed.as_deref().ok_or("no source.feed")?;
-    let body = run_text("curl", &["-fsSL", "-m", "30", feed]).ok_or_else(|| format!("could not read {feed}"))?;
+    let body = run_text("curl", &["-fsSL", "-m", "30", "--", feed]).ok_or_else(|| format!("could not read {feed}"))?;
     let j: Value = serde_json::from_str(&body).map_err(|e| format!("{feed}: {e}"))?;
     let at = |ptr: &str| -> Result<String, String> {
         match j.pointer(ptr) {
@@ -334,20 +382,12 @@ fn newest_json(m: &Manifest) -> Result<Release, String> {
         }
     };
     let version = at(s.version.as_deref().ok_or("no source.version pointer")?)?;
-    // Fill each {pointer} in the URL template.
-    let mut url = String::new();
-    let mut rest = s.url.as_deref().ok_or("no source.url template")?;
-    while let Some(i) = rest.find('{') {
-        let j2 = rest[i..].find('}').ok_or("unclosed { in source.url")? + i;
-        url.push_str(&rest[..i]);
-        url.push_str(&at(&rest[i + 1..j2])?);
-        rest = &rest[j2 + 1..];
-    }
-    url.push_str(rest);
+    let url = fill_url(s.url.as_deref().ok_or("no source.url template")?, &at)?;
+    plain_url(&url)?;
     let hash = if let Some(p) = &s.sha256 {
         Hash::Sha256Hex(at(p)?)
     } else if let Some(h) = &s.size_header {
-        let head = run_text("curl", &["-fsSI", "-m", "30", &url]).ok_or_else(|| format!("could not read the headers of {url}"))?;
+        let head = run_text("curl", &["-fsSI", "-m", "30", "--", &url]).ok_or_else(|| format!("could not read the headers of {url}"))?;
         let n = head
             .lines()
             .find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case(h)).map(|(_, v)| v.trim().to_string()))
@@ -358,6 +398,26 @@ fn newest_json(m: &Manifest) -> Result<Release, String> {
         Hash::None
     };
     Ok(Release { tag: version, url, hash })
+}
+
+/// Each {pointer} in the URL template, filled with the feed's value. A value is part of the address the manifest
+/// names, so it may not climb out of the template's folder ("../../other-bucket/x").
+fn fill_url(template: &str, at: &dyn Fn(&str) -> Result<String, String>) -> Result<String, String> {
+    let mut url = String::new();
+    let mut rest = template;
+    while let Some(i) = rest.find('{') {
+        let j = rest[i..].find('}').ok_or("unclosed { in source.url")? + i;
+        url.push_str(&rest[..i]);
+        let v = at(&rest[i + 1..j])?;
+        // %2e is a dot to curl too.
+        if v.to_lowercase().replace("%2e", ".").split(['/', '\\']).any(|p| p == "..") {
+            return Err(format!("the feed's value for the download address climbs out of its folder: {v:?}"));
+        }
+        url.push_str(&v);
+        rest = &rest[j + 1..];
+    }
+    url.push_str(rest);
+    Ok(url)
 }
 
 /// Where a version number sits in a text: "windscribe_2.25.8_amd64" -> the bytes of "2.25.8".
@@ -414,7 +474,7 @@ fn newest_redirect(m: &Manifest) -> Result<Release, String> {
 
 /// Follow redirects with HEAD requests: (the final URL, its Content-Length).
 fn follow(link: &str) -> Result<(String, Option<u64>), String> {
-    let out = run_text("curl", &["-fsSIL", "-m", "30", "-A", "Mozilla/5.0", "-w", "\nURL:%{url_effective}", link])
+    let out = run_text("curl", &["-fsSIL", "-m", "30", "-A", "Mozilla/5.0", "-w", "\nURL:%{url_effective}", "--", link])
         .ok_or_else(|| format!("could not reach {link}"))?;
     let url = out.lines().rev().find_map(|l| l.strip_prefix("URL:")).ok_or("curl gave no final URL")?.trim().to_string();
     let size = out
@@ -431,7 +491,7 @@ fn follow(link: &str) -> Result<(String, Option<u64>), String> {
 fn newest_page(m: &Manifest) -> Result<Release, String> {
     let page = m.source.feed.as_deref().ok_or("no source.feed")?;
     let pat = m.source.file.as_deref().ok_or("no source.file pattern")?;
-    let html = run_text("curl", &["-fsSL", "-m", "30", "-A", "Mozilla/5.0", page]).ok_or_else(|| format!("could not read {page}"))?;
+    let html = run_text("curl", &["-fsSL", "-m", "30", "-A", "Mozilla/5.0", "--", page]).ok_or_else(|| format!("could not read {page}"))?;
     let (url, tag) = page_links(&html, pat, page).into_iter().max_by(|a, b| key(&a.1).cmp(&key(&b.1))).ok_or_else(|| format!("{page}: no link matches {pat}"))?;
     let (_, size) = follow(&url)?;
     Ok(Release { tag, url, hash: size.map_or(Hash::None, Hash::Size) })
@@ -634,6 +694,10 @@ fn asar_version(path: &Path) -> Option<String> {
     asar_package(path)?["version"].as_str().map(String::from)
 }
 
+/// Far above any real app's: VS Code's index is about 3 MB.
+const ASAR_INDEX_MAX: usize = 64 << 20;
+const ASAR_PACKAGE_MAX: usize = 4 << 20;
+
 /// The package.json in an app.asar.
 fn asar_package(path: &Path) -> Option<Value> {
     use std::io::{Read, Seek, SeekFrom};
@@ -641,6 +705,10 @@ fn asar_package(path: &Path) -> Option<Value> {
     let mut head = [0u8; 16];
     f.read_exact(&mut head).ok()?;
     let jlen = u32::from_le_bytes(head[12..16].try_into().ok()?) as usize;
+    // Sizes from the file itself: a damaged one may not ask for gigabytes of memory.
+    if jlen > ASAR_INDEX_MAX {
+        return None;
+    }
     let mut index = vec![0u8; jlen];
     f.read_exact(&mut index).ok()?;
     let index: Value = serde_json::from_slice(&index).ok()?;
@@ -648,8 +716,8 @@ fn asar_package(path: &Path) -> Option<Value> {
     let base = base + (4 - base % 4) % 4;
     let node = &index["files"]["package.json"];
     let off: u64 = node["offset"].as_str()?.parse().ok()?;
-    let size = node["size"].as_u64()? as usize;
-    f.seek(SeekFrom::Start(base as u64 + off)).ok()?;
+    let size = usize::try_from(node["size"].as_u64()?).ok().filter(|s| *s <= ASAR_PACKAGE_MAX)?;
+    f.seek(SeekFrom::Start((base as u64).checked_add(off)?)).ok()?;
     let mut pj = vec![0u8; size];
     f.read_exact(&mut pj).ok()?;
     serde_json::from_slice(&pj).ok()
@@ -816,7 +884,8 @@ fn fetch(r: &Release, dest: &Path) -> Result<(), String> {
     }
     let d = dest.to_string_lossy();
     eprintln!("Downloading {} ...", r.tag);
-    sh("curl", &["-fL", "--progress-bar", "-o", &d, &r.url])?;
+    plain_url(&r.url)?;
+    sh("curl", &["-fL", "--progress-bar", "-o", &d, "--", &r.url])?;
     if matches!(r.hash, Hash::Size(_)) {
         eprintln!("Note: the vendor publishes no hash for this file. Only its size is checked.");
     }
@@ -847,7 +916,7 @@ pub(crate) fn pkcon_ask(args: &[&str]) -> Result<std::process::ExitStatus, Strin
 /// Signed by a key rpm trusts: yes, signature checking on (false). Unsigned or unknown key: only with a
 /// real published checksum (SHA-256 or SHA-512) that already matched (true). A size alone is no proof.
 fn rpm_trust(file: &Path, hash: &Hash) -> Result<bool, String> {
-    let out = Command::new("rpm").args(["-K", &file.to_string_lossy()]).output().map_err(|e| format!("rpm: {e}"))?;
+    let out = cmd("rpm").args(["-K", "--", &file.to_string_lossy()]).output().map_err(|e| format!("rpm: {e}"))?;
     let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
     if out.status.success() && text.contains("signatures ok") {
         return Ok(false);
@@ -882,9 +951,34 @@ fn verify(path: &Path, hash: &Hash) -> Result<bool, String> {
 
 fn write_version(m: &Manifest, tag: &str) -> Result<(), String> {
     match &m.install.version_file {
-        Some(vf) => std::fs::write(expand(vf), format!("{tag}\n")).map_err(|e| e.to_string()),
+        Some(vf) => {
+            let f = expand(vf);
+            // Inside the app's folder a download could have put a link there: the note replaces it.
+            if f.symlink_metadata().is_ok_and(|md| md.file_type().is_symlink()) {
+                std::fs::remove_file(&f).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&f, format!("{tag}\n")).map_err(|e| format!("{}: {e}", f.display()))
+        }
         None => Ok(()),
     }
+}
+
+/// Whether a package install worked. PackageKit's exit code is no proof (see plugins/system): the installed version is,
+/// the new one or at least another than `before`. 3 is pkcon_ask.py's own answer for a plan it said no to.
+fn took(m: &Manifest, tag: &str, before: Option<&str>, st: std::process::ExitStatus, file: &Path) -> Result<(), String> {
+    if st.code() == Some(3) {
+        return Err(format!("not installed: it would have changed other packages too (see the log above), and Penjing does not do that as a side effect. Kept {}.", file.display()));
+    }
+    let now = installed(m);
+    if st.success() && arrived(tag, before, now.as_deref()) {
+        return Ok(());
+    }
+    Err(format!("the install did not take: {} is on {}. Kept {}.", m.name, now.as_deref().unwrap_or("nothing"), file.display()))
+}
+
+fn arrived(tag: &str, before: Option<&str>, now: Option<&str>) -> bool {
+    use std::cmp::Ordering::{Equal, Less};
+    now.is_some_and(|n| matches!(order(tag, n), Some(Less | Equal)) || before != Some(n))
 }
 
 fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
@@ -893,6 +987,10 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             let mut p = m.source.updater.as_deref().unwrap_or("").split_whitespace();
             let prog = p.next().ok_or("no source.updater")?;
             sh(prog, &p.collect::<Vec<_>>())?;
+            // Its own word on whether that worked. One that cannot answer now is not called a failure.
+            if let Ok((_, want, true)) = updater_check(m.source.updater.as_deref().unwrap_or("")) {
+                return Err(format!("{prog} ran, but still says {} is waiting; see the log above.", want.as_deref().unwrap_or("an update")));
+            }
             Ok(format!("{}: updated by {prog}.", m.name))
         }
         "appimage" => {
@@ -1023,14 +1121,10 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             if !matches!(r.hash, Hash::Sha256Hex(_) | Hash::Sha512B64(_)) {
                 return Err(format!("{} publishes no checksum for {}; penjing will not install it as root. Kept the file.", m.name, file.display()));
             }
+            let before = installed(m);
             let fs = file.to_string_lossy().to_string();
             let st = pkcon_ask(&["install-local", "--allow-untrusted", &fs])?;
-            // pkcon's exit code is not proof (see plugins/system): the installed version is.
-            let now = installed(m);
-            let took = now.as_deref().is_some_and(|v| matches!(order(&r.tag, v), Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)));
-            if !st.success() || !took {
-                return Err(format!("the install did not take: {} is on {}. Kept {}.", m.name, now.as_deref().unwrap_or("nothing"), file.display()));
-            }
+            took(m, &r.tag, before.as_deref(), st, &file)?;
             let _ = std::fs::remove_file(&file);
             Ok(format!("{}: now on {}.", m.name, r.tag))
         }
@@ -1047,10 +1141,9 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             }
             let fs = file.to_string_lossy().to_string();
             args.push(&fs);
+            let before = installed(m);
             let st = pkcon_ask(&args)?;
-            if !st.success() {
-                return Err(format!("pkcon install-local exited with {st}. Kept {}.", file.display()));
-            }
+            took(m, &r.tag, before.as_deref(), st, &file)?;
             let _ = std::fs::remove_file(&file);
             Ok(format!("{}: now on {}.", m.name, r.tag))
         }
@@ -1065,6 +1158,9 @@ fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
             // are the same for both, and flatpak runs the user's copy first.
             let id = m.install.flatpak.as_deref().ok_or("no install.flatpak")?;
             sh("flatpak", &["install", "--user", "-y", "--noninteractive", "--reinstall", "--bundle", &file.to_string_lossy()])?;
+            if run_text("flatpak", &["info", "--user", id]).is_none() {
+                return Err(format!("the install did not take: {id} is not among your user's Flatpaks. Kept {}.", file.display()));
+            }
             let _ = std::fs::remove_file(&file);
             let mut note = format!("{}: now on {}, installed for your user.", m.name, r.tag);
             note.push_str(&system_copy_note(id, run_text("flatpak", &["info", "--system", id]).is_some()));
@@ -1099,6 +1195,21 @@ fn swap_in(m: &Manifest, stage: &Path, from: &str, dest: &Path) -> Result<String
     if !src.exists() {
         return Err(format!("unexpected layout: no {from} in the download. Nothing installed; staging left at {}", stage.display()));
     }
+    // The folder itself, not a link in its place: that would install a folder from elsewhere on this computer.
+    let real = std::fs::symlink_metadata(&src).is_ok_and(|md| md.is_dir())
+        && std::fs::canonicalize(&src).is_ok_and(|p| std::fs::canonicalize(stage).is_ok_and(|s| p.starts_with(s)));
+    if !real {
+        return Err(format!("unexpected layout: {from} in the download is not a folder of its own. Nothing installed; staging left at {}", stage.display()));
+    }
+    if !ours_or_free(m, dest) {
+        return Err(format!(
+            "{} is there already and holds something else than {}. Nothing was moved. Change `path` in {} to a folder of its own.",
+            dest.display(), m.name, manifest_path(&m.id).display()
+        ));
+    }
+    let list = stage.with_file_name(format!("{}.files", m.id));
+    let own: Option<std::collections::HashSet<Vec<u8>>> = std::fs::read(&list).ok().map(|b| b.split(|c| *c == 0).map(<[u8]>::to_vec).collect());
+    let coming = tree(&src);
     let have = installed(m);
     let mut kept = String::new();
     let mut bak = None;
@@ -1123,9 +1234,24 @@ fn swap_in(m: &Manifest, stage: &Path, from: &str, dest: &Path) -> Result<String
         }
         return Err(e);
     }
-    if let Some(b) = &bak {
+    // What this version brought, so the next update can tell the app's own files from the user's.
+    let names: Vec<&[u8]> = coming.iter().map(|p| std::os::unix::ffi::OsStrExt::as_bytes(p.as_os_str())).collect();
+    let _ = std::fs::write(&list, names.join(&0));
+    if let Some(b) = bak.clone() {
         for k in &m.install.keep {
-            let _ = std::fs::copy(b.join(k), dest.join(k));
+            let _ = carry(&b, dest, Path::new(k), true);
+        }
+        let (moved, left) = carry_over(m, &b, dest, own.as_ref());
+        if moved > 0 {
+            kept.push_str(&format!(" {moved} file(s) {} had saved in its folder came along.", m.name));
+        }
+        if left > 0 {
+            // Not one of the backups that are removed later: it holds the only copy.
+            let safe = PathBuf::from(b.display().to_string().replacen(&format!("{}.bak-", dest.display()), &format!("{}.data-", dest.display()), 1));
+            if std::fs::rename(&b, &safe).is_ok() {
+                kept = format!(" {left} file(s) in the old folder were changed or added after it was installed and could not come along, so Penjing keeps that folder for good: {}.", safe.display());
+                bak = Some(safe);
+            }
         }
     }
     let removed = prune_backups(dest, KEEP_BACKUPS, bak.as_deref());
@@ -1133,6 +1259,90 @@ fn swap_in(m: &Manifest, stage: &Path, from: &str, dest: &Path) -> Result<String
         kept.push_str(&format!(" Removed older backups: {}.", removed.join(", ")));
     }
     Ok(kept)
+}
+
+/// Every file and link under `dir`, relative to it. Links are named, never followed.
+fn tree(dir: &Path) -> Vec<PathBuf> {
+    let mut out = vec![];
+    let mut todo = vec![PathBuf::new()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(dir.join(&d)).into_iter().flatten().flatten() {
+            let rel = d.join(e.file_name());
+            match e.file_type() {
+                Ok(t) if t.is_dir() => todo.push(rel),
+                Ok(_) => out.push(rel),
+                Err(_) => {}
+            }
+        }
+    }
+    out
+}
+
+/// Whether `dest` is free, or this app's own install: an update moves it aside, so it must not be a folder that only
+/// has the app's name (`~/.local/share/zoxide` is where zoxide keeps its own data). Review 20.12.2026.
+fn ours_or_free(m: &Manifest, dest: &Path) -> bool {
+    let i = &m.install;
+    let Ok(md) = std::fs::metadata(dest) else { return dest.symlink_metadata().is_err() };
+    (md.is_dir() && std::fs::read_dir(dest).is_ok_and(|mut d| d.next().is_none()))
+        || i.exec.iter().chain(&i.old_exec).any(|x| dest.join(x).is_file())
+        || i.version_asar.as_deref().is_some_and(|a| expand(a).is_file())
+        || i.version_file.as_deref().is_some_and(|f| expand(f).is_file())
+}
+
+/// Copies one file or link from the old install to the same place in the new one. What is there already stays, or with
+/// `replace` makes room. Never through a link the download put there, at that name or as a folder on the way.
+fn carry(old: &Path, new: &Path, rel: &Path, replace: bool) -> std::io::Result<()> {
+    let no = |why: &str| Err(std::io::Error::other(why.to_string()));
+    let (from, to) = (old.join(rel), new.join(rel));
+    let md = from.symlink_metadata()?;
+    if !md.is_file() && !md.file_type().is_symlink() {
+        return no("not a file");
+    }
+    let dir = to.parent().unwrap_or(new);
+    let mut at = new.to_path_buf();
+    for c in dir.strip_prefix(new).into_iter().flat_map(|d| d.components()) {
+        at.push(c);
+        match at.symlink_metadata() {
+            Ok(md) if md.is_dir() => {}
+            Ok(_) => return no("not a folder"),
+            Err(_) => std::fs::create_dir(&at)?,
+        }
+    }
+    if to.symlink_metadata().is_ok() {
+        if !replace {
+            return no("there already");
+        }
+        std::fs::remove_file(&to)?;
+    }
+    if md.file_type().is_symlink() {
+        return std::os::unix::fs::symlink(std::fs::read_link(&from)?, &to);
+    }
+    std::fs::copy(&from, &to).map(|_| ())
+}
+
+/// What the app (or the user) wrote into its folder since it was installed goes into the new one: `own` is what that
+/// install brought. An install from before Penjing kept that list is judged by time: files changed well after its
+/// program was put there. Returns how many came along, and how many did not (the new version has a file of that name,
+/// or the copy failed): those are only in the old folder.
+fn carry_over(m: &Manifest, old: &Path, new: &Path, own: Option<&std::collections::HashSet<Vec<u8>>>) -> (usize, usize) {
+    use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+    let i = &m.install;
+    let placed = i.exec.iter().chain(&i.old_exec).filter_map(|x| old.join(x).metadata().ok()).map(|md| md.ctime()).max();
+    let later = |p: &Path| placed.is_some_and(|t| old.join(p).symlink_metadata().is_ok_and(|md| md.is_file() && md.mtime() > t + 300));
+    let (mut moved, mut left) = (0, 0);
+    for rel in tree(old) {
+        // Penjing's own: the links to old program names, and the files `keep` has handled.
+        let known = i.old_exec.iter().chain(&i.keep).any(|x| Path::new(x) == rel) || rel.components().any(|c| c.as_os_str() == "__pycache__");
+        let added = own.is_some_and(|o| !o.contains(rel.as_os_str().as_bytes()));
+        if known || !(added || later(&rel)) {
+            continue;
+        }
+        match carry(old, new, &rel, false) {
+            Ok(()) => moved += 1,
+            Err(_) => left += 1,
+        }
+    }
+    (moved, left)
 }
 
 /// Links each of `install.old_exec` to `install.exec` inside `dest`, where the new install has no file of that name.
@@ -1393,7 +1603,7 @@ fn running(m: &Manifest) -> bool {
 /// What this app's updates take care of, for `penjing coverage`: the package, the files, the command.
 fn covers(m: &Manifest) -> Vec<String> {
     let i = &m.install;
-    let mut v: Vec<String> = [&i.rpm, &i.flatpak, &i.link].into_iter().flatten().cloned().collect();
+    let mut v: Vec<String> = [&i.rpm, &i.deb, &i.flatpak, &i.link].into_iter().flatten().cloned().collect();
     if let Some(p) = &i.path {
         let p = expand(p);
         v.extend(p.file_name().map(|f| f.to_string_lossy().into_owned()));
@@ -1403,6 +1613,29 @@ fn covers(m: &Manifest) -> Vec<String> {
         v.extend(m.process.iter().cloned());
     }
     v
+}
+
+/// Whether an update asked for by name may run. Nobody's local build is replaced and nobody is put on an older
+/// version. The user may also install it for the first time, or take a version whose order is unknown; an agent gets
+/// only what `check` lists as a sure update (review 20.12.2026: naming an app got an agent around all of that).
+fn may_update(m: &Manifest, agent: bool) -> Result<(), String> {
+    if agent {
+        return match check_one(m)? {
+            Some(r) if installed(m).is_none() && m.install.kind != "updater" => Err(format!("{} is not installed; installing it ({}) is the user's to do", m.name, r["available"].as_str().unwrap_or("?"))),
+            Some(r) if sure(&r) => Ok(()),
+            Some(_) => Err(format!("{}: Penjing cannot tell whether the version offered is newer, so this update is the user's to choose", m.name)),
+            None => Err(format!("no update is waiting for {}", m.name)),
+        };
+    }
+    let Some(have) = installed(m).filter(|_| m.install.kind != "updater") else { return Ok(()) };
+    if have.contains('+') {
+        return Err(format!("{} is a local build ({have}); Penjing does not replace it with a release", m.name));
+    }
+    let r = newest(m)?;
+    if order(&r.tag, &have) == Some(std::cmp::Ordering::Less) {
+        return Err(format!("{} is on {have}, which is newer than {} from its source; nothing was changed", m.name, r.tag));
+    }
+    Ok(())
 }
 
 /// Entry point: prints one JSON object, as every plugin does. Returns the exit code.
@@ -1452,6 +1685,13 @@ pub fn main(args: &[String]) -> i32 {
             for m in todo {
                 if running(m) {
                     failed.push(json!({"id": m.id, "error": format!("{} is open. Close it first.", m.name)}));
+                    continue;
+                }
+                // Named by someone: what `check` would have left alone is still left alone.
+                if !ids.is_empty()
+                    && let Err(e) = may_update(m, crate::history::agent())
+                {
+                    failed.push(json!({"id": m.id, "error": e}));
                     continue;
                 }
                 eprintln!("-> {}", m.name);
@@ -1564,17 +1804,27 @@ pub struct Origin {
     pub owner_link: String,
     /// install.kind: appimage, tar, rpm, deb ...
     pub kind: String,
-    /// The command it would get in ~/.local/bin.
+    /// The command it would get in ~/.local/bin: its link, or, for a plain program, the file itself.
     pub link: Option<String>,
+}
+
+/// The name a manifest's app takes in ~/.local/bin. A plain program (kind "binary") has no `link` line: its file is
+/// the command.
+fn command_name(i: &Install) -> Option<String> {
+    if i.kind == "binary" {
+        return Path::new(i.path.as_deref()?).file_name().map(|f| f.to_string_lossy().into_owned());
+    }
+    i.link.clone()
 }
 
 /// Where the manifest's updates come from. None for a manifest with no source to check (`manual`, `updater`).
 pub fn origin(toml: &str) -> Option<Origin> {
     let m: Manifest = toml::from_str(toml).ok()?;
     let s = &m.source;
+    let link = command_name(&m.install);
     if let Some(g) = &s.github {
         let owner = g.split('/').next().filter(|o| !o.is_empty())?.to_string();
-        return Some(Origin { name: m.name, source: format!("GitHub releases of {g}"), owner_link: format!("https://github.com/{owner}"), owner: format!("{owner} on GitHub"), kind: m.install.kind, link: m.install.link });
+        return Some(Origin { name: m.name, source: format!("GitHub releases of {g}"), owner_link: format!("https://github.com/{owner}"), owner: format!("{owner} on GitHub"), kind: m.install.kind, link });
     }
     let host = crate::netguard::https_host(s.feed.as_deref()?).ok()?;
     let what = match s.format.as_deref() {
@@ -1585,7 +1835,7 @@ pub fn origin(toml: &str) -> Option<Origin> {
         Some("json") => "the version list on",
         _ => return None,
     };
-    Some(Origin { name: m.name, source: format!("{what} {host}"), owner_link: format!("https://{host}"), owner: host, kind: m.install.kind, link: m.install.link })
+    Some(Origin { name: m.name, source: format!("{what} {host}"), owner_link: format!("https://{host}"), owner: host, kind: m.install.kind, link })
 }
 
 pub fn manifest_path(id: &str) -> PathBuf {
@@ -1616,12 +1866,17 @@ fn written_ok(toml: &str) -> Result<(), String> {
     if toml.contains('\\') || toml.chars().any(|c| c.is_control() && c != '\n') {
         return Err("The page or feed names its file with characters penjing does not write into a manifest.".into());
     }
-    toml::from_str::<Manifest>(toml).map(|_| ()).map_err(|e| format!("The draft does not read as a manifest ({e}). The page or feed names its file in a way penjing cannot use."))
+    toml::from_str::<Manifest>(toml).map_err(|e| e.to_string()).and_then(|m| names_ok(&m)).map_err(|e| format!("The draft does not read as a manifest ({e}). The page or feed names its file in a way penjing cannot use."))
 }
 
 fn draft(toml: String, mut notes: Vec<String>, file: Option<String>) -> Draft {
     let id = toml.lines().find_map(|l| l.strip_prefix("id = \"")).and_then(|r| r.split('"').next()).unwrap_or("app").to_string();
-    let installed = toml::from_str::<Manifest>(&toml).ok().is_some_and(|m| installed(&m).is_some() || m.install.kind == "updater");
+    // Not `installed`, which runs `<name> --version`: a draft only looks, and its name came from a web page, so that
+    // would start any program of that name, also for an agent's suggestion (review 20.12.2026).
+    let installed = toml::from_str::<Manifest>(&toml).ok().is_some_and(|m| {
+        let command = m.install.version_cmd.as_deref().and_then(|c| c.split_whitespace().next());
+        m.install.kind == "updater" || on_disk(&m) || command.is_some_and(crate::plugin::on_path)
+    });
     if manifest_path(&id).exists() {
         notes.push(format!("An app with the id \"{id}\" is listed already. Change the id, or remove {} first.", manifest_path(&id).display()));
     }
@@ -1641,6 +1896,11 @@ fn add_link(link: &str, notes: &mut Vec<String>) -> Result<String, String> {
         if let Some(repo) = github_repo(&fin) {
             return add_github(&repo, None);
         }
+        match (kind_of(fin.split(['?', '#']).next().unwrap_or(&fin)), apt_system()) {
+            ("deb", false) => return Err(format!("{fin} is a .deb, for Ubuntu and Debian. This system uses .rpm: look for the app's .rpm or AppImage.")),
+            ("rpm", true) => return Err(format!("{fin} is an .rpm, for Fedora and openSUSE. This system uses .deb: look for the app's .deb or AppImage.")),
+            _ => {}
+        }
         let ver = version_in_url(&fin).ok_or_else(|| format!("{fin} has no version number in it, so penjing cannot tell old from new."))?;
         if fin != link && version_in_url(link).is_none() {
             notes.push(format!("This is a \"latest\" link: it leads to {fin} today. penjing follows it on every check."));
@@ -1650,7 +1910,7 @@ fn add_link(link: &str, notes: &mut Vec<String>) -> Result<String, String> {
         let dir = fin.rsplit_once('/').map_or(fin.as_str(), |x| x.0).to_string();
         let name = fin.rsplit('/').next().unwrap_or(&fin);
         let pat = pattern(name, &ver);
-        if let Some(html) = run_text("curl", &["-fsSL", "-m", "30", "-A", "Mozilla/5.0", &format!("{dir}/")])
+        if let Some(html) = run_text("curl", &["-fsSL", "-m", "30", "-A", "Mozilla/5.0", "--", &format!("{dir}/")])
             && !page_links(&html, &pat, &format!("{dir}/")).is_empty()
         {
             return Ok(add_page_source(&format!("{dir}/"), name, &pat, &ver));
@@ -1659,7 +1919,7 @@ fn add_link(link: &str, notes: &mut Vec<String>) -> Result<String, String> {
             "This link is for version {ver} only, and its folder lists no other versions. Give the page where you clicked Download, or the link behind the button before it changes to a version."
         ));
     }
-    let html = run_text("curl", &["-fsSL", "-m", "30", "-A", "Mozilla/5.0", link]).ok_or_else(|| format!("could not read {link}"))?;
+    let html = run_text("curl", &["-fsSL", "-m", "30", "-A", "Mozilla/5.0", "--", link]).ok_or_else(|| format!("could not read {link}"))?;
     let found = page_urls(&html);
     // A page may link to several GitHub projects (a footer library, say): the first with a Linux release wins.
     let mut repos: Vec<String> = found.iter().filter_map(|u| github_repo(u)).collect();
@@ -1688,7 +1948,7 @@ fn add_link(link: &str, notes: &mut Vec<String>) -> Result<String, String> {
 
 fn is_download(u: &str) -> bool {
     let l = u.split(['?', '#']).next().unwrap_or(u).to_lowercase();
-    [".appimage", ".rpm", ".tar.gz", ".tar.xz", ".tgz"].iter().any(|x| l.ends_with(x))
+    [".appimage", ".rpm", ".deb", ".tar.gz", ".tar.xz", ".tgz"].iter().any(|x| l.ends_with(x))
 }
 
 /// The file name with its version as {version}: "windscribe_{version}_amd64_fedora.rpm".
@@ -1869,7 +2129,7 @@ fn gh_api(url: &str) -> Option<String> {
             .filter(|s| !s.is_empty() && !s.contains(char::is_whitespace))
     }) };
     let mut cmd = cmd("curl");
-    cmd.args(["-fsS", "-m", "30", "-H", "Accept: application/vnd.github+json", "-H", "@-", url]);
+    cmd.args(["-fsS", "-m", "30", "-H", "Accept: application/vnd.github+json", "-H", "@-", "--", url]);
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
     if let Some(mut w) = child.stdin.take() {
         let _ = match token {
@@ -1991,7 +2251,7 @@ fn starts_with_name(file: &str, name: &str) -> bool {
 }
 
 fn vendor_page(url: &str, file: &str, ver: &str) -> Option<String> {
-    let html = run_text("curl", &["-fsSL", "-m", "30", "-A", "Mozilla/5.0", url])?;
+    let html = run_text("curl", &["-fsSL", "-m", "30", "-A", "Mozilla/5.0", "--", url])?;
     let pat = pattern(file, ver);
     (!page_links(&html, &pat, url).is_empty()).then(|| add_page_source(url, file, &pat, ver))
 }
@@ -2014,6 +2274,7 @@ pub fn save(toml: &str, file: Option<&str>) -> Result<String, String> {
     if m.id.is_empty() || m.id.contains(['/', '.', ' ']) {
         return Err(format!("id \"{}\" must be one word without / or dots", m.id));
     }
+    names_ok(&m)?;
     let path = manifest_path(&m.id);
     if path.exists() {
         return Err(format!("{} exists already. Nothing written.", path.display()));
@@ -2026,6 +2287,22 @@ pub fn save(toml: &str, file: Option<&str>) -> Result<String, String> {
     Ok(format!("{} is added. penjing checks it from now on.", m.name))
 }
 
+/// Copies the user's AppImage `f` to `dest`, ready to start. What is at `dest` already is kept as `.old`, as an update
+/// does it; when `f` is that very file, it only becomes startable (copying it onto itself would empty it).
+fn put_file(f: &Path, dest: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dest.parent().ok_or("install.path has no folder")?).map_err(|e| e.to_string())?;
+    let same = std::fs::canonicalize(f).ok().is_some_and(|a| std::fs::canonicalize(dest).is_ok_and(|b| a == b));
+    if !same {
+        let part = dest.with_extension("AppImage.part");
+        std::fs::copy(f, &part).map_err(|e| format!("{}: {e}", part.display()))?;
+        if dest.symlink_metadata().is_ok() {
+            std::fs::rename(dest, dest.with_extension("AppImage.old")).map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&part, dest).map_err(|e| e.to_string())?;
+    }
+    sh("chmod", &["+x", "--", &dest.to_string_lossy()])
+}
+
 fn install_file(m: &Manifest, f: &Path) -> Result<(), String> {
     let fs = f.to_string_lossy();
     match m.install.kind.as_str() {
@@ -2033,7 +2310,7 @@ fn install_file(m: &Manifest, f: &Path) -> Result<(), String> {
             // The file you chose yourself ("Save and install this file"). Signed by a trusted key: checked as
             // usual. Unsigned: installed because you picked it, and said so, as GNOME Software warns.
             eprintln!("Installing {fs} ...");
-            let signed = Command::new("rpm").args(["-K", &fs]).output().is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).to_lowercase().contains("signatures ok"));
+            let signed = cmd("rpm").args(["-K", "--", &fs]).output().is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).to_lowercase().contains("signatures ok"));
             if signed {
                 pkcon_ask(&["install-local", &fs])?;
             } else {
@@ -2051,17 +2328,14 @@ fn install_file(m: &Manifest, f: &Path) -> Result<(), String> {
         }
         "appimage" => {
             let dest = expand(m.install.path.as_deref().ok_or("no install.path")?);
-            std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::copy(f, &dest).map_err(|e| e.to_string())?;
-            sh("chmod", &["+x", &dest.to_string_lossy()])?;
+            put_file(f, &dest)?;
             let name = f.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
             write_version(m, &version_in_url(&name).unwrap_or_default())?;
-            if let Some(l) = &m.install.link {
-                let link = home().join(".local/bin").join(l);
-                let _ = std::fs::remove_file(&link);
-                std::os::unix::fs::symlink(&dest, &link).map_err(|e| e.to_string())?;
-            }
-            eprintln!("Copied to {}.", dest.display());
+            let linked = match &m.install.link {
+                Some(l) => place_link(&home().join(".local/bin"), l, &dest, &dest)?,
+                None => String::new(),
+            };
+            eprintln!("It is at {}.{linked}", dest.display());
             Ok(())
         }
         k => Err(format!("penjing cannot install a {k} from a file")),
@@ -2213,6 +2487,17 @@ fn archive_ext(file: &str) -> Option<&'static str> {
     [".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2", ".tgz"].into_iter().find(|e| l.ends_with(e))
 }
 
+/// A look that was stopped halfway (`stop_after`, a closed terminal) leaves its download behind: gone after a day.
+fn drop_old_looks(state: &Path) {
+    for e in std::fs::read_dir(state).into_iter().flatten().flatten() {
+        let ours = e.file_name().to_str().and_then(|n| n.strip_prefix("add-")).is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 86_400);
+        if ours && old && e.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 /// Download a release archive and list it (never unpacked): the folder to install (`.` for none, the version
 /// as {version}) and the program in it. Err says why the two lines stay FILL IN.
 fn inspect_archive(url: &str, size: u64, id: &str, ver: &str) -> Result<(String, String), String> {
@@ -2225,18 +2510,19 @@ fn inspect_archive(url: &str, size: u64, id: &str, ver: &str) -> Result<(String,
     if !url.starts_with("https://") {
         return Err("No download link to look inside the archive.".into());
     }
-    // For a suggestion (GUARD), an archive is looked into only up to 50 MB: the download goes to the temp folder.
+    // For a suggestion (GUARD), an archive is looked into only up to 50 MB.
     let max = if GUARD.get().is_some() { 50 << 20 } else { INSPECT_MAX };
     if size > max {
         return Err(format!("The archive is {} MB, too big to look inside for a draft.", size >> 20));
     }
-    let dir = std::env::temp_dir().join(format!("penjing-add-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // Never /tmp with a name another user can guess: they could make the folder first and swap the file.
+    let state = state_dir();
+    drop_old_looks(&state);
+    let dir = private_dir(&state, "add-")?;
     let file = dir.join("archive");
     let f = file.to_string_lossy().to_string();
     eprintln!("Looking inside the archive ...");
-    let got = cmd("curl").args(["-fsSL", "-m", "300", "--max-filesize", &max.to_string(), "-o", &f, url]).status().is_ok_and(|s| s.success());
+    let got = cmd("curl").args(["-fsSL", "-m", "300", "--max-filesize", &max.to_string(), "-o", &f, "--", url]).status().is_ok_and(|s| s.success());
     let list = if got { run_text("tar", &["-tvf", &f]) } else { None };
     let _ = std::fs::remove_dir_all(&dir);
     archive_layout(&list.ok_or("Could not download or list the archive.")?, id, ver)
@@ -2292,7 +2578,7 @@ fn archive_layout(listing: &str, id: &str, ver: &str) -> Result<(String, String)
 
 fn add_electron(feed: &str) -> Result<String, String> {
     let host = feed.split("//").nth(1).and_then(|h| h.split('/').next()).unwrap_or("app");
-    let body = run_text("curl", &["-fsSL", "-m", "30", feed]).ok_or_else(|| format!("could not read {feed}"))?;
+    let body = run_text("curl", &["-fsSL", "-m", "30", "--", feed]).ok_or_else(|| format!("could not read {feed}"))?;
     let version = body.lines().find_map(|l| l.strip_prefix("version:")).map(|v| v.trim().to_string()).ok_or("not an electron-updater feed: no version line")?;
     let names: Vec<String> = body.lines().filter_map(|l| l.trim().strip_prefix("- url:")).map(|u| u.trim().rsplit('/').next().unwrap_or("").to_string()).collect();
     let (file, kind) = pick_asset(&names, None, None).ok_or_else(|| format!("{feed}: no Linux x86_64 file among {names:?}"))?;
@@ -2320,7 +2606,9 @@ fn install_block(id: &str, name: &str, kind: &str, file: &str, rpm: Option<&str>
             let guess = file.split('_').next().filter(|s| !s.is_empty()).unwrap_or(id);
             format!("\n[install]\nkind = \"deb\"\ndeb = \"{}\"\n", rpm.unwrap_or(guess))
         }
-        _ => format!("\n[install]\nkind = \"tar\"\npath = \"~/.local/share/{id}\"\nversion_file = \"~/.local/share/{id}.version\"\n{FILL_FROM}\n{FILL_EXEC}\n"),
+        // Not ~/.local/share/{id}: many programs keep their own data there (zoxide, atuin, Zed), and an update
+        // moves the whole folder aside (review 20.12.2026).
+        _ => format!("\n[install]\nkind = \"tar\"\npath = \"~/.local/opt/{id}\"\nversion_file = \"~/.local/opt/{id}.version\"\n{FILL_FROM}\n{FILL_EXEC}\n"),
     }
 }
 
@@ -2369,6 +2657,15 @@ fn plain(s: &str) -> bool {
     !s.is_empty() && !s.starts_with('-') && s.chars().all(|c| c.is_ascii_alphanumeric() || "._+-@".contains(c))
 }
 
+/// The app a manifest describes is on this machine, looked for without running anything the manifest names.
+fn on_disk(m: &Manifest) -> bool {
+    m.install.path.as_deref().is_some_and(|p| expand(p).exists())
+        || m.install.version_file.as_deref().is_some_and(|p| expand(p).exists())
+        || m.install.rpm.as_deref().is_some_and(|r| run_text("rpm", &["-q", "--", r]).is_some())
+        || m.install.deb.as_deref().is_some_and(|d| run_text("dpkg-query", &["-W", "-f", "${Version}", "--", d]).is_some_and(|v| !v.trim().is_empty()))
+        || m.install.flatpak.as_deref().is_some_and(|f| run_text("flatpak", &["info", "--", f]).is_some())
+}
+
 /// Read a manifest from a snapshot. Runs nothing it names: a snapshot may come from another machine, and
 /// its dry run is how the user looks at it.
 pub fn recorded(toml: &str) -> Result<Recorded, String> {
@@ -2376,6 +2673,7 @@ pub fn recorded(toml: &str) -> Result<Recorded, String> {
     if m.id.is_empty() || m.id.contains(['/', '.', ' ', '\\']) || m.id.starts_with('-') {
         return Err(format!("id \"{}\" must be one word without / or dots", m.id));
     }
+    names_ok(&m)?;
     for v in [&m.install.rpm, &m.install.deb, &m.install.flatpak].into_iter().flatten() {
         if !plain(v) {
             return Err(format!("\"{v}\" is not a package name"));
@@ -2397,12 +2695,7 @@ pub fn recorded(toml: &str) -> Result<Recorded, String> {
     } else {
         m.source.format.clone().unwrap_or_else(|| "no source".into())
     };
-    let present = m.install.path.as_deref().is_some_and(|p| expand(p).exists())
-        || m.install.version_file.as_deref().is_some_and(|p| expand(p).exists())
-        || m.install.rpm.as_deref().is_some_and(|r| run_text("rpm", &["-q", "--", r]).is_some())
-        || m.install.deb.as_deref().is_some_and(|d| run_text("dpkg-query", &["-W", "-f", "${Version}", "--", d]).is_some_and(|v| !v.trim().is_empty()))
-        || m.install.flatpak.as_deref().is_some_and(|f| run_text("flatpak", &["info", "--", f]).is_some());
-    Ok(Recorded { updater: m.install.kind == "updater", commands, present, id: m.id, name: m.name, source })
+    Ok(Recorded { updater: m.install.kind == "updater", commands, present: on_disk(&m), id: m.id, name: m.name, source })
 }
 
 #[cfg(test)]
@@ -2552,7 +2845,7 @@ mod tests {
         std::fs::create_dir_all(&stage).unwrap();
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(dest.join("old"), "1").unwrap();
-        let m: Manifest = toml::from_str("id = \"x\"\nname = \"X\"\n[source]\n[install]\nkind = \"tar\"\n").unwrap();
+        let m: Manifest = toml::from_str("id = \"x\"\nname = \"X\"\n[source]\n[install]\nkind = \"tar\"\nold_exec = [\"old\"]\n").unwrap();
         // A wrong `from`: refused before the old install moves.
         assert!(swap_in(&m, &stage, "missing", &dest).is_err());
         assert!(dest.join("old").is_file());
@@ -2562,6 +2855,224 @@ mod tests {
         assert!(swap_in(&m, &stage, "new", &dest).is_ok());
         assert!(dest.join("new").is_file());
         let _ = std::fs::remove_dir_all(&t);
+    }
+
+    /// A throwaway folder, gone at the end of the test.
+    struct Tmp(PathBuf);
+    impl Tmp {
+        fn new(name: &str) -> Tmp {
+            Tmp(private_dir(&std::env::temp_dir(), &format!("penjing-{name}-")).unwrap())
+        }
+        fn file(&self, p: &str, text: &str) -> PathBuf {
+            let f = self.0.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(&f, text).unwrap();
+            f
+        }
+        fn read(&self, p: &str) -> String {
+            std::fs::read_to_string(self.0.join(p)).unwrap_or_else(|e| format!("({e})"))
+        }
+    }
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn tar_app(more: &str) -> Manifest {
+        toml::from_str(&format!("id = \"tool\"\nname = \"Tool\"\n[source]\n[install]\nkind = \"tar\"\nexec = \"tool\"\n{more}")).unwrap()
+    }
+
+    /// The folders beside the install whose name starts with `app.` (backups).
+    fn beside(t: &Tmp, start: &str) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(&t.0).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).filter(|n| n.starts_with(start)).collect();
+        v.sort();
+        v
+    }
+
+    /// `~/.local/share/zoxide` holds zoxide's own database: an archive app of that name must not move it away.
+    #[test]
+    fn a_folder_of_something_else_is_not_replaced() {
+        let t = Tmp::new("foreign");
+        t.file("stage/new/tool", "v1");
+        t.file("app/db.zo", "my places");
+        let e = swap_in(&tar_app(""), &t.0.join("stage"), "new", &t.0.join("app")).unwrap_err();
+        assert!(e.contains("something else") && e.contains("Nothing was moved"), "{e}");
+        assert_eq!(t.read("app/db.zo"), "my places");
+        assert!(t.0.join("stage/new/tool").is_file() && beside(&t, "app.").is_empty());
+        // An empty folder is free.
+        std::fs::remove_file(t.0.join("app/db.zo")).unwrap();
+        assert!(swap_in(&tar_app(""), &t.0.join("stage"), "new", &t.0.join("app")).is_ok());
+    }
+
+    #[test]
+    fn what_the_app_saved_in_its_folder_comes_along() {
+        let t = Tmp::new("carry");
+        let m = tar_app("");
+        let (stage, app) = (t.0.join("stage"), t.0.join("app"));
+        let update = |files: &[(&str, &str)]| {
+            let _ = std::fs::remove_dir_all(&stage);
+            for b in beside(&t, "app.bak-") {
+                std::fs::remove_dir_all(t.0.join(b)).unwrap(); // two updates in one second would share a name
+            }
+            for (f, text) in files {
+                t.file(&format!("stage/new/{f}"), text);
+            }
+            swap_in(&m, &stage, "new", &app).unwrap()
+        };
+        update(&[("tool", "1"), ("gone-in-2", "1"), ("conf", "1")]);
+        t.file("app/data/db", "my data");
+        std::os::unix::fs::symlink("/usr/bin/true", app.join("mine")).unwrap();
+        let note = update(&[("tool", "2"), ("conf", "2")]);
+        assert!(note.contains("2 file(s)") && note.contains("came along"), "{note}");
+        assert_eq!((t.read("app/tool"), t.read("app/data/db")), ("2".into(), "my data".into()));
+        assert!(app.join("mine").is_symlink() && !app.join("gone-in-2").exists(), "what version 1 brought is not the user's");
+        // And again: copies made by the last update are still not the app's own.
+        update(&[("tool", "3"), ("conf", "3")]);
+        assert_eq!(t.read("app/data/db"), "my data");
+        // The new version has a file of that name: the only copy of the user's is kept for good.
+        let note = update(&[("tool", "4"), ("data/db", "empty")]);
+        assert_eq!(t.read("app/data/db"), "empty");
+        let data = beside(&t, "app.data-");
+        assert!(note.contains("for good") && data.len() == 1, "{note} {data:?}");
+        assert_eq!(t.read(&format!("{}/data/db", data[0])), "my data");
+        assert!(backup_stamp(&data[0], "app").is_none(), "never pruned");
+    }
+
+    #[test]
+    fn an_older_install_is_judged_by_time() {
+        let t = Tmp::new("carry-old");
+        t.file("app/tool", "1");
+        t.file("app/shipped", "1");
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(t.file("app/db", "mine")).unwrap().set_modified(later).unwrap();
+        t.file("stage/new/tool", "2");
+        swap_in(&tar_app(""), &t.0.join("stage"), "new", &t.0.join("app")).unwrap();
+        assert_eq!(t.read("app/db"), "mine");
+        assert!(!t.0.join("app/shipped").exists());
+    }
+
+    /// A link inside a download is never followed to a file elsewhere in the home folder.
+    #[test]
+    fn a_link_in_a_download_leads_nowhere() {
+        let t = Tmp::new("links");
+        let m = tar_app("keep = [\"icon.png\", \"art/logo.png\"]\n");
+        t.file("home/.bashrc", "mine");
+        t.file("home/art/logo.png", "mine too");
+        t.file("app/tool", "1");
+        t.file("app/icon.png", "my icon");
+        t.file("app/art/logo.png", "my logo");
+        t.file("stage/new/tool", "2");
+        std::os::unix::fs::symlink(t.0.join("home/.bashrc"), t.0.join("stage/new/icon.png")).unwrap();
+        std::os::unix::fs::symlink(t.0.join("home/art"), t.0.join("stage/new/art")).unwrap();
+        swap_in(&m, &t.0.join("stage"), "new", &t.0.join("app")).unwrap();
+        assert_eq!((t.read("home/.bashrc"), t.read("home/art/logo.png")), ("mine".into(), "mine too".into()));
+        assert_eq!(t.read("app/icon.png"), "my icon");
+        assert!(!t.0.join("app/icon.png").is_symlink());
+        // The whole app as a link to a folder of the user's: refused, nothing moved.
+        let _ = std::fs::remove_dir_all(t.0.join("stage"));
+        t.file("home/docs/tool", "x");
+        std::fs::create_dir_all(t.0.join("stage")).unwrap();
+        std::os::unix::fs::symlink(t.0.join("home/docs"), t.0.join("stage/new")).unwrap();
+        assert!(swap_in(&m, &t.0.join("stage"), "new", &t.0.join("app")).is_err());
+        assert!(t.0.join("home/docs/tool").is_file());
+        assert_eq!(t.read("app/tool"), "2");
+    }
+
+    #[test]
+    fn a_manifest_stays_inside_the_app() {
+        let ok = |more: &str| names_ok(&tar_app(more)).is_ok();
+        assert!(ok("from = \".\"\npath = \"~/.local/opt/x\"\nkeep = [\"icon.png\"]\nlink = \"x\"\n"));
+        assert!(ok("from = \"a b/c\"\n"));
+        for bad in [
+            "from = \"/home/u/Documents\"", "from = \"../x\"", "from = \"a/../../x\"", "from = \"\"", "keep = [\"../.bashrc\"]", "keep = [\"/etc/passwd\"]", "link = \"../share/x\"", "link = \"..\"",
+            "link = \"\"", "path = \"~/../other\"", "path = \"relative\"", "version_file = \"~/a/../../b\"",
+        ] {
+            assert!(!ok(&format!("{bad}\n")), "{bad}");
+        }
+        let snap = "id = \"x\"\nname = \"X\"\n[source]\ngithub = \"o/x\"\n[install]\nkind = \"tar\"\nfrom = \"/home/u/Documents\"\npath = \"~/.local/opt/x\"\n";
+        assert!(recorded(snap).is_err(), "a snapshot from another computer");
+        // Every manifest that ships with penjing passes.
+        for f in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("apps")).unwrap().flatten() {
+            let m: Manifest = toml::from_str(&std::fs::read_to_string(f.path()).unwrap()).unwrap();
+            assert!(names_ok(&m).is_ok(), "{}", f.path().display());
+        }
+    }
+
+    #[test]
+    fn a_chosen_appimage_keeps_what_was_there() {
+        let t = Tmp::new("appimage");
+        let mine = t.file("Downloads/Foo-2.AppImage", "two");
+        let dest = t.file("Applications/Foo.AppImage", "one");
+        put_file(&mine, &dest).unwrap();
+        assert_eq!((t.read("Applications/Foo.AppImage"), t.read("Applications/Foo.AppImage.old")), ("two".into(), "one".into()));
+        assert_eq!(t.read("Downloads/Foo-2.AppImage"), "two", "the user's download stays");
+        // The very file that is there already: not emptied, not moved, also through a link.
+        put_file(&dest, &dest).unwrap();
+        std::os::unix::fs::symlink(&dest, t.0.join("Downloads/link.AppImage")).unwrap();
+        put_file(&t.0.join("Downloads/link.AppImage"), &dest).unwrap();
+        assert_eq!((t.read("Applications/Foo.AppImage"), t.read("Applications/Foo.AppImage.old")), ("two".into(), "one".into()));
+    }
+
+    #[test]
+    fn a_feeds_value_cannot_leave_the_template() {
+        let with = |v: &'static str| move |_: &str| Ok(v.to_string());
+        let t = "https://x.org/app/{/0/version}/app.tar.gz";
+        assert_eq!(fill_url(t, &with("1.2.3")).unwrap(), "https://x.org/app/1.2.3/app.tar.gz");
+        assert!(fill_url(t, &with("1..2")).is_ok());
+        for bad in ["../../evil", "..", "1/%2e%2E/x", "a\\..\\b"] {
+            assert!(fill_url(t, &with(bad)).is_err(), "{bad}");
+        }
+        assert!(plain_url("https://x.org/a").is_ok());
+        for bad in ["-o/home/u/.bashrc", "http://x.org/a", "file:///etc/passwd", "https://x.org/a b", "https://x.org/a\nb", ""] {
+            assert!(plain_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_install_is_believed_by_its_version() {
+        assert!(arrived("v1.2.0", Some("1.1.0"), Some("1.2.0")));
+        assert!(arrived("v1.2.0", None, Some("1.2.0")));
+        assert!(arrived("nightly-abc", Some("7"), Some("8")), "another version than before");
+        assert!(!arrived("v1.2.0", Some("1.1.0"), Some("1.1.0")), "PackageKit said yes and nothing changed");
+        assert!(!arrived("v1.2.0", None, None));
+        assert!(arrived("v1.2.0", Some("1.2.0"), Some("1.2.0")), "the same version again");
+    }
+
+    /// A draft looks for the app; it starts no program (the name came from a web page).
+    #[test]
+    fn a_draft_runs_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = Tmp::new("draft");
+        let prog = t.file("prog", &format!("#!/bin/sh\ntouch {}/ran\necho 1.0\n", t.0.display()));
+        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let toml = format!("id = \"penjing-test-none\"\nname = \"P\"\n[source]\ngithub = \"o/p\"\n[install]\nkind = \"binary\"\npath = \"{p}\"\nversion_cmd = \"{p} --version\"\n", p = prog.display());
+        assert!(draft(toml, vec![], None).installed);
+        assert!(!t.0.join("ran").exists(), "the draft started the program");
+    }
+
+    #[test]
+    fn a_damaged_archive_index_asks_for_no_memory() {
+        let t = Tmp::new("asar");
+        let mut b = vec![0u8; 16];
+        b[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
+        std::fs::write(t.0.join("a.asar"), &b).unwrap();
+        assert!(asar_package(&t.0.join("a.asar")).is_none());
+    }
+
+    #[test]
+    fn only_old_looks_are_dropped() {
+        let t = Tmp::new("looks");
+        let (old, new, other) = ("add-00000000000000aa", "add-00000000000000bb", "add-mine");
+        for d in [old, new, other] {
+            std::fs::create_dir(t.0.join(d)).unwrap();
+        }
+        let ago = std::time::SystemTime::now() - std::time::Duration::from_secs(100_000);
+        for d in [old, other] {
+            std::fs::File::open(t.0.join(d)).unwrap().set_modified(ago).unwrap();
+        }
+        drop_old_looks(&t.0);
+        assert!(!t.0.join(old).exists() && t.0.join(new).exists() && t.0.join(other).exists());
     }
 
     use super::*;

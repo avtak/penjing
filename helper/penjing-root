@@ -145,17 +145,22 @@ remove_old() {
 # would replace: a package that `replaces` another is how Arch retires a package, and pacman --noconfirm does it
 # without asking. Needs pacman 7.0 or newer (--disable-sandbox), which Arch always has.
 upgrade_replaces() {
-  local db="$1/db" n r x
+  local db="$1/db" names n info r x
   mkdir -p "$db/sync" && ln -s /var/lib/pacman/local "$db/local" && cp -a /var/lib/pacman/sync/. "$db/sync/" || return 1
   pacman -Sy --disable-sandbox --dbpath "$db" --logfile /dev/null >/dev/null 2>&1 || return 1
+  # Each answer is kept and its exit code looked at: a plan that could not be read is never an empty plan.
+  names="$(pacman -Sup --dbpath "$db" --logfile /dev/null --print-format '%n' 2>/dev/null)" || return 1
   while read -r n; do
     [ -n "$n" ] || continue
-    r="$(pacman -Si --dbpath "$db" -- "$n" 2>/dev/null | sed -n 's/^Replaces *: *//p')" || return 1
+    info="$(pacman -Si --dbpath "$db" -- "$n" 2>/dev/null)" && [ -n "$info" ] || return 1
+    r="$(sed -n 's/^Replaces *: *//p' <<<"$info")"
     for x in $r; do
       x="${x%%[<>=]*}"
-      [ "$x" != None ] && [ "$x" != "$n" ] && pacman -Qq -- "$x" >/dev/null 2>&1 && echo "$x $n"
+      # The package of exactly that name, as pacman itself matches it. -Qq also answers with a package that only
+      # provides the name, often the new package itself, and that is no removal.
+      [ "$x" != None ] && [ "$x" != "$n" ] && [ "$(pacman -Qq -- "$x" 2>/dev/null)" = "$x" ] && echo "$x $n"
     done
-  done < <(pacman -Sup --dbpath "$db" --logfile /dev/null --print-format '%n' 2>/dev/null)
+  done <<<"$names"
   return 0
 }
 

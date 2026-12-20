@@ -101,8 +101,9 @@ make a PNG of it, into `~/.cache/penjing/icons/`. With neither, or no icon, the 
 
 `penjing uninstall ID --dry-run [--json]` shows what removing an app would do, and `penjing uninstall ID [-y]
 [--keep-leftovers | --leftovers PATH,PATH]` does it. The plan comes from the package manager's own simulation
-(`dnf remove --assumeno`, `apt-get -s remove`, `zypper remove --dry-run`, `pacman -Rs --print`): the app, and the
-dependencies that removing it newly leaves unused.
+(`dnf remove --assumeno`, `apt-get -s remove`, `pacman -Rs --print`): the app, and the dependencies that removing it
+newly leaves unused. On openSUSE zypper gives no plan without root, so `rpm -e --test` says what needs the app, and only
+the app's own package goes.
 
 It is refused, with the reason, when something else installed needs the app, or when anything in the plan is a
 package the system needs: the kernel, systemd, PackageKit, the package manager, the desktop shell and login

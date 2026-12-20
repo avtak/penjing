@@ -147,8 +147,10 @@ in Penjing (a small proxy inside the process that resolves each name and connect
 443): a redirect, a second host or a name that points into your network is refused. So an agent cannot use a link
 to make Penjing reach this computer, your router or anything else on your local network. The window shows the link,
 the source and its publisher as Penjing found them, never the agent's own words, and without invisible or
-direction-changing characters. A suggestion never installs a system package as administrator, never gives the app
-a command name that exists already, and Install acts on the manifest exactly as the card was made. The app's file
+direction-changing characters. A suggestion never installs a downloaded system package, and never gives the app a
+command name that exists already. The one suggestion that installs as administrator is a vendor Penjing knows: the
+card then says "Official signed repository", and Install adds that repository (its key is pinned in Penjing) and
+installs the app from it, with your password. Install acts on what the card showed. The app's file
 is downloaded at Install and checked like any app's; after that, its update checks go to its source directly, not
 through the address check. See [MCP.md](MCP.md).
 

@@ -38,7 +38,8 @@ if [ $remove = 1 ]; then
 fi
 # The source folder is the user's: anything running as the user could change these files. Copy them
 # into a folder only root can write first, show their SHA-256 sums, and install exactly those copies,
-# so what is checked is what gets installed (safety review, 16.11.2026).
+# so what is checked is what gets installed (safety review, 16.11.2026). This script itself is started from that
+# folder too: it cannot vouch for itself. From a .deb or .rpm it lies in /usr/share, where only root can change it.
 # In /run (root-owned), not $TMPDIR: under sudo -E that could be a folder the user can write.
 tmp="$(mktemp -d -p /run penjing-install.XXXXXX)"
 trap 'rm -rf -- "$tmp"' EXIT

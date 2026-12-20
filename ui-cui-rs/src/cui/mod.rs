@@ -547,8 +547,10 @@ pub struct Ui<'f> {
 }
 
 impl Ui<'_> {
-    /// A C string that lives until the next frame starts.
+    /// A C string that lives until the next frame starts. Every text the window draws passes here, file and app names
+    /// included, so this is where characters that make text read as something else are left out (`util::honest`).
     fn s(&self, text: &str) -> *const c_char {
+        let text = &*crate::util::honest(text);
         let c = CString::new(text).unwrap_or_else(|_| CString::new(text.replace('\0', "")).unwrap_or_default());
         let p = c.as_ptr();
         self.arena.borrow_mut().push(c); // the heap bytes do not move when the Vec grows

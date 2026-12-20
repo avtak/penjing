@@ -9,7 +9,7 @@
 use crate::cui::{Align, B, Color, FILL, Font, Icon, Justify, L, T, Texture, Tone, Ui, Variant, color, icon, pct, px};
 use crate::model::{AppRow, Apps, Plan, Suggestion};
 use crate::pages::{glass, panel};
-use crate::util::{ago, found, human, safe_arg, visible};
+use crate::util::{ago, found, human, label, safe_arg, visible};
 use crate::{Act, Confirm, Data, ReadKind, View, argv, ask};
 use std::collections::HashMap;
 
@@ -309,7 +309,7 @@ fn suggestion(ui: &Ui, d: &Data, v: &mut View, s: &Suggestion) {
         let busy = d.job_busy();
         let dismissing = d.act_running(Act::Dismiss, Some(&s.id));
         ui.row(L::new().w(FILL).gap(10.0).align(Align::Center).justify(Justify::End), |ui| {
-            if s.owner_link.starts_with("https://") && ui.button("See the publisher", B::new().variant(Variant::Ghost).sm().tooltip(&s.owner_link)) {
+            if s.owner_link.starts_with("https://") && ui.button("See the publisher", B::new().variant(Variant::Ghost).sm().tooltip(&visible(&s.owner_link))) {
                 v.q.push(crate::Cmd::MoreInfo { appstream: None, homepage: Some(s.owner_link.clone()) });
             }
             ui.spacer();
@@ -387,7 +387,7 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
     let mut open = v.apps.open;
     let (mut go, mut close) = (false, false);
     let was_open = v.apps.open;
-    let title = format!("Remove {name}?");
+    let title = format!("Remove {}?", label(&name));
     ui.dialog(&title, &mut open, None, 560.0, |ui| {
         match &plan {
             None if !d.plan.err.is_empty() => ui.alert("Could not look at what removing it takes", &d.plan.err, Tone::Danger),
@@ -464,7 +464,7 @@ fn plan_body(ui: &Ui, v: &mut View, p: &Plan, edge: Color) {
                     for (k, l) in p.leftovers.iter().enumerate() {
                         ui.id_scope(k, |ui| {
                             let desc = format!("{}, {}", l.label, human(l.bytes));
-                            ui.checkbox(&format!("~/{}###left", l.id), &mut v.apps.ticks[k], Some(&desc));
+                            ui.checkbox(&format!("~/{}###left", label(&l.id)), &mut v.apps.ticks[k], Some(&desc));
                         });
                     }
                 });

@@ -124,6 +124,27 @@ pub fn safe_arg(s: &str) -> bool {
     !s.is_empty() && !s.starts_with('-') && !s.contains('\0')
 }
 
+/// Text as it is drawn, without the characters that change its direction or hide in it: a file named
+/// "gpj.<U+202E>exe" must not read as "exe.jpg". The joiners stay (U+200C, U+200D): Persian words and some emoji
+/// need them.
+pub fn honest(s: &str) -> std::borrow::Cow<'_, str> {
+    let lies = |c: char| matches!(c as u32, 0x061C | 0x180E | 0x200B | 0x200E | 0x200F | 0x202A..=0x202E | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0xE0001 | 0xE0020..=0xE007F);
+    if s.is_ascii() || !s.contains(lies) { s.into() } else { s.chars().filter(|c| !lies(*c)).collect::<String>().into() }
+}
+
+/// A name inside a control's label. CUI ends the visible part of a label at "##" (what follows is only its id), so a
+/// folder called "a##b" would have shown as "a": a thin space goes between the two.
+pub fn label(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c == '#' && out.ends_with('#') {
+            out.push('\u{200a}');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Text from outside (an agent's link, a page's names) as it is drawn: no control characters, and none of the
 /// invisible or direction-changing ones (Unicode's Cf) that make text read as something else.
 pub fn visible(s: &str) -> String {
@@ -146,6 +167,16 @@ mod tests {
     fn outside_text_is_drawn_as_it_reads() {
         assert_eq!(visible("Fire\u{202e}xof\u{200b}\n"), "Firexof ");
         assert_eq!(visible("یادداشت"), "یادداشت", "Persian letters stay");
+    }
+
+    #[test]
+    fn names_are_drawn_as_they_are() {
+        assert_eq!(honest("gpj.\u{202e}exe\u{200b}"), "gpj.exe");
+        assert_eq!(honest("می\u{200c}خواهم"), "می\u{200c}خواهم", "the Persian joiner stays");
+        assert!(matches!(honest("naïve.txt"), std::borrow::Cow::Borrowed(_)), "nothing to copy");
+        assert_eq!(label("a##b/###c"), "a#\u{200a}#b/#\u{200a}#\u{200a}#c");
+        assert!(!label("####").contains("##"));
+        assert_eq!(label("C#/notes"), "C#/notes");
     }
 
     #[test]

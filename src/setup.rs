@@ -438,6 +438,11 @@ pub fn restore(file: Option<&str>, dry_run: bool, yes: bool) -> Result<bool, Str
                 match plan_section(sec, &fresh, &[]) {
                     (Some(p), again) => {
                         print_plan(&format!("{} (now that its tool is installed)", label(sec)), &again, &[]);
+                        // Items the question above did not count: they were shown as skipped, so they are asked about.
+                        if !plan.waiting && !again.install.is_empty() && !yes && !ask(again.install.len()) {
+                            out("Left out.".into());
+                            continue;
+                        }
                         (p, again)
                     }
                     // Still no tool: a failure only where the system packages were to bring it.
