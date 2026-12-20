@@ -240,6 +240,7 @@ else fail "get: an app from its maker's repository" "$(tail -4 ~/checks/get-vend
 if command -v dnf >/dev/null && sudo dnf -y -q install 'dnf5-command(copr)' >/dev/null 2>&1 && sudo dnf -y copr enable avtak/penjing >/dev/null 2>&1; then
   older="$(sudo dnf -q repoquery --arch "$(uname -m)" --qf '%{version}-%{release}\n' penjing 2>/dev/null | sort -uV | tail -n 2 | head -n 1)"
   if run own-install sudo dnf -y -q install "penjing-$older"; then
+    run own-check penjing check -p system   # as the window does before it shows the button
     run own-update timeout 300 penjing update -p system -y penjing; rc=$?
     now="$(rpm -q --qf '%{version}-%{release}' penjing)"
     [ "$rc" = 0 ] && [ "$now" != "$older" ] && pass "own update: $older -> $now" || fail "own update" "exit $rc, still $now: $(tail -4 ~/checks/own-update.log | tr '\n' ';')"
