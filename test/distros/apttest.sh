@@ -25,7 +25,8 @@ if [ -n "$bad_url" ]; then
   # For the right reason, not because the address does not answer.
   refuses() {
     local said; if said="$(update 2>&1)"; then echo "apt took it"; return 1; fi
-    echo "$said"; grep -q "Hash Sum mismatch" <<<"$said" && ! apt-cache policy penjing | grep -q "Candidate: [0-9]"
+    # A changed list can also compress to another size, and apt then says that before it looks at the checksum.
+    echo "$said"; grep -qE "Hash Sum mismatch|File has unexpected size" <<<"$said" && ! apt-cache policy penjing | grep -q "Candidate: [0-9]"
   }
   check "apt refuses a changed list" refuses
 fi
