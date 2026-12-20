@@ -6,8 +6,10 @@ use crate::cui::{
     Variant, color, icon, pct, px,
 };
 use crate::model::{Check, CheckRow};
+use crate::sidebar::NARROW_BELOW;
+use crate::status::power_label;
 use crate::util::{ago, base_name, clip_middle, clip_words, date, found, home_dir, human, safe_arg, tilde};
-use crate::{Act, Cmd, Confirm, Data, ReadKind, View, add, argv, ask, memory_from_plugin, power_label};
+use crate::{Act, Cmd, Confirm, Data, ReadKind, View, add, argv, ask, memory_from_plugin};
 
 // ---- building blocks ----------------------------------------------------------------------------------------
 
@@ -575,7 +577,7 @@ pub fn cleanup(ui: &Ui, d: &Data, v: &mut View) {
     let label = ask::clean_label(&picked);
     let for_good = picked.iter().any(|i| i.permanent);
     // In a narrow window the buttons go under the title: beside it the text had room for three words a line.
-    let narrow = ui.viewport().0 < crate::NARROW_BELOW;
+    let narrow = ui.viewport().0 < NARROW_BELOW;
     if narrow {
         title_block(ui, "Cleanup", &sub);
     }
@@ -811,7 +813,7 @@ fn clean_row(ui: &Ui, d: &Data, v: &mut View, items: &[crate::model::CleanItem],
     let short_full = if it.summary.is_empty() { first_sentence(&it.detail) } else { it.summary.as_str() };
     let short = clip_words(short_full, 34);
     let key = format!("clean:{}", it.id);
-    let narrow = ui.viewport().0 < crate::NARROW_BELOW;
+    let narrow = ui.viewport().0 < NARROW_BELOW;
     let mut open = false;
     ui.row(L::new().w(FILL).pad_left(12.0).gap(2.0).align(Align::Center), |ui| {
         if it.info {

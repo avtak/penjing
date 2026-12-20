@@ -1,0 +1,330 @@
+//! Between the frames: takes the engine's finished answers, and starts what drawing asked for.
+
+use crate::cui::{LogLevel, Tone, Ui};
+use crate::engine::Task;
+use crate::state::{Act, Action, App, Cmd, Data, ReadKind, View};
+use crate::{add, cui, desktop, model, util};
+
+pub(crate) fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
+    let eng = d.eng.clone();
+    match k {
+        ReadKind::Check => d.check.start(&eng, &["check", "--json"], 600),
+        ReadKind::Care => {
+            d.care.start(&eng, &["care", "--json"], 120);
+            d.clean.start(&eng, &["clean", "--dry-run", "--json"], 300);
+        }
+        ReadKind::Checks => d.checks.start(&eng, &["checks", "--json"], 180),
+        ReadKind::Clean => d.clean.start(&eng, &["clean", "--dry-run", "--json"], 300),
+        ReadKind::Plugins => d.plugins.start(&eng, &["plugins", "--json"], 60),
+        ReadKind::Repos => d.repos.start(&eng, &["repo", "list", "--json"], 120),
+        ReadKind::History => d.history.start(&eng, &["history", "200", "--json"], 30),
+        ReadKind::Coverage => d.coverage.start(&eng, &["coverage", "--json"], 300),
+        ReadKind::Scan => d.scan.start(&eng, &["scan", "--json"], 600),
+        ReadKind::Remind => d.remind.start(&eng, &["remind", "status", "--json"], 30),
+        ReadKind::Helper => d.helper.start(&eng, &["helper", "--json"], 30),
+        ReadKind::Apps => d.apps.start(&eng, &["apps", "--json"], 120),
+        ReadKind::Suggestions => d.suggestions.start(&eng, &["suggestions", "--json"], 30),
+        ReadKind::Projects => d.projects.start(&eng, &["projects", "--json"], 180),
+        ReadKind::Plan => {
+            // The plan of the app in the dialog; one for another app is dropped.
+            if let Some(t) = &v.apps.target
+                && !d.plan.busy()
+                && crate::util::safe_arg(&t.id)
+            {
+                d.plan.data = None;
+                d.plan.err.clear();
+                d.plan.start(&eng, &["uninstall", &t.id, "--dry-run", "--json"], 180);
+            }
+        }
+        ReadKind::Look => {
+            d.files.start(&eng, &["files", "--json"], 600);
+            if !d.appdata.busy() {
+                d.appdata_progress.clear();
+            }
+            d.appdata.start(&eng, &["appdata", "--json"], 600);
+            v.trashed.clear(); // the new answer says what is still there (a file may have been restored)
+            v.cleared.clear();
+        }
+    }
+}
+
+fn after_care(d: &mut Data, v: &mut View) {
+    let Some(care) = &d.care.data else { return };
+    v.startup_on =
+        care.result("startup").map(|r| r.settings.iter().map(model::Setting::value_bool).collect()).unwrap_or_default();
+    if let Some(p) = care.setting("power", "profile") {
+        let cur = p.value_str();
+        v.power_idx = p.options.iter().position(|o| *o == cur).unwrap_or(0);
+    }
+    if let Some(l) = care.setting("battery", "charge-limit") {
+        v.charge = l.value_num().unwrap_or(80.0) as f32;
+        v.charge_now = v.charge;
+        d.has_battery = true;
+    }
+    v.ask_password = care.setting("passwords", "password").is_some_and(|p| p.value_str() == "Ask every time");
+    v.extra_num.clear(); // edits start again from what is really set
+}
+
+fn after_clean(d: &Data, v: &mut View) {
+    v.clean_tick = d
+        .clean
+        .data
+        .as_ref()
+        .map(|c| c.items.iter().map(model::CleanItem::ticked_at_first).collect())
+        .unwrap_or_default();
+}
+
+fn after_plugins(d: &Data, v: &mut View) {
+    v.plugin_on =
+        d.plugins.data.as_ref().map(|p| p.plugins.iter().map(|r| r.state == "on").collect()).unwrap_or_default();
+}
+
+fn log_line(v: &mut View, ui: &Ui, lv: LogLevel, s: &str) {
+    v.log.append(lv, s, ui.time());
+}
+
+pub(crate) fn poll(ui: &Ui, app: &mut App) {
+    let (d, v) = (&mut app.d, &mut app.v);
+    if d.check.take("check") {
+        d.checked_at = Some(util::now());
+        start_read(d, v, ReadKind::Coverage);
+    }
+    d.coverage.take("coverage");
+    if d.care.take("care") {
+        after_care(d, v);
+    }
+    d.checks.take("checks");
+    if d.clean.take("clean") {
+        after_clean(d, v);
+    }
+    if d.plugins.take("plugins") {
+        after_plugins(d, v);
+    }
+    d.repos.take("repo list");
+    d.history.take("history");
+    d.files.take("files");
+    if let Some(t) = &d.appdata.task
+        && !t.done()
+    {
+        d.appdata_progress = t.progress();
+    }
+    d.appdata.take("appdata");
+    d.scan.take("scan");
+    d.helper.take("helper");
+    if d.remind.take("remind status") {
+        v.remind_on = d.remind.data.as_ref().is_some_and(|r| r.on);
+    }
+    d.apps.take("apps");
+    d.projects.take("projects");
+    d.plan.take("uninstall");
+    d.suggestions.take("suggestions");
+    if d.version_task.as_ref().is_some_and(Task::done)
+        && let Some(t) = d.version_task.take()
+    {
+        if t.ok() {
+            d.version_now = t.last_stdout();
+            if d.version.is_empty() {
+                d.version = d.version_now.clone();
+            }
+        }
+        // Its own update is done and the new version answers: open it, as the question said.
+        if std::mem::take(&mut d.own_update) && d.newer_installed() {
+            v.reopen = true;
+        }
+    }
+
+    for (err, line) in d.eng.drain_log() {
+        let lv = if line.starts_with("!!") || line.contains("error") || line.contains("failed") {
+            LogLevel::Error
+        } else if err && line.contains("warning") {
+            LogLevel::Warn
+        } else {
+            LogLevel::Info
+        };
+        log_line(v, ui, lv, &line);
+    }
+
+    if d.job.as_ref().is_some_and(|(t, _)| t.done())
+        && let Some((t, label)) = d.job.take()
+    {
+        let ok = t.ok();
+        let note = d.job_note.take();
+        d.own_update &= ok; // a failed one: the toast and the log say so, and the window stays
+        d.version_task = Some(d.eng.run(&["--version"], false, None));
+        log_line(v, ui, if ok { LogLevel::Info } else { LogLevel::Error }, if ok { "=== done" } else { "=== failed" });
+        // A cleanup ends with what it freed, measured on the disk ("-> Freed about 1.2 GB."): that is the toast.
+        let freed = (label == "Cleanup")
+            .then(|| {
+                String::from_utf8_lossy(&t.stdout())
+                    .lines()
+                    .rev()
+                    .find_map(|l| l.strip_prefix("-> Freed").map(|r| format!("Freed{r}")))
+            })
+            .flatten();
+        if ok && let Some(n) = note {
+            log_line(v, ui, LogLevel::Info, &n);
+            ui.toast(&n, None, Tone::Success);
+        } else if let Some(f) = freed {
+            ui.toast(
+                &format!("Cleanup {}. {f}", if ok { "done" } else { "partly failed (see the log)" }),
+                None,
+                if ok { Tone::Success } else { Tone::Danger },
+            );
+        } else if ok {
+            ui.toast(&format!("{label}: done"), None, Tone::Success);
+        } else {
+            ui.toast(&format!("{label}: failed. See the log."), None, Tone::Danger);
+        }
+        start_read(d, v, ReadKind::Check);
+        start_read(d, v, ReadKind::Care);
+        // A source set up, an app's repository added: the Sources page says what is there now.
+        start_read(d, v, ReadKind::Plugins);
+        if d.repos.data.is_some() {
+            start_read(d, v, ReadKind::Repos);
+        }
+        if d.history.data.is_some() {
+            start_read(d, v, ReadKind::History);
+        }
+        // An app was removed (or not): the list says what is there now.
+        if d.apps.data.is_some() {
+            start_read(d, v, ReadKind::Apps);
+        }
+        start_read(d, v, ReadKind::Suggestions); // one installed leaves the list
+    }
+
+    let mut i = 0;
+    while i < d.acts.len() {
+        if !d.acts[i].task.done() {
+            i += 1;
+            continue;
+        }
+        let a = d.acts.remove(i);
+        let ok = a.task.ok();
+        let mut msg = a.task.last();
+        if msg.is_empty() {
+            msg = if ok { "Done.".into() } else { "It did not work.".into() };
+        }
+        log_line(v, ui, if ok { LogLevel::Info } else { LogLevel::Error }, &msg);
+        let tone = if ok { Tone::Neutral } else { Tone::Danger };
+        match a.kind {
+            Act::Set => {
+                ui.toast(&msg, None, tone);
+                start_read(d, v, ReadKind::Care); // show what is really set
+            }
+            Act::Stop => {
+                ui.toast(&msg, None, tone);
+                start_read(d, v, ReadKind::Care);
+            }
+            Act::Trash => {
+                ui.toast(&msg, None, tone);
+                if ok {
+                    v.trashed.insert(a.arg.clone());
+                    start_read(d, v, ReadKind::Clean); // the Trash in Cleanup grew
+                }
+            }
+            Act::Clear => {
+                ui.toast(&msg, None, tone);
+                if ok {
+                    v.cleared.insert(a.arg.clone());
+                    start_read(d, v, ReadKind::Clean);
+                }
+            }
+            Act::Enable => {
+                ui.toast(
+                    &if ok { format!("{}: {}", a.arg, a.label) } else { format!("{}: could not change it", a.arg) },
+                    None,
+                    tone,
+                );
+                start_read(d, v, ReadKind::Plugins);
+                start_read(d, v, ReadKind::Check);
+            }
+            Act::Known => {
+                ui.toast(
+                    &if ok && a.label == "forget" {
+                        format!("{}: Penjing names it again while nothing updates it", a.arg)
+                    } else if ok {
+                        format!("{}: on your by-hand list", a.arg)
+                    } else {
+                        format!("{}: could not save", a.arg)
+                    },
+                    None,
+                    tone,
+                );
+                start_read(d, v, ReadKind::Coverage);
+            }
+            Act::Save => {
+                let last = a.task.last_stdout();
+                if last.starts_with("Saved ") {
+                    d.backup_msg = last.clone();
+                }
+                if ok {
+                    ui.toast(&last, None, Tone::Success);
+                } else {
+                    ui.toast(
+                        &format!("{last} (not everything: run penjing setup save in a terminal to see why)"),
+                        None,
+                        Tone::Warning,
+                    );
+                }
+                d.polled_at = 0.0; // stat the file again
+            }
+            Act::SaveApp => add::saved(ui, d, v, ok, &msg, &a.arg, a.flag),
+            Act::Remind => {
+                ui.toast(&msg, None, tone);
+                start_read(d, v, ReadKind::Remind); // show what the timer really is
+            }
+            Act::Dismiss => {
+                ui.toast(&msg, None, tone);
+                start_read(d, v, ReadKind::Suggestions);
+            }
+        }
+    }
+    add::poll(d, v);
+}
+
+/// The name of the job that updates Penjing itself.
+pub(crate) const OWN_JOB: &str = "Update Penjing";
+
+/// Runs what the frame's widgets asked for.
+pub(crate) fn exec(ui: &Ui, app: &mut App) {
+    let (d, v) = (&mut app.d, &mut app.v);
+    // Not while something the user started still runs: it finishes first.
+    if v.reopen && d.job.is_none() && d.acts.is_empty() {
+        v.reopen = false;
+        match desktop::restart(false) {
+            Ok(()) => cui::frame::close(),
+            Err(e) => ui.toast(
+                &format!("Could not start the new version: {e}. Close Penjing and open it again."),
+                None,
+                Tone::Danger,
+            ),
+        }
+    }
+    for c in std::mem::take(&mut v.q) {
+        match c {
+            Cmd::Read(k) => start_read(d, v, k),
+            Cmd::Toast(s, tone) => ui.toast(&s, None, tone),
+            Cmd::OpenFolder(p) => desktop::show_in_folder(&p),
+            Cmd::OpenFile(p) => desktop::open_file(&p),
+            Cmd::MoreInfo { appstream, homepage } => desktop::more_info(appstream, homepage),
+            Cmd::AddLookup(link) => add::lookup(d, v, &link),
+            Cmd::Job { label, args, input, note } => {
+                if d.job_busy() {
+                    ui.toast("Wait until the running job ends.", None, Tone::Neutral);
+                    continue;
+                }
+                log_line(v, ui, LogLevel::Info, "");
+                log_line(v, ui, LogLevel::Info, &format!("=== {label}: penjing {}", args.join(" ")));
+                d.own_update = label == OWN_JOB;
+                d.job = Some((d.eng.run(&args, true, input), label));
+                d.job_note = note;
+                v.log_open = true;
+            }
+            Cmd::Act { kind, arg, label, args, input, flag } => {
+                log_line(v, ui, LogLevel::Debug, &format!("penjing {}", args.join(" ")));
+                let task = d.eng.run(&args, false, input);
+                d.acts.push(Action { task, kind, arg, label, flag });
+            }
+        }
+    }
+}
