@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.10
 
 - **Updating one system package no longer waits for ever** when a repository also holds it as a source package or for
   other processors. That hit Penjing's own update on Fedora (COPR keeps source packages) and VS Code's **Update** button;

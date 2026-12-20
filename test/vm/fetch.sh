@@ -34,7 +34,9 @@ fetch() {
     ubuntu26) get ubuntu26.img https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img https://cloud-images.ubuntu.com/resolute/current/SHA256SUMS sha256 ;;
     debian)   get debian.qcow2 https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2 https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS sha512 ;;
     fedora)   get fedora.qcow2 https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2 https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-45-1.4-x86_64-CHECKSUM sha256 ;;
-    opensuse) get opensuse.qcow2 https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2 https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2.sha256 sha256 ;;
+    # Its server failed twice on 20.12.2026; the second address leads to other mirrors.
+    opensuse) get opensuse.qcow2 https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2 https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2.sha256 sha256 ||
+      get opensuse.qcow2 https://cdn.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2 https://cdn.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2.sha256 sha256 ;;
     arch)     get arch.qcow2 https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2 https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2.SHA256 sha256 ;;
     *) echo "unknown distribution $1 (ubuntu, ubuntu26, debian, fedora, opensuse, arch)" >&2; return 1 ;;
   esac

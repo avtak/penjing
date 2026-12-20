@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.10" date="2026-12-20" type="stable">
+      <description>
+        <p>Penjing's own update button works on Fedora: it no longer waits for ever when the repository also holds the source package. The same for VS Code's Update button.</p>
+      </description>
+    </release>
     <release version="0.3.9" date="2026-12-20" type="stable">
       <description>
         <p>Get apps: over 80 apps to pick from, each published by its own maker, with an Install button. The window opens at once with the last check's result. Packages for ARM computers.</p>
