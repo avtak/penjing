@@ -152,3 +152,41 @@ fn an_install_never_removes_unused_packages_and_never_waits_for_a_choice() {
     assert!(start.elapsed() < Duration::from_secs(30));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// What is answered when a name fits several packages, with pkgcli's own words (Sublime Text, Ubuntu 26.04).
+fn chosen(tag: &str, names: &[&str], list: &str) -> String {
+    let body = format!(
+        "case \"$*\" in *install*)\n  echo 'More than one package matches:'\n  printf '{list}'\n  \
+         printf 'Please choose the correct package: ' > /dev/tty\n  read -r a < /dev/tty\n  echo \"$a\" >> $L/answers ;;\nesac"
+    );
+    let d = lab(tag, &body);
+    stub(&d, "dpkg", "echo amd64");
+    stub(&d, "apt-cache", "echo \"${*: -1}:\"; echo '  Installed: (none)'; echo '  Candidate: 4215'");
+    Command::new("python3")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/system/pkcon_ask.py"))
+        .args(names)
+        .env("PATH", d.join("bin"))
+        .output()
+        .unwrap();
+    let answer = read(&d, "answers");
+    let _ = std::fs::remove_dir_all(&d);
+    answer.trim().to_string()
+}
+
+#[test]
+fn a_package_for_several_processors_is_taken_for_this_one() {
+    let three = "1. sublime-text_3211.i386 [x]\\n2. sublime-text_4215.amd64 [x]\\n3. sublime-text_4215.arm64 [x]\\n";
+    assert_eq!(chosen("c1", &["install", "sublime-text"], three), "2");
+    // A plan is only read, and a package of another name is never taken.
+    assert_eq!(chosen("c2", &["--plan", "install", "sublime-text"], three), "0");
+    assert_eq!(chosen("c3", &["install", "sublime-merge"], three), "0");
+    // Two versions: the one apt would take. Nothing for this processor: no.
+    let versions = "1. sublime-text_4200.amd64 [x]\\n2. sublime-text_4215.amd64 [x]\\n";
+    assert_eq!(chosen("c4", &["install", "--", "sublime-text"], versions), "2");
+    let twice = "1. sublime-text_4215.amd64 [x]\\n2. sublime-text_4215.amd64 [y]\\n";
+    assert_eq!(chosen("c5", &["install", "sublime-text"], twice), "0", "two sources: the user decides");
+    assert_eq!(
+        chosen("c6", &["install", "sublime-text"], "1. sublime-text_4215.arm64 [x]\\n2. sublime-text_3211.i386 [x]\\n"),
+        "0"
+    );
+}

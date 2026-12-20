@@ -13,13 +13,15 @@ Usage: pkcon_ask.py [--plan] ARGS...   (as for `pkcon -p ARGS...`: refresh, upda
   has nothing to add to what was asked, it does not ask, it does it (pk-task.c, pk_task_simulate_ready_cb).
 Exit code: the command's, or 3 when penjing answered "n" to a question (a refused plan, a package choice, an untrusted
 package): then nothing was done, whatever the command said (review 20.12.2026). --plan never exits 3."""
-import os, pty, re, shutil, sys, time
+import os, pty, re, shutil, subprocess, sys, time
 
 # pkcon where it exists, else pkgcli.
 TOOL = "pkcon" if shutil.which("pkcon") else "pkgcli"
 PROCEED = b"Proceed with changes? [N/y]"
 # pkgcli, for a name that fits several packages: it wants a number and would wait for one for ever. 0 ends it.
 CHOOSE = b"Please choose the correct package:"
+# "2. sublime-text_4215.amd64 [sublime_text-apt/stable-]"
+CHOICE = re.compile(r"^(\d+)\. (\S+?)_(\S+)\.(\w+) \[", re.M)
 # The question is printed before the terminal is set up, and that drops what was typed until then
 # (pk_readline_unbuffered: tcsetattr with TCSAFLUSH). So never answer at once.
 PAUSE = 0.3
@@ -46,6 +48,26 @@ def command(args, tool=None):
     if sub == "remove":
         return ["pkgcli", "--no-color", "remove", "--no-autoremove", *rest]
     return ["pkgcli", "--no-color", *args]
+
+
+def said(*cmd):
+    """What a command prints, or "" when it is not there or fails."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=30, env={**os.environ, "LC_ALL": "C.UTF-8"}).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def choice(text, names):
+    """The number to answer when a name fits several packages: the asked-for name, for this computer's processor, in the
+    version apt itself would take. A vendor's repository can list one package for every processor (Sublime Text, real
+    install in Ubuntu 26.04, 20.12.2026). b"0", no, unless exactly one fits."""
+    arch = said("dpkg", "--print-architecture").strip()
+    fit = [(n, name, ver) for n, name, ver, a in CHOICE.findall(text) if name in names and a in (arch, "all")]
+    if len(fit) > 1:
+        want = {name: re.search(r"Candidate: (\S+)", said("apt-cache", "policy", "--", name)) for _, name, _ in fit}
+        fit = [f for f in fit if want[f[1]] and want[f[1]].group(1) == f[2]]
+    return fit[0][0].encode() if arch and len(fit) == 1 else b"0"
 
 
 class Lines:
@@ -95,6 +117,7 @@ def main(args):
             os._exit(127)
     log = Lines(TOOL == "pkcon")
     buf = b""
+    listed = b""   # since the last question: the packages pkgcli lets one choose from
     tail = b""     # the last bytes, so a header split across two reads is still seen
     refused = False
     declined = False   # a question was answered "n" (not in --plan): the caller must see that nothing was done
@@ -107,6 +130,7 @@ def main(args):
             break
         log.feed(data)
         buf = (buf + data)[-400:]
+        listed = (listed + data)[-20000:]
         # Remembered once seen: a long plan cannot push the header out of a window. The whole read is searched
         # first; only then is a short tail kept, for a header split across two reads (review, 15.12.2026).
         seen = tail + data
@@ -127,14 +151,16 @@ def main(args):
                     sys.stdout.write("\npenjing: not done: PackageKit asked a question penjing does not answer yes to.\n")
             time.sleep(PAUSE)
             os.write(fd, b"y\n" if yes else b"n\n")
-            buf = b""
+            buf = listed = b""
         elif CHOOSE in buf:
-            if not plan_only:
+            # Not for a plan: with nothing to add to the choice, PackageKit would go on and install.
+            number = b"0" if plan_only else choice(ESC.sub(b"", listed).decode(errors="replace").replace("\r", ""), args[1:])
+            if number == b"0" and not plan_only:
                 declined = True
                 sys.stdout.write("penjing: not done: the name above fits more than one package.\n")
             time.sleep(PAUSE)
-            os.write(fd, b"0\n")
-            buf = b""
+            os.write(fd, number + b"\n")
+            buf = listed = b""
     log.feed(b"", end=True)
     _, status = os.waitpid(pid, 0)
     code = os.waitstatus_to_exitcode(status)
