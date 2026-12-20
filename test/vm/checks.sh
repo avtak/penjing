@@ -238,7 +238,7 @@ else fail "get: an app from its maker's repository" "$(tail -4 ~/checks/get-vend
 # the name alone fits two, and 0.3.8 waited for ever there. The version before the newest is installed first. (The penjing
 # that runs the update is this checkout's, in the home folder.)
 if command -v dnf >/dev/null && sudo dnf -y -q install 'dnf5-command(copr)' >/dev/null 2>&1 && sudo dnf -y copr enable avtak/penjing >/dev/null 2>&1; then
-  older="$(dnf -q repoquery --showduplicates --arch "$(uname -m)" --qf '%{version}-%{release}\n' penjing 2>/dev/null | sort -uV | tail -n 2 | head -n 1)"
+  older="$(sudo dnf -q repoquery --arch "$(uname -m)" --qf '%{version}-%{release}\n' penjing 2>/dev/null | sort -uV | tail -n 2 | head -n 1)"
   if run own-install sudo dnf -y -q install "penjing-$older"; then
     run own-update timeout 300 penjing update -p system -y penjing; rc=$?
     now="$(rpm -q --qf '%{version}-%{release}' penjing)"
