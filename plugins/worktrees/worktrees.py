@@ -21,7 +21,7 @@ import filecmp, glob, hashlib, json, os, subprocess, sys, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from care_common import git  # noqa: E402  (git without the programs a repository's own config names)
+from care_common import Processes, emit, git, mounts_within  # noqa: E402  (git without the programs a repository's own config names)
 
 HOME = os.path.expanduser("~")
 # Folders never searched for repositories: caches and build output hold copies, not the user's repositories.
@@ -84,25 +84,11 @@ def main_branch(repo):
 
 
 def in_use(path):
-    """What works inside it: None, or a name for the reason (a shell, an editor, an agent session)."""
-    real = os.path.realpath(path) + os.sep
-    users = set()
-    for pid in os.listdir("/proc"):
-        if not pid.isdigit():
-            continue
-        try:
-            cwd = os.path.realpath(os.readlink(f"/proc/{pid}/cwd")) + os.sep
-            comm = open(f"/proc/{pid}/comm").read().strip()
-        except OSError:
-            continue
-        if cwd.startswith(real):
-            users.add(comm)
-    if not users:
-        return None
+    """What works inside it: None, or a name for the reason (a shell, an editor, an agent session). A process counts
+    by its folder, its program, a file it has open or maps, and a path it was started with (care_common.Processes)."""
+    why = Processes().why_busy(path)
     # Claude's desktop app keeps each session's Claude Code running in its folder while the session is listed.
-    if users & {"claude", "disclaimer"}:
-        return "a Claude Code session is open in it; archive the session to free it"
-    return "in use by " + ", ".join(sorted(users)[:3])
+    return why + "; archive the session to free it" if why and "Claude Code" in why else why
 
 
 def size(path):
@@ -192,32 +178,44 @@ def generated(path, rel):
 
 def copy_of_main(repo, path, rel):
     """An ignored file or folder in the worktree that the main checkout has too, byte for byte: a copy (agent
-    sessions copy .env and their settings into each worktree), so removing it loses nothing."""
+    sessions copy .env and their settings into each worktree), so removing it loses nothing. The main checkout's
+    copy must be a real file or folder: a link there may point into the worktree, where the only real copy is."""
     mine, theirs = os.path.join(path, rel.rstrip("/")), os.path.join(repo, rel.rstrip("/"))
-    if os.path.islink(mine):
-        return os.path.islink(theirs) and os.readlink(mine) == os.readlink(theirs)
+    same_link = lambda a, b: os.path.islink(a) and os.path.islink(b) and os.readlink(a) == os.readlink(b)
+    home = os.path.realpath(path) + os.sep
+    # A file of its own, at the end of every link on the way to it.
+    own = lambda p: not (os.path.realpath(p) + os.sep).startswith(home)
+    if os.path.islink(mine) or os.path.islink(theirs):
+        return same_link(mine, theirs)
     if os.path.isfile(mine):
-        return os.path.isfile(theirs) and filecmp.cmp(mine, theirs, shallow=False)
+        return os.path.isfile(theirs) and own(theirs) and filecmp.cmp(mine, theirs, shallow=False)
     if not (os.path.isdir(mine) and os.path.isdir(theirs)):
         return False
-    seen = 0
-    for root, _dirs, files in os.walk(mine):
+    seen, unreadable = 0, []
+    for root, dirs, files in os.walk(mine, onerror=unreadable.append):
+        if unreadable:
+            return False  # a folder that cannot be listed was not compared: kept
+        rest = lambda name: os.path.join(theirs, os.path.relpath(os.path.join(root, name), mine))
+        if any(os.path.islink(os.path.join(root, d)) and not same_link(os.path.join(root, d), rest(d)) for d in dirs):
+            return False
         for f in files:
             seen += 1
             if seen > 2000:
                 return False  # too big to compare here: kept, to be safe
             a = os.path.join(root, f)
             b = os.path.join(theirs, os.path.relpath(a, mine))
-            if os.path.islink(a) or not os.path.isfile(b) or not filecmp.cmp(a, b, shallow=False):
+            if os.path.islink(a) or not os.path.isfile(b) or not own(b) or not filecmp.cmp(a, b, shallow=False):
                 return False
-    return True
+    return not unreadable
 
 
 def unmerged_history(repo, path, main):
     """Commits the worktree's own HEAD history (reflog) pointed at that no branch, tag or remote holds: work
     that would be lost with the worktree. At most a few, for the reason."""
     r = git(path, "log", "-g", "--format=%H", "-n", "500", "HEAD")
-    commits = sorted(set(r.stdout.split())) if r.returncode == 0 else []
+    if r.returncode != 0:  # cannot read its history: not known to be safe
+        return ["?"]
+    commits = sorted(set(r.stdout.split()))
     if not commits:
         return []
     r = git(repo, "rev-list", "-n", "5", *commits, "--not", "--branches", "--tags", "--remotes")
@@ -228,6 +226,9 @@ def judge(repo, main, w):
     """(removable, why kept) for one worktree. `main` is the ref compared with (origin/main or main)."""
     if w["prunable"] or not os.path.isdir(w["path"]):
         return False, "its folder is not where git expects it (moved, or on a disk not mounted); git worktree repair finds it again"
+    # git's remove deletes what is under the folder, through a mount too: a disk or share mounted inside is not ours to lose.
+    if mounts_within(w["path"]):
+        return False, "a disk or folder is mounted inside it"
     if w["locked"]:
         return False, "locked"
     if not w["head"] or not main:
@@ -254,7 +255,10 @@ def judge(repo, main, w):
     if kept_ignored:
         shown = ", ".join(kept_ignored[:3]) + (" ..." if len(kept_ignored) > 3 else "")
         return False, f"ignored files no build tool vouches for ({shown})"
-    hidden = [l for l in git(w["path"], "ls-files", "-v").stdout.splitlines() if l[:1].islower() or l[:1] == "S"]
+    lv = git(w["path"], "ls-files", "-v")
+    if lv.returncode != 0:
+        return False, "git cannot read it"
+    hidden = [l for l in lv.stdout.splitlines() if l[:1].islower() or l[:1] == "S"]
     if hidden:
         return False, "files git is told not to look at (assume-unchanged or skip-worktree)"
     user = in_use(w["path"])
@@ -368,6 +372,9 @@ def clean(ids):
             failed.append({"id": iid, "error": "nothing to remove there now (it changed since the list, or it is kept)"})
             continue
         repo, (ref, name), w = go[iid]
+        if mounts_within(w["path"]):  # judged again just now, but a mount made since then is kept too
+            failed.append({"id": iid, "error": "a disk or folder is mounted inside it now: left alone"})
+            continue
         r = git(repo, "worktree", "remove", w["path"])
         if r.returncode != 0 or os.path.exists(w["path"]):
             failed.append({"id": iid, "error": r.stderr.strip() or "still there"})
@@ -384,9 +391,9 @@ def clean(ids):
 def main(argv):
     sub = argv[1] if len(argv) > 1 else ""
     if sub == "clean" and argv[2:3] == ["--dry-run"]:
-        print(json.dumps(dry_run()))
+        emit(dry_run())
     elif sub == "clean":
-        print(json.dumps(clean(argv[2:])))
+        emit(clean(argv[2:]))
     else:
         print(f"worktrees: unknown subcommand {sub!r}", file=sys.stderr)
         return 2

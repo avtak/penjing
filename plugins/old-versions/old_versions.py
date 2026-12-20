@@ -311,8 +311,11 @@ def pins():
 
 def pinned(pin, version, key):
     """A .python-version line asks for this Python: `3.12`, `3.12.14`, `cpython-3.12`, `cpython@3.12`, the key ..."""
-    pin = pin.lower().removeprefix("cpython").lstrip("-@")
-    return pin == key.lower() or version == pin or version.startswith(pin + ".")
+    pin = pin.lower().strip()
+    if pin == key.lower():  # the full key uv prints (cpython-3.12.1-linux-x86_64-gnu) is compared whole
+        return True
+    pin = pin.removeprefix("cpython").lstrip("-@")
+    return version == pin or version.startswith(pin + ".")
 
 
 def uv_pythons(procs):

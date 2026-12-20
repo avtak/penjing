@@ -10,7 +10,9 @@ PackageKit 1.3 and later bring pkgcli, and some distributions ship only that (Ub
 plan and asks the same question (both from packagekit-glib2's pk-task-text.c), so it is driven the same way.
 Usage: pkcon_ask.py [--plan] ARGS...   (as for `pkcon -p ARGS...`: refresh, update, install, install-local, remove)
   --plan: answer "n" to everything, to read the plan. Only for something the user asked for already: when PackageKit
-  has nothing to add to what was asked, it does not ask, it does it (pk-task.c, pk_task_simulate_ready_cb)."""
+  has nothing to add to what was asked, it does not ask, it does it (pk-task.c, pk_task_simulate_ready_cb).
+Exit code: the command's, or 3 when penjing answered "n" to a question (a refused plan, a package choice, an untrusted
+package): then nothing was done, whatever the command said (review 20.12.2026). --plan never exits 3."""
 import os, pty, re, shutil, sys, time
 
 # pkcon where it exists, else pkgcli.
@@ -95,6 +97,7 @@ def main(args):
     buf = b""
     tail = b""     # the last bytes, so a header split across two reads is still seen
     refused = False
+    declined = False   # a question was answered "n" (not in --plan): the caller must see that nothing was done
     while True:
         try:
             data = os.read(fd, 4096)
@@ -118,17 +121,24 @@ def main(args):
                 yes = False
                 sys.stdout.write("\npenjing: not done: this would also remove, replace or downgrade the packages listed above. "
                                  "Do it in your package manager if you want that.\n")
+            if not yes and not plan_only:
+                declined = True
+                if not refused:
+                    sys.stdout.write("\npenjing: not done: PackageKit asked a question penjing does not answer yes to.\n")
             time.sleep(PAUSE)
             os.write(fd, b"y\n" if yes else b"n\n")
             buf = b""
         elif CHOOSE in buf:
-            sys.stdout.write("penjing: not done: the name above fits more than one package.\n")
+            if not plan_only:
+                declined = True
+                sys.stdout.write("penjing: not done: the name above fits more than one package.\n")
             time.sleep(PAUSE)
             os.write(fd, b"0\n")
             buf = b""
     log.feed(b"", end=True)
     _, status = os.waitpid(pid, 0)
-    return os.waitstatus_to_exitcode(status)
+    code = os.waitstatus_to_exitcode(status)
+    return 3 if declined else code
 
 
 if __name__ == "__main__":

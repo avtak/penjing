@@ -30,10 +30,20 @@ def installed():
     return {n: ver for n, (_, ver) in venvs().items()}
 
 
+def indexed():
+    """The tools installed by name from the index: pipx records a URL, a path or a PEP 508 "name @ url" otherwise."""
+    tools = json.loads(run(["pipx", "list", "--json"]).stdout or "{}").get("venvs", {})
+    return {n for n, v in tools.items() if not re.search(r"[:/\\@]|^\.", v["metadata"]["main_package"].get("package_or_url") or "")}
+
+
 def pending():
     root = Path(run(["pipx", "environment", "--value", "PIPX_LOCAL_VENVS"]).stdout.strip())
     out = {}
+    from_index = indexed()
     for name, (pkg, have) in venvs().items():
+        # Only what pipx took from the index: a tool from git or a path would be checked against PyPI (review 20.12.2026).
+        if name not in from_index:
+            continue
         py = root / name / "bin" / "python"
         r = run([str(py), "-m", "pip", "install", "--dry-run", "--quiet", "--upgrade", "--upgrade-strategy", "only-if-needed",
                  "--report", "-", pkg], env={**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1"})

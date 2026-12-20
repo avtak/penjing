@@ -37,6 +37,7 @@ INFO_MIN = 100 * 1024 * 1024
 WALK_LIMIT = 300000
 WALK_SECONDS = 20
 PREFIX = "app-leftover:"
+IN_CONTAINER = os.path.exists("/run/.containerenv") or os.path.exists("/.dockerenv")
 
 # Shared or system names, never offered (lowercase; a trailing * is a prefix).
 DENY = ["autostart", "systemd", "dconf", "gtk-*", "fontconfig", "pulse*", "pipewire*", "wireplumber", "mime",
@@ -142,11 +143,16 @@ def installed_names():
             names |= {n.lower() for n in os.listdir(d or ".")}
         except OSError:
             pass
-    apps = os.environ.get("PENJING_APPS_PATH") or os.path.join(HOME, ".local/share/penjing/apps")
-    try:
-        names |= {n.lower().rsplit(".", 1)[0] for n in os.listdir(apps)}
-    except OSError:
-        pass
+    # The same folders the engine reads (src/apps.rs search_path): PENJING_APPS_PATH (colon separated), the user's
+    # own ~/.config/penjing/apps, and the built-in catalogue beside this plugin.
+    apps = [d for d in os.environ.get("PENJING_APPS_PATH", "").split(":") if d]
+    apps += [os.path.join(xdg("XDG_CONFIG_HOME", ".config"), "penjing", "apps"),
+             os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "apps")]
+    for d in apps:
+        try:
+            names |= {n.lower().rsplit(".", 1)[0] for n in os.listdir(d)}
+        except OSError:
+            pass
     return names, loose | names
 
 
@@ -268,6 +274,8 @@ def parse_time(s):
 def candidates(known):
     """[(id, kind, folder name, path)]"""
     out = []
+    if IN_CONTAINER:  # the home is shared, but the packages and snaps are the container's: nothing here is proven gone
+        return out
     for kind, base in (("cache", xdg("XDG_CACHE_HOME", ".cache")), ("config", xdg("XDG_CONFIG_HOME", ".config")),
                        ("share", xdg("XDG_DATA_HOME", ".local/share")), ("snap", os.path.join(HOME, "snap"))):
         try:

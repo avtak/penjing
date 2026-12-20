@@ -111,11 +111,32 @@ def program_state(prog):
 
 
 _flatpak = {}
+# In a Toolbox or Distrobox the home folder is shared, but the programs and paths are the container's own: nothing
+# there proves that a host program is gone.
+IN_CONTAINER = os.path.exists("/run/.containerenv") or os.path.exists("/.dockerenv")
+FLATPAK_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$")
+# The flatpak run options that take no value. Any other option, or one given as `--branch stable`, hides the ID.
+FLATPAK_FLAGS = {"--devel", "--user", "--system", "--verbose", "-v", "--file-forwarding", "--sandbox", "--die-with-parent"}
+
+
+def flatpak_app_id(args):
+    """The app ID of `flatpak run [OPTIONS] ID [ARGS]`, or None when it cannot be told for sure."""
+    if not args or args[0] != "run":
+        return None
+    for a in args[1:]:
+        if a.startswith("-"):
+            if "=" in a or a in FLATPAK_FLAGS:
+                continue
+            return None
+        return a if FLATPAK_ID.match(a) else None
+    return None
 
 
 def flatpak_state(app_id):
     if app_id not in _flatpak:
-        if not shutil.which("flatpak"):
+        if IN_CONTAINER:
+            _flatpak[app_id] = "unknown"
+        elif not shutil.which("flatpak"):
             _flatpak[app_id] = "unknown"
         else:
             r = run(["flatpak", "info", app_id], timeout=60)
@@ -127,6 +148,9 @@ def judge(keys):
     """(state, missing program) for an entry: 'missing' only with proof."""
     if keys.get("Type") != "Application":
         return "unknown", None
+    # A backslash outside quotes is an escape this reader does not know (`/opt/My\ App/run` is two words here).
+    if "\\" in keys.get("Exec", "") or "\\" in keys.get("TryExec", ""):
+        return "unknown", None
     tryexec = keys.get("TryExec", "")
     if tryexec and program_state(tryexec) == "missing":
         return "missing", tryexec
@@ -137,13 +161,11 @@ def judge(keys):
     if base in SHELLS:
         return "unknown", None
     if base == "flatpak":
-        if program_state(prog) != "ok" or not args or args[0] != "run":
+        app = flatpak_app_id(args) if program_state(prog) == "ok" else None
+        if not app:
             return "unknown", None
-        ids = [a for a in args[1:] if not a.startswith("-")]
-        if not ids:
-            return "unknown", None
-        st = flatpak_state(ids[0])
-        return (st, ids[0]) if st != "ok" else ("ok", None)
+        st = flatpak_state(app)
+        return (st, app) if st != "ok" else ("ok", None)
     st = program_state(prog)
     return (st, prog) if st != "ok" else ("ok", None)
 
@@ -195,6 +217,8 @@ def mount_absent(prog):
 def doubt(prog):
     """Why a missing program is not proof enough to tick its entry, or None when it is. A name not on PATH may be on
     the session's own PATH (set in .profile, a version manager's shims), which a plugin does not see."""
+    if IN_CONTAINER:
+        return "this runs inside a container, whose programs and paths are not the computer's"
     if not prog.startswith("/"):
         return "the command is not on the PATH Penjing sees, and your session may find it elsewhere"
     prog = os.path.normpath(prog)

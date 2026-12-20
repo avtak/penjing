@@ -21,15 +21,19 @@ pending() { checkupdates 2>"${ERR:-/dev/null}"; local rc=$?; [ "$rc" -eq 0 ] || 
 # retires one, and `pacman --noconfirm` does it without asking), from the sync databases in folder $1, which
 # checkupdates has just fetched. The same check runs again, as root, in the helper before it upgrades.
 replaced_by_upgrade() {
-  local n r x
+  local names n info r x
+  names="$(LC_ALL=C pacman -Sup --dbpath "$1" --logfile /dev/null --print-format '%n' 2>/dev/null)" || return 1
   while read -r n; do
     [ -n "$n" ] || continue
-    r="$(LC_ALL=C pacman -Si --dbpath "$1" -- "$n" 2>/dev/null | sed -n 's/^Replaces *: *//p')"
+    info="$(LC_ALL=C pacman -Si --dbpath "$1" -- "$n" 2>/dev/null)" && [ -n "$info" ] || return 1
+    r="$(sed -n 's/^Replaces *: *//p' <<<"$info")"
     for x in $r; do
       x="${x%%[<>=]*}"
-      [ "$x" != None ] && [ "$x" != "$n" ] && pacman -Qq -- "$x" >/dev/null 2>&1 && echo "$x $n"
+      # Exactly that package: -Qq also answers with one that only provides the name, often the new package itself.
+      [ "$x" != None ] && [ "$x" != "$n" ] && [ "$(pacman -Qq -- "$x" 2>/dev/null)" = "$x" ] && echo "$x $n"
     done
-  done < <(LC_ALL=C pacman -Sup --dbpath "$1" --logfile /dev/null --print-format '%n' 2>/dev/null)
+  done <<<"$names"
+  return 0
 }
 
 case "${1:-}" in
@@ -57,9 +61,12 @@ case "${1:-}" in
     db="$(mktemp -d)" || { echo "pacman: no temporary folder" >&2; exit 1; }
     trap 'rm -rf -- "$db"' EXIT
     export CHECKUPDATES_DB="$db"   # checkupdates keeps its copy of the package lists here: the plan is read from it
-    mapfile -t before < <(pending | awk '{print $1}')
+    # A list that cannot be read is no list: "nothing waiting" would then pass for success (review 20.12.2026).
+    before_txt="$(pending)" || { echo "pacman: checkupdates failed; nothing was changed" >&2; exit 1; }
+    mapfile -t before < <(awk '{print $1}' <<<"$before_txt")
     # Show before doing: read pacman's plan without root and stop if it would remove a package.
-    replaced="$(replaced_by_upgrade "$db" | while read -r old new; do printf '%s is replaced by %s. ' "$old" "$new"; done)"
+    plan="$(replaced_by_upgrade "$db")" || { echo "pacman: could not read pacman's plan for the upgrade; nothing was changed" >&2; exit 1; }
+    replaced="$(while read -r old new; do [ -n "$old" ] && printf '%s is replaced by %s. ' "$old" "$new"; done <<<"$plan")"
     if [ -n "$replaced" ]; then
       echo "{\"updated\":[],\"failed\":[{\"id\":\"pacman\",\"error\":$(s "This upgrade would remove packages: ${replaced}Penjing does not remove packages as a side effect of an update. Nothing was changed. Read the plan and decide in a terminal: sudo pacman -Syu")}],\"notes\":[]}"
       exit 0
@@ -67,11 +74,13 @@ case "${1:-}" in
     out="$(pkexec "$HELPER" system-upgrade 2>&1)"; rc=$?
     printf '%s\n' "$out" >&2
     # pacman's exit code is reliable, but check what is still waiting anyway, as the other plugins do.
-    mapfile -t after < <(pending | awk '{print $1}')
+    if after_txt="$(pending)"; then after_ok=1; else after_ok=0; fi
+    mapfile -t after < <(awk '{print $1}' <<<"$after_txt")
     ok=(); failed=()
     for n in "${before[@]}"; do
       [ -n "$n" ] || continue
-      if printf '%s\n' "${after[@]}" | grep -qxF -- "$n"; then failed+=("{\"id\":$(s "$n"),\"error\":\"still waiting after the upgrade; see the log\"}")
+      if [ "$after_ok" = 0 ]; then failed+=("{\"id\":$(s "$n"),\"error\":\"could not look again after the upgrade; see the log\"}")
+      elif printf '%s\n' "${after[@]}" | grep -qxF -- "$n"; then failed+=("{\"id\":$(s "$n"),\"error\":\"still waiting after the upgrade; see the log\"}")
       else ok+=("$(s "$n")"); fi
     done
     [ "$rc" -eq 0 ] || failed+=("{\"id\":\"pacman\",\"error\":$(s "pacman -Syu exited with $rc (password dialog closed, or see the log)")}")

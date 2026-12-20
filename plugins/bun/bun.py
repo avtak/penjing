@@ -45,7 +45,10 @@ def pending():
 
 def upgrade(ids):
     want = pending()
-    r = run(["bun", "add", "-g", *[f"{i}@{want[i][1]}" for i in ids if i in want]])
+    specs = [f"{i}@{want[i][1]}" for i in ids if i in want]
+    if not specs:   # no name given: nothing to do (review 20.12.2026)
+        return []
+    r = run(["bun", "add", "-g", *specs])
     print(r.stdout + r.stderr, file=sys.stderr)
     return []
 

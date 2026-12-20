@@ -40,7 +40,8 @@ for l in sys.stdin:
         print(p["error"], file=sys.stderr)
         bad = True
     elif p.get("name") and p.get("state") != "blocked":
-        print(p["name"], p["version"], ";".join([p["name"], p["version"], p["arch"], p["repo"]]), sep="\t")
+        f = [str(p.get(k) or "") for k in ("name", "version", "arch", "repo")]
+        print(f[0], f[1], ";".join(f), sep="\t")
 sys.exit(bad)' "$rc" <<<"$out"
 }
 # The lines that say PackageKit itself failed, in both commands' words.
@@ -63,7 +64,7 @@ rpm_updates() {
     out="$(pk_json list-updates)" || return 1
     while IFS=$'\t' read -r name new _; do
       [ -n "$name" ] || continue
-      have="$(rpm -q --qf '%{evr}\n' "$name" 2>/dev/null | tail -n1)"
+      have="$(rpm -q --qf '%{evr}\n' "$name" 2>/dev/null | grep -v ' ' | tail -n1)"   # "package X is not installed" has spaces
       [ -n "$have" ] && have="$(s "$have")" || have=null
       rows+=("{\"id\":$(s "$name"),\"name\":$(s "$name"),\"installed\":$have,\"available\":$(s "$new")}")
     done <<<"$out"
@@ -80,7 +81,7 @@ rpm_updates() {
       [[ "$w" =~ ^(.+)-([^-]+-[^-]+)\.([^.]+)$ ]] && { name="${BASH_REMATCH[1]}"; new="${BASH_REMATCH[2]}"; break; }
     done
     [ -n "$name" ] || continue
-    have="$(rpm -q --qf '%{evr}\n' "$name" 2>/dev/null | tail -n1)"
+    have="$(rpm -q --qf '%{evr}\n' "$name" 2>/dev/null | grep -v ' ' | tail -n1)"   # "package X is not installed" has spaces
     [ -n "$have" ] && have="$(s "$have")" || have=null
     rows+=("{\"id\":$(s "$name"),\"name\":$(s "$name"),\"installed\":$have,\"available\":$(s "$new")}")
   done < <(sed -n '/^Results:/,$p' <<<"$out" | tail -n +2)
@@ -327,7 +328,9 @@ print(json.dumps(a))' "$j" "$held"
     # pkcon's exit code cannot be trusted: it returned 0 when PackageKit did not answer, and for a name that
     # does not exist (Ubuntu container, 16.11.2026). So look again afterwards: whatever was asked for and is
     # still waiting failed, and an error line from pkcon fails the run.
-    mapfile -t before < <(pending_ids)
+    # A list that cannot be read is no list: "nothing waiting" would then pass for success (review 20.12.2026).
+    before_txt="$(pending_ids)" || { echo "system plugin: could not list the waiting updates ($PM)" >&2; exit 1; }
+    before=(); while IFS= read -r n; do [ -n "$n" ] && before+=("$n"); done <<<"$before_txt"
     if [ $# -gt 0 ]; then want=("$@"); else want=("${before[@]}"); fi
     ok=(); failed=(); go=()
     for n in "${want[@]}"; do
@@ -341,13 +344,18 @@ print(json.dumps(a))' "$j" "$held"
       # Not `pkcon -y`: that also forbids the password dialog (pkcon_ask.py says why).
       if [ $# -gt 0 ] && [ "$PK" = pkgcli ]; then
         # By package id, as PackageKit lists them: a name that fits several packages would make pkgcli ask which.
-        mapfile -t ids < <(pk_json list-updates | awk -F'\t' 'NR == FNR {want[$0]; next} $1 in want {print $3}' <(printf '%s\n' "${go[@]}") -)
-        out="$(python3 "$HERE/pkcon_ask.py" update "${ids[@]:-${go[@]}}" </dev/null 2>&1)"
+        # A name with no id left goes by its name.
+        listed="$(pk_json list-updates 2>/dev/null)"
+        ids=(); for n in "${go[@]}"; do ids+=("$(awk -F'\t' -v n="$n" '$1 == n {print $3; exit}' <<<"$listed")"); done
+        for i in "${!ids[@]}"; do [ -n "${ids[i]}" ] || ids[i]="${go[i]}"; done
+        out="$(python3 "$HERE/pkcon_ask.py" update "${ids[@]}" </dev/null 2>&1)"
       elif [ $# -gt 0 ]; then out="$(python3 "$HERE/pkcon_ask.py" update "${go[@]}" </dev/null 2>&1)"; else out="$(python3 "$HERE/pkcon_ask.py" update </dev/null 2>&1)"; fi
     fi
-    mapfile -t after < <(pending_ids)
+    if after_txt="$(pending_ids)"; then after_ok=1; else after_ok=0; fi
+    after=(); while IFS= read -r n; do [ -n "$n" ] && after+=("$n"); done <<<"$after_txt"
     for n in "${go[@]}"; do
-      if printf '%s\n' "${after[@]}" | grep -qxF -- "$n"; then failed+=("{\"id\":$(s "$n"),\"error\":\"still waiting after the update; see the log\"}")
+      if [ "$after_ok" = 0 ]; then failed+=("{\"id\":$(s "$n"),\"error\":\"could not look again after the update; see the log\"}")
+      elif printf '%s\n' "${after[@]}" | grep -qxF -- "$n"; then failed+=("{\"id\":$(s "$n"),\"error\":\"still waiting after the update; see the log\"}")
       else ok+=("$(s "$n")"); fi
     done
     # The log: what changed, one line each. pkcon names every package two or three times ("Package:",
@@ -368,7 +376,12 @@ print(json.dumps(a))' "$j" "$held"
     echo "{\"updated\":[$(join "${ok[@]}")],\"failed\":[$(join "${failed[@]}")],\"notes\":[$(join "${notes[@]}")]}" ;;
   remove)
     shift; [ $# -gt 0 ] || { echo "remove needs a package name" >&2; exit 1; }
-    python3 "$HERE/pkcon_ask.py" remove "$@" >&2 || exit 1
+    for a in "$@"; do [[ "$a" == -* ]] && { echo "remove: not a package name: $a" >&2; exit 1; }; done
+    # Only the names given may go, as PackageKit plans it (pkcon_remove.py). pkcon_ask.py refuses every removal.
+    python3 "$HERE/pkcon_remove.py" --allow "$(join "$@")" -- "$@" >&2 || exit 1
+    # Never pkcon's exit code: what the system still records as installed decides.
+    still="$(installed_of "$@")"
+    [ -z "$still" ] || { echo "remove: still installed after PackageKit: $(tr '\n' ' ' <<<"$still")" >&2; exit 1; }
     echo "{\"removed\":[$(for a in "$@"; do printf '%s,' "$(s "$a")"; done | sed 's/,$//')]}" ;;
   snapshot)
     rows=()

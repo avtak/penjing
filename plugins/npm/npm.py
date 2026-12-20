@@ -71,7 +71,11 @@ def install(ids):
 def upgrade(ids):
     writable()
     want = pending()
-    r = run(["npm", "install", "-g", *aged_flags(), *[f"{i}@{want[i][1]}" for i in ids if i in want]])
+    specs = [f"{i}@{want[i][1]}" for i in ids if i in want]
+    # No name at all would install the folder npm runs in, globally: nothing to do means nothing run (review 20.12.2026).
+    if not specs:
+        return []
+    r = run(["npm", "install", "-g", *aged_flags(), *specs])
     print(r.stdout + r.stderr, file=sys.stderr)
     return []
 

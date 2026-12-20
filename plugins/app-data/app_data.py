@@ -18,6 +18,9 @@ PENJING_APPDATA_ROOT points it at another home (tests).
 import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from care_common import mounts_within  # noqa: E402
+
 ROOT = Path(os.environ.get("PENJING_APPDATA_ROOT", Path.home())).absolute()
 REAL = os.path.realpath(ROOT)  # what /proc and /proc/self/mounts show when home is reached through a link (/home -> /var/home)
 SHOW = 100 * 1024 * 1024     # an app below this is not worth a row
@@ -534,6 +537,8 @@ def clear(rel):
         fail(f"~/{rel} is not there.")
     if not path.is_dir():
         fail(f"~/{rel} is a file, not a cache folder: left alone.")
+    if mounts_within(str(path)):  # gio trash moves or copies what is mounted inside, and an empty Trash deletes it
+        fail(f"~/{rel} has a disk or folder mounted inside it: left alone.")
     _, name, procs, desktop_id = name_of(path, "cache", desktop_index())
     size = du([path], quiet=True).get(str(path), 0)  # before the check, so the app has no time to start in between
     why = users(path, procs, desktop_id)

@@ -22,6 +22,9 @@ Others looked for (18.11.2026): Codex (~/.codex absent), OpenCode (~/.local/shar
 
 clean --dry-run   {"items": [...]}       clean [ID...] (no ID: nothing)   {"cleaned": [...], "failed": [...]}"""
 import json, os, re, subprocess, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from care_common import mounts_within  # noqa: E402
 from datetime import datetime, timezone
 
 HOME = os.path.expanduser("~")
@@ -371,6 +374,8 @@ def dry_run():
 
 
 def trash(path):
+    if mounts_within(path):  # gio trash moves or copies what is mounted inside, and an empty Trash deletes it
+        return "a disk or folder is mounted inside it; left alone"
     r = subprocess.run(["gio", "trash", "--", path], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if r.returncode != 0 or os.path.lexists(path):
         return r.stderr.strip() or "gio trash could not move it"

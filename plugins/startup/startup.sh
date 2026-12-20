@@ -62,6 +62,7 @@ jobs() {  # user-made units that can be enabled: unit name
   for f in "$UNIT_DIR"/*.service "$UNIT_DIR"/*.timer; do
     [ -f "$f" ] && grep -q '^\[Install\]' "$f" && basename "$f"
   done
+  return 0   # the last file's test failing is no error: under pipefail `jobs | grep` would refuse every job (review 20.12.2026)
 }
 
 status() {
@@ -132,7 +133,9 @@ case "${1:-}" in
                      if enabled_entry "$path"; then now=on; else now=off; fi
                      label="$(key "$(sys_file "$n")" Name)"; [ -n "$label" ] || label="$(key "$USER_DIR/$n" Name)" ;;
       job:*) n="${id#job:}"; jobs | grep -qxF "$n" || { echo "startup: $n is not a job of yours" >&2; exit 1; }
-             if [ "$on" = on ]; then systemctl --user enable --now "$n" >&2; else systemctl --user disable --now "$n" >&2; fi
+             # A unit that does not start (or stop) is a failure, not "running again" (review 20.12.2026).
+             if [ "$on" = on ]; then systemctl --user enable --now "$n" >&2 || { echo "startup: $n did not start; see the log" >&2; exit 1; }
+             else systemctl --user disable --now "$n" >&2 || { echo "startup: $n did not stop; see the log" >&2; exit 1; }; fi
              [ "$(systemctl --user is-enabled "$n" 2>/dev/null)" = enabled ] && now=on || now=off
              label="$(systemctl --user show -p Description --value "$n" 2>/dev/null)" ;;
       *) echo "startup: settings are app:<file>.desktop or job:<unit>" >&2; exit 2 ;;

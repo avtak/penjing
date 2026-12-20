@@ -21,7 +21,7 @@ from datetime import datetime
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from care_common import git as safe_git  # noqa: E402  (git without the programs a repository's own config names)
+from care_common import emit, git as safe_git  # noqa: E402  (git without the programs a repository's own config names)
 
 HOME = os.path.expanduser("~")
 SKIP = {"node_modules", "target", ".cache", ".local", ".var", ".cargo", ".rustup", ".npm", ".mozilla", ".steam",
@@ -222,8 +222,13 @@ def tools():
     if "com.borgbase.Vorta" in apps or shutil.which("vorta"):
         own.append("Vorta is installed (penjing cannot read its schedule or last run)")
     looked.append("Pika Backup, Vorta")
-    if os.path.isdir("/etc/snapper/configs") and os.listdir("/etc/snapper/configs"):
-        snapshots.append("Snapper (" + ", ".join(sorted(os.listdir("/etc/snapper/configs"))) + ")")
+    if os.path.isdir("/etc/snapper/configs"):
+        try:
+            configs = sorted(os.listdir("/etc/snapper/configs"))  # root only on openSUSE: then say so, do not crash
+        except OSError:
+            configs = ["its configs need root to list"]
+        if configs:
+            snapshots.append("Snapper (" + ", ".join(configs) + ")")
     if os.path.exists("/etc/timeshift/timeshift.json") or os.path.exists("/etc/timeshift.json"):
         snapshots.append("Timeshift is set up")
     if os.path.exists("/etc/btrbk/btrbk.conf") or os.path.exists("/etc/btrbk.conf"):
@@ -417,7 +422,7 @@ def status():
 def main(argv):
     sub = argv[1] if len(argv) > 1 else ""
     if sub == "status":
-        print(json.dumps(status()))
+        emit(status())
         return 0
     print(f"backup-check: unknown subcommand {sub!r}", file=sys.stderr)
     return 2

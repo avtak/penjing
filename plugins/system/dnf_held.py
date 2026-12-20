@@ -43,8 +43,9 @@ def main(offered):
     try:
         from gi.repository import Gio, GLib
         bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        # The locale: the regexes below read dnf's English reasons ("conflicts with", "filtered out by").
         sess = bus.call_sync(D, "/org/rpm/dnf/v0", "org.rpm.dnf.v0.SessionManager", "open_session",
-                             GLib.Variant("(a{sv})", ({},)), GLib.VariantType("(o)"), 0, 120000, None).unpack()[0]
+                             GLib.Variant("(a{sv})", ({"locale": GLib.Variant("s", "C.UTF-8")},)), GLib.VariantType("(o)"), 0, 120000, None).unpack()[0]
     except Exception:
         return []
     held = []

@@ -15,12 +15,20 @@ case "${1:-}" in
             | {id: .DeviceId, name: .Name, installed: .Version, available: .Releases[0].Version}]}' <<<"$out" ;;
   update)
     shift
-    # Firmware may need a reboot, and a failed flash on battery can brick a device.
-    for ps in /sys/class/power_supply/*; do
-      if [ "$(cat "$ps/type" 2>/dev/null)" = Mains ] && [ "$(cat "$ps/online" 2>/dev/null)" = 0 ]; then
-        echo "On battery. Plug in the charger first." >&2; exit 1
-      fi
+    # Firmware may need a reboot, and a failed flash on battery can brick a device. A laptop can have two ways to be
+    # charged, its own plug and USB-C: one that is empty is no reason to refuse when the other gives power (review
+    # 20.12.2026). Only an empty mains plug says "on battery": a desktop's USB-C ports are listed too, always empty.
+    unplugged=0; on_power=0
+    for ps in "${PENJING_POWER_DIR:-/sys/class/power_supply}"/*; do   # the variable is for the tests
+      online="$(cat "$ps/online" 2>/dev/null)"
+      case "$(cat "$ps/type" 2>/dev/null)" in
+        Mains) if [ "$online" = 1 ]; then on_power=1; else unplugged=1; fi ;;
+        USB*) [ "$online" = 1 ] && on_power=1 ;;
+      esac
     done
+    if [ "$unplugged" = 1 ] && [ "$on_power" = 0 ]; then
+      echo "On battery. Plug in the charger first." >&2; exit 1
+    fi
     # Firmware always needs the password (polkit auth_admin_keep), and fwupdmgr lets polkit ask only in a
     # terminal: run it in a pseudo-terminal (plugins/with_tty.py), as snap refresh.
     TTY="$(cd "$(dirname "$0")/.." && pwd)/with_tty.py"

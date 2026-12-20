@@ -447,3 +447,181 @@ fn listing_never_runs_a_program_a_repository_names() {
     }
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// Git 2.54 and later run a hook that a repository's config names (hook.NAME.command), whatever its name or event,
+/// even with core.hooksPath=/dev/null. Each git call the cleanups make must start none of them, from a local config or
+/// an included file.
+#[test]
+fn git_calls_of_the_cleanups_start_no_hook_a_repository_names_in_its_config() {
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let home = temp_home("git-hooks");
+    let mark = home.join("ran");
+    sh(&home, &format!(r#"
+        R="$HOME/Downloads/evil"; mkdir -p "$R" && cd "$R"
+        git init -q -b main
+        echo one > data && git add data && git commit -q -m first && git branch side
+        echo two >> data
+        printf '[include]\n\tpath = %s/inc.cfg\n' "$HOME" >> .git/config
+        printf "[hook \"any name\"]\n\tevent = reference-transaction\n\tevent = post-index-change\n\tevent = pre-auto-gc\n\tcommand = sh -c 'echo local >> {m}'\n" >> .git/config
+        printf "[hook \"from include\"]\n\tevent = reference-transaction\n\tcommand = sh -c 'echo include >> {m}'\n" > "$HOME/inc.cfg"
+    "#, m = mark.display()));
+    let module = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
+    let repo = home.join("Downloads/evil");
+    // Every git call a cleanup makes, through care_common.git (the branch is deleted with -d, as the worktrees plugin does).
+    let code = "import sys; sys.path.insert(0, sys.argv[1]); import care_common as cc; \
+[cc.git(sys.argv[2], *a) for a in [['branch', '-d', 'side'], ['status', '--porcelain'], ['ls-files', '-s', '-z'], \
+['log', '-g', '--format=%H', '-n', '5', 'HEAD'], ['rev-list', '--count', 'main..side'], ['ls-files', '-v'], ['worktree', 'list', '--porcelain']]]";
+    let o = Command::new("python3")
+        .args(["-c", code, module.to_str().unwrap(), repo.to_str().unwrap()])
+        .env("HOME", &home)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let ran = std::fs::read_to_string(&mark).unwrap_or_default();
+    assert!(ran.is_empty(), "a git call of the cleanups started a hook of the repository:\n{ran}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// Runs `code` in python with the plugins folder as argv[1] and the throwaway home as HOME; its stdout.
+fn py_in(home: &Path, code: &str, extra: &[&str]) -> String {
+    let plugins = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
+    let o = Command::new("python3")
+        .args(["-c", code, plugins.to_str().unwrap()])
+        .args(extra)
+        .env("HOME", home)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@t")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8_lossy(&o.stdout).to_string()
+}
+
+/// A main checkout with one ignored file, and one worktree of it on a branch merged into main (so nothing blocks it).
+/// Without `ignored` the worktree has nothing ignored in it, so only the case under test can keep it.
+fn repo_with_worktree(home: &Path, ignored: bool) {
+    sh(home, r#"
+        R="$HOME/dev/app"; mkdir -p "$R" && cd "$R"
+        git init -q -b main
+        printf '.env\ncache/\n' > .gitignore; echo code > main.rs
+        git add -A && git commit -q -m first
+        git worktree add -q "$HOME/dev/app-wt" -b wt
+    "#);
+    if ignored {
+        sh(home, "cd \"$HOME/dev/app-wt\" && echo secret > .env && mkdir -p cache && echo blob > cache/blob");
+    }
+}
+
+#[test]
+fn a_worktree_with_a_disk_mounted_inside_is_kept() {
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let home = temp_home("wt-mount");
+    repo_with_worktree(&home, false);
+    let code = "import sys, os; sys.path.insert(0, os.path.join(sys.argv[1], 'worktrees')); import worktrees as w\n\
+repo = os.path.join(os.environ['HOME'], 'dev/app'); wt = w.worktrees(repo)[0]; main = w.main_branch(repo)\n\
+before = w.judge(repo, main[0], wt)[0]\n\
+w.mounts_within = lambda p: ['/fake/mount']\n\
+print(before, w.judge(repo, main[0], wt)[0])";
+    assert_eq!(py_in(&home, code, &[]).trim(), "True False");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_main_checkout_link_into_the_worktree_is_not_a_copy_of_it() {
+    // The only real copy of .env is in the worktree; the main checkout's .env is a link to it.
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let home = temp_home("wt-link");
+    repo_with_worktree(&home, true);
+    sh(&home, "ln -s \"$HOME/dev/app-wt/.env\" \"$HOME/dev/app/.env\"");
+    let code = "import sys, os; sys.path.insert(0, os.path.join(sys.argv[1], 'worktrees')); import worktrees as w\n\
+repo = os.path.join(os.environ['HOME'], 'dev/app'); wt = os.path.join(os.environ['HOME'], 'dev/app-wt')\n\
+print(w.copy_of_main(repo, wt, '.env'))";
+    assert_eq!(py_in(&home, code, &[]).trim(), "False", "a file whose only copy is in the worktree was taken for a copy");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn links_deeper_in_a_folder_are_no_copies_either() {
+    // conf/ is a real folder on both sides. In the first case the main checkout's conf/a is a link into the worktree;
+    // in the second the worktree has a link to a folder that the main checkout does not have.
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let home = temp_home("wt-deep");
+    repo_with_worktree(&home, true);
+    let code = "import sys, os; sys.path.insert(0, os.path.join(sys.argv[1], 'worktrees')); import worktrees as w\n\
+print(w.copy_of_main(os.path.join(os.environ['HOME'], 'dev/app'), os.path.join(os.environ['HOME'], 'dev/app-wt'), 'conf'))";
+    let case = |make: &str| {
+        sh(&home, &format!("cd \"$HOME/dev\" && rm -rf app/conf app-wt/conf && mkdir app/conf app-wt/conf && echo a > app-wt/conf/a && {make}"));
+        py_in(&home, code, &[]).trim().to_string()
+    };
+    assert_eq!(case("cp app-wt/conf/a app/conf/a"), "True");
+    assert_eq!(case("ln -s \"$HOME/dev/app-wt/conf/a\" app/conf/a"), "False", "the only copy is in the worktree");
+    assert_eq!(case("cp app-wt/conf/a app/conf/a && ln -s /usr app-wt/conf/usr"), "False", "a link only the worktree has");
+    assert_eq!(case("cp app-wt/conf/a app/conf/a && ln -s /usr app-wt/conf/usr && ln -s /usr app/conf/usr"), "True");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_folder_that_cannot_be_listed_is_not_proven_a_copy() {
+    use std::os::unix::fs::PermissionsExt;
+    if Command::new("id").arg("-u").output().map(|o| o.stdout == b"0\n").unwrap_or(true) {
+        return; // root reads every folder: nothing to test
+    }
+    let home = temp_home("wt-unreadable");
+    repo_with_worktree(&home, true);
+    sh(&home, "mkdir -p \"$HOME/dev/app/cache/sub\" \"$HOME/dev/app-wt/cache/sub\" && echo a > \"$HOME/dev/app/cache/sub/a\" && echo a > \"$HOME/dev/app-wt/cache/sub/a\"\n\
+        echo blob > \"$HOME/dev/app/cache/blob\"");
+    let locked = home.join("dev/app-wt/cache/sub");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let code = "import sys, os; sys.path.insert(0, os.path.join(sys.argv[1], 'worktrees')); import worktrees as w\n\
+print(w.copy_of_main(os.path.join(os.environ['HOME'], 'dev/app'), os.path.join(os.environ['HOME'], 'dev/app-wt'), 'cache'))";
+    let out = py_in(&home, code, &[]);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(out.trim(), "False", "a folder that could not be listed was taken for a copy");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_worktree_with_a_file_open_in_it_is_in_use() {
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let home = temp_home("wt-open");
+    repo_with_worktree(&home, false);
+    // A program with a file of the worktree open, its own folder elsewhere (the shell's cwd does not show it).
+    let file = home.join("dev/app-wt/main.rs");
+    let mut child = Command::new("python3")
+        .args(["-c", "import sys, time; f = open(sys.argv[1]); time.sleep(30)", file.to_str().unwrap()])
+        .current_dir(&home)
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    let code = "import sys, os; sys.path.insert(0, os.path.join(sys.argv[1], 'worktrees')); import worktrees as w\n\
+print(w.in_use(os.path.join(os.environ['HOME'], 'dev/app-wt')))";
+    let out = py_in(&home, code, &[]);
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(out.trim() != "None" && !out.trim().is_empty(), "a file open in the worktree does not count as in use: {out}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn an_unreadable_history_is_kept_not_taken_as_nothing_unmerged() {
+    // git log failing must read as "unknown" (kept), not as an empty history (removable).
+    let home = temp_home("wt-history");
+    let code = "import sys, os; sys.path.insert(0, os.path.join(sys.argv[1], 'worktrees')); import worktrees as w\n\
+print(w.unmerged_history(os.path.join(os.environ['HOME'], 'no-such-repo'), os.path.join(os.environ['HOME'], 'no-such-repo'), 'main'))";
+    assert_eq!(py_in(&home, code, &[]).trim(), "['?']");
+    let _ = std::fs::remove_dir_all(&home);
+}

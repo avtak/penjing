@@ -69,7 +69,10 @@ def aged_flags():
 
 def upgrade(ids):
     want = pending()
-    r = pnpm("add", "-g", *aged_flags(), *[f"{i}@{want[i][1]}" for i in ids if i in want])
+    specs = [f"{i}@{want[i][1]}" for i in ids if i in want]
+    if not specs:   # no name given: nothing to do (review 20.12.2026)
+        return []
+    r = pnpm("add", "-g", *aged_flags(), *specs)
     print(r.stdout + r.stderr, file=sys.stderr)
     return []
 

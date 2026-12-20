@@ -406,7 +406,7 @@ def removable(dev):
 
 def fs_errors():
     # Info and above: btrfs says "forced readonly" at info.
-    rc, out, err = run("journalctl", "-b", "-k", "-p", "info", "-o", "cat", "--no-pager", "-q", timeout=30)
+    rc, out, err = run("journalctl", "-b", "-k", "-p", "info", "-o", "cat", "--no-pager", timeout=30)  # no -q: it hides the hint that the account cannot read the journal
     if rc != 0 or "insufficient permissions" in err or "not seeing messages" in err:
         return check("fs-errors", "Filesystem errors", "unknown",
                      "Your account cannot read this start's kernel log (it needs the systemd-journal or wheel group). Not checked.")

@@ -34,7 +34,7 @@ unneeded() {
   case "$PM" in
     dnf5|dnf) "$PM" -q repoquery --unneeded --installed --disablerepo='*' --qf $'%{name} %{size}\n' 2>/dev/null ;;
     apt) LANG=C apt-get -s autoremove 2>/dev/null | awk '/^Remv / {print $2}' \
-           | while read -r n; do echo "$n $(( $(dpkg-query -W -f '${Installed-Size}' "$n" 2>/dev/null || echo 0) * 1024 ))"; done ;;
+           | while read -r n; do sz="$(dpkg-query -W -f '${Installed-Size}' "$n" 2>/dev/null)"; echo "$n $(( ${sz:-0} * 1024 ))"; done ;;
     pacman) local o all; o="$(pacman -Qdtq 2>/dev/null)"; [ -n "$o" ] || return 0
             # What the helper's `pacman -Rns` really takes: the orphans and the dependencies only they need, from
             # pacman's own dry run (no root for --print). The orphans alone if the dry run says nothing.
@@ -169,7 +169,7 @@ dry_run() {
   b=0; [ ${#tds[@]} -gt 0 ] && b="$(bytes_of "${tds[@]}")"   # du with no path would measure the current folder
   n="$(for d in "${tds[@]}"; do find "$d" -mindepth 1 -maxdepth 1 2>/dev/null; done | wc -l)"
   drives=$(( ${#tds[@]} - 1 )); where=""; [ "$drives" -gt 0 ] && where=", on this disk and $drives other drive(s)"
-  [ "$n" -gt 0 ] && rows+=("$(item trash "Trash" "$b" "$n item(s)$where. Emptied for good: they cannot be restored." false true true "Everything in the Trash, emptied for good")")
+  [ "$n" -gt 0 ] && rows+=("$(item trash "Trash" "$b" "$n item(s)$where. Emptied for good: they cannot be restored." false true false "Everything in the Trash, emptied for good")")
   echo "{\"items\":[$(join "${rows[@]}")]}"
 }
 
@@ -211,7 +211,10 @@ clean() {
                    else lasting+=("$id"); fi ;;
       pkg-cache|dnf-cache) cache+=(pkg-cache)
                    case "$PM" in dnf5|dnf) "$PM" clean all >/dev/null 2>&1 ;; esac ;;   # also the user's own dnf cache
-      thumbnails)  find "$THUMBS" -type f -delete 2>/dev/null; done_+=("$(s thumbnails)") ;;
+      thumbnails)  find "$THUMBS" -type f -delete 2>/dev/null
+                   # find's own exit status is not enough: a file it could not delete is still there
+                   if [ -z "$(find "$THUMBS" -type f -print -quit 2>/dev/null)" ]; then done_+=("$(s thumbnails)")
+                   else failed+=("{\"id\":\"thumbnails\",\"error\":\"some previews could not be removed\"}"); fi ;;
       trash)       if gio trash --empty; then done_+=("$(s trash)"); else failed+=("{\"id\":\"trash\",\"error\":\"gio trash --empty failed\"}"); fi ;;
       *)           failed+=("{\"id\":$(s "$id"),\"error\":\"unknown item\"}") ;;
     esac

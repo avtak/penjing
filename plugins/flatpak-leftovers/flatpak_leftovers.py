@@ -8,6 +8,9 @@ offered, since then nothing says the app is gone. To the Trash (`gio trash`), ne
 clean --dry-run   {"items": [...]}       clean [ID...]   {"cleaned": [...], "failed": [...]}"""
 import json, os, re, stat, subprocess, sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from care_common import emit, mounts_within  # noqa: E402
+
 HOME = os.path.realpath(os.path.expanduser("~"))
 VAR_APP = os.path.join(HOME, ".var", "app")
 APP_ID_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$")   # flatpak's own rule for an app ID
@@ -56,9 +59,17 @@ def in_use(path):
             if os.stat(d).st_uid != uid:
                 continue
             links = [os.readlink(f"{d}/cwd")]
-            links += [os.readlink(f"{d}/fd/{fd}") for fd in os.listdir(f"{d}/fd")]
         except OSError:
             continue
+        try:
+            fds = os.listdir(f"{d}/fd")
+        except OSError:
+            fds = []  # it ended meanwhile, or is not ours to look into
+        for fd in fds:
+            try:
+                links.append(os.readlink(f"{d}/fd/{fd}"))  # a descriptor closed meanwhile is no reason to skip the rest
+            except OSError:
+                pass
         if any((l + os.sep).startswith(inside) for l in links):
             try:
                 return open(f"{d}/comm").read().strip() + f" (process {pid})"
@@ -140,6 +151,9 @@ def clean(ids):
         if not stat.S_ISDIR(now.st_mode) or (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
             failed.append({"id": iid, "error": "changed since it was looked at; left alone"})
             continue
+        if mounts_within(path):  # gio trash moves or copies what is mounted inside, and an empty Trash deletes it
+            failed.append({"id": iid, "error": "a disk or folder is mounted inside it; left alone"})
+            continue
         r = run(["gio", "trash", "--", path])
         if os.path.lexists(path):
             failed.append({"id": iid, "error": (r.stderr.strip() or "gio trash did not move it").splitlines()[-1]})
@@ -152,9 +166,9 @@ def clean(ids):
 def main(argv):
     sub = argv[1] if len(argv) > 1 else ""
     if sub == "clean" and argv[2:3] == ["--dry-run"]:
-        print(json.dumps(dry_run()))
+        emit(dry_run())
     elif sub == "clean":
-        print(json.dumps(clean(argv[2:])))
+        emit(clean(argv[2:]))
     else:
         print(f"flatpak-leftovers: unknown subcommand {sub!r}", file=sys.stderr)
         return 2
