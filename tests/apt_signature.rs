@@ -35,13 +35,15 @@ fn check(dir: &Path, good_pair: bool) -> serde_json::Value {
         .unwrap();
     let repo = dir.join("repo");
     let d = repo.join("dists/stable");
-    std::fs::create_dir_all(d.join("main/binary-amd64")).unwrap();
+    // This computer's own list, as penjing asks for it when the manifest names none.
+    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "amd64" };
+    std::fs::create_dir_all(d.join(format!("main/binary-{arch}"))).unwrap();
     gpg(&keys, &["--armor", "--export", "-o", &repo.join("key.asc").to_string_lossy()]);
-    let packages = d.join("main/binary-amd64/Packages");
+    let packages = d.join(format!("main/binary-{arch}/Packages"));
     std::fs::write(
         &packages,
         format!(
-            "Package: sigtest\nVersion: 2.0.0\nFilename: pool/sigtest_2.0.0_amd64.deb\nSHA256: {}\n\n",
+            "Package: sigtest\nVersion: 2.0.0\nFilename: pool/sigtest_2.0.0_{arch}.deb\nSHA256: {}\n\n",
             "0".repeat(64)
         ),
     )
@@ -50,7 +52,7 @@ fn check(dir: &Path, good_pair: bool) -> serde_json::Value {
     let release = d.join("Release");
     std::fs::write(
         &release,
-        format!("Codename: stable\nSHA256:\n {} {size} main/binary-amd64/Packages\n", sha256(&packages)),
+        format!("Codename: stable\nSHA256:\n {} {size} main/binary-{arch}/Packages\n", sha256(&packages)),
     )
     .unwrap();
     // InRelease signed, then its text changed: a bad signature from the right key.

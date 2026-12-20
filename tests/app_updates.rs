@@ -171,11 +171,10 @@ fn a_named_update_keeps_the_checks() {
 
 /// Until 0.3.8 a snapshot left out the apps penjing knows by itself (Maia), and a restore could not bring them.
 #[test]
-#[cfg(target_arch = "x86_64")] // Maia's manifest names the x86_64 file
 fn a_snapshot_brings_back_an_app_penjing_knows() {
     let h = Home::new("snapshot");
     let bin = h.write("maia-1", "#!/bin/sh\necho maia 1.0.0\n", true);
-    h.release("v1.0.0", "maia-linux-x86_64", &bin);
+    h.release("v1.0.0", &format!("maia-linux-{}", std::env::consts::ARCH), &bin); // each processor has its own file
     // The apps recorded in a snapshot, and whether as penjing's own. (Others may be on the test computer.)
     let saved = |f: &str| -> Vec<(String, bool)> {
         h.penjing("", &["setup", "save", h.0.join(f).to_str().unwrap()]);
