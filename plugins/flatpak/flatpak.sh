@@ -106,7 +106,8 @@ case "${1:-}" in
       [ $dry = 1 ] && continue
       # Flathub is added the usual way when an app needs it (system-wide: polkit asks).
       if ! has_remote "$inst" "$remote"; then flatpak remote-add --if-not-exists --"$inst" flathub "$FLATHUB" >&2; fi
-      flatpak install -y --noninteractive --"$inst" "$remote" "$app" >&2
+      # No --noninteractive: it forbids the password dialog a system-wide install may need (as in update, above).
+      flatpak install -y --"$inst" "$remote" "$app" >&2
       if has_app "$app"; then ok+=("$(s "$id")"); else failed+=("{\"id\":$(s "$id"),\"error\":\"not installed after flatpak install; see the log\"}"); fi
     done
     if [ $dry = 1 ]; then echo "{\"install\":[$(join "${install[@]}")],\"have\":[$(join "${present[@]}")],\"skipped\":[$(join "${skipped[@]}")]}"

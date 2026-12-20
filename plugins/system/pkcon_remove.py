@@ -18,14 +18,16 @@ import os, pty, re, select, shutil, signal, subprocess, sys, time
 TOOL = "pkcon" if shutil.which("pkcon") else "pkgcli"
 
 PROCEED = b"Proceed with changes? [N/y]"
+# pkgcli, for a name that fits several packages: it wants a number and would wait for one for ever (pkcon_ask.py).
+CHOOSE = b"Please choose the correct package:"
 MAX_PLAN = 8 * 1024 * 1024  # bytes of pkcon output between two questions that are still read whole
 NOISE = (b"Status:", b"Percentage:", b"Transaction:", b"Package:")
-ESC = re.compile(rb"\x1b\[[0-9;]*[A-Za-z]")  # pkgcli's progress bars and colours
+ESC = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")  # pkgcli's progress bars, colours and cursor (\x1b[?25l)
 # pkcon once stayed waiting after PackageKit had finished the removal (Ubuntu VM, 23.11.2026: removed in 0.3 s, pkcon
 # still waiting two hours later), so Uninstall would spin forever. Quiet this long after the answer, with every
 # package gone by the system's own records, means it is done: pkcon is stopped. No output at all for HANG means stuck.
 QUIET_DONE = int(os.environ.get("PENJING_PKCON_QUIET") or 20)  # seconds; tests shorten it
-HANG = 30 * 60
+HANG = int(os.environ.get("PENJING_PKCON_HANG") or 30 * 60)
 
 
 ARCHES = {"x86_64", "i686", "i586", "i386", "amd64", "aarch64", "arm64", "armhf", "armv7hl", "armv6hl", "ppc64le", "ppc64", "s390x",
@@ -151,16 +153,19 @@ def wait_until_known(pkgs):
 
 
 def still_installed(p):
-    """The system's own package records, not PackageKit's (which a stuck pkcon may be waiting on). None: no tool."""
+    """The system's own package records, not PackageKit's (which a stuck pkcon may be waiting on). Several can be
+    here at once (rpm on Debian, for alien): installed if any of them says so, gone only when all say so (review
+    20.12.2026). None: no tool."""
+    said = []
     for cmd, ok in ((["rpm", "-q", "--", p], lambda r: r.returncode == 0),
                     (["dpkg-query", "-W", "-f=${Status}", "--", p], lambda r: "install ok installed" in r.stdout),
                     (["pacman", "-Q", "--", p], lambda r: r.returncode == 0)):
         if shutil.which(cmd[0]):
             try:
-                return ok(subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30))
+                said.append(ok(subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)))
             except subprocess.TimeoutExpired:
                 return True
-    return None
+    return any(said) if said else None
 
 
 def stop(pid):
@@ -232,6 +237,15 @@ def main(argv):
                 sys.stdout.buffer.write(ln + b"\n")
         if b"[N/y]" in pending:
             sys.stdout.buffer.write(pending)
+            pending = b""
+        if CHOOSE in pending:
+            # pkgcli asks which package a name means: no answer is safe, so 0 ends it (pkcon_ask.py does the same).
+            refused = True
+            sys.stdout.write("\npenjing: not done: a name fits more than one package. Nothing was removed.\n")
+            sys.stdout.flush()
+            time.sleep(0.3)
+            os.write(fd, b"0\n")
+            answered = True
             pending = b""
         sys.stdout.flush()
         # Everything since the last question: the whole plan is read, never only its end (a long plan whose header

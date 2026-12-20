@@ -36,16 +36,20 @@ case "${1:-}" in
     echo "{\"updates\":[$(join "${rows[@]}")]}" ;;
   update)
     shift
-    mapfile -t before < <(pending | awk '{print $1}')
+    # A list that cannot be read is no list: "nothing waiting" would then pass for success (review 20.12.2026).
+    before_txt="$(pending)" || { echo "snap refresh --list failed: is snapd running?" >&2; exit 1; }
+    mapfile -t before < <(awk '{print $1}' <<<"$before_txt")
     if [ $# -gt 0 ]; then want=("$@"); else want=("${before[@]}"); fi
     # In a pseudo-terminal: without one snap does not let polkit ask for the password ("access denied").
     out="$(python3 "$(cd "$(dirname "$0")/.." && pwd)/with_tty.py" snap refresh "$@" 2>&1)"; rc=$?
     printf '%s\n' "$out" >&2
-    mapfile -t after < <(pending | awk '{print $1}')
+    if after_txt="$(pending)"; then after_ok=1; else after_ok=0; fi
+    mapfile -t after < <(awk '{print $1}' <<<"$after_txt")
     ok=(); failed=()
     for n in "${want[@]}"; do
       [ -n "$n" ] || continue
       if ! printf '%s\n' "${before[@]}" | grep -qxF -- "$n"; then failed+=("{\"id\":$(s "$n"),\"error\":\"no update is waiting for it\"}")
+      elif [ "$after_ok" = 0 ]; then failed+=("{\"id\":$(s "$n"),\"error\":\"could not look again after the refresh; see the log\"}")
       elif printf '%s\n' "${after[@]}" | grep -qxF -- "$n"; then failed+=("{\"id\":$(s "$n"),\"error\":\"still waiting after the refresh; see the log\"}")
       else ok+=("$(s "$n")"); fi
     done

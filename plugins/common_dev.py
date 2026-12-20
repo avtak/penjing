@@ -5,7 +5,14 @@ import datetime, json, os, re, shutil, subprocess, sys, time, urllib.parse, urll
 
 
 def run(args, **kw):
-    return subprocess.run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL, **kw)
+    """The program's result. A program that does not finish, or is not installed, is a failed result, not a crash
+    (review 20.12.2026): the callers read its exit code."""
+    try:
+        return subprocess.run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL, **kw)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 124, "", f"{args[0]} did not finish in time")
+    except OSError as e:
+        return subprocess.CompletedProcess(args, 127, "", f"{args[0]}: {e.strerror or e}")
 
 
 # --- The waiting period (plugins/update-wait): new versions are installed only once they are this many days old. --
