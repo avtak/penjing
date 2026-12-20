@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.8
 
 - **Penjing's own update comes first.** When Penjing is installed with dnf or apt and a new version is waiting, Updates
   shows it at the top with one button. Penjing installs it, closes and opens again, and the rest of the list is still

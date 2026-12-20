@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.8" date="2026-12-20" type="stable">
+      <description>
+        <p>Penjing's own update comes first: one button installs it, and the window closes and opens again. The setup snapshot now holds every app Penjing updates.</p>
+      </description>
+    </release>
     <release version="0.3.7" date="2026-12-20" type="stable">
       <description>
         <p>Safer and more honest after a review of the whole code: Cleanup removes only what its list showed, an app you add never deletes or hides what you have, and "updated" is said only when it is so.</p>
