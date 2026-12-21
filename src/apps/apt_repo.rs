@@ -124,7 +124,7 @@ impl Work {
         }
         // Once a run: the check and the update both read the repository.
         static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-        let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+        let mut told = TOLD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !told.iter().any(|n| n == name) {
             told.push(name.to_string());
             eprintln!(
