@@ -122,11 +122,11 @@ impl Work {
         if !(pair && self.signed(&[&sig, &release]).unwrap_or(false)) {
             return Err("InRelease is not signed by the pinned key. Stopping.".into());
         }
-        // Once a run: the check and the update both read the repository.
+        // Once a run for each repository: the check and the update both read it, and two apps may share it.
         static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
         let mut told = TOLD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !told.iter().any(|n| n == name) {
-            told.push(name.to_string());
+        if !told.iter().any(|d| d == dist) {
+            told.push(dist.to_string());
             eprintln!(
                 "Note: {name}'s InRelease has a bad signature; its Release and Release.gpg are signed by the pinned key, so those are used."
             );
