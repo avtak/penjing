@@ -24,6 +24,9 @@ are listed in `THIRD_PARTY.md`, their license texts are in `assets/fonts/` and `
   Not in `src/cui/bindings.rs`: `src/cui/mod.rs` declares it.
 - Changed with `../patches/0004-x11-round-corner-resize.patch` (19.12.2026, on top of 0003): the same X11 file. A rounded
   corner is grabbed along its curve; before, its first visible pixel lay inside the resize strip and did nothing.
+- Changed with `../patches/0005-scroll-fade-solid-edge.patch` (21.12.2026, on its own): `src/cui_widgets.c`. A scroll
+  area's fade is taller and ends in a solid strip about a line of text tall, fully there once a few pixels are cut, so
+  a line of text cut by the edge is hidden instead of shown in half. Meant for upstream.
 - Every other file is byte for byte the one at that commit. `build.rs`
   compiles them with the `cc` crate.
 

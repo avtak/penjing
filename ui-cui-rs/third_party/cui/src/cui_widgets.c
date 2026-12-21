@@ -1231,12 +1231,24 @@ void cui__paint_scrollbars(cui_ctx *ui, cui_node *n, cui_rect clip) {
     float max_y = st->content_h - r.h;
     if (st->fade.a > 0 && max_y > 0.5f) {
         /* each edge fades in as content moves past it */
-        float fh = CUI_MIN(36.0f, r.h * 0.2f);
-        float top = cui__clampf(st->y / fh, 0, 1), bot = cui__clampf((max_y - st->y) / fh, 0, 1);
+        /* The part at the edge is solid and about a line of text tall: a line cut by the edge is hidden, not shown
+         * in half, and the gradient above it fades only whole lines. It runs 2 px past the edge, over the pixel row
+         * the content's clip covers in full and an edge at a fraction of a pixel only in part. */
+        float fh = CUI_MIN(48.0f, r.h * 0.2f);
+        float solid = CUI_MIN(24.0f, fh * 0.5f);
+        /* Fully there once a few pixels are cut: near the end of the list a half-there fade let the cut line show. */
+        float ramp = CUI_MAX(1.0f, solid * 0.25f);
+        float top = cui__clampf(st->y / ramp, 0, 1), bot = cui__clampf((max_y - st->y) / ramp, 0, 1);
         cui_color clear = st->fade; clear.a = 0;
         cui_corners rc = n->radius;
-        if (top > 0) cui_draw_rect_gradient(ui, (cui_rect){ r.x, r.y, r.w, fh }, (cui_corners){ rc.tl, rc.tr, 0, 0 }, cui_alpha(st->fade, top), clear);
-        if (bot > 0) cui_draw_rect_gradient(ui, (cui_rect){ r.x, r.y + r.h - fh, r.w, fh }, (cui_corners){ 0, 0, rc.br, rc.bl }, clear, cui_alpha(st->fade, bot));
+        if (top > 0) {
+            cui_draw_rect(ui, (cui_rect){ r.x, r.y - 2, r.w, solid + 2 }, (cui_corners){ rc.tl, rc.tr, 0, 0 }, cui_alpha(st->fade, top));
+            cui_draw_rect_gradient(ui, (cui_rect){ r.x, r.y + solid, r.w, fh - solid }, CUI_CORNERS(0), cui_alpha(st->fade, top), clear);
+        }
+        if (bot > 0) {
+            cui_draw_rect_gradient(ui, (cui_rect){ r.x, r.y + r.h - fh, r.w, fh - solid }, CUI_CORNERS(0), clear, cui_alpha(st->fade, bot));
+            cui_draw_rect(ui, (cui_rect){ r.x, r.y + r.h - solid, r.w, solid + 2 }, (cui_corners){ 0, 0, rc.br, rc.bl }, cui_alpha(st->fade, bot));
+        }
     }
     float max_x = st->content_w - r.w;
     if (st->fade.a > 0 && max_x > 0.5f && (n->flags & CUI_NF_SCROLL_X)) {
