@@ -27,11 +27,17 @@ pub fn of(version: &str) -> Vec<Item> {
 /// Whether this Penjing is not the one that opened the window last time; the version is written down either way. The
 /// first start only writes it down: the welcome is shown then.
 pub fn new_since_last_start() -> bool {
-    let seen = look::seen_version();
+    let seen = last_seen(look::seen_version(), look::welcomed());
     if seen.as_deref() != Some(VERSION) {
         let _ = look::save_seen_version(VERSION);
     }
     is_new(seen.as_deref(), VERSION) && !of(VERSION).is_empty()
+}
+
+/// The version that opened the window last time. None written down but the welcome seen: one before 0.3.12, which did
+/// not write it down.
+fn last_seen(saved: Option<String>, welcomed: bool) -> Option<String> {
+    saved.or_else(|| welcomed.then(|| "before 0.3.12".to_string()))
 }
 
 /// Another version opened the window last time; none (the first start) is not new.
@@ -95,6 +101,13 @@ mod tests {
         assert!(is_new(Some("0.3.10"), "0.3.11"));
         assert!(!is_new(Some("0.3.11"), "0.3.11") && !is_new(Some(" 0.3.11 "), "0.3.11"));
         assert!(!is_new(None, "0.3.11"), "the first start shows the welcome instead");
+    }
+
+    #[test]
+    fn a_window_used_before_without_a_version_was_an_older_one() {
+        assert!(is_new(last_seen(None, true).as_deref(), "0.3.12"), "0.3.11 wrote no version");
+        assert!(!is_new(last_seen(None, false).as_deref(), "0.3.12"), "a first start");
+        assert!(!is_new(last_seen(Some("0.3.12".into()), true).as_deref(), "0.3.12"));
     }
 
     #[test]
