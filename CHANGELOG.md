@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **After Penjing updates itself, the window no longer offers that update again** while it checks anew.
+- An update run says "Only checked" for firmware only when there is firmware to install, and says once, not twice, that
+  a repository's InRelease has a bad signature.
+
 ## 0.3.11
 
 - **Get apps has AI assistants and coding agents:** ChatGPT with Codex, Claude, Claude Code, Codex CLI, GitHub Copilot CLI,

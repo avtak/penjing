@@ -67,7 +67,25 @@ pub fn last() -> Value {
     let began = v["began"].as_i64().unwrap_or(0);
     let changed = changed_since().into_iter().filter_map(|p| modified(&p)).max();
     v["old"] = json!(is_old(began, now(), changed) || v["version"] != env!("CARGO_PKG_VERSION"));
+    drop_own_done(&mut v, env!("CARGO_PKG_VERSION"));
     v
+}
+
+/// Penjing's own update is done once this program is that version or newer. A check made before it still lists it,
+/// and the window would offer it until the new check ends.
+fn drop_own_done(v: &mut Value, own: &str) {
+    let Some(own) = numbers(own) else { return };
+    for p in v["plugins"].as_array_mut().into_iter().flatten().filter(|p| p["plugin"] == "system") {
+        if let Some(rows) = p["result"]["updates"].as_array_mut() {
+            rows.retain(|u| u["id"] != "penjing" || u["available"].as_str().and_then(numbers).is_none_or(|a| a > own));
+        }
+    }
+}
+
+/// "1:0.3.11-2.fc45" -> [0, 3, 11]: the version without its epoch and release. None when it is not one.
+fn numbers(v: &str) -> Option<Vec<u64>> {
+    let v = v.split_once(':').map_or(v, |(_, rest)| rest);
+    v.split(['-', '~', '+']).next()?.split('.').map(|n| n.parse().ok()).collect()
 }
 
 /// All in milliseconds. A clock that was set back makes it old too.
@@ -125,5 +143,24 @@ mod tests {
         write(&f, &json!({"began": 5, "plugins": []}));
         assert!(read(&f).is_some());
         std::fs::remove_file(&f).unwrap();
+    }
+
+    #[test]
+    fn penjings_own_update_goes_once_it_is_done() {
+        let kept = |available: &str, own: &str| {
+            let mut v = json!({"plugins": [
+                {"plugin": "system", "result": {"updates": [{"id": "firefox", "available": "1"}, {"id": "penjing", "available": available}]}},
+                {"plugin": "npm", "result": {"updates": [{"id": "penjing", "available": "0.1.0"}]}}]});
+            drop_own_done(&mut v, own);
+            let ids = |i: usize| v["plugins"][i]["result"]["updates"].as_array().unwrap().len();
+            assert_eq!(ids(1), 1, "another source's penjing stays");
+            ids(0) == 2
+        };
+        assert!(!kept("0.3.11-2.fc45", "0.3.11"), "installed now");
+        assert!(!kept("1:0.3.11-2.fc45", "0.3.12"), "newer installed");
+        assert!(!kept("0.3.11-1", "0.3.11"), "a deb");
+        assert!(kept("0.3.11-2.fc45", "0.3.10"), "still to do");
+        assert!(kept("0.3.11-2.fc45", "0.3.9"), "older than one before");
+        assert!(kept("not a version", "0.3.11"), "unknown: kept");
     }
 }

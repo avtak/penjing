@@ -700,10 +700,15 @@ fn update_source(a: &Args, p: &plugin::Plugin, ran: &mut Ran) -> Result<bool, St
     heading(p);
     if p.manual && a.plugin.is_none() {
         match p.call("check", &[], a.yes) {
-            Ok(v) => print_result("check", &v),
+            Ok(v) => {
+                print_result("check", &v);
+                // Only when there is something to install: after "Up to date." the hint read as a contradiction.
+                if v["updates"].as_array().is_some_and(|u| !u.is_empty()) {
+                    say!("-> Only checked. Install with: penjing update -p {}", p.id);
+                }
+            }
             Err(e) => eprintln!("!! {}: check failed: {e}", p.id),
         }
-        say!("-> Only checked. Install with: penjing update -p {}", p.id);
         return Ok(true);
     }
     // Ask what is new first, so an app that is open can be left alone.
