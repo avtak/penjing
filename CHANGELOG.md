@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.12
 
 - **After Penjing updates itself, the window no longer offers that update again** while it checks anew.
 - **What is new, in the window:** Preferences > About lists what changed in this version. After Penjing has updated
