@@ -334,6 +334,15 @@ pub fn set_welcomed() -> std::io::Result<()> {
     save_key("welcomed", "1")
 }
 
+/// The Penjing that opened the window last time (`seen_version=0.3.11`), none before the first start.
+pub fn seen_version() -> Option<String> {
+    std::fs::read_to_string(window_ini()).ok().and_then(|t| ini_value(&t, "seen_version"))
+}
+
+pub fn save_seen_version(version: &str) -> std::io::Result<()> {
+    save_key("seen_version", version)
+}
+
 pub fn save_style(style: usize) -> std::io::Result<()> {
     save_key("style", STYLES[style.min(SYSTEM)])
 }

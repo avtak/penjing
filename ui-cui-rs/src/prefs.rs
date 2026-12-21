@@ -532,6 +532,7 @@ fn prefs_about(ui: &Ui, d: &Data, v: &mut View) {
                 }
             });
         }
+        whats_new(ui, v);
         ui.row(L::new().gap(8.0).pad_top(6.0), |ui| {
             if ui.button("How to use Penjing", B::new().icon(icon::CIRCLE_HELP)) {
                 welcome::open_guide(v);
@@ -546,6 +547,32 @@ fn prefs_about(ui: &Ui, d: &Data, v: &mut View) {
         center("Updates everything on your Linux laptop, from any source, and looks after it: power, battery, memory, startup apps, cleanup and big files.", 0.0, color::TEXT_SECONDARY);
         center("Penjing is the Chinese art of shaping miniature trees, the art bonsai came from: small, patient care that keeps something healthy for years.", 12.0, color::TEXT_MUTED);
         center("This window: CUI, driven from Rust.", 12.0, color::TEXT_MUTED);
+    });
+}
+
+/// What is new in this Penjing, from the changelog built into the window.
+fn whats_new(ui: &Ui, v: &mut View) {
+    let items = crate::changes::of(crate::changes::VERSION);
+    if items.is_empty() {
+        return;
+    }
+    ui.column(L::new().w(FILL).gap(8.0).pad_top(6.0).align(Align::Start), |ui| {
+        ui.separator();
+        ui.text(&format!("What is new in {}", crate::changes::VERSION), T::new().font(Font::MEDIUM).size(15.0));
+        for (i, it) in items.iter().enumerate() {
+            ui.id_scope(i, |ui| {
+                ui.column(L::new().w(FILL).gap(2.0), |ui| {
+                    if !it.title.is_empty() {
+                        ui.text(&it.title, T::new().font(Font::MEDIUM).size(13.5));
+                    }
+                    ui.text(&it.text, T::new().size(13.0).color(color::TEXT_SECONDARY));
+                });
+            });
+        }
+        if ui.button("All changes", B::new().sm().variant(Variant::Link)) {
+            v.q.push(Cmd::MoreInfo { appstream: None, homepage: Some(crate::changes::ALL.into()) });
+        }
+        ui.separator();
     });
 }
 

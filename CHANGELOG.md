@@ -3,6 +3,9 @@
 ## Unreleased
 
 - **After Penjing updates itself, the window no longer offers that update again** while it checks anew.
+- **What is new, in the window:** Preferences > About lists what changed in this version. After Penjing has updated
+  itself, the Updates page says so once, with a link there.
+- **Preferences no longer shows a line cut in half** at the top or bottom of its list: the fade there now hides it.
 - An update run says "Only checked" for firmware only when there is firmware to install, and says once, not twice, that
   a repository's InRelease has a bad signature.
 

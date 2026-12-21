@@ -430,6 +430,8 @@ pub struct View {
     pub welcome_step_at: f64,
     pub welcome_rest: f32,
     pub prefs_open: bool,
+    /// Penjing updated itself since the window opened last: the Updates page says so, until closed.
+    pub whats_new: bool,
     pub prefs_tab: usize,
     pub style: usize,
     /// The accent colour (CUI's eight), kept in window.ini next to the style.
@@ -495,6 +497,7 @@ impl View {
             welcome_step_at: 0.0,
             welcome_rest: 0.0,
             prefs_open: false,
+            whats_new: false,
             prefs_tab: 0,
             style,
             accent: look::load_accent(),

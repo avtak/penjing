@@ -391,8 +391,10 @@ asked, the command, when, how it ended, and what it reported. The arrows read it
 
 ![About](../ui-cui-rs/screenshots/about-dark.png)
 
-The version, what Penjing is, **How to use Penjing** (this page) and **Show the welcome again**. When a newer
-Penjing is out and reminders are on, a line says so, with **See what is new**.
+The version, **What is new** in it (from the changelog built into Penjing, so it needs no network), what Penjing
+is, **How to use Penjing** (this page) and **Show the welcome again**. When a newer Penjing is out and reminders are
+on, a line says so, with **See what is new**. After Penjing has updated itself, the Updates page says so once, with a
+link here.
 
 ## Update reminders
 

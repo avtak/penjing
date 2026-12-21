@@ -17,6 +17,7 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
     header(ui, d, v);
     own_update(ui, d, v);
     newer_line(ui, d, v);
+    whats_new_line(ui, v);
     let Some(check) = &d.check.data else {
         no_answer_yet(ui, d, v);
         return;
@@ -90,6 +91,26 @@ fn newer_line(ui: &Ui, d: &Data, v: &mut View) {
             }
         });
     }
+}
+
+/// Penjing updated itself since the window opened last: what is new in it, once.
+fn whats_new_line(ui: &Ui, v: &mut View) {
+    if !v.whats_new {
+        return;
+    }
+    ui.row(L::new().w(FILL).gap(8.0).pad_x(2.0).align(Align::Center), |ui| {
+        ui.icon(icon::SPARKLES, 13.0, color::ACCENT);
+        muted(ui, &format!("Penjing is now {}.", crate::changes::VERSION), 12.5);
+        if ui.button("See what is new###whats-new", B::new().sm().variant(Variant::Link)) {
+            v.whats_new = false;
+            v.prefs_tab = 3;
+            v.prefs_open = true;
+        }
+        ui.spacer();
+        if ui.icon_button(icon::X, B::new().sm().variant(Variant::Ghost).tooltip("Hide")) {
+            v.whats_new = false;
+        }
+    });
 }
 
 /// The first check is still running, or it failed.

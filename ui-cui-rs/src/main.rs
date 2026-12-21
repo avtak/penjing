@@ -15,6 +15,7 @@ mod answers;
 mod apps;
 mod ask;
 mod bonsai;
+mod changes;
 mod confirm;
 mod cui;
 mod desktop;
@@ -177,6 +178,8 @@ fn open_at_start(v: &mut View, req: &desktop::Request) {
     } else if !hooked && !look::welcomed() {
         welcome::open(v, 0);
     }
+    // After Penjing updated itself: one line on the Updates page. PENJING_CUI_WHATS_NEW=1 shows it, for screenshots.
+    v.whats_new = std::env::var_os("PENJING_CUI_WHATS_NEW").is_some() || (!hooked && changes::new_since_last_start());
     // `penjing-cui LINK-or-FILE`: straight to Add an app; `--page=updates`: that section.
     match req {
         desktop::Request::Open(link) => add::open(v, Some(link)),
