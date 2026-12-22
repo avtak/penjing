@@ -20,9 +20,10 @@ fn sha256(p: &Path) -> String {
     String::from_utf8_lossy(&out.stdout).split_whitespace().next().unwrap().to_string()
 }
 
-/// Builds the repository and returns the check's JSON for the app.
+/// Builds the repository in `dir`, a folder of its own for each call, and returns the check's JSON for the app.
+/// gpg's agent for the keys lives on in their folder and ends when that is deleted: with one folder for both calls the
+/// second sometimes met the dying agent of the first ("No agent running", two release builds of 22.12.2026).
 fn check(dir: &Path, good_pair: bool) -> serde_json::Value {
-    let _ = std::fs::remove_dir_all(dir);
     let keys = dir.join("gnupg");
     std::fs::create_dir_all(&keys).unwrap();
     std::fs::set_permissions(&keys, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
@@ -64,6 +65,7 @@ fn check(dir: &Path, good_pair: bool) -> serde_json::Value {
         &keys,
         &["--armor", "--detach-sign", "-o", &d.join("Release.gpg").to_string_lossy(), &release.to_string_lossy()],
     );
+    let _ = Command::new("gpgconf").args(["--kill", "gpg-agent"]).env("GNUPGHOME", &keys).status();
     if !good_pair {
         std::fs::write(&release, std::fs::read_to_string(&release).unwrap() + "Label: changed\n").unwrap();
     }
@@ -106,11 +108,12 @@ fn check(dir: &Path, good_pair: bool) -> serde_json::Value {
 #[test]
 fn a_bad_inrelease_falls_back_to_a_good_release_pair_only() {
     let dir = std::env::temp_dir().join(format!("penjing-aptsig-{}", std::process::id()));
-    let v = check(&dir, true);
+    let _ = std::fs::remove_dir_all(&dir);
+    let v = check(&dir.join("good"), true);
     let text = v.to_string();
     assert!(text.contains("2.0.0") && !text.contains("not signed"), "the good pair is used: {v}");
 
-    let v = check(&dir, false);
+    let v = check(&dir.join("bad"), false);
     let r = &v["plugins"][0]["result"];
     let e = r["errors"]
         .as_array()
