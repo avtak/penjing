@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Ubuntu and Debian: one update no longer stops all the others.** When an update would have removed another package,
+  Penjing refused "Update all" as a whole, security updates included. Now that one waits, and the rest installs.
+- **Ubuntu, Debian and openSUSE say why an update waits,** as Fedora does: something it needs is in no repository yet, it
+  would remove or conflicts with a package, you put it on hold, or Ubuntu gives it out step by step. Such an update has
+  no Update button any more (it had one on Ubuntu and Debian, which then failed), and the reason says what you can do.
 - **Go back to an app's previous version:** when an update of an app Penjing unpacks itself (Claude, Antigravity,
   T3 Code) goes wrong, **Go back** in Apps, or `penjing go-back ID`, puts the version from before it in its place. Nothing
   is downloaded, and what you saved in the app's folder stays. "Update all" leaves the version you went back from alone;

@@ -108,8 +108,9 @@ Both update buttons ask first:
 - Updates cannot be rolled back here. The question says so.
 - A row marked **Order unknown** has a different version that may not be newer. It is shown so you can look, but
   Update all leaves it alone.
-- **Can't be installed yet** lists updates the system knows of but cannot install, with the reason ("Waiting: ...").
-  They have no button, and they install on their own once that arrives.
+- **Can't be installed yet** lists updates the system knows of but cannot install, with the reason: something it
+  needs is not there yet, it would remove another package, you put it on hold. They have no button. Most install on
+  their own once what they wait for arrives; where it is up to you, the line says what you can do.
 - Firmware has its own **Update** button on its card ("Update all skips this. Use Update below."), because a firmware
   update can need a restart. Update all never installs firmware, and its question says so.
 - A source that failed shows the reason, and the other sources still work.

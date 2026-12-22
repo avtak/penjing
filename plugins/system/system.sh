@@ -90,6 +90,7 @@ rpm_updates() {
 
 # Updates on apt: PackageKit refreshed the lists, apt reads them. A Debian version cannot be split from a
 # combined "name-version" safely (both may hold hyphens), so not from pkcon's list.
+# {"updates": what installs now, "held": the rest with the reason} (apt_held.py); --no-reasons is quicker.
 # Line: "curl/noble-updates,noble-security 8.5.0-2ubuntu10.16 amd64 [upgradable from: 8.5.0-2ubuntu10]"
 apt_updates() {
   local rows=() name rest new have out
@@ -102,12 +103,16 @@ apt_updates() {
     [ -n "$have" ] && have="$(s "$have")" || have=null
     rows+=("{\"id\":$(s "${name%%/*}"),\"name\":$(s "${name%%/*}"),\"installed\":$have,\"available\":$(s "$new")}")
   done <<<"$out"
-  echo "{\"updates\":[$(join "${rows[@]}")]}"
+  python3 -I "$HERE/apt_held.py" "$@" <<<"{\"updates\":[$(join "${rows[@]}")]}"
 }
 
-# Names still waiting, without a refresh: what the last check saw, minus what got installed since.
+# Names still waiting, without a refresh: what the last check saw, minus what got installed since. "held" as argument:
+# also the ones that cannot be installed now, which only apt's list has.
 pending_ids() {
-  if [ "$PM" = apt ]; then apt_updates; else rpm_updates; fi | python3 -c 'import json,sys; [print(u["id"]) for u in json.load(sys.stdin)["updates"]]' 2>/dev/null
+  if [ "$PM" = apt ]; then apt_updates --no-reasons; else rpm_updates; fi | python3 -c 'import json,sys
+v = json.load(sys.stdin)
+for u in v["updates"] + (v.get("held", []) if sys.argv[1:] else []):
+    print(u["id"])' "$@" 2>/dev/null
 }
 
 # The package ids of the updates with these names, one a line; a name with none stays a name. A name alone can fit
@@ -310,6 +315,12 @@ print(json.dumps(uniq))
 PY
 }
 
+# Why an update asked for by name is not there to install.
+no_update() {
+  if [ "$PM" = apt ] && pending_ids held | grep -qxF -- "$1"; then echo "it can't be installed yet; penjing check says why"
+  else echo "no update is waiting for it"; fi
+}
+
 reboot_due() {
   case "$PM" in
     dnf) ! "$DNF" -q needs-restarting -r --disablerepo='*' >/dev/null 2>&1 ;;   # exit 1: reboot needed
@@ -335,10 +346,10 @@ case "${1:-}" in
     fi
     if [ "$PM" = apt ]; then apt_updates || { echo "apt could not read its package lists (apt list --upgradable)" >&2; exit 1; }; exit 0; fi
     j="$(rpm_updates)" || exit 1
-    # dnf: updates PackageKit leaves out because they cannot be installed yet, with dnf's reason (dnf_held.py).
-    if [ "$PM" = dnf ] && python3 -c 'import gi' 2>/dev/null; then
+    # Updates PackageKit leaves out because they cannot be installed yet, with the reason (dnf_held.py, zypper_held.py).
+    if [ "$PM" = zypper ] || python3 -c 'import gi' 2>/dev/null; then
       mapfile -t offered < <(python3 -c 'import json,sys; [print(u["id"]) for u in json.loads(sys.argv[1])["updates"]]' "$j")
-      held="$(timeout 300 python3 -I "$HERE/dnf_held.py" "${offered[@]}" 2>/dev/null)" || held='{"held":[]}'
+      held="$(timeout 300 python3 -I "$HERE/${PM}_held.py" "${offered[@]}" 2>/dev/null)" || held='{"held":[]}'
       python3 -c 'import json,sys
 a = json.loads(sys.argv[1])
 try:
@@ -362,18 +373,20 @@ print(json.dumps(a))' "$j" "$held"
     for n in "${want[@]}"; do
       [ -n "$n" ] || continue
       if printf '%s\n' "${before[@]}" | grep -qxF -- "$n"; then go+=("$n")
-      else failed+=("{\"id\":$(s "$n"),\"error\":\"no update is waiting for it\"}"); fi
+      else failed+=("{\"id\":$(s "$n"),\"error\":$(s "$(no_update "$n")")}"); fi
     done
     out=""; rc=0
     if [ ${#go[@]} -gt 0 ]; then
       # No names when everything waiting is wanted: one transaction, as PackageKit plans it.
       # Not `pkcon -y`: that also forbids the password dialog (pkcon_ask.py says why).
-      if [ $# -gt 0 ]; then
+      # On apt always by name: "everything" there takes in what is held back too, and one update that would remove a
+      # package then had the whole plan refused, the security updates with it (22.12.2026).
+      if [ $# -gt 0 ] || [ "$PM" = apt ]; then
         mapfile -t ids < <(update_targets "${go[@]}")
         out="$(python3 "$HERE/pkcon_ask.py" update "${ids[@]}" </dev/null 2>&1)"; rc=$?
       else out="$(python3 "$HERE/pkcon_ask.py" update </dev/null 2>&1)"; rc=$?; fi
     fi
-    if after_txt="$(pending_ids)"; then after_ok=1; else after_ok=0; fi
+    if after_txt="$(pending_ids held)"; then after_ok=1; else after_ok=0; fi
     after=(); while IFS= read -r n; do [ -n "$n" ] && after+=("$n"); done <<<"$after_txt"
     for n in "${go[@]}"; do
       # 3: pkcon_ask.py said no to the plan, so nothing was installed, whatever the list says now.

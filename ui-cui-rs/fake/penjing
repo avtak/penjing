@@ -95,7 +95,15 @@ def cmd_check(last=False):
         ups = [u for u in UPDATES.get(pid, []) if f"{pid}:{u['id']}" not in ST["updated"]]
         ups += [{"id": "t3code", "name": "T3 Code", "installed": "0.1.9", "available": "0.1.10 (you went back from it)", "unsure": True, "left": True}
                 for _ in ST.get("went_back", []) if pid == "github-release"]
-        plugins.append({"plugin": pid, "name": name, "manual": manual, "result": {"updates": ups}})
+        result = {"updates": ups}
+        if pid == "system" and os.environ.get("PENJING_FAKE_HELD"):   # as on Ubuntu (plugins/system/apt_held.py)
+            result["held"] = [
+                {"id": "ffmpeg", "name": "ffmpeg", "installed": "9.0.1-4", "available": "9.0.2-1", "reason": "it needs liboapv11 0.2 or newer, which no repository has yet"},
+                {"id": "code", "name": "code", "installed": "1.118.0", "available": "1.119.1", "reason": "you put it on hold", "next": "To let it update: sudo apt-mark unhold code"},
+                {"id": "chrony", "name": "chrony", "installed": "4.6-1", "available": "4.7-1", "reason": "installing it would remove systemd-timesyncd",
+                 "next": "Penjing removes nothing for an update. To see that plan and decide: sudo apt full-upgrade"},
+            ]
+        plugins.append({"plugin": pid, "name": name, "manual": manual, "result": result})
     out({"plugins": plugins, "checked": int(time.time() - hours * 3600), "old": hours > 20} if last else {"plugins": plugins})
 
 

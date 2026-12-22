@@ -16,7 +16,6 @@ you to install. 0.2 was the first public version; the 0.1 versions before it wer
 - Packages: the AUR (the PKGBUILD is ready in `packaging/aur/`, new accounts are paused there), then openSUSE's Build
   Service for more distributions. Fedora has its COPR repository; COPR publishes no AppStream data at the moment, so
   GNOME Software and Discover cannot list Penjing from there yet.
-- Updates held back by a missing dependency, with the reason, on apt and zypper too (dnf has it).
 - A longer welcome (`ui-cui-rs/src/welcome.rs`), about five steps: what Penjing promises; how to read it (the
   cleanup tags in their colours: Safe, Look first, Can't undo, Information only; session states; "up to" sizes);
   a short tour, one line per section; your choices (style, reminders, root helper, the top bar on close); before

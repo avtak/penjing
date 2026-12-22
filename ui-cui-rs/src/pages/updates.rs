@@ -239,6 +239,18 @@ fn update_row(ui: &Ui, d: &Data, v: &mut View, plugin: &str, u: &Update) {
     });
 }
 
+/// Why it waits, and what comes next: what the engine says the user can do, or that it comes by itself.
+fn held_line(h: &Held) -> String {
+    match &h.next {
+        Some(n) => {
+            let mut why = h.reason.chars();
+            let first: String = why.next().into_iter().flat_map(char::to_uppercase).collect();
+            format!("{first}{}. {n}", why.as_str())
+        }
+        None => format!("Waiting: {}. It installs once that arrives.", h.reason),
+    }
+}
+
 /// Waiting, but nothing can install them yet (GNOME Software may still show them): no button.
 fn held_rows(ui: &Ui, held: &[Held]) {
     ui.row(L::new().w(FILL).pad_x(20.0).pad_top(10.0).gap(8.0).align(Align::Center), |ui| {
@@ -255,10 +267,7 @@ fn held_rows(ui: &Ui, held: &[Held]) {
                     ui.icon(icon::ARROW_RIGHT, 12.0, color::TEXT_MUTED);
                     ui.text(h.available.as_deref().unwrap_or("?"), t);
                 });
-                ui.text(
-                    &format!("Waiting: {}. It installs once that arrives.", h.reason),
-                    T::new().size(12.5).color(color::TEXT_MUTED),
-                );
+                ui.text(&held_line(h), T::new().size(12.5).color(color::TEXT_MUTED));
             });
         });
     }
@@ -437,4 +446,18 @@ fn uncovered_card(ui: &Ui, d: &Data, v: &mut View, cov: &crate::model::Coverage)
         }
         ui.gap(8.0);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_held_update_says_what_comes_next() {
+        let mut h = Held { reason: "it needs libfoo, which no repository has yet".into(), ..Held::default() };
+        assert!(held_line(&h).starts_with("Waiting: it needs libfoo") && held_line(&h).ends_with("once that arrives."));
+        h.reason = "you put it on hold".into();
+        h.next = Some("To let it update: sudo apt-mark unhold code".into());
+        assert_eq!(held_line(&h), "You put it on hold. To let it update: sudo apt-mark unhold code");
+    }
 }

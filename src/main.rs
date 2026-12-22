@@ -609,16 +609,17 @@ fn cmd_query(a: &Args) -> Result<bool, String> {
 fn print_result(sub: &str, v: &Value) {
     let key = if sub == "list" { "items" } else { "updates" };
     let rows = v[key].as_array().cloned().unwrap_or_default();
-    // Waiting but not installable yet (dnf: a dependency no repository has), with the reason.
+    // Waiting but not installable yet (a dependency no repository has, a hold), with the reason and what to do.
     let held = |v: &Value| {
         for h in v["held"].as_array().into_iter().flatten() {
             let s = |k: &str| h[k].as_str().unwrap_or("?").to_string();
             say!(
-                "  {:<52} {} -> {}  (can't be installed yet: {})",
+                "  {:<52} {} -> {}  (can't be installed yet: {}{})",
                 s("name"),
                 s("installed"),
                 s("available"),
-                s("reason")
+                s("reason"),
+                h["next"].as_str().map_or(String::new(), |n| format!(". {n}"))
             );
         }
         for e in v["errors"].as_array().into_iter().flatten() {

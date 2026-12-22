@@ -164,6 +164,9 @@ pub struct Held {
     pub available: Option<String>,
     #[serde(deserialize_with = "s")]
     pub reason: String,
+    /// What the user can do about it. None: it installs once what it waits for is there.
+    #[serde(deserialize_with = "os")]
+    pub next: Option<String>,
 }
 
 #[derive(Deserialize, Default, Debug, Clone)]

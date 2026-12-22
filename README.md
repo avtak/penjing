@@ -380,8 +380,7 @@ The aim: one careful caretaker for a Linux laptop, current, clean and healthy, t
 that lets AI agents help without being able to do harm.
 
 - **Now, 0.3:** everything above, on Linux only. Every version keeps its own page on the Releases page.
-- **Next:** the AUR and openSUSE's Build Service; updates held back by a missing dependency explained on apt and zypper
-  too (dnf has it).
+- **Next:** the AUR and openSUSE's Build Service.
 - **Later:** interface languages, screen readers and native Wayland for the window, macOS (the engine with a
   Homebrew source), and backing up your files, not only the list of what is installed.
 

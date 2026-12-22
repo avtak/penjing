@@ -23,8 +23,13 @@ manager: dnf, apt, zypper or pacman, checked in the same containers.
 ### System packages
 
 On Fedora, Ubuntu, Debian and openSUSE, PackageKit looks and installs, and the system's password dialog asks. An
-update that cannot be installed yet is shown with the reason. dnf gives that reason for an update held back by a
-missing dependency; apt and zypper do not yet.
+update that cannot be installed yet is shown apart, with the reason and what you can do, and has no Update button:
+something it needs is in no repository yet, it conflicts with an installed package or would remove one, you put it on
+hold or locked it, or Ubuntu gives it out step by step. dnf's own service gives the reason (`dnf_held.py`). On apt,
+`apt-get -s`, a simulation, says what installs now (`apt_held.py`), and Update all names just those, so one update that
+would remove a package no longer stops the others. zypper tells its reason only to root, so Penjing looks up what the
+new version needs and conflicts with (`zypper_held.py`). All three only read. On openSUSE an update that only another
+maker has (Packman) is not listed: the system stays with the maker you have.
 
 On Arch, `plugins/pacman` looks with `checkupdates`. It always installs the whole `pacman -Syu`, through the root
 helper's `system-upgrade` job, which always asks for the password. That job first refuses an upgrade whose plan
