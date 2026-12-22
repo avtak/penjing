@@ -314,15 +314,15 @@ fn skip_all(items: &[String], why: &str) -> Plan {
 /// Ask a section's plugin what it would do. `later`: commands a step before this one will install,
 /// so a plugin whose tool is missing now is not written off in a dry run.
 /// Why a package manager's items are skipped when its plugin cannot run: another system, or the same one without
-/// PackageKit (a server or cloud image; seen on Fedora Cloud, 22.12.2026), which is installed with one command.
-fn manager_missing(m: &str, why: &str, here: impl Fn(&str) -> bool) -> String {
-    let (tools, install): (&[&str], &str) = match m {
-        "dnf" => (&["dnf5", "dnf"], "sudo dnf install PackageKit"),
-        "apt" => (&["apt-get"], "sudo apt install packagekit"),
-        "zypper" => (&["zypper"], "sudo zypper install PackageKit"),
-        _ => (&[], ""),
+/// PackageKit (a server or cloud image; seen on Fedora Cloud, 22.12.2026), which is installed with one command. `here`:
+/// this system's own manager, by the one rule for that (`repos::system`), not whichever tool happens to be installed.
+fn manager_missing(m: &str, why: &str, here: Option<&str>) -> String {
+    let install = match m {
+        "dnf" => "sudo dnf install PackageKit",
+        "apt" => "sudo apt install packagekit",
+        _ => "sudo zypper install PackageKit",
     };
-    if tools.iter().any(|t| here(t)) {
+    if here == Some(m) {
         format!("Penjing installs them through PackageKit, which is not here. Run {install}, then the restore again")
     } else {
         format!("recorded with {m}, which this machine does not use ({why})")
@@ -350,7 +350,9 @@ fn plan_section(sec: &Section, plugins: &[Plugin], later: &[String]) -> (Option<
                         pl.waiting = true;
                         pl
                     }
-                    (None, Some(m)) => skip_all(&items, &manager_missing(m, &why, plugin::on_path)),
+                    (None, Some(m)) => {
+                        skip_all(&items, &manager_missing(m, &why, crate::repos::system().map(|s| s.pm).as_deref()))
+                    }
                     (None, None) => {
                         skip_all(&items, &format!("{why}; a real restore looks again after the system packages"))
                     }
@@ -730,9 +732,9 @@ mod tests {
 
     #[test]
     fn a_missing_packagekit_is_not_another_system() {
-        let s = manager_missing("dnf", "pkcon or pkgcli not installed", |t| t == "dnf5");
+        let s = manager_missing("dnf", "pkcon or pkgcli not installed", Some("dnf"));
         assert!(s.contains("sudo dnf install PackageKit") && !s.contains("does not use"), "{s}");
-        let s = manager_missing("apt", "pkcon or pkgcli not installed", |t| t == "dnf5");
+        let s = manager_missing("apt", "pkcon or pkgcli not installed", Some("dnf"));
         assert!(s.contains("recorded with apt, which this machine does not use"), "{s}");
     }
 

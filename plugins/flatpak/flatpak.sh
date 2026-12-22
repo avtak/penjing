@@ -22,12 +22,14 @@ case "${1:-}" in
     # Keyed by app and branch: two branches of one runtime (25.08 and 26.08) are installed side by side, and
     # keyed by app alone the 26.08 version stood next to the 25.08 update, like a downgrade (16.11.2026).
     declare -A have=() count=()
+    # A list that cannot be read is an error, not a system with nothing installed.
+    here="$(flatpak list --columns=application,branch,version)" || { echo "flatpak could not list what is installed" >&2; exit 1; }
     while IFS=$'\t' read -r id br ver; do
       [ -n "$id" ] || continue
       # A runtime has no version, only its branch: "installed" must not hinge on the version (it said "not
       # installed" for GNOME Platform 51, which three apps use; 18.11.2026).
       have["$id//$br"]="${ver:-$br}"; count[$id]=$(( ${count[$id]:-0} + 1 ))
-    done < <(flatpak list --columns=application,branch,version)
+    done <<<"$here"
     # Nothing installed, nothing to ask about. A fresh Fedora has its own Flatpak remote and no app, and asking that
     # one took over a minute (KDE VM, 22.12.2026).
     [ ${#have[@]} -gt 0 ] || { echo '{"updates":[],"errors":[]}'; exit 0; }

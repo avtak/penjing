@@ -78,6 +78,15 @@ fn flatpak_remotes_are_asked_only_with_something_installed() {
     let v = plugin(&d, "flatpak/flatpak.sh", &["check"]);
     assert_eq!(v, serde_json::json!({"updates": [], "errors": []}));
     assert!(!d.join("asked").exists());
+    // A list that fails is an error, never "nothing installed, up to date".
+    stub(&d, "flatpak", "echo 'error: no system bus' >&2; exit 1");
+    let o = Command::new("bash")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/flatpak/flatpak.sh"))
+        .arg("check")
+        .env("PATH", d.join("bin"))
+        .output()
+        .unwrap();
+    assert!(!o.status.success() && o.stdout.is_empty(), "{}", String::from_utf8_lossy(&o.stdout));
     let list = "printf 'org.x.App\\tstable\\t1.0\\n'";
     stub(&d, "flatpak", &format!("case \"$1\" in list) {list} ;; remote-ls) {remote} ;; esac"));
     let v = plugin(&d, "flatpak/flatpak.sh", &["check"]);
