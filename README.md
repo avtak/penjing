@@ -294,11 +294,11 @@ entries in `ldd`'s list (version 51.1, checked 19.12.2026).
 | Debian 13 | headless VM | Install, a cleanup through the root helper, adding an app, MCP, uninstall |
 | openSUSE Tumbleweed | headless VM | Install, a real update, the root helper, adding an app, MCP, uninstall (also right after a zypper install) |
 | Arch | headless VM | Install, a full upgrade through the root helper (one that would replace a package is refused), adding an app from an archive, MCP, uninstall with PackageKit 1.4's `pkgcli` |
+| Fedora 45 | KDE Plasma 6.8 (Wayland), at 100% and 150% | The window, and the root helper through KDE's password dialog, in a VM |
 | Ubuntu 24.04 | KDE Plasma 5.27 (X11) | The window, and system updates through KDE's password dialog |
 
 The `.rpm` was installed, run and removed on Fedora 45 and openSUSE Tumbleweed, the `.deb` on Debian 12, Debian 13,
-Ubuntu 24.04 and 26.04 (on all four also from the apt repository), the COPR package on Fedora 44 and 45, and the tarball on Fedora 45 and Ubuntu 24.04. The VM round is in [`test/vm/`](test/vm/): anyone with KVM can run it. Not verified yet: the root helper's password
-dialog on desktops other than GNOME, a real firmware update, the window on HiDPI screens. If you run Penjing
+Ubuntu 24.04 and 26.04 (on all four also from the apt repository), the COPR package on Fedora 44 and 45, and the tarball on Fedora 45 and Ubuntu 24.04. The VM round is in [`test/vm/`](test/vm/): anyone with KVM can run it. Not verified yet: a real firmware update, and a real ARM laptop. The window was tried at 125% to 300% on test screens and at 150% on KDE. If you run Penjing
 somewhere else, an issue saying how it went helps.
 
 **Limits:** Linux only. The window is X11 (it runs through XWayland on Wayland desktops) and draws its own frame. No

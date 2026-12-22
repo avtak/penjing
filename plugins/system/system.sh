@@ -315,6 +315,23 @@ print(json.dumps(uniq))
 PY
 }
 
+# Why pkcon_ask.py said no, from its output: the packages the plan would remove, replace or downgrade, and the command
+# that shows the same plan and asks. On Tumbleweed PackageKit always plans the whole system, whatever was named, so one
+# replaced package holds up every update there (VM, 22.12.2026).
+refused_plan() {
+  local gone how
+  # "The following packages have to be obsoleted:", then an indented line for each: "name-version" or "name_version".
+  gone="$(tr -d '\r' | awk '/have to be (removed|obsoleted|downgraded)/ {on=1; next} on && /^[ \t]/ {print $1; next} {on=0}' \
+    | sed -E 's/[-_][0-9][^-]*(-[^-]*)?$//' | awk '!seen[$0]++ && ++n <= 3 {printf "%s%s", (n > 1 ? ", " : ""), $0} END {if (n > 3) printf " and more"}')"
+  [ -n "$gone" ] || { echo "not done: PackageKit's plan would have changed other packages too, or asked something; see the log"; return; }
+  case "$PM" in
+    dnf) how="sudo dnf upgrade" ;;
+    apt) how="sudo apt full-upgrade" ;;
+    zypper) how="sudo zypper update"; grep -qs '^ID="\?opensuse-\(tumbleweed\|slowroll\)' /etc/os-release && how="sudo zypper dup" ;;
+  esac
+  echo "not done: it would remove or replace $gone, and Penjing does not do that for an update. To see the plan and decide: $how"
+}
+
 # Why an update asked for by name is not there to install.
 no_update() {
   if [ "$PM" = apt ] && pending_ids held | grep -qxF -- "$1"; then echo "it can't be installed yet; penjing check says why"
@@ -388,9 +405,10 @@ print(json.dumps(a))' "$j" "$held"
     fi
     if after_txt="$(pending_ids held)"; then after_ok=1; else after_ok=0; fi
     after=(); while IFS= read -r n; do [ -n "$n" ] && after+=("$n"); done <<<"$after_txt"
+    [ "$rc" = 3 ] && refused="$(refused_plan <<<"$out")"
     for n in "${go[@]}"; do
       # 3: pkcon_ask.py said no to the plan, so nothing was installed, whatever the list says now.
-      if [ "$rc" = 3 ]; then failed+=("{\"id\":$(s "$n"),\"error\":\"not done: PackageKit's plan would have changed other packages too, or asked something; see the log\"}")
+      if [ "$rc" = 3 ]; then failed+=("{\"id\":$(s "$n"),\"error\":$(s "$refused")}")
       elif [ "$after_ok" = 0 ]; then failed+=("{\"id\":$(s "$n"),\"error\":\"could not look again after the update; see the log\"}")
       elif printf '%s\n' "${after[@]}" | grep -qxF -- "$n"; then failed+=("{\"id\":$(s "$n"),\"error\":\"still waiting after the update; see the log\"}")
       else ok+=("$(s "$n")"); fi
@@ -405,7 +423,8 @@ print(json.dumps(a))' "$j" "$held"
     else
       printf '%s\n' "$out" | grep -E '^(Updated|Installed|Removed|Obsoleted) ' | awk '!seen[$0]++' >&2
     fi
-    if grep -qi "$PK_ERROR" <<<"$out"; then
+    # After a no of our own PackageKit's "user declined" says nothing new.
+    if [ "$rc" != 3 ] && grep -qi "$PK_ERROR" <<<"$out"; then
       failed+=("{\"id\":\"packagekit\",\"error\":$(s "$(grep -i -m1 "$PK_ERROR" <<<"$out")")}")
     fi
     notes=()

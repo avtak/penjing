@@ -182,7 +182,13 @@ fn with_apt_a_list_that_cannot_be_read_is_not_an_empty_one() {
     let (_, out, err) = plugin(&d, &["update", "curl"]);
     let v = json(&out, &err);
     assert_eq!(v["updated"], serde_json::json!([]), "{out}");
-    assert!(v["failed"][0]["error"].as_str().unwrap().contains("not done"), "{out}");
+    // It names the package and the command, not only the log.
+    let e = v["failed"][0]["error"].as_str().unwrap();
+    assert!(
+        e.contains("not done: it would remove or replace chrony, and") && e.ends_with("sudo apt full-upgrade"),
+        "{e}"
+    );
+    assert_eq!(v["failed"].as_array().unwrap().len(), 1, "and PackageKit's own words are not a second failure: {out}");
     let _ = std::fs::remove_dir_all(&d);
     // The very first look fails: an error, for the check and for the update.
     for args in [&["check"][..], &["update", "curl"]] {

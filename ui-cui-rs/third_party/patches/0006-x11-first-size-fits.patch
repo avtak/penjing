@@ -2,18 +2,34 @@ X11: the first window size fits the usable screen
 
 The size was cut to the screen only with the user's own scale factor. On a scaled display the window could open taller
 than the screen (1120 x 760 at 150% on 1920 x 1080 is 1140 px high; 22.12.2026). It is now kept in the part panels leave
-free (_NET_WORKAREA), and the smallest size gives way when even that is larger. Applies after 0003.
+free (_NET_WORKAREA, which KWin gives in unscaled units), with a little to spare, and the smallest size gives way when
+even that is larger. New: cui_app_has_square_corners, for an app that draws its own edge. Applies after 0004.
 
+diff --git a/include/cui/cui_app.h b/include/cui/cui_app.h
+index 6b20331..1abf745 100644
+--- a/include/cui/cui_app.h
++++ b/include/cui/cui_app.h
+@@ -122,6 +122,8 @@ CUI_API void cui_app_show_window_menu(cui_app *app);
+ CUI_API void cui_app_minimize(cui_app *app);
+ CUI_API void cui_app_toggle_maximize(cui_app *app);
+ CUI_API bool cui_app_is_maximized(cui_app *app);
++/* Maximized, fullscreen or tiled to a side: the window has no rounded corners now. */
++CUI_API bool cui_app_has_square_corners(cui_app *app);
+ 
+ /* The user's own size setting (X11 backend). Call before the app is created. The window's scale is the system's
+  * (CUI_SCALE, else Xft.dpi) times `factor`, so 1.15 makes everything 15% larger on top of a HiDPI scale of 2.
 diff --git a/src/platform/cui_app_x11.c b/src/platform/cui_app_x11.c
-index 41d6e92..bae5bbb 100644
+index 41d6e92..f11d956 100644
 --- a/src/platform/cui_app_x11.c
 +++ b/src/platform/cui_app_x11.c
-@@ -160,6 +160,26 @@ static float cui__x11_dpi_scale(Display *dpy) {
+@@ -160,6 +160,33 @@ static float cui__x11_dpi_scale(Display *dpy) {
      return cui__x11_system_scale(dpy) * cui__x11_scale_factor;
  }
  
 +/* The size of the screen without its panels: the window manager's _NET_WORKAREA (x, y, width, height for each
-+ * desktop; the first is taken), else the whole screen. */
++ * desktop; the first is taken), else the whole screen. KWin gives it in unscaled units although X11 programs on a scaled
++ * display see real pixels (Plasma 6.8 at 150%: 1280 x 674 on 1920 x 1080): when it still fits the screen times the
++ * scale, it is that. Real pixels never do, as panels do not take a third of the screen both ways. */
 +static void cui__x11_usable_size(Display *dpy, int screen, int *w, int *h) {
 +    *w = DisplayWidth(dpy, screen);
 +    *h = DisplayHeight(dpy, screen);
@@ -25,6 +41,11 @@ index 41d6e92..bae5bbb 100644
 +                           XA_CARDINAL, &type, &format, &n, &after, &data) == Success && data) {
 +        if (type == XA_CARDINAL && format == 32 && n == 4) {
 +            long aw = ((long *)data)[2], ah = ((long *)data)[3];
++            float s = cui__x11_system_scale(dpy);
++            if (s > 1.0f && aw * s <= *w + 2 && ah * s <= *h + 2) {
++                aw = (long)(aw * s);
++                ah = (long)(ah * s);
++            }
 +            if (aw > 0 && aw < *w) *w = (int)aw;
 +            if (ah > 0 && ah < *h) *h = (int)ah;
 +        }
@@ -35,7 +56,19 @@ index 41d6e92..bae5bbb 100644
  static const char *cui__x11_get_clip(void *user);
  static void cui__x11_set_clip(void *user, const char *utf8);
  static void cui__x11_set_cursor(void *user, cui_cursor c);
-@@ -468,13 +488,14 @@ bool cui__plat_init(cui_app *app) {
+@@ -408,6 +435,11 @@ void cui_app_toggle_maximize(cui_app *app) {
+     XFlush(x->dpy);
+ }
+ 
++bool cui_app_has_square_corners(cui_app *app) {
++    cui__x11 *x = cui__x11_of(app);
++    return x && x->square;
++}
++
+ bool cui_app_is_maximized(cui_app *app) {
+     cui__x11 *x = cui__x11_of(app);
+     return x && x->maximized;
+@@ -468,13 +500,16 @@ bool cui__plat_init(cui_app *app) {
                       PointerMotionMask | EnterWindowMask | LeaveWindowMask | StructureNotifyMask | FocusChangeMask;
      x->width = (int)(app->desc.width * x->scale);
      x->height = (int)(app->desc.height * x->scale);
@@ -52,12 +85,14 @@ index 41d6e92..bae5bbb 100644
 +    if (x->scale > 1.0f) {
 +        int sw, sh;
 +        cui__x11_usable_size(x->dpy, x->screen, &sw, &sh);
-+        if (x->width > sw) x->width = sw;
-+        if (x->height > sh) x->height = sh;
++        /* A little free on each side: a window as tall as the screen counts as maximized vertically. */
++        int free_ = (int)(16 * x->scale);
++        if (x->width > sw - free_) x->width = sw - free_;
++        if (x->height > sh - free_) x->height = sh - free_;
      }
      x->win = XCreateWindow(x->dpy, root, 0, 0, (unsigned)x->width, (unsigned)x->height, 0, x->depth, InputOutput, x->visual,
                             CWColormap | CWBorderPixel | CWBackPixel | CWEventMask, &swa);
-@@ -513,6 +534,8 @@ bool cui__plat_init(cui_app *app) {
+@@ -513,6 +548,8 @@ bool cui__plat_init(cui_app *app) {
          hints->flags = PMinSize;
          hints->min_width = (int)(app->desc.min_width * x->scale);
          hints->min_height = (int)(app->desc.min_height * x->scale);

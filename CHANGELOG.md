@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **On a scaled screen the window opens inside it.** On 1920x1080 at 150% it was taller than the screen, so its lower
+  end, with the Log button, was out of reach. Where the screen is very low, the sections in the sidebar scroll.
+- **Tested on KDE Plasma,** at 100% and 150%: the window, and the password dialog of the root helper.
+- **Setup restore, tried for real on a fresh Fedora:** npm's global folder in your home folder is accepted before npm has
+  made it (Penjing's own advice led into an error), the end of a run says why something failed, and without PackageKit
+  it says which command installs it.
+- **An update that is refused names the package it would remove or replace,** and the command that shows the plan. On
+  openSUSE Tumbleweed one replaced package holds up all updates there: `sudo zypper dup` does them.
+- With no Flatpak app installed, its remotes are not asked: on a fresh Fedora that took over a minute.
+
 ## 0.3.13
 
 - **Ubuntu and Debian: one update no longer stops all the others.** When an update would have removed another package,

@@ -28,7 +28,9 @@ something it needs is in no repository yet, it conflicts with an installed packa
 hold or locked it, or Ubuntu gives it out step by step. dnf's own service gives the reason (`dnf_held.py`). On apt,
 `apt-get -s`, a simulation, says what installs now (`apt_held.py`), and Update all names just those, so one update that
 would remove a package no longer stops the others. zypper tells its reason only to root, so Penjing looks up what the
-new version needs and conflicts with (`zypper_held.py`). All three only read. On openSUSE an update that only another
+new version needs and conflicts with (`zypper_held.py`). All three only read. A plan that would remove, replace or downgrade a package is refused as a whole, and the message
+names the package and the command that shows the same plan. On Tumbleweed PackageKit always plans the whole system, so one
+replaced package holds up every update there; `sudo zypper dup` does them. On openSUSE an update that only another
 maker has (Packman) is not listed: the system stays with the maker you have.
 
 On Arch, `plugins/pacman` looks with `checkupdates`. It always installs the whole `pacman -Syu`, through the root
