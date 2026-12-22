@@ -4,7 +4,7 @@
 #
 #   test/vm/fetch.sh [ubuntu ubuntu26 debian fedora opensuse arch]     (no names: all six; ubuntu is 24.04)
 #
-# An image is kept once it checked out (a .ok file beside it), so a second run downloads nothing. The addresses are
+# An image is kept once it checked out (a .ok file beside it; without the image itself it counts for nothing), so a second run downloads nothing. The addresses are
 # the distributions' own image sites, over https, and nothing else is fetched; the checksum file comes from the same
 # site, so it catches a damaged or incomplete download, not a compromised site. Needs curl and sha256sum/sha512sum.
 set -u
@@ -16,7 +16,7 @@ dl() { curl -sfL --connect-timeout 20 --retry 6 --retry-all-errors --retry-delay
 
 get() { # name url checksum-url algorithm
   local name=$1 url=$2 sumurl=$3 algo=$4 want have
-  [ -f "$name.ok" ] && { echo "$name: have it"; return; }
+  [ -f "$name" ] && [ -f "$name.ok" ] && { echo "$name: have it"; return; }
   dl -o "$name.part" "$url" || { echo "$name: download failed"; rm -f "$name.part"; return 1; }
   # The checksum file lists several files: take the hash on the line that names this one.
   want="$(dl "$sumurl" | grep -F "$(basename "$url")" | grep -oE '[0-9a-f]{64,128}' | head -1)"

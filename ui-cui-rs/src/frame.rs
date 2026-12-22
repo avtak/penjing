@@ -266,7 +266,9 @@ fn frame_inner(ui: &Ui, app: &mut App) {
         });
         // The window's own edge, along its rounded shape (the window manager draws none).
         if own_frame && !maximized {
-            ui.column(L::new().w(FILL).h(FILL).radius(FRAME_RADIUS).border(1.0).border_color(v.edge), |_| {});
+            // Tiled to a side, the window has square corners.
+            let radius = if cui::frame::square_corners() { 0.0 } else { FRAME_RADIUS };
+            ui.column(L::new().w(FILL).h(FILL).radius(radius).border(1.0).border_color(v.edge), |_| {});
         }
     });
     preferences(ui, d, v);

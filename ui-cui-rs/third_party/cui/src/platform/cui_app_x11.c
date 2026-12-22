@@ -161,7 +161,9 @@ static float cui__x11_dpi_scale(Display *dpy) {
 }
 
 /* The size of the screen without its panels: the window manager's _NET_WORKAREA (x, y, width, height for each
- * desktop; the first is taken), else the whole screen. */
+ * desktop; the first is taken), else the whole screen. KWin gives it in unscaled units although X11 programs on a scaled
+ * display see real pixels (Plasma 6.8 at 150%: 1280 x 674 on 1920 x 1080): when it still fits the screen times the
+ * scale, it is that. Real pixels never do, as panels do not take a third of the screen both ways. */
 static void cui__x11_usable_size(Display *dpy, int screen, int *w, int *h) {
     *w = DisplayWidth(dpy, screen);
     *h = DisplayHeight(dpy, screen);
@@ -173,6 +175,11 @@ static void cui__x11_usable_size(Display *dpy, int screen, int *w, int *h) {
                            XA_CARDINAL, &type, &format, &n, &after, &data) == Success && data) {
         if (type == XA_CARDINAL && format == 32 && n == 4) {
             long aw = ((long *)data)[2], ah = ((long *)data)[3];
+            float s = cui__x11_system_scale(dpy);
+            if (s > 1.0f && aw * s <= *w + 2 && ah * s <= *h + 2) {
+                aw = (long)(aw * s);
+                ah = (long)(ah * s);
+            }
             if (aw > 0 && aw < *w) *w = (int)aw;
             if (ah > 0 && ah < *h) *h = (int)ah;
         }
@@ -428,6 +435,11 @@ void cui_app_toggle_maximize(cui_app *app) {
     XFlush(x->dpy);
 }
 
+bool cui_app_has_square_corners(cui_app *app) {
+    cui__x11 *x = cui__x11_of(app);
+    return x && x->square;
+}
+
 bool cui_app_is_maximized(cui_app *app) {
     cui__x11 *x = cui__x11_of(app);
     return x && x->maximized;
@@ -494,8 +506,10 @@ bool cui__plat_init(cui_app *app) {
     if (x->scale > 1.0f) {
         int sw, sh;
         cui__x11_usable_size(x->dpy, x->screen, &sw, &sh);
-        if (x->width > sw) x->width = sw;
-        if (x->height > sh) x->height = sh;
+        /* A little free on each side: a window as tall as the screen counts as maximized vertically. */
+        int free_ = (int)(16 * x->scale);
+        if (x->width > sw - free_) x->width = sw - free_;
+        if (x->height > sh - free_) x->height = sh - free_;
     }
     x->win = XCreateWindow(x->dpy, root, 0, 0, (unsigned)x->width, (unsigned)x->height, 0, x->depth, InputOutput, x->visual,
                            CWColormap | CWBorderPixel | CWBackPixel | CWEventMask, &swa);

@@ -12,7 +12,7 @@ fn lab(tag: &str) -> PathBuf {
     // Only the stand-ins and these basics are on PATH: a real claude, agy or bun is never run.
     for t in [
         "bash", "sh", "env", "python3", "cat", "grep", "sed", "awk", "head", "tail", "sort", "dirname", "readlink",
-        "timeout",
+        "timeout", "mktemp", "rm", "cut",
     ] {
         if let Some(p) = std::env::var("PATH").unwrap().split(':').map(|d| Path::new(d).join(t)).find(|p| p.is_file()) {
             std::os::unix::fs::symlink(p, d.join("bin").join(t)).unwrap();
@@ -64,6 +64,27 @@ fn bug_fix_updates_are_listed() {
     assert_eq!(
         got,
         [("gettext", "1.0-5.fc45"), ("passt", "0^20261204.ga39d958-1.fc45"), ("gtk4-devel", "4.22-1.fc45")]
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A fresh system has Flatpak remotes and nothing installed: they are not asked, which can take minutes (KDE VM,
+/// 22.12.2026). With an app installed they are.
+#[test]
+fn flatpak_remotes_are_asked_only_with_something_installed() {
+    let d = lab("flatpak");
+    let remote = format!("echo asked >> {}/asked; printf 'org.x.App\\tApp\\tstable\\t2.0\\n'", d.display());
+    stub(&d, "flatpak", &format!("case \"$1\" in remote-ls) {remote} ;; esac"));
+    let v = plugin(&d, "flatpak/flatpak.sh", &["check"]);
+    assert_eq!(v, serde_json::json!({"updates": [], "errors": []}));
+    assert!(!d.join("asked").exists());
+    let list = "printf 'org.x.App\\tstable\\t1.0\\n'";
+    stub(&d, "flatpak", &format!("case \"$1\" in list) {list} ;; remote-ls) {remote} ;; esac"));
+    let v = plugin(&d, "flatpak/flatpak.sh", &["check"]);
+    assert_eq!(
+        (v["updates"][0]["id"].as_str(), v["updates"][0]["installed"].as_str(), v["updates"][0]["available"].as_str()),
+        (Some("org.x.App//stable"), Some("1.0"), Some("2.0")),
+        "{v}"
     );
     let _ = std::fs::remove_dir_all(&d);
 }

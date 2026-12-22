@@ -122,6 +122,8 @@ CUI_API void cui_app_show_window_menu(cui_app *app);
 CUI_API void cui_app_minimize(cui_app *app);
 CUI_API void cui_app_toggle_maximize(cui_app *app);
 CUI_API bool cui_app_is_maximized(cui_app *app);
+/* Maximized, fullscreen or tiled to a side: the window has no rounded corners now. */
+CUI_API bool cui_app_has_square_corners(cui_app *app);
 
 /* The user's own size setting (X11 backend). Call before the app is created. The window's scale is the system's
  * (CUI_SCALE, else Xft.dpi) times `factor`, so 1.15 makes everything 15% larger on top of a HiDPI scale of 2.

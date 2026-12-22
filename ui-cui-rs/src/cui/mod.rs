@@ -1442,7 +1442,7 @@ pub struct AppDesc<'a> {
 /// One app at a time: CUI keeps the running app in a process global.
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-// The client-side frame and the scale factor (vendored patches 0002 and 0003, cui_app.h): not in bindings.rs,
+// The client-side frame and the scale factor (vendored patches 0002, 0003 and 0006, cui_app.h): not in bindings.rs,
 // which is generated from upstream.
 unsafe extern "C" {
     fn cui_app_request_client_frame(radius: f32, edge: f32);
@@ -1452,6 +1452,7 @@ unsafe extern "C" {
     fn cui_app_minimize(app: *mut ffi::cui_app);
     fn cui_app_toggle_maximize(app: *mut ffi::cui_app);
     fn cui_app_is_maximized(app: *mut ffi::cui_app) -> bool;
+    fn cui_app_has_square_corners(app: *mut ffi::cui_app) -> bool;
     fn cui_app_set_scale_factor(factor: f32);
 }
 
@@ -1495,6 +1496,11 @@ pub mod frame {
     pub fn maximized() -> bool {
         // SAFETY: as above.
         unsafe { super::cui_app_is_maximized(null_mut()) }
+    }
+    /// Maximized, fullscreen or tiled to a side.
+    pub fn square_corners() -> bool {
+        // SAFETY: as above.
+        unsafe { super::cui_app_has_square_corners(null_mut()) }
     }
     /// Closes the window: the frame loop ends after this frame.
     pub fn close() {
