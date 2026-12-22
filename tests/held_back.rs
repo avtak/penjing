@@ -15,7 +15,7 @@ impl Lab {
         std::fs::create_dir_all(d.join("bin")).unwrap();
         for t in [
             "bash", "sh", "env", "python3", "cat", "grep", "sed", "awk", "head", "tail", "tr", "sort", "dirname",
-            "timeout", "touch",
+            "timeout", "touch", "seq",
         ] {
             let p =
                 std::env::var("PATH").unwrap().split(':').map(|d| Path::new(d).join(t)).find(|p| p.is_file()).unwrap();
@@ -155,11 +155,15 @@ row() { echo "$1 | pj         | $2 | 1-1             | 2-1               | noarc
 info() { printf 'Information for package %s:\n---\nRepository     : pj\nName           : %s\nVersion        : 2-1\nVendor         : %s\nDescription    : \n    Reads: a file\n' "$1" "$1" "${4:-openSUSE}"; printf 'Requires       : %b\nConflicts      : %b\n' "$2" "$3"; }
 case "$*" in
 "list-updates") table; row 'v ' pj-ok ;;
-"list-updates --all") table; row 'v ' pj-conf; row vl pj-hold; row 'v ' pj-miss; row 'v ' pj-lib7; row 'v ' pj-maker; row 'v ' pj-ok ;;
-info*pj-conf) info pj-conf '---' pj-other ;;
-info*pj-miss) info pj-miss '[3]\n    libc.so.6(GLIBC_2.38)(64bit)\n    /bin/sh\n    pj-lib >= 2' '---' ;;
-info*pj-lib7) info pj-lib7 'libnowhere.so.7()(64bit)' '---' ;;
-info*pj-maker) info pj-maker 'pj-lib >= 2' '---' 'http://packman.links2linux.de' ;;
+"list-updates --all") table; row 'v ' pj-conf; row vl pj-hold; row 'v ' pj-miss; row 'v ' pj-lib7; row 'v ' pj-maker; row 'v ' pj-ok
+  if [ -e $L/many ]; then for i in $(seq 30); do row 'v ' "many-$i"; done; fi ;;
+info*) shift 4; for n in "$@"; do case $n in
+  pj-conf) info $n '---' pj-other ;;
+  pj-miss) info $n '[3]\n    libc.so.6(GLIBC_2.38)(64bit)\n    /bin/sh\n    pj-lib >= 2' '---' ;;
+  pj-lib7) info $n 'libnowhere.so.7()(64bit)' '---' ;;
+  pj-maker) info $n 'pj-lib >= 2' '---' 'http://packman.links2linux.de' ;;
+  *) info $n 'pj-lib >= 2' '---' ;;
+  esac; done ;;
 "search --match-exact --provides -- pj-lib >= 2"|"search --match-exact --provides -- libnowhere.so.7()(64bit)") echo 'No matching items found.'; exit 104 ;;
 "search --installed-only --match-exact --provides -- pj-other") echo 'i+ | pj-other | t | package' ;;
 search*) echo "asked needlessly: $*" >> $L/calls ;;
@@ -169,7 +173,7 @@ esac"#;
 fn zypper_says_why_an_update_waits() {
     let l = Lab::new("zypper");
     l.stub("zypper", ZYPPER);
-    l.stub("rpm", "case \"$*\" in *VENDOR*) echo openSUSE ;; *--requires*) echo 'libc.so.6(GLIBC_2.38)(64bit)' ;; *) echo 1-1 ;; esac");
+    l.stub("rpm", "case \"$*\" in *VENDOR*) shift 4; for n in \"$@\"; do printf '%s\\topenSUSE\\n' $n; done ;; *--requires*) echo 'libc.so.6(GLIBC_2.38)(64bit)' ;; *) echo 1-1 ;; esac");
     l.stub("pkcon", "printf 'Results:\\nNormal       pj-ok-2-1.noarch (pj)\\n'");
     let v = l.run(&["check"]);
     assert_eq!(ids(&v["updates"]), ["pj-ok"]);
@@ -181,5 +185,11 @@ fn zypper_says_why_an_update_waits() {
     assert_eq!(why(&v, "pj-miss"), ("it needs pj-lib 2 or newer, which no repository has yet", None));
     assert_eq!(why(&v, "pj-lib7"), ("it needs libnowhere.so.7, which no repository has yet", None));
     assert!(!l.0.join("calls").exists(), "what the installed version needs is not asked about");
+    // Many of them: only the first are looked into, and none is left out.
+    std::fs::write(l.0.join("many"), "").unwrap();
+    let v = l.run(&["check"]);
+    assert_eq!(ids(&v["held"]).len(), 34, "{v}");
+    assert_eq!(why(&v, "many-1").0, "it needs pj-lib 2 or newer, which no repository has yet");
+    assert_eq!(why(&v, "many-9").0, "its dependencies cannot be installed yet");
     assert_eq!((v["held"][0]["installed"].as_str(), v["held"][0]["available"].as_str()), (Some("1-1"), Some("2-1")));
 }

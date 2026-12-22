@@ -13,6 +13,7 @@ import json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 ASK_AT_MOST = 20
+UNKNOWN = ("its dependencies cannot be installed yet", None)
 NOTHING_FOUND = 104   # zypper's exit code for a search that found nothing
 
 
@@ -66,14 +67,13 @@ def askable(cap):
     return not cap.startswith(("/", "(", "rpmlib("))
 
 
-def why(name, status):
-    """(reason, next), or None when it is no update for this computer."""
-    if "l" in status:
-        return "you locked it", f"To let it update: sudo zypper removelock {name}"
-    new = details(zypper("info", "--requires", "--conflicts", "--", name)[1])
-    maker = ask("rpm", "-q", "--qf", "%{VENDOR}\n", "--", name)[1].split("\n")[0]
-    if new.get("Vendor") and maker not in ("", "(none)") and new["Vendor"] != [maker]:
-        return None
+def another_maker(new, maker):
+    """The new version comes from another maker than the installed one: no update for this computer."""
+    return bool(new.get("Vendor")) and maker not in ("", "(none)") and new["Vendor"] != [maker]
+
+
+def why(name, new):
+    """(reason, next) for one update, by what its new version needs and conflicts with."""
     # What the installed version needs too is there: only the rest is asked about.
     known = set(ask("rpm", "-q", "--requires", "--", name)[1].splitlines())
     for cap in [c for c in new.get("Requires", []) if c not in known and askable(c)][:ASK_AT_MOST]:
@@ -83,21 +83,31 @@ def why(name, status):
         if cap.split()[0] != name and zypper("search", "--installed-only", "--match-exact", "--provides", "--", cap)[0] == 0:
             return (f"it conflicts with {cap.split()[0]}, which is installed",
                     f"Penjing removes nothing for an update. To see the choices and decide: sudo zypper update {name}")
-    return "its dependencies cannot be installed yet", None
+    return UNKNOWN
 
 
 def main(offered):
     known = updates("--all")
     can = updates() if set(known) - offered else {}
-    left = sorted(n for n in known if n not in offered and n not in can)[:ASK_AT_MOST]
+    left = sorted(n for n in known if n not in offered and n not in can)
+    if not left:
+        return []
+    # One call each for all of them: "Information for package foo:", then its fields.
+    parts = re.split(r"^Information for package (\S+):$", zypper("info", "--requires", "--conflicts", "--", *left)[1], flags=re.M)
+    new = {n: details(t) for n, t in zip(parts[1::2], parts[2::2])}
+    makers = dict(l.split("\t", 1) for l in ask("rpm", "-q", "--qf", "%{NAME}\t%{VENDOR}\n", "--", *left)[1].splitlines() if "\t" in l)
+    locked = {n for n in left if "l" in known[n][0]}
+    left = [n for n in left if n in locked or not another_maker(new.get(n, {}), makers.get(n, ""))]
+    # The look into each one costs a few calls, so it ends after a while. The rest is held back all the same.
+    look = [n for n in left if n not in locked][:ASK_AT_MOST]
     # As root zypper locks its database: one at a time then.
     with ThreadPoolExecutor(4 if os.geteuid() else 1) as pool:
-        reasons = list(pool.map(lambda n: why(n, known[n][0]), left))
+        reasons = dict(zip(look, pool.map(lambda n: why(n, new.get(n, {})), look)))
     held = []
-    for n, r in zip(left, reasons):
-        if r:
-            row = {"id": n, "name": n, "installed": known[n][1], "available": known[n][2], "reason": r[0]}
-            held.append({**row, "next": r[1]} if r[1] else row)
+    for n in left:
+        reason, nxt = ("you locked it", f"To let it update: sudo zypper removelock {n}") if n in locked else reasons.get(n, UNKNOWN)
+        row = {"id": n, "name": n, "installed": known[n][1], "available": known[n][2], "reason": reason}
+        held.append({**row, "next": nxt} if nxt else row)
     return held
 
 
