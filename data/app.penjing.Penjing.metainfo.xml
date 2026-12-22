@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.13" date="2026-12-22" type="stable">
+      <description>
+        <p>On Ubuntu and Debian one update that would remove a package no longer stops all the others. Ubuntu, Debian and openSUSE say why an update waits. Apps has a Go back button for an app whose last update kept the version before it.</p>
+      </description>
+    </release>
     <release version="0.3.12" date="2026-12-22" type="stable">
       <description>
         <p>Preferences, About shows what is new in this version, and after Penjing updates itself the Updates page says so once. The window no longer offers Penjing's own update again right after it was done.</p>

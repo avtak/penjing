@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.13
 
 - **Ubuntu and Debian: one update no longer stops all the others.** When an update would have removed another package,
   Penjing refused "Update all" as a whole, security updates included. Now that one waits, and the rest installs.
