@@ -242,8 +242,11 @@ fn carry_over(
     };
     let (mut moved, mut left) = (0, 0);
     for rel in tree(old) {
-        // Penjing's own: the links to old program names, and the files `keep` has handled.
+        // Penjing's own: the links to old program names, the one going back made for the name of now, and the files
+        // `keep` has handled.
         let known = i.old_exec.iter().chain(&i.keep).any(|x| Path::new(x) == rel)
+            || (i.exec.as_deref().is_some_and(|x| Path::new(x) == rel)
+                && std::fs::read_link(old.join(&rel)).is_ok_and(|to| i.old_exec.iter().any(|x| Path::new(x) == to)))
             || rel.components().any(|c| c.as_os_str() == "__pycache__");
         let added = own.is_some_and(|o| !o.contains(rel.as_os_str().as_bytes()));
         if known || !(added || later(&rel)) {

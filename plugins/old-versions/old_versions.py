@@ -33,22 +33,34 @@ PLACES = (os.path.join(HOME, ".local", "opt"), SHARE)
 # --- app backups ---------------------------------------------------------------------------------------------------
 
 def penjing_apps():
-    """The folders in PLACES that a Penjing app manifest installs to (src/apps.rs search_path)."""
+    """{folder in PLACES that a Penjing app manifest installs to: the app's id} (src/apps.rs search_path)."""
     cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
     dirs = [d for d in os.environ.get("PENJING_APPS_PATH", "").split(":") if d]
     dirs += [os.path.join(cfg, "penjing", "apps"),
              os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "apps")]
-    found = set()
+    found = {}
     for d in dirs:
         for f in glob.glob(os.path.join(glob.escape(d), "*.toml")):
             try:
-                path = tomllib.load(open(f, "rb")).get("install", {}).get("path", "")
+                m = tomllib.load(open(f, "rb"))
+                path, ident = m.get("install", {}).get("path", ""), m.get("id", "")
             except (OSError, tomllib.TOMLDecodeError, AttributeError):
                 continue
             path = os.path.expanduser(path).rstrip("/") if isinstance(path, str) else ""
             if path and os.path.dirname(path) in PLACES:
-                found.add(path)
+                found.setdefault(path, ident if isinstance(ident, str) else "")
     return found
+
+
+def left_version(ident):
+    """The version the user went back from (src/apps/back.rs), "" for none: its copy is no way back."""
+    here = os.environ.get("PENJING_STATE") or os.path.join(HOME, ".local", "state", "penjing", "old-versions")
+    try:
+        if ident and "/" not in ident:
+            return open(os.path.join(os.path.dirname(here), "github-release", ident + ".left")).read().strip()
+    except (OSError, UnicodeDecodeError):
+        pass
+    return ""
 
 
 def seen_key(current):
@@ -115,7 +127,12 @@ def backups(procs, now):
     for current, baks in sorted(by_app.items()):
         baks.sort()  # oldest first
         app = os.path.basename(current)
-        newest_made, newest_path, _v = baks[-1]
+        newest_made, newest_path, newest_ver = baks[-1]
+        if len(baks) > 1 and newest_ver == left_version(ours[current]):
+            # The user went back: the newest copy is the version they left, and the one before it the way back.
+            keep.append((newest_path, "the version you went back from"))
+            baks.pop()
+            newest_made, newest_path, newest_ver = baks[-1]
         keep.append((newest_path, "the newest backup: the way back if the current version fails"))
         if not os.path.isdir(current) or os.path.islink(current):
             keep += [(p, f"no current install at {tilde(current)}") for _m, p, _v in baks[:-1]]

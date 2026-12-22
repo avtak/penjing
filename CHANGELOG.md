@@ -4,6 +4,9 @@
 
 - **On a scaled screen the window opens inside it.** On 1920x1080 at 150% it was taller than the screen, so its lower
   end, with the Log button, was out of reach. Where the screen is very low, the sections in the sidebar scroll.
+- **Go back, four corrections:** a version you left and then took again is a way back like any other; Cleanup no longer
+  offers the copy you would go back to; with `XDG_STATE_HOME` set, "Update all" leaves the version you left alone; and
+  an update after going back does not keep an old folder for good because of a link Penjing made itself.
 - **Tested on KDE Plasma,** at 100% and 150%: the window, and the password dialog of the root helper.
 - **Setup restore, tried for real on a fresh Fedora:** npm's global folder in your home folder is accepted before npm has
   made it (Penjing's own advice led into an error), the end of a run says why something failed, and without PackageKit

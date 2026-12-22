@@ -7,12 +7,15 @@ pub(crate) fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
 }
 
-/// penjing's state folder for this plugin: PENJING_STATE (set by penjing), else ~/.local/state/penjing/github-release.
+/// penjing's state folder for this plugin: PENJING_STATE (set by penjing), else the very folder penjing would set, for
+/// what the engine does itself (going back, saving an app): with XDG_STATE_HOME set they were two (review 22.12.2026).
 /// Never /tmp, where another user can guess the path and get there first (review 16.11.2026).
 pub(super) fn state_dir() -> PathBuf {
     std::env::var_os("PENJING_STATE")
         .filter(|s| !s.is_empty())
-        .map_or_else(|| home().join(".local/state/penjing/github-release"), PathBuf::from)
+        .map(PathBuf::from)
+        .or_else(|| crate::paths::state_home().map(|s| s.join("penjing/github-release")))
+        .unwrap_or_else(|| home().join(".local/state/penjing/github-release"))
 }
 
 /// A new folder only this user can enter, mkdtemp-style: made fresh (an existing one is never reused)

@@ -85,3 +85,23 @@ fn an_agent_may_look_and_not_do_it() {
     assert!(!o.status.success() && text(&o).contains("the user's to do"), "{}", text(&o));
     assert_eq!(h.read(".local/opt/tool/tool"), "two");
 }
+
+/// The notes go where the update check reads them, with XDG_STATE_HOME set too: else "Update all" would bring the
+/// version back that the user just left (review 22.12.2026).
+#[test]
+fn the_notes_are_where_the_check_looks() {
+    let h = Home::new("xdg");
+    let state = h.0.join("elsewhere");
+    let o = Command::new(env!("CARGO_BIN_EXE_penjing"))
+        .args(["go-back", "tool", "-y"])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", &h.0)
+        .env("XDG_STATE_HOME", &state)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(h.read("elsewhere/penjing/github-release/tool.left"), "v2.0\n");
+    assert!(!h.0.join(".local/state").exists());
+}

@@ -51,6 +51,15 @@ pub(super) fn forget_if_gone(m: &Manifest, state: &Path) {
     }
 }
 
+/// After an update: the user took the version they had left again, so it is one like any other, also to go back to.
+pub(super) fn taken_again(m: &Manifest, state: &Path) {
+    if let (Some(l), Some(now)) = (left(m, state), installed(m))
+        && order(&l, &now) == Some(Equal)
+    {
+        let _ = std::fs::remove_file(left_file(m, state));
+    }
+}
+
 fn left_file(m: &Manifest, state: &Path) -> PathBuf {
     state.join(format!("{}.left", m.id))
 }
@@ -369,6 +378,45 @@ mod tests {
         note_kept(&m, &state, Some("1.0"));
         let e = put_back(&m, &kept(&m, &state).unwrap(), &state).unwrap_err();
         assert!(e.contains("Nothing was moved") && t.read("app/letters.txt") == "mine", "{e}");
+    }
+
+    /// Back from 2.0, then 2.0 again after all, then 3.0: the way back is 2.0, not the older 1.0 (review 22.12.2026).
+    #[test]
+    fn a_version_taken_again_is_a_way_back_like_any_other() {
+        let t = Tmp::new("back-again");
+        let (m, state) = (app(&t, "tar", "app", "exec = \"tool\"\n"), t.0.join("state"));
+        t.file("app/tool", "two");
+        write_version(&m, "2.0").unwrap();
+        t.file("app.bak-1.0-20260101-000000/tool", "one");
+        put_back(&m, &kept(&m, &state).unwrap(), &state).unwrap();
+        taken_again(&m, &state);
+        assert_eq!(left(&m, &state).as_deref(), Some("2.0"), "still on 1.0: it stays left");
+        std::thread::sleep(std::time::Duration::from_millis(1100)); // the kept folders are named by the second
+        update(&t, &m, "2.0", &[("tool", "two")]);
+        taken_again(&m, &state);
+        assert!(left(&m, &state).is_none());
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        update(&t, &m, "3.0", &[("tool", "three")]);
+        assert_eq!(kept(&m, &state).unwrap().version, "2.0");
+    }
+
+    /// Going back gives the older copy a link with the program's name of now. The next update knows it for Penjing's own:
+    /// no "changed file", and no old folder kept for good because of it (review 22.12.2026).
+    #[test]
+    fn the_link_made_for_going_back_is_no_file_of_the_users() {
+        let t = Tmp::new("back-link");
+        let old = app(&t, "tar", "app", "exec = \"tool\"\n");
+        let (m, state) = (app(&t, "tar", "app", "exec = \"tool-app\"\nold_exec = [\"tool\"]\n"), t.0.join("state"));
+        update(&t, &old, "1.0", &[("tool", "one")]);
+        update(&t, &m, "2.0", &[("tool-app", "two")]);
+        put_back(&m, &kept(&m, &state).unwrap(), &state).unwrap();
+        assert!(t.0.join("app/tool-app").is_symlink());
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        update(&t, &m, "3.0", &[("tool-app", "three")]);
+        assert_eq!(t.read("app/tool-app"), "three");
+        let names: Vec<String> =
+            std::fs::read_dir(&t.0).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        assert!(!names.iter().any(|n| n.starts_with("app.data-")), "{names:?}");
     }
 
     #[test]

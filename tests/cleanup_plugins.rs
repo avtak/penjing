@@ -194,6 +194,10 @@ fn old_versions_keeps_the_newest_backup_and_needed_browsers() {
         mk $S/app; mk $S/app.bak-1.0-$(st '30 days ago'); mk $S/app.bak-1.1-$(st '20 days ago'); mk $S/app.bak-mine
         mk $S/fresh; mk $S/fresh.bak-1.0-$(st '2 days ago'); mk $S/fresh.bak-1.1-$(st '1 day ago')
         mk $S/gone.bak-1.0-$(st '60 days ago'); mk $S/gone.bak-1.1-$(st '50 days ago')
+        # The user went back from 3.0 to 2.0: 1.0 is the way back now, not the newer 3.0.
+        printf 'id = "back"\n[install]\npath = "~/.local/share/back"\n' > ~/apps/back.toml
+        mk $S/back; mk $S/back.bak-0.9-$(st '50 days ago'); mk $S/back.bak-1.0-$(st '40 days ago'); mk $S/back.bak-3.0-$(st '20 days ago')
+        mkdir -p "$(dirname "$PENJING_STATE")/github-release"; echo 3.0 > "$(dirname "$PENJING_STATE")/github-release/back.left"
         # An app of the same name in ~/.local/opt, where archive apps go since 0.3.7, and one no manifest names.
         O=~/.local/opt; printf '[install]\npath = "~/.local/opt/app"\n' > ~/apps/app2.toml
         mk $O/app; mk $O/app.bak-3.0-$(st '30 days ago'); mk $O/app.bak-3.1-$(st '20 days ago')
@@ -207,9 +211,10 @@ fn old_versions_keeps_the_newest_backup_and_needed_browsers() {
     );
     let found = items(&home, &exe);
     let names: Vec<&str> = found.iter().map(|i| i["name"].as_str().unwrap()).collect();
-    assert_eq!(found.len(), 3, "{names:?}");
+    assert_eq!(found.len(), 4, "{names:?}");
     assert!(names[0].starts_with("Old app 3.0 ") && names[1].starts_with("Old app 1.0 "), "{names:?}");
-    assert!(found[2]["detail"].as_str().unwrap().contains("more: chromium-1000."), "{}", found[2]);
+    assert!(names[2].starts_with("Old back 0.9 "), "{names:?}");
+    assert!(found[3]["detail"].as_str().unwrap().contains("more: chromium-1000."), "{}", found[3]);
     let _ = std::fs::remove_dir_all(&home);
 }
 

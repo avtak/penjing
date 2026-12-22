@@ -1,6 +1,6 @@
 //! Installing a release, and a file the user chose.
 
-use super::back::{forget_if_gone, note_kept, old_file};
+use super::back::{forget_if_gone, note_kept, old_file, taken_again};
 use super::download::{fetch, rpm_trust};
 use super::exec::{cmd, home, pkcon_ask, run_text, sh, sh_quiet, state_dir};
 use super::manifest::{Manifest, expand};
@@ -65,7 +65,7 @@ fn arrived(tag: &str, before: Option<&str>, now: Option<&str>) -> bool {
 /// Installs the newest release of one app, by the way its manifest names. Returns the sentence for the user.
 pub(super) fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
     forget_if_gone(m, state);
-    match m.install.kind.as_str() {
+    let said = match m.install.kind.as_str() {
         "updater" => run_updater(m),
         "appimage" => install_appimage(m, state),
         "binary" => install_binary(m, state),
@@ -75,7 +75,9 @@ pub(super) fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
         "rpm" => install_rpm(m, state),
         "flatpak-bundle" => install_bundle(m, state),
         k => Err(format!("unknown install.kind {k}")),
-    }
+    }?;
+    taken_again(m, state);
+    Ok(said)
 }
 
 /// The newest release and its file, downloaded into the state folder and checked. `fallback`: the file's name when the
