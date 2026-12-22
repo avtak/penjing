@@ -91,6 +91,8 @@ Usage:
   penjing uninstall ID [-y] [--keep-leftovers | --leftovers PATH,PATH]
                                       remove it (system packages with the password dialog), move the leftovers
                                       you keep ticked to the Trash, and check that it is gone
+  penjing go-back [ID] [-y]           put an app back to the version it had before its last update, from the copy
+                                      kept then; without ID: the apps that can (apps Penjing unpacks itself)
   penjing files                       big files, duplicates, and old downloads and screenshots in your home folder
                                       (hidden folders left out)
   penjing trash PATH...               move files to the Trash; they can be restored [-y]
@@ -203,7 +205,7 @@ fn main() -> ExitCode {
     // One change at a time: two updates at once would share the staging folder (apps.rs), and two package jobs
     // would wait on each other's lock. The lock goes when this process ends.
     let accepting = (args.cmd == "suggestions" && args.rest.first().is_some_and(|x| x == "accept"))
-        || (args.cmd == "get" && !args.rest.is_empty());
+        || (matches!(args.cmd.as_str(), "get" | "go-back") && !args.rest.is_empty());
     let _one = if (matches!(args.cmd.as_str(), "update" | "clean" | "uninstall") && !args.dry_run) || accepting {
         match one_at_a_time() {
             Ok(f) => f,
@@ -424,6 +426,12 @@ fn run(a: Args) -> Result<bool, String> {
             [id] => uninstall::run(id, a.dry_run, a.json, a.yes, a.keep_leftovers, a.leftovers.as_deref()),
             _ => Err("uninstall needs one app from the list: penjing uninstall system:cowsay --dry-run".into()),
         },
+        "go-back" => {
+            if !a.rest.is_empty() {
+                users_own("putting an app back to an older version")?;
+            }
+            apps::go_back(&a.rest, a.yes, a.json)
+        }
         "files" => care::files(a.json),
         "trash" => {
             users_own("moving files to the Trash")?;

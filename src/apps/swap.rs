@@ -3,6 +3,7 @@
 use super::exec::{run_text, sh};
 use super::manifest::{Install, Manifest, expand, manifest_path};
 use super::presence::installed;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// Move `stage/from` to `dest`. The old install goes to `<dest>.bak-<version>-<time>` first, and
@@ -42,10 +43,40 @@ pub(super) fn swap_in(m: &Manifest, stage: &Path, from: &str, dest: &Path) -> Re
             manifest_path(&m.id).display()
         ));
     }
-    let list = stage.with_file_name(format!("{}.files", m.id));
-    let own: Option<std::collections::HashSet<Vec<u8>>> =
-        std::fs::read(&list).ok().map(|b| b.split(|c| *c == 0).map(<[u8]>::to_vec).collect());
-    let coming = tree(&src);
+    let coming = tree(&src).iter().map(|p| std::os::unix::ffi::OsStrExt::as_bytes(p.as_os_str()).to_vec()).collect();
+    exchange(m, &src, dest, stage, Some(coming), ("The old install", "the new one"))
+}
+
+/// The files an install brought, as noted when it was put there: by the app's id for the one in use, by the kept
+/// folder's name for one that was moved aside.
+fn list_of(state: &Path, name: &str) -> PathBuf {
+    state.join(format!("{name}.files"))
+}
+
+fn read_list(f: &Path) -> Option<HashSet<Vec<u8>>> {
+    std::fs::read(f).ok().map(|b| b.split(|c| *c == 0).map(<[u8]>::to_vec).collect())
+}
+
+/// The note of what the kept install `bak` brought, for going back to it (back.rs).
+pub(super) fn list_of_kept(state: &Path, bak: &Path) -> Option<HashSet<Vec<u8>>> {
+    read_list(&list_of(state, bak.file_name()?.to_str()?))
+}
+
+/// Puts the folder `src` at `dest`, for an update and for going back alike: what is there moves aside to
+/// `<dest>.bak-<version>-<time>`, and what the user or the app saved in it comes along. `stage` is a folder inside
+/// Penjing's state folder. `coming`: the files `src` brings of its own, None when nobody noted them. `names`: what the
+/// sentence calls the install that moves aside, and the one that comes.
+pub(super) fn exchange(
+    m: &Manifest,
+    src: &Path,
+    dest: &Path,
+    stage: &Path,
+    coming: Option<HashSet<Vec<u8>>>,
+    names: (&str, &str),
+) -> Result<String, String> {
+    let state = stage.parent().ok_or("the state folder has no parent")?;
+    let list = list_of(state, &m.id);
+    let own = read_list(&list);
     let have = installed(m);
     let mut kept = String::new();
     let mut bak = None;
@@ -53,14 +84,14 @@ pub(super) fn swap_in(m: &Manifest, stage: &Path, from: &str, dest: &Path) -> Re
         let stamp = run_text("date", &["+%Y%m%d-%H%M%S"]).unwrap_or_default();
         let b = PathBuf::from(format!("{}.bak-{}-{}", dest.display(), have.as_deref().unwrap_or("old"), stamp.trim()));
         std::fs::rename(dest, &b).map_err(|e| e.to_string())?;
-        kept = format!(" The old install is kept at {}; delete it once the new one works.", b.display());
+        kept = format!(" {} is kept at {}; delete it once {} works.", names.0, b.display(), names.1);
         bak = Some(b);
     }
     // rename, or mv when the state folder is on another disk. On any failure the old install goes back.
     let moved = std::fs::create_dir_all(dest.parent().ok_or("install.path has no parent")?)
         .map_err(|e| e.to_string())
         .and_then(|_| {
-            if std::fs::rename(&src, dest).is_ok() {
+            if std::fs::rename(src, dest).is_ok() {
                 Ok(())
             } else {
                 sh("mv", &[&src.to_string_lossy(), &dest.to_string_lossy()])
@@ -79,13 +110,19 @@ pub(super) fn swap_in(m: &Manifest, stage: &Path, from: &str, dest: &Path) -> Re
         return Err(e);
     }
     // What this version brought, so the next update can tell the app's own files from the user's.
-    let names: Vec<&[u8]> = coming.iter().map(|p| std::os::unix::ffi::OsStrExt::as_bytes(p.as_os_str())).collect();
-    let _ = std::fs::write(&list, names.join(&0));
+    // The list of the one that moved aside goes with it, for the way back.
+    if let Some(n) = bak.as_deref().and_then(Path::file_name).and_then(|n| n.to_str()) {
+        let _ = std::fs::rename(&list, list_of(state, n));
+    }
+    let _ = match &coming {
+        Some(c) => std::fs::write(&list, c.iter().map(Vec::as_slice).collect::<Vec<_>>().join(&0)),
+        None => std::fs::remove_file(&list), // judged by time, as before Penjing kept lists
+    };
     if let Some(b) = bak.clone() {
         for k in &m.install.keep {
             let _ = carry(&b, dest, Path::new(k), true);
         }
-        let (moved, left) = carry_over(m, &b, dest, own.as_ref());
+        let (moved, left) = carry_over(m, &b, dest, own.as_ref(), coming.as_ref());
         if moved > 0 {
             kept.push_str(&format!(" {moved} file(s) {} had saved in its folder came along.", m.name));
         }
@@ -106,10 +143,23 @@ pub(super) fn swap_in(m: &Manifest, stage: &Path, from: &str, dest: &Path) -> Re
         }
     }
     let removed = prune_backups(dest, KEEP_BACKUPS, bak.as_deref());
+    drop_lists(state, dest);
     if !removed.is_empty() {
         kept.push_str(&format!(" Removed older backups: {}.", removed.join(", ")));
     }
     Ok(kept)
+}
+
+/// Forgets the lists of kept installs of `dest` that are gone (removed here, in Cleanup or by hand).
+fn drop_lists(state: &Path, dest: &Path) {
+    let (Some(dir), Some(base)) = (dest.parent(), dest.file_name().and_then(|f| f.to_str())) else { return };
+    for e in std::fs::read_dir(state).into_iter().flatten().flatten() {
+        let Ok(n) = e.file_name().into_string() else { continue };
+        let Some(bak) = n.strip_suffix(".files") else { continue };
+        if backup_stamp(bak, base).is_some() && !dir.join(bak).exists() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 /// Every file and link under `dir`, relative to it. Links are named, never followed.
@@ -174,12 +224,14 @@ fn carry(old: &Path, new: &Path, rel: &Path, replace: bool) -> std::io::Result<(
 /// What the app (or the user) wrote into its folder since it was installed goes into the new one: `own` is what that
 /// install brought. An install from before Penjing kept that list is judged by time: files changed well after its
 /// program was put there. Returns how many came along, and how many did not (the new version has a file of that name,
-/// or the copy failed): those are only in the old folder.
+/// or the copy failed): those are only in the old folder. A file of that name that is not one of `coming`, the new
+/// one's own, is the user's too, in an older state (going back): the newer one takes its place.
 fn carry_over(
     m: &Manifest,
     old: &Path,
     new: &Path,
-    own: Option<&std::collections::HashSet<Vec<u8>>>,
+    own: Option<&HashSet<Vec<u8>>>,
+    coming: Option<&HashSet<Vec<u8>>>,
 ) -> (usize, usize) {
     use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
     let i = &m.install;
@@ -197,12 +249,19 @@ fn carry_over(
         if known || !(added || later(&rel)) {
             continue;
         }
-        match carry(old, new, &rel, false) {
+        let theirs = coming.is_some_and(|c| !c.contains(rel.as_os_str().as_bytes()));
+        match carry(old, new, &rel, theirs) {
             Ok(()) => moved += 1,
+            Err(_) if same_file(&old.join(&rel), &new.join(&rel)) => {} // there already, word for word
             Err(_) => left += 1,
         }
     }
     (moved, left)
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    let plain = |p: &Path| p.symlink_metadata().ok().filter(std::fs::Metadata::is_file).map(|md| md.len());
+    plain(a).is_some() && plain(a) == plain(b) && std::fs::read(a).ok() == std::fs::read(b).ok()
 }
 
 /// Links each of `install.old_exec` to `install.exec` inside `dest`, where the new install has no file of that name.
@@ -335,7 +394,8 @@ mod tests {
             .unwrap()
             .flatten()
             .map(|e| e.file_name().into_string().unwrap())
-            .filter(|n| n.starts_with(start))
+            // The lists of files are in the same folder here; for real they are in Penjing's state folder.
+            .filter(|n| n.starts_with(start) && !n.ends_with(".files"))
             .collect();
         v.sort();
         v

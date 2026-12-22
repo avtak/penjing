@@ -1,5 +1,7 @@
 //! Is there an update, and may it be installed?
 
+use super::back::left;
+use super::exec::state_dir;
 use super::manifest::Manifest;
 use super::presence::{installed, updater_check, updater_version};
 use super::sources::newest;
@@ -30,6 +32,13 @@ pub(super) fn check_one(m: &Manifest) -> Result<Option<Value>, String> {
     let r = newest(m)?;
     let Some(h) = have.as_deref() else { return Ok(Some(row(m, None, &r.tag))) };
     Ok(match order(&r.tag, h) {
+        // The user went back from this very version: shown, so they can take it again, never put back by itself.
+        Some(std::cmp::Ordering::Greater) if went_back(&r.tag, left(m, &state_dir()).as_deref()) => {
+            let mut v = row(m, have, &format!("{} (you went back from it)", r.tag));
+            v["unsure"] = json!(true);
+            v["left"] = json!(true);
+            Some(v)
+        }
         Some(std::cmp::Ordering::Greater) => Some(row(m, have, &r.tag)),
         Some(_) => None,
         // Not known to be newer: shown, so the user can look, but "Update all" leaves it alone ("unsure").
@@ -41,7 +50,11 @@ pub(super) fn check_one(m: &Manifest) -> Result<Option<Value>, String> {
     })
 }
 
-/// A `check` row "Update all" installs: not one whose version order is unknown.
+fn went_back(tag: &str, left: Option<&str>) -> bool {
+    left.is_some_and(|l| order(tag, l) == Some(std::cmp::Ordering::Equal))
+}
+
+/// A `check` row "Update all" installs: not one whose version order is unknown, nor one the user went back from.
 pub(super) fn sure(row: &Value) -> bool {
     row["unsure"] != json!(true)
 }
@@ -58,6 +71,10 @@ pub(super) fn may_update(m: &Manifest, agent: bool) -> Result<(), String> {
                 r["available"].as_str().unwrap_or("?")
             )),
             Some(r) if sure(&r) => Ok(()),
+            Some(r) if r["left"] == json!(true) => Err(format!(
+                "the user went back from this version of {}, so taking it again is theirs to choose",
+                m.name
+            )),
             Some(_) => Err(format!(
                 "{}: Penjing cannot tell whether the version offered is newer, so this update is the user's to choose",
                 m.name
@@ -77,4 +94,16 @@ pub(super) fn may_update(m: &Manifest, agent: bool) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_version_the_user_left_is_held_back() {
+        assert!(went_back("v2.0", Some("2.0")));
+        assert!(!went_back("v2.1", Some("2.0")), "a newer one is offered again");
+        assert!(!went_back("v2.0", None));
+    }
 }

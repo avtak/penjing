@@ -1,6 +1,7 @@
 //! What other parts of penjing ask about its apps: what it installed, where an app comes from, what a snapshot holds.
 
-use super::exec::{apt_system, home};
+use super::back::kept;
+use super::exec::{apt_system, home, state_dir};
 use super::manifest::{Install, Manifest, expand, manifest_path, manifests, names_ok, plain};
 use super::presence::on_disk;
 use super::swap::backup_stamp;
@@ -30,6 +31,8 @@ pub struct Own {
     pub manifest: Option<PathBuf>,
     /// Old installs and leftovers of an update beside the install: `.bak-VERSION-TIME` folders, `.old`, `.part`.
     pub backups: Vec<PathBuf>,
+    /// The version `penjing go-back` would put back, when an update kept one.
+    pub back: Option<String>,
 }
 
 /// Every app penjing has a manifest for on this machine (the user's, and built-in ones whose app is here).
@@ -61,6 +64,7 @@ pub fn own() -> Vec<Own> {
                 .unwrap_or_default();
             let user_file = manifest_path(&m.id);
             Own {
+                back: kept(&m, &state_dir()).map(|k| k.version),
                 package: m.install.rpm.clone().or(m.install.deb.clone()).or(m.install.flatpak.clone()),
                 link: m.install.link.as_ref().map(|l| home().join(".local/bin").join(l)),
                 version_file: m.install.version_file.as_deref().map(expand),

@@ -1,0 +1,343 @@
+//! Going back to the version an app had before its last update, from the copy the update kept (`penjing go-back`).
+//! Nothing is downloaded. Only for the kinds that keep one: an unpacked app (its folder), an AppImage and a plain
+//! program (one file). A package, a Flatpak bundle and an app with its own updater keep none.
+
+use super::exec::state_dir;
+use super::install::{menu_entry, write_version};
+use super::manifest::{Manifest, expand, manifests};
+use super::presence::{installed, running};
+use super::swap::{backup_stamp, exchange, keep_old_names, list_of_kept};
+use super::version::order;
+use serde_json::json;
+use std::cmp::Ordering::{Equal, Less};
+use std::path::{Path, PathBuf};
+
+/// A copy an update kept, and the version it holds.
+#[derive(Debug)]
+pub(super) struct Kept {
+    path: PathBuf,
+    pub(super) version: String,
+}
+
+/// Where an update of an AppImage or a plain program keeps the file it replaces. None for the other kinds.
+pub(super) fn old_file(m: &Manifest, state: &Path) -> Option<PathBuf> {
+    match m.install.kind.as_str() {
+        "appimage" => Some(expand(m.install.path.as_deref()?).with_extension("AppImage.old")),
+        "binary" => Some(state.join(format!("{}.old", m.id))),
+        _ => None,
+    }
+}
+
+fn note_file(m: &Manifest, state: &Path) -> PathBuf {
+    state.join(format!("{}.kept", m.id))
+}
+
+/// Notes which version the kept file is: one file's name does not say. Its size goes with it, so a note is never read
+/// for another file. No version known: no note, and no way back is offered.
+pub(super) fn note_kept(m: &Manifest, state: &Path, version: Option<&str>) {
+    let note = note_file(m, state);
+    let _ = std::fs::remove_file(&note);
+    let size = old_file(m, state).and_then(|f| f.metadata().ok()).map(|md| md.len());
+    if let (Some(v), Some(size)) = (version, size) {
+        let _ = std::fs::create_dir_all(state).and_then(|()| std::fs::write(&note, format!("{v}\n{size}\n")));
+    }
+}
+
+/// The version the user went back from. "Update all" leaves it alone until a newer one is out.
+pub(super) fn left(m: &Manifest, state: &Path) -> Option<String> {
+    let v = std::fs::read_to_string(state.join(format!("{}.left", m.id))).ok()?;
+    Some(v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+/// The copy to go back to: the newest one kept that is not newer than what is installed, nor what the user left.
+pub(super) fn kept(m: &Manifest, state: &Path) -> Option<Kept> {
+    let all = match m.install.kind.as_str() {
+        "tar" | "deb-unpack" => kept_folders(m),
+        _ => kept_file(m, state).into_iter().collect(),
+    };
+    if all.is_empty() {
+        return None;
+    }
+    let (have, left) = (installed(m), left(m, state));
+    all.into_iter().find(|k| {
+        let same = |v: &Option<String>| v.as_deref().is_some_and(|v| order(&k.version, v) == Some(Equal));
+        !same(&left)
+            && !same(&have)
+            // Not readable: the app may be broken, which is when going back is wanted.
+            && have.as_deref().is_none_or(|h| matches!(order(&k.version, h), Some(Less) | None))
+    })
+}
+
+/// The `<path>.bak-<version>-<time>` folders that hold the app's program, newest first.
+fn kept_folders(m: &Manifest) -> Vec<Kept> {
+    let Some(dest) = m.install.path.as_deref().map(expand) else { return vec![] };
+    let (Some(dir), Some(base)) = (dest.parent(), dest.file_name().and_then(|f| f.to_str())) else { return vec![] };
+    let mut all: Vec<(String, Kept)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) // a link of that name is not one
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let stamp = backup_stamp(&name, base)?.to_string();
+            let version = name.strip_prefix(base)?.strip_prefix(".bak-")?.strip_suffix(&stamp)?.strip_suffix('-')?;
+            let kept = Kept { version: version.to_string(), path: e.path() };
+            (version != "old" && program(m, &kept.path).is_some()).then_some((stamp, kept))
+        })
+        .collect();
+    all.sort_by(|a, b| b.0.cmp(&a.0));
+    all.into_iter().map(|(_, k)| k).collect()
+}
+
+/// The app's program in an install, by the name it has now or had before.
+fn program<'a>(m: &'a Manifest, dir: &Path) -> Option<&'a str> {
+    m.install.exec.iter().chain(&m.install.old_exec).map(String::as_str).find(|x| dir.join(x).is_file())
+}
+
+fn kept_file(m: &Manifest, state: &Path) -> Option<Kept> {
+    let path = old_file(m, state)?;
+    let size = path.symlink_metadata().ok().filter(std::fs::Metadata::is_file)?.len();
+    let note = std::fs::read_to_string(note_file(m, state)).ok()?;
+    let (version, noted) = note.trim_end().rsplit_once('\n')?;
+    (noted.parse() == Ok(size) && !version.is_empty()).then(|| Kept { path, version: version.to_string() })
+}
+
+/// Puts the kept copy in the app's place, and what is there now in the copy's. Returns the sentence for the user.
+fn put_back(m: &Manifest, k: &Kept, state: &Path) -> Result<String, String> {
+    let have = installed(m);
+    let dest = expand(m.install.path.as_deref().ok_or("no install.path")?);
+    let mut said = match m.install.kind.as_str() {
+        "appimage" => trade(&k.path, &dest)?,
+        "binary" => trade_copies(&k.path, &dest)?,
+        _ => folder_back(m, k, &dest, state)?,
+    };
+    // The file kept now is the newer one.
+    if old_file(m, state).is_some() {
+        note_kept(m, state, have.as_deref());
+    }
+    write_version(m, &k.version)?;
+    if let Some(h) = &have {
+        let _ = std::fs::write(state.join(format!("{}.left", m.id)), format!("{h}\n"));
+        said.push_str(&format!(" \"Update all\" leaves {h} alone; a newer version is offered as always."));
+    }
+    // Looked at afterwards, as after an update.
+    let now = installed(m);
+    if now.as_deref().is_none_or(|n| order(n, &k.version) != Some(Equal)) {
+        return Err(format!(
+            "the older copy of {} is in place, but it says it is {}, not {}.{said}",
+            m.name,
+            now.as_deref().unwrap_or("no version at all"),
+            k.version
+        ));
+    }
+    Ok(format!("{}: back on {}.{said}", m.name, k.version))
+}
+
+fn folder_back(m: &Manifest, k: &Kept, dest: &Path, state: &Path) -> Result<String, String> {
+    // Launchers start the name the program has now: the older copy answers to it too.
+    if let (Some(x), Some(there)) = (&m.install.exec, program(m, &k.path))
+        && x != there
+    {
+        std::os::unix::fs::symlink(there, k.path.join(x)).map_err(|e| format!("{x}: {e}"))?;
+    }
+    let stage = state.join("stage");
+    let _ = std::fs::remove_dir_all(&stage);
+    std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
+    let brought = list_of_kept(state, &k.path);
+    let said = exchange(m, &k.path, dest, &stage, brought, ("The newer install", "the older one"));
+    let _ = std::fs::remove_dir_all(&stage);
+    Ok(said? + &keep_old_names(&m.install, dest) + &menu_entry(m, dest))
+}
+
+/// Two files change places. When a step fails, the app is where it was.
+fn trade(kept: &Path, dest: &Path) -> Result<String, String> {
+    let aside = dest.with_extension("AppImage.part");
+    let had = dest.symlink_metadata().is_ok();
+    if had {
+        std::fs::rename(dest, &aside).map_err(|e| e.to_string())?;
+    }
+    if let Err(e) = std::fs::rename(kept, dest) {
+        if had {
+            std::fs::rename(&aside, dest).map_err(|e2| {
+                format!("{e}; and putting the app back failed too ({e2}): it is at {}", aside.display())
+            })?;
+        }
+        return Err(format!("{e}. Nothing changed."));
+    }
+    if had {
+        std::fs::rename(&aside, kept).map_err(|e| format!("the newer file is left at {} ({e})", aside.display()))?;
+        return Ok(format!(" The newer one is kept as {}.", kept.display()));
+    }
+    Ok(String::new())
+}
+
+/// The same for a plain program: its kept copy may be on another disk, so the files are copied. A running copy keeps
+/// its open file.
+fn trade_copies(kept: &Path, dest: &Path) -> Result<String, String> {
+    let copy = |a: &Path, b: &Path| std::fs::copy(a, b).map_err(|e| format!("{}: {e}. Nothing changed.", b.display()));
+    let (coming, going) = (dest.with_extension("penjing-new"), kept.with_extension("old-new"));
+    let had = dest.exists();
+    copy(kept, &coming)?;
+    if had && let Err(e) = copy(dest, &going) {
+        let _ = std::fs::remove_file(&coming);
+        return Err(e);
+    }
+    std::fs::rename(&coming, dest).map_err(|e| format!("{e}. Nothing changed."))?;
+    if had {
+        std::fs::rename(&going, kept).map_err(|e| format!("the newer file is left at {} ({e})", going.display()))?;
+        return Ok(format!(" The newer one is kept as {}.", kept.display()));
+    }
+    Ok(String::new())
+}
+
+/// `penjing go-back [ID] [-y]`: without an app, the apps that can go back and to which version.
+pub fn go_back(rest: &[String], yes: bool, as_json: bool) -> Result<bool, String> {
+    let state = state_dir();
+    let mut ms = manifests();
+    let id = match rest {
+        [] => {
+            let can: Vec<(&Manifest, Kept)> = ms.iter().filter_map(|m| Some((m, kept(m, &state)?))).collect();
+            if as_json {
+                let rows = can.iter().map(|(m, k)| json!({"id": m.id, "name": m.name, "back": k.version}));
+                println!("{}", json!({"apps": rows.collect::<Vec<_>>()}));
+            } else if can.is_empty() {
+                println!(
+                    "No app has an older copy to go back to. An update keeps one for apps Penjing unpacks itself."
+                );
+            }
+            for (m, k) in can.iter().filter(|_| !as_json) {
+                println!("{:<30} back to {:<20} penjing go-back {}", m.name, k.version, m.id);
+            }
+            return Ok(true);
+        }
+        [id] => id.strip_prefix("penjing:").unwrap_or(id),
+        _ => return Err("go-back takes one app: penjing go-back ID. Without one it lists the apps that can".into()),
+    };
+    let at = ms.iter().position(|m| m.id == id).ok_or_else(|| format!("Penjing keeps no app called {id} updated"))?;
+    let m = ms.swap_remove(at);
+    let k = kept(&m, &state).ok_or_else(|| format!("there is no older copy of {} to go back to", m.name))?;
+    if running(&m) {
+        return Err(format!("{} is open. Close it first.", m.name));
+    }
+    let have = installed(&m).unwrap_or_else(|| "a version it does not say".into());
+    let ask = format!(
+        "Put {} back to {} (it is on {have})? Its settings stay as they are; an older version may not read them all.",
+        m.name, k.version
+    );
+    if !crate::care::confirm(&ask, yes, false)? {
+        println!("-> Not changed.");
+        return Ok(true);
+    }
+    std::fs::create_dir_all(&state).map_err(|e| format!("{}: {e}", state.display()))?;
+    let said = put_back(&m, &k, &state)?;
+    crate::history::note(format!("{}: from {have} back to {}", m.id, k.version));
+    println!("-> {said}");
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::testing::Tmp;
+    use super::*;
+
+    fn app(t: &Tmp, kind: &str, path: &str, more: &str) -> Manifest {
+        toml::from_str(&format!(
+            "id = \"tool\"\nname = \"Tool\"\n[source]\n[install]\nkind = \"{kind}\"\npath = \"{0}/{path}\"\nversion_file = \"{0}/tool.version\"\n{more}",
+            t.0.display()
+        ))
+        .unwrap()
+    }
+
+    /// An update to `v` as install.rs does it: the files, then the version.
+    fn update(t: &Tmp, m: &Manifest, v: &str, files: &[(&str, &str)]) {
+        let stage = t.0.join("state/stage");
+        let _ = std::fs::remove_dir_all(&stage);
+        for (f, text) in files {
+            t.file(&format!("state/stage/new/{f}"), text);
+        }
+        super::super::swap::swap_in(m, &stage, "new", &t.0.join("app")).unwrap();
+        write_version(m, v).unwrap();
+    }
+
+    #[test]
+    fn an_unpacked_app_goes_back_with_what_the_user_saved() {
+        let t = Tmp::new("back");
+        let (m, state) = (app(&t, "tar", "app", "exec = \"tool\"\n"), t.0.join("state"));
+        update(&t, &m, "1.0", &[("tool", "one"), ("gone", "1")]);
+        assert!(kept(&m, &state).is_none(), "a first install has nothing to go back to");
+        t.file("app/db", "saved in 1");
+        update(&t, &m, "2.0", &[("tool", "two"), ("only-in-2", "2")]);
+        t.file("app/db", "saved in 2");
+        t.file("app/new-db", "also mine");
+        let k = kept(&m, &state).unwrap();
+        assert_eq!(k.version, "1.0");
+        let said = put_back(&m, &k, &state).unwrap();
+        assert!(said.contains("back on 1.0") && said.contains("newer install is kept at"), "{said}");
+        assert_eq!((t.read("app/tool"), t.read("app/gone")), ("one".into(), "1".into()));
+        assert_eq!((t.read("app/db"), t.read("app/new-db")), ("saved in 2".into(), "also mine".into()));
+        assert!(!t.0.join("app/only-in-2").exists(), "what version 2 brought stays with it");
+        assert_eq!((installed(&m).as_deref(), left(&m, &state).as_deref()), (Some("1.0"), Some("2.0")));
+        // The newer copy is there, but it is no way back.
+        assert!(kept(&m, &state).is_none());
+        // Forward again, and back again: the user's files are still told from the app's own.
+        std::thread::sleep(std::time::Duration::from_millis(1100)); // the kept folders are named by the second
+        update(&t, &m, "3.0", &[("tool", "three")]);
+        assert_eq!((t.read("app/db"), t.0.join("app/gone").exists()), ("saved in 2".into(), false));
+        assert_eq!(kept(&m, &state).unwrap().version, "1.0", "never the version the user left");
+    }
+
+    /// A copy an older Penjing kept has no list of its files: nothing of the user's may be lost all the same.
+    #[test]
+    fn a_kept_copy_without_a_list_loses_nothing() {
+        let t = Tmp::new("back-old");
+        let (m, state) = (app(&t, "tar", "app", "exec = \"tool\"\nold_exec = [\"was\"]\n"), t.0.join("state"));
+        update(&t, &m, "2.0", &[("tool", "two")]);
+        t.file("app/db", "new");
+        t.file("app/same", "same");
+        t.file("app.bak-1.0-20260101-000000/was", "one");
+        t.file("app.bak-1.0-20260101-000000/db", "old");
+        t.file("app.bak-1.0-20260101-000000/same", "same");
+        let said = put_back(&m, &kept(&m, &state).unwrap(), &state).unwrap();
+        assert_eq!(t.read("app/tool"), "one", "the program's name of now starts the older one");
+        assert_eq!(t.read("app/db"), "old");
+        assert!(said.contains("1 file(s)") && said.contains("for good"), "{said}");
+        let data = std::fs::read_dir(&t.0)
+            .unwrap()
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().starts_with("app.data-2.0-"));
+        assert_eq!(std::fs::read_to_string(data.unwrap().path().join("db")).unwrap(), "new");
+    }
+
+    #[test]
+    fn a_file_goes_back_only_when_its_version_is_known() {
+        for (kind, old) in [("appimage", "Tool.AppImage.old"), ("binary", "state/tool.old")] {
+            let t = Tmp::new("back-file");
+            let (m, state) = (app(&t, kind, "Tool.AppImage", ""), t.0.join("state"));
+            t.file("Tool.AppImage", "two");
+            t.file(old, "one!");
+            write_version(&m, "2.0").unwrap();
+            assert!(kept(&m, &state).is_none(), "{kind}: kept by an older Penjing, without a note");
+            note_kept(&m, &state, Some("1.0"));
+            t.file(old, "another");
+            assert!(kept(&m, &state).is_none(), "{kind}: the note is about another file");
+            t.file(old, "one!");
+            let k = kept(&m, &state).unwrap();
+            assert_eq!(k.version, "1.0");
+            let said = put_back(&m, &k, &state).unwrap();
+            assert!(said.contains("back on 1.0"), "{said}");
+            assert_eq!((t.read("Tool.AppImage"), t.read(old)), ("one!".into(), "two".into()), "{kind}");
+            assert_eq!(installed(&m).as_deref(), Some("1.0"));
+            assert!(kept(&m, &state).is_none(), "{kind}: the newer one is no way back");
+            assert!(!t.0.join("Tool.AppImage.part").exists() && !t.0.join("Tool.penjing-new").exists());
+        }
+    }
+
+    #[test]
+    fn a_failed_trade_leaves_the_app_where_it_was() {
+        let t = Tmp::new("back-fail");
+        let dest = t.file("Tool.AppImage", "two");
+        assert!(trade(&t.0.join("missing"), &dest).unwrap_err().contains("Nothing changed"));
+        assert!(trade_copies(&t.0.join("missing"), &dest).unwrap_err().contains("Nothing changed"));
+        assert_eq!(t.read("Tool.AppImage"), "two");
+    }
+}

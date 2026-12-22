@@ -1,7 +1,8 @@
 //! Installing a release, and a file the user chose.
 
+use super::back::{note_kept, old_file};
 use super::download::{fetch, rpm_trust};
-use super::exec::{cmd, home, pkcon_ask, run_text, sh, sh_quiet};
+use super::exec::{cmd, home, pkcon_ask, run_text, sh, sh_quiet, state_dir};
 use super::manifest::{Manifest, expand};
 use super::menu::{has_window, own_icon, place_launcher, place_link};
 use super::presence::{installed, updater_check};
@@ -11,7 +12,7 @@ use super::version::{order, version_in_url};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn write_version(m: &Manifest, tag: &str) -> Result<(), String> {
+pub(super) fn write_version(m: &Manifest, tag: &str) -> Result<(), String> {
     match &m.install.version_file {
         Some(vf) => {
             let f = expand(vf);
@@ -65,7 +66,7 @@ fn arrived(tag: &str, before: Option<&str>, now: Option<&str>) -> bool {
 pub(super) fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
     match m.install.kind.as_str() {
         "updater" => run_updater(m),
-        "appimage" => install_appimage(m),
+        "appimage" => install_appimage(m, state),
         "binary" => install_binary(m, state),
         "deb-unpack" => unpack_deb(m, state),
         "tar" => unpack_tar(m, state),
@@ -142,16 +143,17 @@ fn run_updater(m: &Manifest) -> Result<String, String> {
 }
 
 /// One file, kept beside the old one; it gets its command and its menu entry.
-fn install_appimage(m: &Manifest) -> Result<String, String> {
+fn install_appimage(m: &Manifest, state: &Path) -> Result<String, String> {
     let r = newest(m)?;
     let dest = install_path(m)?;
     std::fs::create_dir_all(dest.parent().ok_or("install.path has no folder")?).map_err(|e| e.to_string())?;
     let part = dest.with_extension("AppImage.part");
     fetch(&r, &part)?;
     sh("chmod", &["+x", &part.to_string_lossy()])?;
-    let had = dest.exists();
+    let (had, before) = (dest.exists(), installed(m));
     if had {
         std::fs::rename(&dest, dest.with_extension("AppImage.old")).map_err(|e| e.to_string())?;
+        note_kept(m, state, before.as_deref());
     }
     std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
     write_version(m, &r.tag)?;
@@ -183,10 +185,12 @@ fn install_binary(m: &Manifest, state: &Path) -> Result<String, String> {
     fetch(&r, &part)?;
     sh("chmod", &["+x", &part.to_string_lossy()])?;
     // The old binary goes to the state folder, not next to the new one, so ~/.local/bin stays clean.
-    let old = state.join(format!("{}.old", m.id));
+    let old = old_file(m, state).ok_or("not a plain program")?;
     let had = dest.exists();
     if had {
+        let before = installed(m);
         std::fs::copy(&dest, &old).map_err(|e| e.to_string())?;
+        note_kept(m, state, before.as_deref());
     }
     // rename over the old file: a running copy keeps its open inode.
     std::fs::copy(&part, dest.with_extension("penjing-new")).map_err(|e| e.to_string())?;
@@ -227,6 +231,18 @@ fn unpack_deb(m: &Manifest, state: &Path) -> Result<String, String> {
     Ok(format!("{}: now on {}.{kept}{linked}", m.name, r.tag))
 }
 
+/// The menu entry of an app from an archive: a program with a window gets one, a command-line tool only its command.
+/// A .deb brings its own.
+pub(super) fn menu_entry(m: &Manifest, dest: &Path) -> String {
+    match &m.install.exec {
+        Some(x) if m.install.kind == "tar" && has_window(&dest.join(x)) => {
+            let icon = own_icon(dest, &[m.id.as_str(), x.as_str(), m.name.as_str()]);
+            place_launcher(m, &dest.join(x), dest, dest, icon.as_deref())
+        }
+        _ => String::new(),
+    }
+}
+
 /// An archive, into the app's own folder.
 fn unpack_tar(m: &Manifest, state: &Path) -> Result<String, String> {
     let (r, file) = download(m, state, "app.tar")?;
@@ -239,14 +255,7 @@ fn unpack_tar(m: &Manifest, state: &Path) -> Result<String, String> {
     write_version(m, &r.tag)?; // the new install is in place: a failing link below must not hide that
     let kept = kept + &keep_old_names(&m.install, &dest);
     let linked = link_program(m, &dest)?;
-    // A program with a window goes in the app menu too; a command-line tool only gets its command.
-    let menu = match &m.install.exec {
-        Some(x) if has_window(&dest.join(x)) => {
-            let icon = own_icon(&dest, &[m.id.as_str(), x.as_str(), m.name.as_str()]);
-            place_launcher(m, &dest.join(x), &dest, &dest, icon.as_deref())
-        }
-        _ => String::new(),
-    };
+    let menu = menu_entry(m, &dest);
     let _ = std::fs::remove_dir_all(&stage);
     let _ = std::fs::remove_file(&file);
     Ok(format!("{}: now on {}.{kept}{linked}{menu}", m.name, r.tag))
@@ -339,18 +348,20 @@ fn system_copy_note(id: &str, present: bool) -> String {
 
 /// Copies the user's AppImage `f` to `dest`, ready to start. What is at `dest` already is kept as `.old`, as an update
 /// does it; when `f` is that very file, it only becomes startable (copying it onto itself would empty it).
-fn put_file(f: &Path, dest: &Path) -> Result<(), String> {
+/// Whether one was kept.
+fn put_file(f: &Path, dest: &Path) -> Result<bool, String> {
     std::fs::create_dir_all(dest.parent().ok_or("install.path has no folder")?).map_err(|e| e.to_string())?;
     let same = std::fs::canonicalize(f).ok().is_some_and(|a| std::fs::canonicalize(dest).is_ok_and(|b| a == b));
+    let had = !same && dest.symlink_metadata().is_ok();
     if !same {
         let part = dest.with_extension("AppImage.part");
         std::fs::copy(f, &part).map_err(|e| format!("{}: {e}", part.display()))?;
-        if dest.symlink_metadata().is_ok() {
+        if had {
             std::fs::rename(dest, dest.with_extension("AppImage.old")).map_err(|e| e.to_string())?;
         }
         std::fs::rename(&part, dest).map_err(|e| e.to_string())?;
     }
-    sh("chmod", &["+x", "--", &dest.to_string_lossy()])
+    sh("chmod", &["+x", "--", &dest.to_string_lossy()]).map(|()| had)
 }
 
 pub(super) fn install_file(m: &Manifest, f: &Path) -> Result<(), String> {
@@ -382,7 +393,10 @@ pub(super) fn install_file(m: &Manifest, f: &Path) -> Result<(), String> {
         }
         "appimage" => {
             let dest = expand(m.install.path.as_deref().ok_or("no install.path")?);
-            put_file(f, &dest)?;
+            let before = installed(m);
+            if put_file(f, &dest)? {
+                note_kept(m, &state_dir(), before.as_deref());
+            }
             let name = f.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
             write_version(m, &version_in_url(&name).unwrap_or_default())?;
             let linked = match &m.install.link {

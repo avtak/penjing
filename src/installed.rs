@@ -58,6 +58,8 @@ pub struct App {
     /// the app is in use; only comparable between apps). None elsewhere, or never used.
     pub used: Option<u64>,
     pub usage: Option<f64>,
+    /// The version `penjing go-back` would put back.
+    pub back: Option<String>,
 }
 
 impl App {
@@ -76,6 +78,9 @@ impl App {
             if let Some(x) = x {
                 v[k] = json!(x);
             }
+        }
+        if let Some(b) = &self.back {
+            v["back"] = json!(b);
         }
         if let Some(u) = self.usage {
             v["usage"] = json!(u);
@@ -618,6 +623,7 @@ fn penjing_apps(langs: &[String], icons: &mut Ctx) -> Vec<App> {
                 package: o.id.clone(),
                 path: Some(path),
                 managed: Some(o.id),
+                back: o.back,
                 ..App::default()
             }
         })

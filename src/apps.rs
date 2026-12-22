@@ -13,6 +13,7 @@
 //! - `check`: is there an update, and may it be installed?
 //! - `download`: downloading a release and checking it: no hash, no install.
 //! - `install`: installing a release, and a file the user chose.
+//! - `back`: going back to the version an app had before its last update.
 //! - `swap`: putting a new install in an old one's place, without losing what the app or the user saved there.
 //! - `menu`: an app's command in ~/.local/bin and its entry in the app menu.
 //! - `draft`: `penjing add`: from a link or a file to a manifest the user looks at and saves.
@@ -23,6 +24,7 @@
 mod apt_repo;
 mod archive;
 mod assets;
+mod back;
 mod check;
 mod commands;
 mod download;
@@ -40,6 +42,7 @@ mod swap;
 mod testing;
 mod version;
 
+pub use back::go_back;
 pub use commands::main;
 pub use draft::{Draft, add, save};
 pub(crate) use exec::{cmd, guard_network, home, pkcon_ask, private_dir, run_text};
