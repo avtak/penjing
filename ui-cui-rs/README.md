@@ -197,6 +197,6 @@ and when System is picked). Windows and macOS: CUI has the backends; `build.rs` 
 - `src/main.rs`: state, polling the engine, the sidebar, Preferences, confirmations, the log, the frame.
 - `src/ask.rs`: the words of every question before a change.
 - `src/pages.rs`: the sections. `src/storage.rs` and `src/rows.rs`: Storage, and the rows and cards the sections share. `src/welcome.rs`: the welcome. `src/tray.rs`: the top bar icon. `src/apps.rs`: Apps and its uninstall dialog. `src/add.rs`: Add an app. `src/look.rs`: the glass, style, system dark,
-  Persian font. `src/model.rs`: the engine's JSON. `src/engine.rs`: running the engine. `src/util.rs`: helpers.
+  Persian font. `src/model.rs` and `src/model/`: the engine's JSON. `src/engine.rs`: running the engine. `src/util.rs`: helpers.
 - `src/cui/`: the wrapper, `bindings.rs` (generated) and `wrapper.h`.
 - `assets/bonsai-144.rgba`: the icon as 144x144 RGBA, from the prototype's `bonsai.h`.
