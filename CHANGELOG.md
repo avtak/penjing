@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Go back to an app's previous version:** when an update of an app Penjing unpacks itself (Claude, Antigravity,
+  T3 Code) goes wrong, **Go back** in Apps, or `penjing go-back ID`, puts the version from before it in its place. Nothing
+  is downloaded, and what you saved in the app's folder stays. "Update all" leaves the version you went back from alone;
+  a newer one is offered as always. Packages and Flatpaks have no such button.
+
 ## 0.3.12
 
 - **After Penjing updates itself, the window no longer offers that update again** while it checks anew.

@@ -152,6 +152,13 @@ first** (installed or updated last). How much and when an app was used comes fro
 two keep the name order.
 **Look again** (the arrows) reads the list again.
 
+**Go back** is there for an app whose last update kept the version before it: an app Penjing unpacks itself, an
+AppImage or a single program (Added with Penjing). It asks first, then puts that version back, with nothing to download.
+Close the app before. What you saved in the app's folder stays; an older version may not read all of a newer one's
+settings. **Update all** then leaves the version you went back from alone; its own Update button in Updates takes it
+again, and a newer version is offered as always. An AppImage or a single program can go back from its first update with
+Penjing 0.3.13 or newer. System packages, Flatpaks, Snaps and apps with their own updater have no Go back.
+
 **Uninstall** opens a question that shows what removing would do, before anything is removed:
 
 ![Uninstall](../ui-cui-rs/screenshots/uninstall-light.png)

@@ -168,6 +168,12 @@ pub enum Confirm {
         id: String,
         name: String,
     },
+    /// An app back to the version it had before its last update.
+    GoBack {
+        id: String,
+        name: String,
+        version: String,
+    },
     /// An app of the list in Get apps.
     Get {
         id: String,

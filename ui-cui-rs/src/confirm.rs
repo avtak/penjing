@@ -73,6 +73,10 @@ pub(crate) fn confirmation(ui: &Ui, v: &mut View) {
                 v.job_with_note(format!("Set up {name}"), argv(&["setup-source", id, "-y"]), note.clone());
             }
             Confirm::ChargeLimit { value } => v.set_value("charge-limit", value),
+            Confirm::GoBack { id, name, version } => {
+                let note = format!("{name} is back on {version}.");
+                v.job_with_note(format!("{name}, going back"), argv(&["go-back", id, "-y"]), note);
+            }
             Confirm::Get { id, name } => {
                 let note = format!("{name} is installed. It updates with the rest.");
                 v.job_with_note(format!("Install {name}"), argv(&["get", id, "-y"]), note);

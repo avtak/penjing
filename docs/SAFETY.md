@@ -142,7 +142,7 @@ except through the package manager's own plan.
 MCP server is the gate: it runs each tool as an agent (`PENJING_CALLER=agent`), and the engine then refuses cleanups
 that cannot be undone or are not ticked by default, firmware, sources you switched off, switching care plugins or
 the system's packages, the password setting, repositories, installs, setup restores, moving files to the Trash,
-clearing caches and uninstalling an app (those are not offered as tools at all). See [MCP.md](MCP.md).
+clearing caches, uninstalling an app and putting one back to an older version (those are not offered as tools at all). See [MCP.md](MCP.md).
 
 **Suggesting an app.** An agent may put an app on a list for you, by its link (`suggest_app`); installing it is
 yours, in Apps. Penjing reads that link itself, and while it does, every connection goes through an address check

@@ -33,6 +33,9 @@ pub struct AppRow {
     pub used: Option<f64>,
     #[serde(deserialize_with = "on")]
     pub usage: Option<f64>,
+    /// The version `penjing go-back` would put back.
+    #[serde(deserialize_with = "os")]
+    pub back: Option<String>,
 }
 
 /// `penjing uninstall ID --dry-run --json`

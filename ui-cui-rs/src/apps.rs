@@ -386,6 +386,14 @@ fn row(ui: &Ui, d: &Data, v: &mut View, r: &AppRow) {
         if let Some(b) = r.bytes {
             ui.text(&human(b), T::new().size(13.0).color(color::TEXT_SECONDARY).tabular(true).nowrap(true));
         }
+        if let Some(back) = &r.back {
+            let (name, version) = (visible(&r.name), visible(back));
+            let tip = format!("Back to {version}, the version before its last update");
+            if ui.button("Go back", B::new().sm().tooltip(&tip).disabled(d.job_busy())) && safe_arg(&r.id) {
+                let words = ask::go_back(&name, &version);
+                v.ask(Confirm::GoBack { id: r.id.clone(), name, version }, words);
+            }
+        }
         if ui.button("Uninstall", B::new().sm().disabled(d.job_busy())) && safe_arg(&r.id) {
             begin(v, r);
         }

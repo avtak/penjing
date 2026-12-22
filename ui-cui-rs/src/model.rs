@@ -179,6 +179,9 @@ pub struct Update {
     pub available: Option<String>,
     #[serde(deserialize_with = "b")]
     pub unsure: bool,
+    /// The user went back from this version: "Update all" leaves it alone.
+    #[serde(deserialize_with = "b")]
+    pub left: bool,
     /// Its page in the software centre (an AppStream ID) and its homepage, for "More info".
     #[serde(deserialize_with = "os")]
     pub appstream: Option<String>,

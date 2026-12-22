@@ -65,17 +65,32 @@ pub fn update_all(check: &Check) -> Words {
 /// source whether the app runs); a system package or a Flatpak is not.
 pub fn update_one(plugin: &str, name: &str) -> Words {
     let mut happens = format!("Penjing installs the new version of {name} now.");
+    let mut undo = "Updates cannot be rolled back here.";
     if plugin == "github-release" {
         happens.push_str(" If it is open, it is skipped.");
+        undo = "If Penjing can keep the old version, Apps has a Go back button for it afterwards.";
     }
     Words {
         title: format!("Update {name}?"),
         happens,
         asks: password(false).into(),
-        undo: "Updates cannot be rolled back here.".into(),
+        undo: undo.into(),
         final_: true,
         danger: false,
         action: "Update".into(),
+    }
+}
+
+/// An app back to the version its last update replaced.
+pub fn go_back(name: &str, version: &str) -> Words {
+    Words {
+        title: format!("Put {name} back to {version}?"),
+        happens: "Penjing kept this version at the last update and puts it back. Close the app first.".into(),
+        asks: "It does not ask for a password.".into(),
+        undo: "An older version may not read all of its newer settings. The newer version stays in Updates, but Update all leaves it alone.".into(),
+        final_: true,
+        danger: false,
+        action: "Go back".into(),
     }
 }
 
@@ -372,6 +387,15 @@ mod tests {
         let c: Check = parse(br#"{"plugins":[{"plugin":"flatpak","result":{"updates":[{"id":"d"}]}}]}"#).unwrap();
         assert_eq!(update_all(&c).title, "Update 1 app from 1 source?");
         assert!(!update_all(&c).happens.contains("Firmware"));
+    }
+
+    #[test]
+    fn going_back_says_what_it_costs() {
+        let w = go_back("T3 Code", "0.1.9");
+        assert_eq!(w.title, "Put T3 Code back to 0.1.9?");
+        assert!(w.happens.contains("Close the app first") && w.undo.contains("newer settings") && w.final_, "{w:?}");
+        assert!(update_one("github-release", "T3 Code").undo.contains("Go back"));
+        assert!(update_one("system", "Firefox").undo.contains("cannot be rolled back"));
     }
 
     #[test]

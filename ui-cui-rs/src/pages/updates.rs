@@ -218,7 +218,7 @@ fn update_row(ui: &Ui, d: &Data, v: &mut View, plugin: &str, u: &Update) {
                 ui.text(u.installed.as_deref().unwrap_or("not installed"), t.color(color::TEXT_SECONDARY));
                 ui.icon(icon::ARROW_RIGHT, 12.0, color::TEXT_MUTED);
                 ui.text(u.available.as_deref().unwrap_or("?"), t.color(color::ACCENT_STRONG));
-                if u.unsure {
+                if u.unsure && !u.left {
                     ui.badge("Order unknown", Some(icon::TRIANGLE_ALERT), ControlSize::Sm, Tone::Neutral);
                 }
             });

@@ -10,7 +10,6 @@ you to install. 0.2 was the first public version; the 0.1 versions before it wer
 
 ## Next
 
-- Going back to an app's previous version with one button, for apps from GitHub and vendors (the old copy is kept now).
 - Smooth window corners on every wallpaper (today the window's outline is cut pixel by pixel).
 - ARM (aarch64) on real laptops: Raspberry Pi 5, Snapdragon, Asahi Linux. The packages are there since 0.3.9, tested on
   GitHub's ARM machines; they stay marked as little tested until people have used them.

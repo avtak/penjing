@@ -124,6 +124,16 @@ and Flatpak keep. Nothing is downloaded.
 The window draws PNG and JPEG, not SVG. An SVG is used only when `rsvg-convert` (or GdkPixbuf through python3) can
 make a PNG of it, into `~/.cache/penjing/icons/`. With neither, or no icon, the window draws a plain one.
 
+### Going back to the version before
+
+`penjing go-back` lists the apps that can, and `penjing go-back ID` does it (`src/apps/back.rs`). The copy an update
+kept and the install change places, through the same code as an update (`swap::exchange`), so a step that fails puts
+the app back where it was. An unpacked app's kept folder is named by its version; for one kept file, `ID.kept` in the
+state folder notes the version and the size, and a file that does not fit its note is not offered. `ID.files` lists what
+each install brought, for the kept ones too, so a file you saved comes along both ways. Where nobody noted that (a copy
+kept by 0.3.12 or older) and both have a file of that name, the newer folder is kept for good and named. `ID.left` is
+the version you went back from: `check` marks it `left` and `unsure`. An app that is open is refused, and so is an agent.
+
 ### Uninstall: the plan
 
 `penjing uninstall ID --dry-run [--json]` shows what removing an app would do, and `penjing uninstall ID [-y]

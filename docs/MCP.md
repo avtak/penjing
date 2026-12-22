@@ -98,7 +98,7 @@ anything marked that way, so a tool cannot be steered into them:
 - the password setting, and turning update reminders on or off.
 
 Not offered at all: adding or removing repositories, installing apps or tools, restoring a setup, moving files to
-the Trash, clearing an app's cache, uninstalling an app (the engine refuses `uninstall` to an agent; only its dry run, the
+the Trash, clearing an app's cache, putting an app back to an older version, uninstalling an app (the engine refuses `uninstall` to an agent; only its dry run, the
 plan, is allowed), and installing or dismissing a suggestion. Those stay in the window and the command line, where
 you see exactly what happens. An agent may only suggest an app; installing it is yours.
 

@@ -93,6 +93,8 @@ def cmd_check(last=False):
         if pid in ST["disabled"]:
             continue
         ups = [u for u in UPDATES.get(pid, []) if f"{pid}:{u['id']}" not in ST["updated"]]
+        ups += [{"id": "t3code", "name": "T3 Code", "installed": "0.1.9", "available": "0.1.10 (you went back from it)", "unsure": True, "left": True}
+                for _ in ST.get("went_back", []) if pid == "github-release"]
         plugins.append({"plugin": pid, "name": name, "manual": manual, "result": {"updates": ups}})
     out({"plugins": plugins, "checked": int(time.time() - hours * 3600), "old": hours > 20} if last else {"plugins": plugins})
 
@@ -554,7 +556,7 @@ APPS = [
     ("flatpak:org.telegram.desktop", "Telegram", "flatpak", "org.telegram.desktop", 259 * MB, (0x2A, 0x9F, 0xDB), {"installation": "system"}),
     ("flatpak:md.obsidian.Obsidian", "Obsidian", "flatpak", "md.obsidian.Obsidian", 674 * MB, (0x7A, 0x4F, 0xD4), {"installation": "system"}),
     ("flatpak-user:org.example.Yaddasht", "یادداشت‌های روزانه", "flatpak", "org.example.Yaddasht", 12 * MB, (0xC0, 0x8A, 0x2E), {"installation": "user"}),
-    ("penjing:t3code", "T3 Code", "penjing", "t3code", 256 * MB, None, {"penjing": "t3code"}),
+    ("penjing:t3code", "T3 Code", "penjing", "t3code", 256 * MB, None, {"penjing": "t3code", "back": "0.1.9"}),
     ("penjing:zcode", "ZCode", "penjing", "zcode", 264 * MB, (0x44, 0x55, 0x66), {"penjing": "zcode"}),
     ("appimage:Kdenlive.AppImage", "Kdenlive", "appimage", "Kdenlive.AppImage", 301 * MB, None, {}),
 ]
@@ -750,6 +752,8 @@ def cmd_apps(rest):
         if used is not None:
             row["used"], row["usage"] = NOW - used * 86400, usage
         row.update(extra)
+        if ident in ST.get("went_back", []):
+            row.pop("back", None)
         rows.append(row)
     rows.sort(key=lambda r: r["name"].lower())
     out({"apps": rows})
@@ -919,6 +923,11 @@ def main():
         cmd_projects(rest)
     elif cmd == "apps":
         cmd_apps(rest)
+    elif cmd == "go-back" and rest:
+        err("(fake: nothing moved)", delay=0.4)
+        ST.setdefault("went_back", []).append(rest[0])
+        save_state(ST)
+        print("-> T3 Code: back on 0.1.9.")
     elif cmd == "uninstall":
         cmd_uninstall(rest)
     elif cmd == "get":
