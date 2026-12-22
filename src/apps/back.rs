@@ -43,9 +43,21 @@ pub(super) fn note_kept(m: &Manifest, state: &Path, version: Option<&str>) {
     }
 }
 
+/// Forgets the notes about an install that is gone, when the app is installed anew: they are not about the new one.
+pub(super) fn forget_if_gone(m: &Manifest, state: &Path) {
+    if m.install.path.as_deref().is_some_and(|p| expand(p).symlink_metadata().is_err()) {
+        let _ = std::fs::remove_file(note_file(m, state));
+        let _ = std::fs::remove_file(left_file(m, state));
+    }
+}
+
+fn left_file(m: &Manifest, state: &Path) -> PathBuf {
+    state.join(format!("{}.left", m.id))
+}
+
 /// The version the user went back from. "Update all" leaves it alone until a newer one is out.
 pub(super) fn left(m: &Manifest, state: &Path) -> Option<String> {
-    let v = std::fs::read_to_string(state.join(format!("{}.left", m.id))).ok()?;
+    let v = std::fs::read_to_string(left_file(m, state)).ok()?;
     Some(v.trim().to_string()).filter(|v| !v.is_empty())
 }
 
@@ -106,6 +118,10 @@ fn kept_file(m: &Manifest, state: &Path) -> Option<Kept> {
 fn put_back(m: &Manifest, k: &Kept, state: &Path) -> Result<String, String> {
     let have = installed(m);
     let dest = expand(m.install.path.as_deref().ok_or("no install.path")?);
+    // One file's place, and something else is there now: it stays.
+    if old_file(m, state).is_some() && std::fs::metadata(&dest).is_ok_and(|md| !md.is_file()) {
+        return Err(format!("{} is not {}'s file any more. Nothing was moved.", dest.display(), m.name));
+    }
     let mut said = match m.install.kind.as_str() {
         "appimage" => trade(&k.path, &dest)?,
         "binary" => trade_copies(&k.path, &dest)?,
@@ -117,7 +133,7 @@ fn put_back(m: &Manifest, k: &Kept, state: &Path) -> Result<String, String> {
     }
     write_version(m, &k.version)?;
     if let Some(h) = &have {
-        let _ = std::fs::write(state.join(format!("{}.left", m.id)), format!("{h}\n"));
+        let _ = std::fs::write(left_file(m, state), format!("{h}\n"));
         said.push_str(&format!(" \"Update all\" leaves {h} alone; a newer version is offered as always."));
     }
     // Looked at afterwards, as after an update.
@@ -330,6 +346,45 @@ mod tests {
             assert!(kept(&m, &state).is_none(), "{kind}: the newer one is no way back");
             assert!(!t.0.join("Tool.AppImage.part").exists() && !t.0.join("Tool.penjing-new").exists());
         }
+    }
+
+    /// The app is gone and its place holds something of the user's: going back moves nothing.
+    #[test]
+    fn something_else_in_its_place_stays() {
+        let t = Tmp::new("back-foreign");
+        let state = t.0.join("state");
+        let m: Manifest = toml::from_str(&format!(
+            "id = \"tool\"\nname = \"Tool\"\n[source]\n[install]\nkind = \"tar\"\npath = \"{}/app\"\nexec = \"tool\"",
+            t.0.display()
+        ))
+        .unwrap();
+        t.file("app/letters.txt", "mine");
+        t.file("app.bak-1.0-20260101-000000/tool", "one");
+        let e = put_back(&m, &kept(&m, &state).unwrap(), &state).unwrap_err();
+        assert!(e.contains("something else") && e.contains("Nothing was moved"), "{e}");
+        assert_eq!(t.read("app/letters.txt"), "mine");
+        assert!(t.0.join("app.bak-1.0-20260101-000000/tool").is_file());
+        let m = app(&t, "appimage", "app", "");
+        t.file("app.AppImage.old", "one");
+        note_kept(&m, &state, Some("1.0"));
+        let e = put_back(&m, &kept(&m, &state).unwrap(), &state).unwrap_err();
+        assert!(e.contains("Nothing was moved") && t.read("app/letters.txt") == "mine", "{e}");
+    }
+
+    #[test]
+    fn a_new_install_knows_nothing_of_the_one_before() {
+        let t = Tmp::new("back-fresh");
+        let (m, state) = (app(&t, "binary", "tool", ""), t.0.join("state"));
+        t.file("tool", "two");
+        t.file("state/tool.old", "one");
+        t.file("state/tool.left", "3.0\n");
+        write_version(&m, "2.0").unwrap();
+        note_kept(&m, &state, Some("1.0"));
+        forget_if_gone(&m, &state);
+        assert!(kept(&m, &state).is_some() && left(&m, &state).is_some(), "an update keeps them");
+        std::fs::remove_file(t.0.join("tool")).unwrap();
+        forget_if_gone(&m, &state);
+        assert!(kept(&m, &state).is_none() && left(&m, &state).is_none());
     }
 
     #[test]

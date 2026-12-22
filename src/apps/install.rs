@@ -1,6 +1,6 @@
 //! Installing a release, and a file the user chose.
 
-use super::back::{note_kept, old_file};
+use super::back::{forget_if_gone, note_kept, old_file};
 use super::download::{fetch, rpm_trust};
 use super::exec::{cmd, home, pkcon_ask, run_text, sh, sh_quiet, state_dir};
 use super::manifest::{Manifest, expand};
@@ -64,6 +64,7 @@ fn arrived(tag: &str, before: Option<&str>, now: Option<&str>) -> bool {
 
 /// Installs the newest release of one app, by the way its manifest names. Returns the sentence for the user.
 pub(super) fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
+    forget_if_gone(m, state);
     match m.install.kind.as_str() {
         "updater" => run_updater(m),
         "appimage" => install_appimage(m, state),
@@ -366,6 +367,7 @@ fn put_file(f: &Path, dest: &Path) -> Result<bool, String> {
 
 pub(super) fn install_file(m: &Manifest, f: &Path) -> Result<(), String> {
     let fs = f.to_string_lossy();
+    forget_if_gone(m, &state_dir());
     match m.install.kind.as_str() {
         "rpm" => {
             // The file you chose yourself ("Save and install this file"). Signed by a trusted key: checked as

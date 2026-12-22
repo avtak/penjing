@@ -1,6 +1,6 @@
 //! What other parts of penjing ask about its apps: what it installed, where an app comes from, what a snapshot holds.
 
-use super::back::kept;
+use super::back::{kept, old_file};
 use super::exec::{apt_system, home, state_dir};
 use super::manifest::{Install, Manifest, expand, manifest_path, manifests, names_ok, plain};
 use super::presence::on_disk;
@@ -62,6 +62,9 @@ pub fn own() -> Vec<Own> {
                     v
                 })
                 .unwrap_or_default();
+            // A plain program's older copy is in the state folder: it goes with the app too.
+            let mut backups = backups;
+            backups.extend(old_file(&m, &state_dir()).filter(|f| m.install.kind == "binary" && f.is_file()));
             let user_file = manifest_path(&m.id);
             Own {
                 back: kept(&m, &state_dir()).map(|k| k.version),

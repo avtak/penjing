@@ -35,14 +35,6 @@ pub(super) fn swap_in(m: &Manifest, stage: &Path, from: &str, dest: &Path) -> Re
             stage.display()
         ));
     }
-    if !ours_or_free(m, dest) {
-        return Err(format!(
-            "{} is there already and holds something else than {}. Nothing was moved. Change `path` in {} to a folder of its own.",
-            dest.display(),
-            m.name,
-            manifest_path(&m.id).display()
-        ));
-    }
     let coming = tree(&src).iter().map(|p| std::os::unix::ffi::OsStrExt::as_bytes(p.as_os_str()).to_vec()).collect();
     exchange(m, &src, dest, stage, Some(coming), ("The old install", "the new one"))
 }
@@ -74,6 +66,14 @@ pub(super) fn exchange(
     coming: Option<HashSet<Vec<u8>>>,
     names: (&str, &str),
 ) -> Result<String, String> {
+    if !ours_or_free(m, dest) {
+        return Err(format!(
+            "{} is there already and holds something else than {}. Nothing was moved. Change `path` in {} to a folder of its own.",
+            dest.display(),
+            m.name,
+            manifest_path(&m.id).display()
+        ));
+    }
     let state = stage.parent().ok_or("the state folder has no parent")?;
     let list = list_of(state, &m.id);
     let own = read_list(&list);
