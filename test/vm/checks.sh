@@ -172,10 +172,17 @@ if command -v apt-get >/dev/null; then
     lists; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q pjother pjconf pjok >/dev/null 2>&1 || return 1
     deb pjconf 2 "Conflicts: pjother" && deb pjok 2 || return 1
     sleep 2; lists
-    # Without PackageKit's own refresh (the lists are fresh): it takes our bare repository's missing index for an error.
-    run held env PENJING_NO_PROMPT=1 penjing check -p system
-    if grep -q "pjconf.*can't be installed yet: installing it would remove pjother" ~/checks/held.log && grep -q '^  pjok .*1 -> 2$' ~/checks/held.log; then pass "apt: an update that would remove a package waits, with the reason"
-    else fail "apt: held back" "$(grep pj ~/checks/held.log | tr '\n' ';')"; fi
+    # The plugin itself, as `penjing remind` calls it: without PackageKit's refresh, which takes the missing index of
+    # our bare repository for an error (Ubuntu 26.04, Debian 13). The lists are fresh.
+    PENJING_NO_PROMPT=1 LC_ALL=C.UTF-8 run held ~/.local/share/penjing/plugins/system/system.sh check
+    if python3 - ~/checks/held.log <<'PY'
+import json, sys
+v = json.loads(open(sys.argv[1]).read().splitlines()[-1])
+why = {h["id"]: h["reason"] for h in v["held"]}
+sys.exit(0 if why.get("pjconf") == "installing it would remove pjother" and "pjok" in [u["id"] for u in v["updates"]] else 1)
+PY
+    then pass "apt: an update that would remove a package waits, with the reason"
+    else fail "apt: held back" "$(head -c 400 ~/checks/held.log)"; fi
     run held-update penjing update -p system -y pjok
     [ "$(dpkg-query -W -f '${Version}' pjok)$(dpkg-query -W -f '${Version}' pjconf)$(dpkg-query -W -f '${Version}' pjother)" = 211 ] && pass "apt: the update beside it installs" || fail "apt: the update beside a held one" "$(tail -4 ~/checks/held-update.log | tr '\n' ';')"
   }
@@ -336,7 +343,7 @@ print(*sorted(":".join((i, k, u["id"])) for i, r in v for k in ("updates", "held
   de="$(LC_ALL=de_DE.UTF-8 LANG=de_DE.UTF-8 LANGUAGE=de penjing check --json 2>/dev/null | waiting)"
   differ="$(diff <(echo "$en") <(echo "$de") | grep '^[<>]' | head -5 | tr '\n' ' ')"
   if [ -n "$differ" ]; then note "German: differs from the English check before it" "$differ"; en="$(english)"; fi
-  if [ -n "$en" ] && [ "$en" = "$de" ]; then pass "German: same updates as English ($(grep -c : <<<"$de"))"
+  if [ -n "$en" ] && [ "$en" = "$de" ]; then pass "German: same updates as English ($(grep -c ':updates:' <<<"$de"), and $(grep -c ':held:' <<<"$de") held back)"
   else fail German "$(diff <(echo "$en") <(echo "$de") | grep '^[<>]' | head -8 | tr '\n' ' ')"; fi
 else note German "no de_DE locale in this image"; fi
 
