@@ -153,6 +153,46 @@ if [ -x ~/.local/share/penjing/plugins/system/system.sh ] && ! command -v pacman
   fi
 fi
 
+# Ubuntu and Debian: an update that would remove a package waits with its reason, and the one beside it installs. Until
+# 0.3.12 the first stopped them all. A repository of our own, where version 2 of "pjconf" conflicts with "pjother".
+if command -v apt-get >/dev/null; then
+  held_test() {
+    local r=/srv/pjheld d=$HOME/heldtest f
+    rm -rf "$d"; sudo mkdir -p $r
+    deb() { # name version, extra control line
+      mkdir -p "$d/$1-$2/DEBIAN" && printf 'Package: %s\nVersion: %s\nArchitecture: all\nMaintainer: t <t@t>\n%sDescription: test\n' "$1" "$2" "${3:+$3
+}" > "$d/$1-$2/DEBIAN/control" && dpkg-deb --root-owner-group -b "$d/$1-$2" "$d/$1_$2_all.deb" >/dev/null && sudo cp "$d/$1_$2_all.deb" $r/
+    }
+    lists() {
+      for f in $r/*.deb; do dpkg-deb -f "$f"; printf 'Filename: ./%s\nSize: %s\nSHA256: %s\n\n' "${f##*/}" "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"; done | sudo tee $r/Packages >/dev/null
+      sudo apt-get update -q >/dev/null 2>&1
+    }
+    deb pjother 1 && deb pjconf 1 && deb pjok 1 || return 1
+    echo "deb [trusted=yes] file:$r ./" | sudo tee /etc/apt/sources.list.d/pjheld.list >/dev/null
+    lists; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q pjother pjconf pjok >/dev/null 2>&1 || return 1
+    deb pjconf 2 "Conflicts: pjother" && deb pjok 2 || return 1
+    sleep 2; lists
+    run held penjing check -p system
+    if grep -q "pjconf.*can't be installed yet: installing it would remove pjother" ~/checks/held.log && grep -q '^  pjok .*1 -> 2$' ~/checks/held.log; then pass "apt: an update that would remove a package waits, with the reason"
+    else fail "apt: held back" "$(grep pj ~/checks/held.log | tr '\n' ';')"; fi
+    run held-update penjing update -p system -y pjok
+    [ "$(dpkg-query -W -f '${Version}' pjok)$(dpkg-query -W -f '${Version}' pjconf)$(dpkg-query -W -f '${Version}' pjother)" = 211 ] && pass "apt: the update beside it installs" || fail "apt: the update beside a held one" "$(tail -4 ~/checks/held-update.log | tr '\n' ';')"
+  }
+  held_test || fail "apt: held back" "the test repository could not be made"
+  sudo rm -rf /etc/apt/sources.list.d/pjheld.list /srv/pjheld; rm -rf "$HOME/heldtest"
+  sudo apt-get purge -y -q pjother pjconf pjok >/dev/null 2>&1; sudo apt-get update -q >/dev/null 2>&1
+fi
+
+# Going back to the version before the last update, on an app of our own with the copy an update keeps.
+mkdir -p ~/.config/penjing/apps ~/.local/opt/pjback ~/.local/opt/pjback.bak-1.0-20261201-101010
+printf 'id = "pjback"\nname = "PJ Back"\n[source]\nformat = "manual"\n[install]\nkind = "tar"\npath = "~/.local/opt/pjback"\nfrom = "."\nexec = "pjback"\nversion_file = "~/.local/opt/pjback.version"\n' > ~/.config/penjing/apps/pjback.toml
+echo two > ~/.local/opt/pjback/pjback; echo one > ~/.local/opt/pjback.bak-1.0-20261201-101010/pjback; echo 2.0 > ~/.local/opt/pjback.version
+PENJING_CALLER=agent penjing go-back pjback -y >/dev/null 2>&1 && fail "go back: refused to an agent" "an agent did it" || pass "go back: refused to an agent"
+run go-back penjing go-back pjback -y
+if [ "$(cat ~/.local/opt/pjback/pjback) $(cat ~/.local/opt/pjback.version)" = "one 1.0" ] && ls -d ~/.local/opt/pjback.bak-2.0-* >/dev/null 2>&1; then pass "go back: the version before is in place, the newer one kept"
+else fail "go back" "$(tail -3 ~/checks/go-back.log | tr '\n' ';')"; fi
+rm -rf ~/.config/penjing/apps/pjback.toml ~/.local/opt/pjback ~/.local/opt/pjback.bak-* ~/.local/opt/pjback.version
+
 # Uninstall an app (btop: small, with a visible launcher and nothing that depends on it, on every distribution): the list, the plan, the removal
 # through PackageKit, a check that it is gone, and the files it left behind in the Trash. A real removal: VMs only.
 # (Arch has no PackageKit by default, and penjing removes system packages only through it: here it comes after the full
