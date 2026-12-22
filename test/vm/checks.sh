@@ -172,7 +172,8 @@ if command -v apt-get >/dev/null; then
     lists; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q pjother pjconf pjok >/dev/null 2>&1 || return 1
     deb pjconf 2 "Conflicts: pjother" && deb pjok 2 || return 1
     sleep 2; lists
-    run held penjing check -p system
+    # Without PackageKit's own refresh (the lists are fresh): it takes our bare repository's missing index for an error.
+    run held env PENJING_NO_PROMPT=1 penjing check -p system
     if grep -q "pjconf.*can't be installed yet: installing it would remove pjother" ~/checks/held.log && grep -q '^  pjok .*1 -> 2$' ~/checks/held.log; then pass "apt: an update that would remove a package waits, with the reason"
     else fail "apt: held back" "$(grep pj ~/checks/held.log | tr '\n' ';')"; fi
     run held-update penjing update -p system -y pjok
@@ -324,9 +325,19 @@ missing="$(ldd "$HOME/.local/bin/penjing-cui" 2>/dev/null | grep 'not found' | t
 
 # German: the same answers as in English.
 if locale -a 2>/dev/null | grep -qi '^de_DE.utf'; then
-  en="$(LC_ALL=C.UTF-8 penjing check --json 2>/dev/null | python3 -c 'import json,sys; print(sum(len((p.get("result") or {}).get("updates",[])) for p in json.load(sys.stdin)["plugins"]))')"
-  de="$(LC_ALL=de_DE.UTF-8 LANG=de_DE.UTF-8 LANGUAGE=de penjing check --json 2>/dev/null | python3 -c 'import json,sys; print(sum(len((p.get("result") or {}).get("updates",[])) for p in json.load(sys.stdin)["plugins"]))')"
-  [ -n "$en" ] && [ "$en" = "$de" ] && pass "German: same updates as English ($de)" || fail German "English $en, German $de"
+  # Names, not only their number: a difference says which. Each check fetches the lists anew, and a distribution may
+  # publish something between the two: English once more then, and German must agree with one of them.
+  waiting() { python3 -c 'import json,sys
+v = [(p["plugin"], p.get("result") or {}) for p in json.load(sys.stdin)["plugins"]]
+print(len(v), "sources")
+print(*sorted(":".join((i, k, u["id"])) for i, r in v for k in ("updates", "held") for u in r.get(k, [])), sep="\n")'; }
+  english() { LC_ALL=C.UTF-8 penjing check --json 2>/dev/null | waiting; }
+  en="$(english)"
+  de="$(LC_ALL=de_DE.UTF-8 LANG=de_DE.UTF-8 LANGUAGE=de penjing check --json 2>/dev/null | waiting)"
+  differ="$(diff <(echo "$en") <(echo "$de") | grep '^[<>]' | head -5 | tr '\n' ' ')"
+  if [ -n "$differ" ]; then note "German: differs from the English check before it" "$differ"; en="$(english)"; fi
+  if [ -n "$en" ] && [ "$en" = "$de" ]; then pass "German: same updates as English ($(grep -c : <<<"$de"))"
+  else fail German "$(diff <(echo "$en") <(echo "$de") | grep '^[<>]' | head -8 | tr '\n' ' ')"; fi
 else note German "no de_DE locale in this image"; fi
 
 # Update reminders: the timer files are installed (never turned on by an install), the quiet check runs without a
