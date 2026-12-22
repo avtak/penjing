@@ -257,7 +257,7 @@ def tilde(p):
 
 
 def base_names(tags):
-    """Image names as a person says them: localhost/uniagent:6961fae and :f9685e9 are both "uniagent"."""
+    """Image names as a person says them: localhost/webapp:6961fae and :f9685e9 are both "webapp"."""
     n = list(dict.fromkeys(x.rsplit("/", 1)[-1].split(":", 1)[0] for x in tags))
     return ", ".join(n[:3]) + (f" and {len(n) - 3} more" if len(n) > 3 else "")
 
@@ -324,7 +324,7 @@ def commands():
 def started_by(tags):
     """The files of commands() that name one of these tags: with its tag, or without one when it is "latest". No
     container is there between two runs of `podman run --rm`, so only the command tells that the image is in use
-    (localhost/divan-tex, which ~/.local/bin/lualatex runs, was shown as "nothing uses it now", 19.12.2026)."""
+    (localhost/my-tex, which ~/.local/bin/lualatex runs, was shown as "nothing uses it now", 19.12.2026)."""
     out = []
     for tag in tags:
         name, _, ver = tag.rpartition(":")

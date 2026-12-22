@@ -10,7 +10,7 @@ use crate::rows::{fold, inside, legend, letters, split_bar, tile};
 use crate::util::{ago, base_name, clip_middle, clip_words, found, home_dir, human, tilde};
 use crate::{Cmd, Data, ReadKind, View};
 
-/// Who uses an environment, in words: "Used by vogi, sprachvogel-ml and a Jupyter kernel".
+/// Who uses an environment, in words: "Used by web, ml and a Jupyter kernel".
 pub fn users_text(e: &EnvRow) -> String {
     let mut who: Vec<String> = e.used_by.iter().map(|p| base_name(p).to_string()).collect();
     who.extend(e.users.iter().cloned());
