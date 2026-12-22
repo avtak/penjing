@@ -39,7 +39,7 @@ use answers::start_read;
 use engine::Engine;
 use frame::{FRAME_GAP, FRAME_RADIUS, Stats, frame};
 pub use prefs::{accent_row, reminder_switch, style_row};
-use sidebar::MIN_WIDTH;
+use sidebar::{MIN_HEIGHT, MIN_WIDTH};
 use state::Weight;
 pub use state::{Act, Action, App, Cmd, Confirm, Data, Page, Question, ReadKind, Slot, View, argv};
 pub use status::memory_from_plugin;
@@ -101,7 +101,7 @@ fn main() {
         width: 1120,
         height: 760,
         min_width: MIN_WIDTH,
-        min_height: 560,
+        min_height: MIN_HEIGHT,
         accent: accent_at_start,
         app_id: Some("app.penjing.Penjing"),
     };

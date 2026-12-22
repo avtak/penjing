@@ -160,6 +160,26 @@ static float cui__x11_dpi_scale(Display *dpy) {
     return cui__x11_system_scale(dpy) * cui__x11_scale_factor;
 }
 
+/* The size of the screen without its panels: the window manager's _NET_WORKAREA (x, y, width, height for each
+ * desktop; the first is taken), else the whole screen. */
+static void cui__x11_usable_size(Display *dpy, int screen, int *w, int *h) {
+    *w = DisplayWidth(dpy, screen);
+    *h = DisplayHeight(dpy, screen);
+    Atom type;
+    int format;
+    unsigned long n, after;
+    unsigned char *data = NULL;
+    if (XGetWindowProperty(dpy, RootWindow(dpy, screen), XInternAtom(dpy, "_NET_WORKAREA", False), 0, 4, False,
+                           XA_CARDINAL, &type, &format, &n, &after, &data) == Success && data) {
+        if (type == XA_CARDINAL && format == 32 && n == 4) {
+            long aw = ((long *)data)[2], ah = ((long *)data)[3];
+            if (aw > 0 && aw < *w) *w = (int)aw;
+            if (ah > 0 && ah < *h) *h = (int)ah;
+        }
+        XFree(data);
+    }
+}
+
 static const char *cui__x11_get_clip(void *user);
 static void cui__x11_set_clip(void *user, const char *utf8);
 static void cui__x11_set_cursor(void *user, cui_cursor c);
@@ -468,13 +488,14 @@ bool cui__plat_init(cui_app *app) {
                      PointerMotionMask | EnterWindowMask | LeaveWindowMask | StructureNotifyMask | FocusChangeMask;
     x->width = (int)(app->desc.width * x->scale);
     x->height = (int)(app->desc.height * x->scale);
-    /* With a scale factor above 1 the first size can be larger than the screen: keep it on the screen, and never
-     * below the smallest size. */
-    if (cui__x11_scale_factor > 1.0f) {
-        int sw = DisplayWidth(x->dpy, x->screen), sh = DisplayHeight(x->dpy, x->screen);
-        int mw = (int)(app->desc.min_width * x->scale), mh = (int)(app->desc.min_height * x->scale);
-        if (x->width > sw) x->width = sw > mw ? sw : mw;
-        if (x->height > sh) x->height = sh > mh ? sh : mh;
+    /* On a scaled display, or with a scale factor above 1, the first size can be larger than the screen (1120 x 760 at
+     * 150% on 1920 x 1080): keep it in the part panels leave free, below the smallest size too when even that is
+     * larger. */
+    if (x->scale > 1.0f) {
+        int sw, sh;
+        cui__x11_usable_size(x->dpy, x->screen, &sw, &sh);
+        if (x->width > sw) x->width = sw;
+        if (x->height > sh) x->height = sh;
     }
     x->win = XCreateWindow(x->dpy, root, 0, 0, (unsigned)x->width, (unsigned)x->height, 0, x->depth, InputOutput, x->visual,
                            CWColormap | CWBorderPixel | CWBackPixel | CWEventMask, &swa);
@@ -513,6 +534,8 @@ bool cui__plat_init(cui_app *app) {
         hints->flags = PMinSize;
         hints->min_width = (int)(app->desc.min_width * x->scale);
         hints->min_height = (int)(app->desc.min_height * x->scale);
+        if (hints->min_width > x->width) hints->min_width = x->width;
+        if (hints->min_height > x->height) hints->min_height = x->height;
         if (app->desc.fixed_size) {
             hints->flags |= PMaxSize;
             hints->min_width = hints->max_width = x->width;

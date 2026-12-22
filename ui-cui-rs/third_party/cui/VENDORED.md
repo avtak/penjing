@@ -27,6 +27,8 @@ are listed in `THIRD_PARTY.md`, their license texts are in `assets/fonts/` and `
 - Changed with `../patches/0005-scroll-fade-solid-edge.patch` (21.12.2026, on its own): `src/cui_widgets.c`. A scroll
   area's fade is taller and ends in a solid strip about a line of text tall, fully there once a few pixels are cut, so
   a line of text cut by the edge is hidden instead of shown in half. Meant for upstream.
+- Changed with `../patches/0006-x11-first-size-fits.patch` (22.12.2026, after 0003): `src/platform/cui_app_x11.c`. The
+  first window size fits the part of the screen that panels leave free, on a scaled display too.
 - Every other file is byte for byte the one at that commit. `build.rs`
   compiles them with the `cc` crate.
 

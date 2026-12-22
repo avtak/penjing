@@ -9,6 +9,10 @@ use crate::{cui, pages, util};
 /// (or the running job's card) still fit (KDE VM, 18.11.2026: at 760x520 they were cut off).
 const COMPACT_BELOW: f32 = 700.0;
 
+/// The lowest window the sections fit in one below the other, and the smallest the user can make. Only a small screen
+/// at a high scale opens a lower one (1366 x 768 at 125% with the largest text): the sections scroll there.
+pub(crate) const MIN_HEIGHT: i32 = 560;
+
 /// Below this window width the sidebar shows only the sections' icons (their names are tooltips), so the window
 /// still works as half of a 1366 px screen (683 px).
 pub(crate) const NARROW_BELOW: f32 = 800.0;
@@ -81,6 +85,16 @@ fn nav_row(ui: &Ui, d: &Data, v: &mut View, p: Page, compact: bool, narrow: bool
     });
 }
 
+/// The sections in `f`, in a scroll area of their own where the window is too low for them all.
+fn sections(ui: &Ui, f: impl FnOnce(&Ui)) {
+    if ui.viewport().1 < MIN_HEIGHT as f32 {
+        ui.scroll("sections", FILL, 2.0, f);
+    } else {
+        f(ui);
+        ui.spacer();
+    }
+}
+
 /// The sidebar with only icons, for a narrow window.
 fn sidebar_narrow(ui: &Ui, d: &Data, v: &mut View) {
     let edge = v.edge;
@@ -99,14 +113,14 @@ fn sidebar_narrow(ui: &Ui, d: &Data, v: &mut View) {
                 ui.image(b, px(30.0), px(30.0));
             }
         });
-        let pages = shown_pages(d);
-        for (k, p) in pages.iter().enumerate() {
-            if k > 0 && matches!(p, Page::Cleanup | Page::Health) {
-                ui.column(L::new().w(FILL).pad_y(if compact { 3.0 } else { 6.0 }).pad_x(6.0), cui::Ui::separator);
+        sections(ui, |ui| {
+            for (k, p) in shown_pages(d).iter().enumerate() {
+                if k > 0 && matches!(p, Page::Cleanup | Page::Health) {
+                    ui.column(L::new().w(FILL).pad_y(if compact { 3.0 } else { 6.0 }).pad_x(6.0), cui::Ui::separator);
+                }
+                nav_row(ui, d, v, *p, compact, true);
             }
-            nav_row(ui, d, v, *p, compact, true);
-        }
-        ui.spacer();
+        });
         let tip = match d.job_label() {
             Some(label) => format!("{label} is running. Show the log"),
             None if v.log_open => "Hide the log".into(),
@@ -152,19 +166,20 @@ pub(crate) fn sidebar(ui: &Ui, d: &Data, v: &mut View) {
                 v.prefs_open = true;
             }
         });
-        nav_row(ui, d, v, Page::Updates, compact, false);
-        nav_row(ui, d, v, Page::Apps, compact, false);
-        separator_pad(ui);
-        for p in [Page::Cleanup, Page::Storage, Page::Projects, Page::Memory, Page::Startup] {
-            nav_row(ui, d, v, p, compact, false);
-        }
-        if d.has_battery {
-            nav_row(ui, d, v, Page::Battery, compact, false);
-        }
-        separator_pad(ui);
-        nav_row(ui, d, v, Page::Health, compact, false);
-        nav_row(ui, d, v, Page::Backup, compact, false);
-        ui.spacer();
+        sections(ui, |ui| {
+            nav_row(ui, d, v, Page::Updates, compact, false);
+            nav_row(ui, d, v, Page::Apps, compact, false);
+            separator_pad(ui);
+            for p in [Page::Cleanup, Page::Storage, Page::Projects, Page::Memory, Page::Startup] {
+                nav_row(ui, d, v, p, compact, false);
+            }
+            if d.has_battery {
+                nav_row(ui, d, v, Page::Battery, compact, false);
+            }
+            separator_pad(ui);
+            nav_row(ui, d, v, Page::Health, compact, false);
+            nav_row(ui, d, v, Page::Backup, compact, false);
+        });
         if let Some(label) = d.job_label() {
             // One row, as tall as the Log button it stands in for, so the sidebar never grows past the window.
             ui.row(L::new().w(FILL).h(px(32.0)).pad_left(12.0).pad_right(4.0).gap(8.0).align(Align::Center), |ui| {
