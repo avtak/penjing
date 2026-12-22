@@ -79,6 +79,9 @@ if run helper sudo "$HOME/.local/share/penjing/helper/install.sh" --yes; then
         && (cd $r && sudo repo-add penjtest.db.tar.gz bar-1.0-1-any.pkg.tar.zst pjkeep-1.0-1-any.pkg.tar.zst) >/dev/null 2>&1 || return 1
       printf '\n[penjtest]\nSigLevel = Never\nServer = file://%s\n' $r | sudo tee -a /etc/pacman.conf >/dev/null
       sudo pacman -Sy --noconfirm >/dev/null 2>&1 && sudo pacman -S --noconfirm bar pjkeep >/dev/null 2>&1 || return 1
+      # pacman fetches a list again only when it is newer than its copy, in whole seconds: on a fast machine both
+      # versions of ours fell into one second, and pacman never saw "baz".
+      sleep 2
       sudo cp "$d"/baz-1.0-1-any.pkg.tar.zst "$d"/pjkeep-1.1-1-any.pkg.tar.zst $r/ \
         && (cd $r && sudo repo-add penjtest.db.tar.gz baz-1.0-1-any.pkg.tar.zst pjkeep-1.1-1-any.pkg.tar.zst) >/dev/null 2>&1 || return 1
       run update-replace penjing update -p pacman -y
