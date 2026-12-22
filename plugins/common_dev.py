@@ -123,6 +123,18 @@ def wait_pending(found, days=None):
 NAME = re.compile(r"^(@[a-z0-9][a-z0-9._-]*/)?[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
+def attempt(change, ids):
+    """change(ids): (its notes, why it did not start). The reason goes into the answer, for the end of the run and the
+    window, not only into the log."""
+    if not ids:
+        return [], None
+    try:
+        return change(ids), None
+    except RuntimeError as e:
+        print(e, file=sys.stderr)
+        return [], str(e)
+
+
 def main(name, installed, pending, upgrade, covers=None, snapshot=None, install=None, has=None):
     """covers: optional () -> {id: [paths]}, the commands a tool put on PATH, so `penjing coverage`
     does not name them as unknown (pipx links `http` for the tool httpie).
@@ -142,12 +154,12 @@ def main(name, installed, pending, upgrade, covers=None, snapshot=None, install=
             want = sys.argv[2:] or list(before)
             go = [i for i in want if i in before]
             failed = [{"id": i, "error": "no update is waiting for it"} for i in want if i not in before]
-            notes = upgrade(go) if go else []
+            notes, stopped = attempt(upgrade, go)
             ERRORS.clear()
             after = pending()
             lost = [i for i in go if i in ERRORS]
             failed += [{"id": i, "error": f"could not be checked after the update: {ERRORS[i]}"} for i in lost]
-            failed += [{"id": i, "error": "still waiting after the update; see the log"} for i in go if i in after]
+            failed += [{"id": i, "error": stopped or "still waiting after the update; see the log"} for i in go if i in after]
             print(json.dumps({"updated": [i for i in go if i not in after and i not in lost], "failed": failed, "notes": notes or []}))
         elif sub == "snapshot" and snapshot:
             print(json.dumps({"items": sorted(snapshot())}))
@@ -163,10 +175,10 @@ def main(name, installed, pending, upgrade, covers=None, snapshot=None, install=
                 print(json.dumps({"install": go, "have": [i for i in ids if i in now],
                                   "skipped": [{"id": i, "reason": "not a package name"} for i in bad]}))
                 return
-            notes = install(go) if go else []
+            notes, stopped = attempt(install, go)
             after = has()
             print(json.dumps({"installed": [i for i in go if i in after],
-                              "failed": [{"id": i, "error": "not installed afterwards; see the log"} for i in go if i not in after],
+                              "failed": [{"id": i, "error": stopped or "not installed afterwards; see the log"} for i in go if i not in after],
                               "notes": notes or []}))
         else:
             print(f"{name} plugin: unknown subcommand {sub}", file=sys.stderr)

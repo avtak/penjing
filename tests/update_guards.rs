@@ -76,6 +76,42 @@ fn npm_with_nothing_left_to_install_installs_nothing() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// Penjing's advice for a global folder of root's is one in the home folder, which npm makes with the first install: it
+/// is not refused for not being there (a fresh Fedora, 22.12.2026). A folder that is root's still is, and the answer
+/// says why.
+#[test]
+fn npm_uses_a_global_folder_that_is_not_there_yet() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let d = lab("npm-new");
+    stub(
+        &d,
+        "npm",
+        "case \"$*\" in\n  \"ls -g\"*) if [ -e $L/new/cowsay ]; then echo '{\"dependencies\":{\"cowsay\":{\"version\":\"1.0.0\"}}}'; \
+        else echo '{}'; fi ;;\n  *prefix*) cat $L/where ;;\n  *install*) mkdir -p $L/new; touch $L/new/cowsay ;;\nesac",
+    );
+    let restore = |prefix: &str| {
+        std::fs::write(d.join("where"), d.join(prefix).display().to_string()).unwrap();
+        let o = Command::new("python3")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/npm/npm.py"))
+            .args(["restore", "cowsay"])
+            .env("PATH", d.join("bin"))
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    // Root may write anywhere, and the release is built as root.
+    if std::fs::metadata(&d).unwrap().uid() != 0 {
+        std::fs::create_dir_all(d.join("roots")).unwrap();
+        std::fs::set_permissions(d.join("roots"), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let out = restore("roots");
+        assert!(out.contains("belongs to root") && out.contains("npm config set prefix"), "{out}");
+        assert!(!d.join("new").exists());
+    }
+    let out = restore("new/global");
+    assert!(out.contains("\"installed\": [\"cowsay\"]"), "{out}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn a_pipx_tool_from_git_is_not_checked_against_pypi() {
     // httpie came from the index, gitool from git. gitool's environment has no python here: it must not be asked.

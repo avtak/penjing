@@ -35,8 +35,12 @@ def aged_flags():
 
 def writable():
     prefix = run(["npm", "prefix", "-g"]).stdout.strip()
-    lib = Path(prefix) / "lib" / "node_modules"
-    if not os.access(lib if lib.exists() else prefix, os.W_OK):
+    # A folder that is not there yet is made by npm: then the one it goes into counts. (Penjing's own advice below names
+    # such a folder, and said of it too that it belongs to root; seen on a fresh Fedora, 22.12.2026.)
+    place = Path(prefix) / "lib" / "node_modules"
+    while not place.exists() and place != place.parent:
+        place = place.parent
+    if not os.access(place, os.W_OK):
         raise RuntimeError(f"npm's global folder {prefix} belongs to root, and penjing does not run npm as root. "
                            "Move it into your home once: npm config set prefix ~/.npm-global, add ~/.npm-global/bin to PATH, "
                            "and install the packages again.")
