@@ -12,13 +12,19 @@ use crate::util;
 const FIRST: usize = 30;
 const ALL: &str = "history:all";
 
-/// What the page needs: the history, and the installed apps for their names.
+/// What the page needs: the history, and the names of the installed apps and of the makers with a repository.
 pub fn history_reads(d: &Data, v: &mut View) {
     if d.history.data.is_none() && !d.history.busy() && d.history.err.is_empty() {
         v.read(ReadKind::History);
     }
     if d.apps.data.is_none() && !d.apps.busy() && d.apps.err.is_empty() {
         v.read(ReadKind::Apps);
+    }
+    // Asks the package manager about every maker, so only for an entry that names one.
+    let named = |r: &HistoryRow| r.command.first().is_some_and(|c| c == "repo" || c == "get");
+    let wanted = d.history.data.as_ref().is_some_and(|h| h.history.iter().any(named));
+    if wanted && d.repos.data.is_none() && !d.repos.busy() && d.repos.err.is_empty() {
+        v.read(ReadKind::Repos);
     }
 }
 
@@ -30,16 +36,15 @@ fn name_of(d: &Data, plugin: &str, id: &str) -> Option<String> {
         return all.find(|s| s.id == id).map(|s| s.name.clone()).filter(|n| !n.is_empty());
     }
     if plugin.is_empty() {
-        let source = d.plugins.data.as_ref().and_then(|p| p.plugins.iter().find(|p| p.id == id)).map(|p| &p.name);
-        let maker = d.repos.data.as_ref().and_then(|r| r.vendors.iter().find(|x| x.id == id)).map(|x| &x.name);
-        if let Some(n) = source.or(maker) {
-            return Some(n.clone());
-        }
+        return d.plugins.data.as_ref()?.plugins.iter().find(|p| p.id == id).map(|p| p.name.clone());
+    }
+    if plugin == "repo" {
+        return d.repos.data.as_ref()?.vendors.iter().find(|x| x.id == id).map(|x| x.name.clone());
     }
     // An npm or uv tool may share its name with an app of the menu, so only the sources with apps are looked up.
     let kind = match plugin {
         "github-release" => "penjing",
-        "flatpak" | "system" | "snap" | "" => plugin,
+        "flatpak" | "system" | "snap" => plugin,
         p if p.starts_with("flatpak") => "flatpak",
         _ => return None,
     };

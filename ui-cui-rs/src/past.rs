@@ -22,7 +22,7 @@ pub struct Told {
 }
 
 /// The name for an id of a plugin: `("github-release", "t3code")` is "T3 Code". `("", id)` asks for a plugin's own
-/// name, `("set", id)` for a setting's. An id nobody knows comes back as None.
+/// name, `("repo", id)` for a maker's with a repository, `("set", id)` for a setting's. An id nobody knows comes back as None.
 pub type Names<'a> = dyn Fn(&str, &str) -> Option<String> + 'a;
 
 /// What the plugins reported, sorted out of the notes.
@@ -254,7 +254,12 @@ fn deed(names: &Names, plain: &[&str], options: &[(&str, &str)], n: &Notes) -> (
             let noted = n.other.iter().find_map(|o| o.split_once(": removed ")).and_then(|(_, r)| r.rsplit_once(" ("));
             two("Removed", "remove", &noted.map_or_else(|| app(names, p, bare), |(name, _)| name.to_string()))
         }
-        ["get", id, ..] => two("Installed", "install", &app(names, "flatpak", id)),
+        ["get", id, ..] => {
+            // `id` is the catalogue's; the note has the Flatpak's: "installed org.mozilla.firefox from Flathub".
+            let flatpak = n.other.iter().find_map(|o| o.strip_prefix("installed ")?.strip_suffix(" from Flathub"));
+            let name = flatpak.map_or_else(|| app(names, "repo", id), |f| app(names, "flatpak", f));
+            two("Installed", "install", &name)
+        }
         ["go-back", id, ..] => {
             let name = app(names, "github-release", id);
             let to = n.other.iter().find_map(|o| o.rsplit_once(" back to ")).map(|(_, v)| v);
@@ -262,10 +267,10 @@ fn deed(names: &Names, plain: &[&str], options: &[(&str, &str)], n: &Notes) -> (
             (format!("{name} went back to {to}"), format!("take {name} back to {to}"))
         }
         ["repo", "add", id, ..] => {
-            two("Set up", "set up", &format!("the official repository of {}", app(names, "", id)))
+            two("Set up", "set up", &format!("the official repository of {}", app(names, "repo", id)))
         }
         ["repo", "remove", id, ..] => {
-            two("Removed", "remove", &format!("the official repository of {}", app(names, "", id)))
+            two("Removed", "remove", &format!("the official repository of {}", app(names, "repo", id)))
         }
         ["appdata", "clear", id, ..] => two("Cleared", "clear", &format!("the cache {id}")),
         ["trash", ..] if option("--old").is_some() => {
@@ -448,6 +453,7 @@ mod tests {
             ("", "system-clean") => "System cleanup",
             ("", "containers") => "Containers and images",
             ("", "snap") => "Snap apps",
+            ("repo", "anydesk") => "AnyDesk",
             ("set", "profile") => "Power mode",
             _ => return None,
         };
@@ -559,6 +565,10 @@ mod tests {
                 "Removed Maps",
             ),
             ("go-back t3code -y", vec!["t3code: from 0.1.10 back to 0.1.9"], "T3 Code went back to 0.1.9"),
+            ("repo add anydesk -y", vec![], "Set up the official repository of AnyDesk"),
+            ("repo remove other -y", vec![], "Removed the official repository of other"),
+            ("get firefox -y", vec!["installed org.mozilla.firefox from Flathub"], "Installed Firefox"),
+            ("get anydesk -y", vec![], "Installed AnyDesk"),
             ("set charge-limit 80", vec![], "Set the charge limit to 80%"),
             ("set profile balanced", vec![], "Set \"Power mode\" to balanced"),
             ("set app:slack.desktop off", vec![], "Turned slack off at login"),
