@@ -66,11 +66,20 @@ fn items(text: &str, version: &str) -> Vec<Item> {
     lines.iter().map(|l| item(l)).collect()
 }
 
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+}
+
 /// "**Bold start:** the rest" -> the two parts; Markdown a person does not need to see goes.
 fn item(line: &str) -> Item {
     let plain = |s: &str| s.replace("**", "").replace('`', "").trim().to_string();
     match line.strip_prefix("**").and_then(|r| r.split_once("**")) {
-        Some((title, rest)) => Item { title: plain(title), text: plain(rest) },
+        // "**It says why,** as Fedora does": on lines of their own, the title ends and the text starts anew.
+        Some((title, rest)) => match plain(title).strip_suffix(',') {
+            Some(t) => Item { title: format!("{t}."), text: capital(&plain(rest)) },
+            None => Item { title: plain(title), text: plain(rest) },
+        },
         None => Item { title: String::new(), text: plain(line) },
     }
 }
@@ -94,6 +103,12 @@ mod tests {
         assert_eq!(items(LOG, "0.3.10").len(), 1);
         assert!(items(LOG, "0.3.1").is_empty(), "no prefix match");
         assert!(items(LOG, "9.9.9").is_empty());
+    }
+
+    #[test]
+    fn a_title_that_runs_on_ends_before_its_text() {
+        let got = item("**It says why an update waits,** as Fedora does.");
+        assert_eq!(got, Item { title: "It says why an update waits.".into(), text: "As Fedora does.".into() });
     }
 
     #[test]

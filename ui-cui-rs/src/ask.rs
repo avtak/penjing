@@ -130,6 +130,38 @@ fn package_removal(i: &CleanItem) -> bool {
     i.root && !i.permanent && i.default == Some(false)
 }
 
+/// How the items that are not gone for good come back, as each plugin says it (`back`). `alone`: nothing else is ticked.
+fn comes_back(rest: &[&CleanItem], alone: bool, listed: impl Fn(&[String]) -> String) -> Vec<String> {
+    let names = |l: &[&CleanItem]| -> Vec<String> {
+        l.iter().map(|i| if i.name.is_empty() { i.id.clone() } else { i.name.clone() }).collect()
+    };
+    let (trash, other): (Vec<_>, Vec<_>) = rest.iter().copied().partition(|i| i.back.contains("the Trash"));
+    // "Downloaded again when needed." comes by itself; "Download it again" is the person's to do.
+    let (again, others): (Vec<_>, Vec<_>) = other.into_iter().partition(|i| i.back.contains(" again when "));
+    let mut out = vec![];
+    if !trash.is_empty() {
+        let all = alone && trash.len() == rest.len();
+        let what = match (all, trash.len()) {
+            (true, 1) => "It goes to the Trash".to_string(),
+            (true, _) => "All of it goes to the Trash".to_string(),
+            _ => format!("To the Trash: {}", listed(&names(&trash))),
+        };
+        out.push(format!("{what}. You can restore it until the Trash is emptied."));
+    }
+    if !again.is_empty() {
+        out.push("Downloads and caches come back by themselves when they are needed.".into());
+    }
+    // The rest in the plugin's own words, for the first three.
+    for (i, name) in others.iter().zip(names(&others)).take(3) {
+        let back = if i.back.is_empty() { "Penjing can't tell whether it comes back." } else { &i.back };
+        out.push(format!("{name}: {back}"));
+    }
+    if others.len() > 3 {
+        out.push(format!("Open the other {} in the list to see how to get them back.", others.len() - 3));
+    }
+    out
+}
+
 /// Clean selected. `picked` are the ticked items (information rows are never among them).
 pub fn clean(picked: &[&CleanItem]) -> Words {
     let n = picked.len();
@@ -157,10 +189,8 @@ pub fn clean(picked: &[&CleanItem]) -> Words {
             listed(&removed)
         ));
     }
-    if picked.iter().any(|i| !i.permanent && !package_removal(i)) {
-        let what = if undo.is_empty() { "Your files go" } else { "Your other files go" };
-        undo.push(format!("{what} to the Trash. Caches are made again when needed."));
-    }
+    let rest: Vec<&CleanItem> = picked.iter().filter(|i| !i.permanent && !package_removal(i)).copied().collect();
+    undo.extend(comes_back(&rest, undo.is_empty(), listed));
     let undo = undo.join(" ");
     let action = match (gone.is_empty(), only_trash) {
         (true, _) => "Clean",
@@ -408,15 +438,41 @@ mod tests {
 
     #[test]
     fn clean_says_what_cannot_be_undone() {
-        let (a, b) = (item("journal", 1e9, true, false), item("trash", 5e8, false, true));
+        let cache = CleanItem { back: "Downloaded again when needed.".into(), ..item("pkg-cache", 1e9, true, false) };
+        let (a, b) = (cache, item("trash", 5e8, false, true));
         let w = clean(&[&a, &b]);
         assert_eq!(w.title, "Clean 2 items, 1.4 GB?");
         assert!(w.final_ && w.undo.starts_with("Cannot be undone: trash.") && w.action == "Empty and clean", "{w:?}");
         let w = clean(&[&a]);
-        assert!(!w.final_ && w.undo == "Your files go to the Trash. Caches are made again when needed.", "{w:?}");
+        assert!(!w.final_ && w.undo == "Downloads and caches come back by themselves when they are needed.", "{w:?}");
         assert!(w.asks.contains("password once"));
         let w = clean(&[&b]);
         assert!(w.asks.contains("does not ask"), "{w:?}");
+    }
+
+    #[test]
+    fn clean_says_how_each_kind_comes_back() {
+        let of = |id: &str, back: &str| CleanItem { back: back.into(), ..item(id, 1e8, false, false) };
+        let old = of("old-app", "From the Trash, until it is emptied.");
+        let older = of("older-app", "From the Trash, until it is emptied.");
+        let cache = of("uv-cache", "uv downloads them again when needed.");
+        let vm = of("claude-vm", "Penjing can't tell whether Claude would make all of it again.");
+        assert_eq!(clean(&[&old]).undo, "It goes to the Trash. You can restore it until the Trash is emptied.");
+        assert!(clean(&[&old, &older]).undo.starts_with("All of it goes to the Trash."));
+        assert_eq!(
+            clean(&[&old, &cache, &vm]).undo,
+            "To the Trash: old-app. You can restore it until the Trash is emptied. Downloads and caches come back by \
+             themselves when they are needed. claude-vm: Penjing can't tell whether Claude would make all of it again."
+        );
+        let image = of("podman-old", "Download them again, if they are still offered.");
+        assert_eq!(clean(&[&image]).undo, "podman-old: Download them again, if they are still offered.");
+        assert!(
+            clean(&[&image, &image, &image, &image, &vm])
+                .undo
+                .ends_with("Open the other 2 in the list to see how to get them back.")
+        );
+        assert!(!clean(&[&cache]).undo.contains("Trash"), "a cache does not go to the Trash");
+        assert!(clean(&[&of("x", "")]).undo.contains("can't tell"), "a plugin that does not say");
     }
 
     #[test]
@@ -451,18 +507,18 @@ mod tests {
             w.undo,
             "Removed, not moved to the Trash: Old kernels, Unused packages. The package manager can install them again."
         );
-        assert!(!w.undo.contains("Your files go to the Trash"), "{w:?}");
-        let cache = item("pkg-cache", 1e8, true, false);
+        assert!(!w.undo.contains("goes to the Trash"), "{w:?}");
+        let cache = CleanItem { back: "Downloaded again when needed.".into(), ..item("pkg-cache", 1e8, true, false) };
         let w = clean(&[&kernels, &cache]);
         assert!(
             w.undo.contains("Removed, not moved to the Trash: Old kernels.")
-                && w.undo.ends_with("Caches are made again when needed."),
+                && w.undo.ends_with("come back by themselves when they are needed."),
             "{w:?}"
         );
         let trash = item("trash", 1e8, false, true);
         let w = clean(&[&trash, &kernels]);
         assert!(w.undo.starts_with("Cannot be undone: trash. Removed, not moved to the Trash: Old kernels."), "{w:?}");
-        assert!(!w.undo.contains("Your files"), "{w:?}");
+        assert!(!w.undo.contains("can't tell"), "{w:?}");
     }
 
     #[test]
