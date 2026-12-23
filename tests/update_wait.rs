@@ -91,6 +91,32 @@ fn the_setting_reads_three_days_by_default_and_writes_what_is_chosen() {
     assert!(!ok && err.contains("not a waiting period"), "{err}");
 }
 
+/// npm lists a version as outdated when it is only another one than the registry's "latest": also a newer one.
+#[test]
+fn an_installed_version_ahead_of_the_latest_is_not_an_update() {
+    let h = home("ahead");
+    for (have, offered) in [("1.3.0", false), ("2.0.0-beta.1", false), ("1.2.0-beta.4", true)] {
+        let old = days_ago(9);
+        stub(
+            &h,
+            "npm",
+            &format!(
+                r#"case "$*" in
+  'outdated -g --json') echo '{{"cowsay":{{"current":"{have}","latest":"1.2.0"}}}}'; exit 1 ;;
+  'view cowsay time --json') echo '{{"1.2.0":"{old}"}}' ;;
+esac"#
+            ),
+        );
+        for wait in ["3", "0"] {
+            let cmd = format!("python3 {} check", plugins().join("npm/npm.py").display());
+            let (_, out, err) = run(&h, &cmd, Some(wait));
+            assert_eq!(out.contains("\"available\": \"1.2.0\""), offered, "{have}, waiting {wait}: {out}{err}");
+            assert!(!err.contains("is newer than"), "{have}: {err}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&h);
+}
+
 #[test]
 fn npm_offers_the_newest_version_old_enough_and_installs_it_with_its_dependencies_waiting() {
     let h = home("npm");

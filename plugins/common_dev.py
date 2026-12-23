@@ -81,6 +81,13 @@ def aged_version(times, current, latest, days, now=None):
     return best
 
 
+def ahead(have, latest):
+    """The installed version is newer than the registry's latest tag (a beta, or a tag moved back)."""
+    base = _vkey((have or "").split("-")[0].split("+")[0])
+    top = _vkey(latest)
+    return base is not None and top is not None and base > top
+
+
 def npm_times(name):
     """{version: publish time} of an npm package, from `npm view` (the user's registry), else registry.npmjs.org."""
     if shutil.which("npm"):
@@ -100,8 +107,10 @@ def npm_times(name):
 
 def wait_pending(found, days=None):
     """{id: (installed, latest)} -> {id: (installed, version to install)}: each package's newest version that has
-    waited long enough. A package whose newer versions are all too new is left out until one is old enough."""
+    waited long enough. A package whose newer versions are all too new is left out until one is old enough, and one that
+    is ahead of the registry's latest has no update."""
     days = wait_days() if days is None else days
+    found = {i: (have, latest) for i, (have, latest) in found.items() if not ahead(have, latest)}
     if not days:
         return dict(found)
     out = {}
