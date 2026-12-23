@@ -1,7 +1,7 @@
 // The tour's music, calculated: no samples, no libraries, no model. node score.mjs OUT.wav  (48 kHz, stereo, 16 bit)
 // 96 beats a minute; a bar is 2.5 s and starts in the middle of a change of scene (tour/index.tsx). Key: F major.
 import {writeFileSync} from 'node:fs';
-const SR = 48000, LEN = 75.8, N = Math.round(SR * LEN), BEAT = 0.625, BAR = 2.5, T0 = 0.4, TAU = 2 * Math.PI;
+const SR = 48000, LEN = 65.8, N = Math.round(SR * LEN), BEAT = 0.625, BAR = 2.5, T0 = 0.4, TAU = 2 * Math.PI;
 const dry = [new Float32Array(N), new Float32Array(N)], wet = [new Float32Array(N), new Float32Array(N)];
 const hz = (m) => 440 * 2 ** ((m - 69) / 12);
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;   // the same noise every time
@@ -35,26 +35,28 @@ const PAT = [[77, 81, 84, 81, 79, 84, 81, 77], [76, 79, 84, 79, 74, 79, 76, 72],
 // The tune, two bars a phrase: [beat, note, loudness]. The second phrase answers the first.
 const TUNE = [[[0, 72, .6], [1, 77, .6], [1.5, 79, .5], [2.5, 81, .65]], [[0, 79, .55], [1.5, 76, .45], [2.5, 72, .5]],
   [[0, 74, .6], [1, 77, .55], [1.5, 79, .5], [2.5, 84, .65]], [[0, 81, .55], [1.5, 79, .5], [2.5, 77, .55]]];
-// Bars:        0 1 | 2 3 | 4..7 | 8..12 | 13..16 | 17..19 | 20 21 | 22..25 | 26 27 | 28 29
-const L = (b) => b < 2 ? {} : b < 4 ? {pad: .6, kal: b === 2 ? .3 : .45} : b < 8 ? {pad: .7, kal: .45, bass: .7, beat: b < 5 ? .45 : .6} : b < 13 ? {pad: 1, kal: .5, bass: .9, beat: .75, tune: .8}
-  : b < 17 ? {pad: .8, bass: .7, beat: b < 15 ? 0 : .5, kal: b < 15 ? 0 : .4} : b < 20 ? {pad: 1, kal: .5, bass: .9, beat: .75, tune: .75} : b < 22 ? {pad: .4, bass: .5, kal: .28}
-  : b < 24 ? {pad: .7, bass: .6, kal: .4, beat: .4} : b < 26 ? {pad: .55} : b < 28 ? {pad: .5, tune: .6} : {pad: .7, tune: .85};
-for (let b = 0; b < 29; b++) { const at = T0 + b * BAR, c = b >= 28 ? 0 : b % 4, l = L(b);
+// Bars: hook 0..2 | name 3 4 | updates 5..8 | apps 9..11 | cleanup 12..15 | back, history 16..18 | agent 19..21 | looks 22 23 | end 24 25
+const L = (b) => b < 1 ? {pad: .35, kal: .3} : b < 2 ? {pad: .5, kal: .45, beat: .45} : b < 3 ? {pad: .8, kal: .5, bass: .8, beat: .7} : b < 5 ? {pad: .6, bass: .4}
+  : b < 9 ? {pad: .7, kal: .45, bass: .7, beat: b < 6 ? .45 : .6} : b < 12 ? {pad: 1, kal: .5, bass: .9, beat: .75, tune: .8} : b < 16 ? {pad: .8, bass: .7, beat: b < 14 ? 0 : .5, kal: b < 14 ? 0 : .4}
+  : b < 19 ? {pad: 1, kal: .5, bass: .9, beat: .75, tune: .75} : b < 21 ? {pad: .7, bass: .6, kal: .4, beat: .4} : b < 22 ? {pad: .55} : b < 24 ? {pad: 1, kal: .5, bass: .9, beat: .75, tune: .85} : {pad: .7, tune: .85};
+for (let b = 0; b < 25; b++) { const at = T0 + b * BAR, c = b >= 24 ? 0 : b % 4, l = L(b);
   if (l.pad) pad(at, BAR, CH[c][1], l.pad);
   if (l.bass) { bass(at, CH[c][0], 1.5, l.bass); bass(at + 2.5 * BEAT, CH[c][0] + 12, 0.8, l.bass * 0.55); }
   if (l.kal) PAT[c].forEach((m, i) => kalimba(at + i * BEAT / 2 + (i % 2 ? 0.02 : 0), m - 12, l.kal * [1, .5, .75, .5, .85, .5, .7, .5][i], i % 2 ? 0.45 : -0.45));
   if (l.beat) { kick(at, l.beat); kick(at + 2.5 * BEAT, l.beat * 0.6); for (let i = 0; i < 8; i++) shaker(at + i * BEAT / 2 + (i % 2 ? 0.02 : 0), l.beat * (i % 2 ? 0.9 : 0.5)); wood(at + 2 * BEAT, 74, l.beat * 0.4, -0.3); }
   if (l.tune) TUNE[c].forEach(([q, m, v]) => piano(at + q * BEAT, m, v * l.tune)); }
-// 0: the bonsai grows, a note for each branch, then the name.
-[[0, 53, .5], [.5, 60, .4], [1, 65, .45], [1.5, 69, .45], [2, 72, .5], [3, 77, .55], [4, 81, .45], [5.5, 79, .4], [6.5, 72, .4]].forEach(([q, m, v]) => piano(T0 + q * BEAT, m, v, 3.6));
-// What happens on screen, at the time it happens (seconds in the video).
-wood(13.52, 84, 0.9, 0.2); [65, 69, 72, 77].forEach((m, i) => piano(17.9 + 0.05 * i, m, 0.5));               // the click; "All up to date."
-[0, 1, 2, 3].forEach((i) => paper(28.75 + 0.16 * i, -0.6 + 0.4 * i));                                        // the pictures rise
-[[77, 33.525], [74, 34.15], [70, 34.775]].forEach(([m, at]) => { piano(at, m, 0.6); kalimba(at, m, 0.5); });   // Safe, Look first, Can't undo
-for (let i = 0; i < 13; i++) wood(51.2 + 0.07 * i + 0.012 * rnd(), 88 + (i * 5) % 4, 0.16, 0.1);                // typing
-piano(60.4, 38, 0.6, 4); piano(60.4, 50, 0.45, 4);                                                           // refused: one low note
-[[81, 66.025], [84, 66.65], [89, 67.275]].forEach(([m, at]) => kalimba(at, m - 12, 0.7));                      // three facts
-[41, 53, 60, 65, 69, 72].forEach((m, i) => piano(T0 + 29 * BAR + 0.06 * i, m, 0.5, 2.9));                      // home
+// The bonsai grows, a note for each branch, then the name.
+[[0, 53, .5], [.5, 60, .4], [1, 65, .45], [1.5, 69, .45], [2, 72, .5], [3, 77, .55], [4, 81, .45], [5.5, 79, .4], [6.5, 72, .4]].forEach(([q, m, v]) => piano(T0 + 3 * BAR + q * BEAT, m, v, 3.6));
+// What happens on screen, at the time it happens (seconds in the video; a scene starts at its first bar x 2.5).
+for (let i = 1; i < 8; i++) wood(0.32 + 0.3125 * i, 76 + (i * 5) % 7, 0.42, -0.5 + 0.14 * i);                   // a command each
+[0, 1, 2, 3].forEach((i) => paper(3.75 + 0.14 * i, -0.6 + 0.4 * i));                                         // they fall into one
+wood(5.85, 84, 0.9, 0.1); [65, 69, 72, 77].forEach((m, i) => piano(5.92 + 0.05 * i, m, 0.5));                  // one button
+wood(16.02, 84, 0.9, 0.2); [65, 69, 72, 77].forEach((m, i) => piano(20.4 + 0.05 * i, m, 0.5));                 // the click; "All up to date."
+[[77, 31.025], [74, 31.65], [70, 32.275]].forEach(([m, at]) => { piano(at, m, 0.6); kalimba(at, m, 0.5); });   // Safe, Look first, Can't undo
+wood(42.2, 80, 0.8, 0.3); [77, 74, 70, 65].forEach((m, i) => kalimba(42.3 + 0.12 * i, m, 0.5));                // Go back: down the steps
+piano(51.7, 38, 0.6, 4); piano(51.7, 50, 0.45, 4);                                                           // refused: one low note
+[65, 69, 72, 77, 81].forEach((m, i) => kalimba(55.5 + 0.16 * i, m, 0.55, -0.5 + 0.25 * i));                    // five colours
+[41, 53, 60, 65, 69, 72].forEach((m, i) => piano(T0 + 25 * BAR + 0.06 * i, m, 0.5, 2.9));                      // home
 
 // A room: eight delay lines that feed each other, the highs damped. Then a soft limiter and a fade at the end.
 const D = [1423, 1723, 2017, 2381, 2749, 3121, 3491, 3889], buf = D.map((d) => new Float32Array(d)), ix = D.map(() => 0), lp = D.map(() => 0);

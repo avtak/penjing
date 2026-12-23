@@ -7,7 +7,8 @@
 #   ui-cui-rs/tools/video.sh [OUT_DIR]          default: ~/Videos/penjing-launch
 #
 # Writes into OUT_DIR:
-#   penjing-VERSION-tour.mp4       the tour, 1920x1080, H.264 and AAC, 76 s
+#   penjing-VERSION-tour.mp4       the tour, 1920x1080, H.264 and AAC, 66 s
+#   post/                          four pictures for a post, 1600x900 at twice the size (launch-video/src/post.tsx)
 #   checks/                        the safety probe's icon screenshots (Updates, Apps)
 # With PENJING_VIDEO_SECTIONS=1 also penjing-section-{updates,cleanup,apps,health}.mp4, silent clips of 20 to 40 s for
 # the welcome's Watch buttons. Their clicks were placed on the 0.3.0 window: check each on a still before you use them.
@@ -31,9 +32,9 @@ unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR
 here=$(cd "$(dirname "$0")/.." && pwd)
 bin=$here/target/release/penjing-cui
 out=${1:-$HOME/Videos/penjing-launch}
-VERSION=${PENJING_VIDEO_VERSION:-0.3.5}   # the release the video is for: the file name
+VERSION=${PENJING_VIDEO_VERSION:-0.3.14}   # the release the video is for: the file name
 SCALE=1.2               # CUI_SCALE of a recording (the window is 1120x760 logical); a recording can set its own
-XW=2240 XH=1520         # the private screen: the window at CUI_SCALE 2 fits
+XW=2560 XH=1800         # the private screen: larger than the window at CUI_SCALE 2 (2240x1520), which else opens smaller
 TRIM=0.5                # seconds the composition cuts from the start of a section recording (the window is not up)
 
 # ---- checks -----------------------------------------------------------------------------------------------------
@@ -127,6 +128,7 @@ start_window() {
         PENJING_FAKE_ICONS="$icons" PENJING_FAKE_STATE="$sb/state.json" "$@" nice -n 19 "$bin" >/dev/null 2>&1 &
     app=$!
     find_window
+    xdotool windowmove "$WIN" 0 0       # the recordings and pictures are cut from the corner
 }
 stop_window() { kill "$app" 2>/dev/null || true; wait "$app" 2>/dev/null || true; app=; }
 
@@ -207,27 +209,32 @@ a_apps()          { sleep 2; xdotool mousemove --window "$WIN" "$(px 600)" "$(px
 a_appssearch()    { sleep 1; ck 600 155; sleep 0.4; xdotool type --window "$WIN" --delay 150 fire; sleep 3; }
 a_wait()          { sleep 7; }
 
-# The 0.3.5 tour (launch-video/src): the moments in which the window itself moves, at twice its size, every pixel kept.
+# The tour (launch-video/src): the moments in which the window itself moves, at twice its size, every pixel kept.
 # video.py cuts them into pictures. The pointer rests beside the cards, where no row lights up.
 rest() { xdotool mousemove --window "$WIN" "$(px 1092)" "$(px 470)"; }
 a_tourupdates() { rest; sleep 1.5; ck 997 83 ask; sleep 1.6; ck 710 477 yes; sleep 1.6; ck 1076 505 closelog; sleep 0.2; rest; sleep 7; }
-a_tourstorage() { rest; sleep 4.5; ck 690 528 open; rest; sleep 2; }
+a_tourback()    { rest; sleep 2.5; ck 922 710 open; rest; sleep 3; }
 a_tourcleanup() { rest; sleep 1.5; ck 690 324 open; rest; sleep 2; }
 SCALE=2 LOSSLESS=1 record tourupdates 16 a_tourupdates PENJING_CUI_PAGE=updates PENJING_CUI_DISK=/ PENJING_FAKE_SUGGESTIONS=0
-SCALE=2 LOSSLESS=1 record tourstorage 9 a_tourstorage PENJING_CUI_PAGE=storage PENJING_CUI_LOOK=1 PENJING_CUI_DISK=/
+SCALE=2 LOSSLESS=1 record tourback 7 a_tourback PENJING_CUI_PAGE=apps PENJING_CUI_DISK=/ PENJING_FAKE_SUGGESTIONS=0
 SCALE=2 LOSSLESS=1 record tourcleanup 7 a_tourcleanup PENJING_CUI_PAGE=cleanup PENJING_CUI_DISK=/
 
-# still NAME PAGE: one picture of a page, the same size.
+# still NAME ENV...: one picture of the window, the same size.
 still() {
-    want "$1" || return 0
+    local name=$1; shift
+    want "$name" || return 0
     local SCALE=2
-    start_window "PENJING_CUI_PAGE=$2" PENJING_CUI_DISK=/ PENJING_FAKE_SUGGESTIONS=0
+    start_window PENJING_CUI_DISK=/ PENJING_FAKE_SUGGESTIONS=0 PENJING_FAKE_VERSION="$VERSION" "$@"
     rest; sleep 3.5
-    import -window root "$work/still-$1.png"
+    import -window root -crop "$(px 1120)x$(px 760)+0+0" +repage "$work/still-$name.png"
     stop_window
-    echo "still $1"
+    echo "still $name"
 }
-for p in apps memory startup projects battery health; do still "$p" "$p"; done
+still get PENJING_CUI_PAGE=apps PENJING_CUI_GET=1
+still history PENJING_CUI_PREFS=history
+still storage PENJING_CUI_PAGE=storage PENJING_CUI_LOOK=1
+for p in updates cleanup storage apps memory battery; do still "$p-dark" "PENJING_CUI_PAGE=$p" PENJING_CUI_LOOK=1 CUI_THEME=dark; done
+for c in violet blue amber coral rose; do still "updates-$c" PENJING_CUI_PAGE=updates "PENJING_CUI_ACCENT=$c"; done
 # The bonsai card of the welcome at CUI_SCALE 2: 600x632 px at (1352, 400).
 SCALE=2 REGION=600x632+1352+400 record bonsai 5 a_bonsai PENJING_CUI_WELCOME=1
 
@@ -287,5 +294,10 @@ done
 wait "$rp"
 ffmpeg -loglevel error -y -i "$work/silent.mp4" -i "$work/music.wav" -map 0:v -map 1:a -c:v copy -af volume=1.5dB -c:a aac \
     -b:a 192k -shortest -movflags +faststart "$out/penjing-$VERSION-tour.mp4"
-ls -la "$out"
+# The pictures for a post, at twice their size.
+mkdir -p "$out/post"
+for id in post-1-one-button post-2-cleanup post-3-dark post-4-all-in-one; do
+    (cd "$remotion" && nice -n 19 npx remotion still src/index.tsx "$id" "$out/post/$id.png" --scale=2 --log=error)
+done
+ls -la "$out" "$out/post"
 echo "done: $out"

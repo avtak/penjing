@@ -1,7 +1,7 @@
-// The 0.3.5 tour: colours, calm motion, the window in a frame of its own with a camera that only glides.
-import React from 'react';
+// The tour: colours, calm motion, the window in a frame of its own with a camera that only glides.
+import React, {useEffect, useState} from 'react';
 import {loadFont} from '@remotion/fonts';
-import {AbsoluteFill, Easing, Img, OffthreadVideo, staticFile, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Easing, Img, OffthreadVideo, staticFile, useCurrentFrame, useDelayRender} from 'remotion';
 import {DATA} from './data';
 
 export const FPS = 30, W = 1920, H = 1080;
@@ -14,6 +14,13 @@ export const fontsReady = Promise.all([
   loadFont({family: FONT.mono, url: staticFile('fonts/geist_mono.ttf')}),
   loadFont({family: FONT.icon, url: staticFile('fonts/lucide.ttf')}),
 ]);
+
+/** Nothing is drawn into a frame before the fonts are there. */
+export const useFonts = () => {
+  const {delayRender, continueRender, cancelRender} = useDelayRender();
+  const [h] = useState(() => delayRender('fonts'));
+  useEffect(() => { fontsReady.then(() => continueRender(h)).catch((e) => cancelRender(e)); }, [h, continueRender, cancelRender]);
+};
 
 export const sec = (s: number) => Math.round(s * FPS);
 export const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));

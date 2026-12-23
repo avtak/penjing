@@ -207,17 +207,18 @@ def export_tour(dst):
         ff('-i', os.path.join(WORK, f'raw-{take}.mp4'), '-vf', f"select='between(n,{first},{first + n - 1})'", '-fps_mode', 'passthrough',
            '-start_number', '0', os.path.join(tour, f'{name}.png' if n == 1 else f'{name}-%02d.png'))
 
-    up, st, cl = (read_clicks(n) for n in ('tourupdates', 'tourstorage', 'tourcleanup'))
+    up, bk, cl = (read_clicks(n) for n in ('tourupdates', 'tourback', 'tourcleanup'))
     cut('tourupdates', up['ask'][0] - 0.3, 'updates')
     cut('tourupdates', up['ask'][0], 'ask', 16)                     # the question fades in
     cut('tourupdates', up['closelog'][0] + 0.12, 'running', 24)     # the log is closed, the updates run
     cut('tourupdates', up['closelog'][0] + 5, 'updates-done')
-    cut('tourstorage', st['open'][0] - 0.3, 'storage')
-    cut('tourstorage', st['open'][0] + 1.2, 'storage-open')
+    cut('tourback', bk['open'][0] - 0.3, 'back')
+    cut('tourback', bk['open'][0], 'back-ask', 16)
     cut('tourcleanup', cl['open'][0] - 0.3, 'cleanup')
     cut('tourcleanup', cl['open'][0] + 1.2, 'cleanup-open')
-    for page in ('apps', 'memory', 'startup', 'projects', 'battery', 'health'):
-        shutil.copyfile(os.path.join(WORK, f'still-{page}.png'), os.path.join(tour, f'{page}.png'))
+    for f in sorted(os.listdir(WORK)):
+        if f.startswith('still-') and f.endswith('.png'):
+            shutil.copyfile(os.path.join(WORK, f), os.path.join(tour, f[len('still-'):]))
     ff('-i', os.path.join(WORK, 'raw-bonsai.mp4'), '-an', '-c:v', 'libx264', '-preset', 'fast', '-crf', '12', '-g', '15', '-pix_fmt',
        'yuv420p', os.path.join(pub, 'bonsai.mp4'))
     first = Reader(os.path.join(WORK, 'raw-bonsai.mp4'), 600, 632)
