@@ -1,5 +1,5 @@
 // The tour: colours, calm motion, the window in a frame of its own with a camera that only glides.
-import React, {useEffect, useState} from 'react';
+import React, {createContext, useContext, useEffect, useState} from 'react';
 import {loadFont} from '@remotion/fonts';
 import {AbsoluteFill, Easing, Img, OffthreadVideo, staticFile, useCurrentFrame, useDelayRender} from 'remotion';
 import {DATA} from './data';
@@ -32,7 +32,9 @@ export const K = {ink: '#1f2b26', muted: '#5b6a63', white: '#ffffff', green: '#1
 export const soft = (hex: string, a: number) => hex + Math.round(a * 255).toString(16).padStart(2, '0');
 const glide = Easing.bezier(0.45, 0, 0.15, 1);                 // starts slowly, lands slowly, never overshoots
 export const ease = (t: number, a: number, b: number) => glide(prog(t, a, b));
-export const useT = () => useCurrentFrame() / FPS;
+// The short film shows the same scenes faster.
+export const Speed = createContext(1);
+export const useT = () => useCurrentFrame() / FPS * useContext(Speed);
 export const path = (keys: number[][], t: number) => {
   if (t <= keys[0][0]) return keys[0].slice(1);
   for (let i = 0; i + 1 < keys.length; i++) if (t <= keys[i + 1][0]) {
@@ -136,8 +138,9 @@ export const Tile: React.FC<{icon: string; color: string; size?: number}> = ({ic
 );
 
 /** The welcome's bonsai, growing (the app's own animation, recorded at CUI_SCALE 2). */
-export const Bonsai: React.FC<{size: number; rate?: number}> = ({size, rate = 1.1}) => (
-  <div style={{width: size, height: size * 632 / 600, borderRadius: size * 0.067, overflow: 'hidden', boxShadow: '0 24px 60px rgba(18,40,30,0.18)'}}>
-    <OffthreadVideo src={staticFile('bonsai.mp4')} trimBefore={sec(DATA.bonsaiStart)} playbackRate={rate} muted style={{width: size, height: size * 632 / 600}} />
-  </div>
-);
+export const Bonsai: React.FC<{size: number; rate?: number}> = ({size, rate = 1.1}) => {
+  const speed = useContext(Speed);
+  return <div style={{width: size, height: size * 632 / 600, borderRadius: size * 0.067, overflow: 'hidden', boxShadow: '0 24px 60px rgba(18,40,30,0.18)'}}>
+    <OffthreadVideo src={staticFile('bonsai.mp4')} trimBefore={sec(DATA.bonsaiStart)} playbackRate={rate * speed} muted style={{width: size, height: size * 632 / 600}} />
+  </div>;
+};

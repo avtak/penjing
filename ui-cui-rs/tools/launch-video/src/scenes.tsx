@@ -92,12 +92,13 @@ export const GetApps: React.FC = () => {
 
 const KINDS: [string, string, string, string, string][] = [['Safe', 'Comes back by itself.', '1.1 GB', K.mint, 'CIRCLE_CHECK'],
   ['Look first', 'It may hold something you want.', '6.4 GB', K.amber, 'SEARCH'], ["Can't undo", 'Gone for good. Never ticked for you.', '2.5 GB', K.coral, 'TRIANGLE_ALERT']];
-export const Cleanup: React.FC = () => {
+/** `kinds`: only the three kinds, for the short film. */
+export const Cleanup: React.FC<{kinds?: boolean}> = ({kinds}) => {
   const t = useT();
-  const o = ease(t, 4.6, 5.4);
+  const o = kinds ? 0 : ease(t, 4.6, 5.4);
   return (
     <Paper a={K.amber} b={K.mint}>
-      <Say lines={['Clean up without fear.']} x={0} width={W} center y={130} size={112} at={0.1} out={4.4} dot={K.amber} />
+      <Say lines={['Clean up without fear.']} x={0} width={W} center y={130} size={112} at={0.1} out={kinds ? 99 : 4.4} dot={K.amber} />
       {KINDS.map(([n, d, s, c, ic], i) => {
         const e = ease(t, 0.8 + 0.625 * i, 1.6 + 0.625 * i);
         return <div key={n} style={{...card, left: 130 + i * 565, top: 360, width: 530, height: 490, opacity: e * (1 - o), translate: `0px ${(1 - e) * 40}px`, overflow: 'hidden'}}>
@@ -111,7 +112,7 @@ export const Cleanup: React.FC = () => {
         <Win x={70} y={90} w={1150} h={900} shots={[['cleanup', 0], ['cleanup-open', 5.6, 0.5]]} cam={[[0, 0.73, 1380, 620], [6.4, 0.73, 1380, 620]]} />
         {t > 6.6 ? <Lift shot="cleanup-open" box={[790, 702, 800, 232]} from={[70 + 575 - 590 * 0.73, 90 + 450 + 82 * 0.73, 0.73]} to={[105, 440, 1.35]} p={ease(t, 6.6, 7.9)} /> : null}
       </div>
-      <Say lines={['What you', 'lose. How to', 'get it back.']} x={1300} width={600} y={370} size={84} at={6.1} dot={K.amber} small="In every row, before you clean." />
+      {kinds ? null : <Say lines={['What you', 'lose. How to', 'get it back.']} x={1300} width={600} y={370} size={84} at={6.1} dot={K.amber} small="In every row, before you clean." />}
     </Paper>
   );
 };
