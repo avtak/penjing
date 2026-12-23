@@ -127,7 +127,10 @@ fn app(names: &Names, plugin: &str, id: &str) -> String {
     if plugin.starts_with("flatpak") && parts.len() > 2 {
         let (before, last) = (parts[parts.len() - 2], parts[parts.len() - 1]);
         return match (parts[2], last.to_lowercase().as_str()) {
-            (kind @ ("Platform" | "Sdk"), _) => format!("{} {kind}", capital(parts[1])),
+            (kind @ ("Platform" | "Sdk"), _) => match parts[1] {
+                short @ ("gnome" | "kde") => format!("{} {kind}", short.to_uppercase()),
+                whose => format!("{} {kind}", capital(whose)),
+            },
             (_, "desktop" | "client" | "app") => capital(before),
             _ => capital(last),
         };
@@ -492,7 +495,8 @@ mod tests {
         let title = |notes: &[&str]| told("update -y", "done", notes, None).title;
         assert_eq!(title(&["github-release: updated t3code, claude-desktop"]), "Updated T3 Code and Claude");
         assert_eq!(title(&["system: updated firefox"]), "Updated Firefox");
-        assert_eq!(title(&["flatpak: asked to update org.gnome.Platform//51"]), "Ran the updater for Gnome Platform");
+        assert_eq!(title(&["flatpak: asked to update org.gnome.Platform//51"]), "Ran the updater for GNOME Platform");
+        assert_eq!(title(&["flatpak: asked to update org.kde.Platform//6.9"]), "Ran the updater for KDE Platform");
         let runtimes =
             "flatpak: asked to update org.freedesktop.Platform.GL.default//25.08, org.freedesktop.Platform//25.08";
         assert_eq!(title(&[runtimes]), "Ran the updater for Freedesktop Platform", "a name is said once");
