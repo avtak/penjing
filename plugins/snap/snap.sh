@@ -66,18 +66,35 @@ case "${1:-}" in
     done < <(awk 'NR > 1 {print $1, $NF}' <<<"$list")
     echo "{\"items\":[$(join "${rows[@]}")]}" ;;
   restore)
+    # put_in "IDS" ARGS...: installs in one go; what is not there afterwards failed, with snap's own reason.
+    put_in() {
+      local ids="$1" said why id; shift
+      said="$(LANG=C snap install "$@" 2>&1 1>&2 | tee /dev/stderr)"
+      why="$(sed -n '/^error: /,$p' <<<"$said" | sed 's/^error: //' | tr -s ' \n' ' ' | sed 's/ $//')"
+      for id in $ids; do
+        if snap list "${id%:classic}" >/dev/null 2>&1; then ok+=("$(s "$id")")
+        else failed+=("{\"id\":$(s "$id"),\"error\":$(s "${why:-not installed after snap install; see the log}")}"); fi
+      done
+    }
     shift; dry=0; [ "${1:-}" = --dry-run ] && { dry=1; shift; }
-    install=(); present=(); skipped=(); ok=(); failed=()
+    install=(); present=(); skipped=(); ok=(); failed=(); strict=()
+    # Fedora and openSUSE have no /snap, and a classic snap runs only from there.
+    root="${PENJING_SNAP_ROOT:-}"
+    no_link=0; [ ! -e "$root/snap" ] && [ -d "$root/var/lib/snapd/snap" ] && no_link=1
     for id in "$@"; do
-      name="${id%:classic}"; flag=(); [ "$name" != "$id" ] && flag=(--classic)
+      name="${id%:classic}"
       if [[ ! "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then skipped+=("{\"id\":$(s "$id"),\"reason\":\"not a snap name\"}"); continue; fi
       if snap list "$name" >/dev/null 2>&1; then present+=("$(s "$id")"); continue; fi
       if ! LANG=C snap info "$name" >/dev/null 2>&1; then skipped+=("{\"id\":$(s "$id"),\"reason\":\"not found in the Snap Store (or snapd is not running)\"}"); continue; fi
+      if [ "$name" != "$id" ] && [ $no_link = 1 ]; then
+        skipped+=("{\"id\":$(s "$id"),\"reason\":\"a classic snap needs the folder /snap; make it with: sudo ln -s /var/lib/snapd/snap /snap, then restore again\"}"); continue
+      fi
       install+=("$(s "$id")")
       [ $dry = 1 ] && continue
-      snap install "${flag[@]}" "$name" >&2   # snapd asks through polkit
-      if snap list "$name" >/dev/null 2>&1; then ok+=("$(s "$id")"); else failed+=("{\"id\":$(s "$id"),\"error\":\"not installed after snap install; see the log\"}"); fi
+      # snapd asks through polkit, once per command: the others go together after the loop.
+      if [ "$name" != "$id" ]; then put_in "$id" --classic "$name"; else strict+=("$name"); fi
     done
+    [ ${#strict[@]} -eq 0 ] || put_in "${strict[*]}" "${strict[@]}"
     if [ $dry = 1 ]; then echo "{\"install\":[$(join "${install[@]}")],\"have\":[$(join "${present[@]}")],\"skipped\":[$(join "${skipped[@]}")]}"
     else echo "{\"installed\":[$(join "${ok[@]}")],\"failed\":[$(join "${failed[@]}")],\"notes\":[]}"; fi ;;
   *) echo "snap plugin: unknown subcommand ${1:-}" >&2; exit 2 ;;

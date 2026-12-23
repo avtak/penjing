@@ -577,6 +577,9 @@ pub fn restore(file: Option<&str>, dry_run: bool, yes: bool) -> Result<bool, Str
             },
             None => continue,
         };
+        if plan.note.is_none() {
+            r.left.extend(plan.skipped.iter().cloned());
+        }
         if !plan.install.is_empty() {
             restore_section(sec, &p, &plan, yes, &mut r);
         }
@@ -589,9 +592,18 @@ pub fn restore(file: Option<&str>, dry_run: bool, yes: bool) -> Result<bool, Str
         }
     }
     out("\n== Done".into());
-    out(format!("Installed and checked: {}. Failed: {}.", r.done.len(), r.failed.len()));
+    let sum = format!("Installed and checked: {}. Failed: {}.", r.done.len(), r.failed.len());
+    crate::history::note(format!("penjing: {sum}"));
+    out(sum);
     for (i, why) in &r.failed {
         out(format!("  {i}: {why}"));
+    }
+    // Named in the plan above, which the installs have long pushed off the screen.
+    if !r.left.is_empty() {
+        out(format!("Left out: {}.", r.left.len()));
+        for (i, why) in &r.left {
+            out(format!("  {}: {}", safe(i), safe(why)));
+        }
     }
     Ok(r.failed.is_empty())
 }
@@ -611,6 +623,8 @@ fn print_tools(tools: &[ToolEntry]) {
 struct Restored {
     done: Vec<String>,
     failed: Vec<(String, String)>,
+    /// Not tried, with why, where the rest of its section was.
+    left: Vec<(String, String)>,
 }
 
 /// A plugin whose tool was missing gets a second chance now that the system packages are in. None: nothing to do.

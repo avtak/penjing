@@ -23,6 +23,10 @@
   do. It said "Your files go to the Trash" for a cache too.
 - npm, pnpm and Bun packages that are newer than the registry's latest version are left alone. With the waiting period
   off they were offered the older one as an update.
+- **Setup restore, tried with Flatpaks, Snaps and GNOME extensions between two fresh desktops.** An extension is waited
+  for while GNOME asks (it was reported as declined at once); Snaps ask for the password once, not once each; a classic
+  Snap on Fedora says which folder it needs; a Flatpak from another place than Flathub is saved with that address; and
+  the end of a run names what was left out.
 - The log no longer marks a line like "10 passed, 0 failed", or a package called libgpg-error, as an error.
 
 ## 0.3.13

@@ -71,8 +71,8 @@ case "${1:-}" in
     fi ;;
   snapshot)
     # Each app as INSTALLATION/REMOTE/APP, so a restore puts it back where it was. Apps from a bundle file
-    # (a remote with no URL) cannot be fetched again and are left out. Flathub's address is well known;
-    # other remotes are listed as sources with their URL.
+    # (a remote with no URL) cannot be fetched again and are left out. A restore adds "flathub" itself; every other
+    # remote is listed as a source with its URL, also Flathub's own beta one and Flathub under another name.
     # A failed list must not read as "no apps".
     apps="$(flatpak list --app --columns=application,origin,installation)" || { echo "flatpak list failed" >&2; exit 1; }
     rows=(); srcs=(); declare -A url=() seen=()
@@ -85,8 +85,10 @@ case "${1:-}" in
       # oci+https: Fedora's own remote (registry.fedoraproject.org).
       case "$u" in http://*|https://*|oci+https://*) ;; *) echo "flatpak: $app comes from a file or a local remote ($origin); not recorded" >&2; continue ;; esac
       rows+=("$(s "$inst/$origin/$app")")
-      if [[ "$u" != https://dl.flathub.org/* ]] && [ -z "${seen[$inst/$origin]:-}" ]; then
+      if [[ "$origin $u" != "flathub https://dl.flathub.org/repo"* ]] && [ -z "${seen[$inst/$origin]:-}" ]; then
         seen["$inst/$origin"]=1
+        # The bare address of a remote has no signing key, so flatpak refuses it; Flathub's beta file is known.
+        [[ "$u" == https://dl.flathub.org/beta-repo* ]] && u=https://dl.flathub.org/beta-repo/flathub-beta.flatpakrepo
         u="${u%%\?*}"; u="${u/:\/\/*@/://}"   # no query, no user:password@
         srcs+=("{\"name\":$(s "$origin"),\"url\":$(s "$u"),\"kind\":\"flatpak\",\"detail\":$(s "$inst")}")
       fi
@@ -105,7 +107,7 @@ case "${1:-}" in
       fi
       if has_app "$app"; then present+=("$(s "$id")"); continue; fi
       if ! has_remote "$inst" "$remote" && [ "$remote" != flathub ]; then
-        skipped+=("{\"id\":$(s "$id"),\"reason\":$(s "the $inst remote $remote is not set up here; add it (see its URL below), then restore again")}"); continue
+        skipped+=("{\"id\":$(s "$id"),\"reason\":$(s "the $inst remote $remote is not set up here; add it with flatpak remote-add and its .flatpakrepo file (the plan lists its address), then restore again")}"); continue
       fi
       install+=("$(s "$id")")
       [ $dry = 1 ] && continue

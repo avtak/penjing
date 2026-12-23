@@ -13,7 +13,10 @@ s() {   # a JSON string: \ and " escaped, and control characters (tab, newline, 
 }
 join() { local IFS=,; echo "$*"; }
 enabled() { gnome-extensions list --enabled 2>/dev/null; }
-shell_up() { gdbus introspect --session --dest org.gnome.Shell.Extensions --object-path /org/gnome/Shell/Extensions >/dev/null 2>&1; }
+# GNOME Shell itself, not org.gnome.Shell.Extensions: that helper ends after a second or two, and the call with it, while
+# the user still looks at the dialog (GNOME 51, 23.12.2026).
+SHELL_AT=(--dest org.gnome.Shell --object-path /org/gnome/Shell)
+shell_up() { gdbus introspect --session "${SHELL_AT[@]}" >/dev/null 2>&1; }
 
 case "${1:-}" in
   snapshot)
@@ -32,14 +35,22 @@ case "${1:-}" in
       fi
       install+=("$(s "$u")")
       [ $dry = 1 ] && continue
+      why="not on afterwards"
       if grep -qxF -- "$u" <<<"$all"; then
         gnome-extensions enable "$u" >&2
       else
         # GNOME Shell's own dialog asks the user, then downloads from extensions.gnome.org and turns it on.
-        gdbus call --session --timeout 600 --dest org.gnome.Shell.Extensions --object-path /org/gnome/Shell/Extensions \
-          --method org.gnome.Shell.Extensions.InstallRemoteExtension "$u" >&2
+        echo "$u: GNOME asks in a dialog whether to install it" >&2
+        said="$(gdbus call --session --timeout 600 "${SHELL_AT[@]}" --method org.gnome.Shell.Extensions.InstallRemoteExtension "$u" 2>&1)"
+        echo "$said" >&2
+        case "$said" in
+          *successful*) ;;
+          *cancelled*) why="you chose Cancel in GNOME's dialog" ;;
+          *"Not Found"*) why="not on extensions.gnome.org, or not for this GNOME version" ;;
+          *) why="GNOME Shell did not install it: $said" ;;
+        esac
       fi
-      if enabled | grep -qxF -- "$u"; then ok+=("$(s "$u")"); else failed+=("{\"id\":$(s "$u"),\"error\":\"not on afterwards (declined, or no version for this GNOME Shell)\"}"); fi
+      if enabled | grep -qxF -- "$u"; then ok+=("$(s "$u")"); else failed+=("{\"id\":$(s "$u"),\"error\":$(s "$why")}"); fi
     done
     if [ $dry = 1 ]; then echo "{\"install\":[$(join "${install[@]}")],\"have\":[$(join "${have[@]}")],\"skipped\":[$(join "${skipped[@]}")]}"
     else echo "{\"installed\":[$(join "${ok[@]}")],\"failed\":[$(join "${failed[@]}")],\"notes\":[]}"; fi ;;
