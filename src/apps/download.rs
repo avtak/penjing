@@ -54,7 +54,7 @@ pub(super) fn rpm_trust(file: &Path, hash: &Hash) -> Result<bool, String> {
             Ok(true)
         }
         _ => Err(format!(
-            "{} is not signed by a key this system trusts, and its source publishes no checksum. penjing will not install it as root. Kept the file.",
+            "{} is not signed by a key this system trusts, and its source publishes no checksum. Penjing will not install it as root. Kept the file.",
             file.display()
         )),
     }

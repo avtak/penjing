@@ -157,10 +157,10 @@ pub fn setup(id: &str, yes: bool) -> Result<bool, String> {
     }
     let pkgs = setup_packages(&p).ok_or_else(|| match package_manager() {
         None => format!(
-            "penjing cannot set up {} on this system: it installs through PackageKit with dnf, apt or zypper.",
+            "Penjing cannot set up {} on this system: it installs through PackageKit with dnf, apt or zypper.",
             p.name
         ),
-        Some(pm) => format!("penjing knows no {pm} package for {} (plugin.toml [source] setup).", p.name),
+        Some(pm) => format!("Penjing knows no {pm} package for {} (plugin.toml [source] setup).", p.name),
     })?;
     if !yes {
         use std::io::IsTerminal;
@@ -185,7 +185,7 @@ pub fn setup(id: &str, yes: bool) -> Result<bool, String> {
     // Check after: pkcon's exit status is not proof either way.
     match p.usable() {
         Ok(()) => {
-            println!("{} is set up: penjing checks it from now on.", p.name);
+            println!("{} is set up: Penjing checks it from now on.", p.name);
             if !installed_cleanly {
                 println!(
                     "The installer reported an error too (see above): if {} misbehaves, look there first.",

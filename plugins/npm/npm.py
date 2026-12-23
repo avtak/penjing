@@ -41,7 +41,7 @@ def writable():
     while not place.exists() and place != place.parent:
         place = place.parent
     if not os.access(place, os.W_OK):
-        raise RuntimeError(f"npm's global folder {prefix} belongs to root, and penjing does not run npm as root. "
+        raise RuntimeError(f"npm's global folder {prefix} belongs to root, and Penjing does not run npm as root. "
                            "Move it into your home once: npm config set prefix ~/.npm-global, add ~/.npm-global/bin to PATH, "
                            "and install the packages again.")
 

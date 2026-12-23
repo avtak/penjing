@@ -198,7 +198,7 @@ fn serve(mut c: TcpStream) -> std::io::Result<()> {
         return reply(&mut c, 7);
     }
     if port != 443 {
-        refuse(format!("{host} on port {port} (penjing only follows https on port 443 here)"));
+        refuse(format!("{host} on port {port} (Penjing only follows https on port 443 here)"));
         return reply(&mut c, 2);
     }
     let addrs = match host.parse::<IpAddr>() {

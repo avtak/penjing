@@ -417,7 +417,7 @@ fn print_plan(title: &str, plan: &Plan, sources: &[SourceEntry]) {
         }
     }
     if !sources.is_empty() {
-        out("  Extra sources on the recorded machine. penjing does not add them, as each asks you to trust its".into());
+        out("  Extra sources on the recorded machine. Penjing does not add them, as each asks you to trust its".into());
         out("  signing key; add the ones you want, then restore again:".into());
         for s in sources {
             let detail = if s.detail.is_empty() { String::new() } else { format!("  ({})", s.detail) };
@@ -485,7 +485,7 @@ fn plan_apps(entries: &[AppEntry]) -> (Plan, Vec<AppStep>) {
                     String::new()
                 } else {
                     format!(
-                        "; from then on penjing runs: {}",
+                        "; from then on Penjing runs: {}",
                         r.commands.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", ")
                     )
                 };
@@ -720,7 +720,7 @@ fn read(path: &Path) -> Result<Snapshot, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let snap: Snapshot = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     if snap.format != FORMAT {
-        return Err(format!("{}: snapshot format {} (this penjing reads {FORMAT})", path.display(), snap.format));
+        return Err(format!("{}: snapshot format {} (this Penjing reads {FORMAT})", path.display(), snap.format));
     }
     Ok(snap)
 }

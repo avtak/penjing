@@ -271,7 +271,7 @@ fn install_deb(m: &Manifest, state: &Path) -> Result<String, String> {
     // with a real published checksum that matched; a size alone is no proof.
     if !matches!(r.hash, Hash::Sha256Hex(_) | Hash::Sha512B64(_)) {
         return Err(format!(
-            "{} publishes no checksum for {}; penjing will not install it as root. Kept the file.",
+            "{} publishes no checksum for {}; Penjing will not install it as root. Kept the file.",
             m.name,
             file.display()
         ));
@@ -410,7 +410,7 @@ pub(super) fn install_file(m: &Manifest, f: &Path) -> Result<(), String> {
             eprintln!("It is at {}.{linked}", dest.display());
             Ok(())
         }
-        k => Err(format!("penjing cannot install a {k} from a file")),
+        k => Err(format!("Penjing cannot install a {k} from a file")),
     }
 }
 

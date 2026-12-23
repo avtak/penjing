@@ -83,7 +83,7 @@ fn load(dir: &Path) -> Result<Plugin, String> {
     let text = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
     let m: Manifest = toml::from_str(&text).map_err(|e| format!("{}: {e}", f.display()))?;
     if m.contract != CONTRACT {
-        return Err(format!("{}: contract {} (this penjing knows {CONTRACT})", f.display(), m.contract));
+        return Err(format!("{}: contract {} (this Penjing knows {CONTRACT})", f.display(), m.contract));
     }
     Ok(Plugin {
         exec: dir.join(&m.exec),

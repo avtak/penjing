@@ -34,7 +34,7 @@ fn helper_state() -> String {
     let Ok(m) = std::fs::metadata(HELPER) else { return "not installed (optional)".into() };
     use std::os::unix::fs::MetadataExt;
     if m.uid() != 0 {
-        return format!("{HELPER} is not owned by root: penjing will not use it");
+        return format!("{HELPER} is not owned by root: Penjing will not use it");
     }
     let shipped = paths::under("helper/penjing-root").into_iter().find(|p| p.is_file());
     match (sha256(HELPER), shipped.and_then(|p| sha256(&p.to_string_lossy()))) {
@@ -117,7 +117,7 @@ fn report() -> String {
             let v = first_line(t, args).unwrap_or_else(|| "present".into());
             line(t, v.chars().take(80).collect());
         } else if matches!(t, "pkexec" | "python3") || (t == "pkcon" && !plugin::on_path("pkgcli")) {
-            line(t, "MISSING (penjing needs it)".into());
+            line(t, "MISSING (Penjing needs it)".into());
         }
     }
     let cfg = config::load().unwrap_or_default();

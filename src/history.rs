@@ -143,7 +143,7 @@ pub fn show(n: usize, as_json: bool) -> Result<bool, String> {
         return Ok(true);
     }
     if rows.is_empty() {
-        println!("Nothing changed through penjing yet.");
+        println!("Nothing changed through Penjing yet.");
         return Ok(true);
     }
     for r in rows.iter().rev() {

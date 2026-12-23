@@ -170,7 +170,7 @@ def flatpak_apps():
 
 def tools():
     """found: backup tools that ran successfully lately; stale: set up but failed, never ran or not lately; own: things
-    that may be backups that penjing cannot judge; snapshots: same-disk snapshots."""
+    that may be backups that Penjing cannot judge; snapshots: same-disk snapshots."""
     found, stale, own, snapshots, looked = [], [], [], [], []
     for user in (False, True):
         for timer, cmd, last, result in timers(user):
@@ -218,9 +218,9 @@ def tools():
             own.append("Déjà Dup is installed; whether it backs up on its own could not be read")
     looked.append("Déjà Dup")
     if "org.gnome.World.PikaBackup" in apps or shutil.which("pika-backup"):
-        own.append("Pika Backup is installed (penjing cannot read its schedule or last run)")
+        own.append("Pika Backup is installed (Penjing cannot read its schedule or last run)")
     if "com.borgbase.Vorta" in apps or shutil.which("vorta"):
-        own.append("Vorta is installed (penjing cannot read its schedule or last run)")
+        own.append("Vorta is installed (Penjing cannot read its schedule or last run)")
     looked.append("Pika Backup, Vorta")
     if os.path.isdir("/etc/snapper/configs"):
         try:
@@ -239,7 +239,7 @@ def tools():
     if stale and found:
         notes.append(f"Not running well: {listing(stale)}.")
     if own:
-        notes.append(f"{'Also' if found or stale else 'Found'}: {listing(own)}; penjing cannot tell what "
+        notes.append(f"{'Also' if found or stale else 'Found'}: {listing(own)}; Penjing cannot tell what "
                      f"{'it copies' if len(own) == 1 else 'they copy'}.")
     if snapshots:
         notes.append(f"Snapshots: {listing(snapshots)}; snapshots on the same disk do not survive the disk.")
@@ -250,7 +250,7 @@ def tools():
     if stale:
         return check("tools", "Backup tools", "warn",
                      f"Set up, but not run successfully in the last {STALE_DAYS} days: {listing(stale)}.{tail}")
-    lead = "No backup tool penjing knows runs on its own" if own else "No backup tool found that runs on its own"
+    lead = "No backup tool Penjing knows runs on its own" if own else "No backup tool found that runs on its own"
     return check("tools", "Backup tools", "warn", f"{lead}. Looked at: {', '.join(looked)}.{tail}")
 
 
@@ -414,7 +414,7 @@ def repo_checks():
 def status():
     checks = [tools(), *repo_checks()]
     return {"group": "What else is backed up",
-            "description": "What penjing can see from here. It does not mean the rest is safe: files outside git "
+            "description": "What Penjing can see from here. It does not mean the rest is safe: files outside git "
                            "repositories, and anything a check did not look at, are not judged.",
             "checks": checks}
 

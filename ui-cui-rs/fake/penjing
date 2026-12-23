@@ -794,7 +794,7 @@ def cmd_suggestions(rest):
         if s["kind"] == "repository":
             err(f"Adding {s['name']}'s repository (the password dialog asks) ... (fake: nothing added)", delay=0.4)
         else:
-            err(f"{s['name']} is added. penjing checks it from now on.", f"Installing {s['app']} ... (fake: nothing installed)", delay=0.4)
+            err(f"{s['name']} is added. Penjing checks it from now on.", f"Installing {s['app']} ... (fake: nothing installed)", delay=0.4)
         done.append(s["id"])
         save_state(ST)
         print(f"-> {s['name']} is installed (fake)")
@@ -895,7 +895,7 @@ def main():
             name = rest[rest.index("--known") + 1]
             ST["known"].append(name)
             save_state(ST)
-            print(f"-> {name}: penjing will not name it again")
+            print(f"-> {name}: Penjing will not name it again")
         else:
             cmd_coverage()
     elif cmd == "add":
@@ -929,7 +929,7 @@ def main():
         err(f"Installing {' '.join(SETUP.get(rest[0], []))} (the password dialog asks) ... (fake: nothing installed)", delay=0.6)
         ST.setdefault("set_up", []).append(rest[0])
         save_state(ST)
-        print(f"{rest[0]} is set up: penjing checks it from now on.")
+        print(f"{rest[0]} is set up: Penjing checks it from now on.")
     elif cmd == "repo" and rest[:1] == ["add"] and len(rest) >= 2:
         err("AnyDesk: official signed repository https://rpm.anydesk.com/fedora/$basearch/",
             "Downloading the signing key: https://keys.anydesk.com/repos/RPM-GPG-KEY",

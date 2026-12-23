@@ -185,7 +185,7 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
             let can_add = r.blocked.is_none() && !(r.installed && (r.added || r.existing.is_some()));
             if can_add || file_too {
                 ui.dialog_footer(|ui| {
-                    if file_too && ui.button("Install this file only", B::new().disabled(busy || saving).tooltip("No updates: penjing cannot check for new versions of a file")) {
+                    if file_too && ui.button("Install this file only", B::new().disabled(busy || saving).tooltip("No updates: Penjing cannot check for new versions of a file")) {
                         save = true;
                     }
                     if can_add {
@@ -197,7 +197,7 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
                 });
             }
         } else if let Some(f) = &a.found {
-            ui.text("This is what penjing will save. You can change any line before you save.", T::new().size(12.5).color(color::TEXT_SECONDARY));
+            ui.text("This is what Penjing will save. You can change any line before you save.", T::new().size(12.5).color(color::TEXT_SECONDARY));
             ui.textarea("add-toml", &mut a.manifest, InputOpts { height: 230.0, disabled: saving, ..Default::default() });
             let label = if f.file.is_some() {
                 "Save and install this file"
@@ -293,7 +293,7 @@ fn repo_card(ui: &Ui, r: &RepoDraft, edge: Color) {
     } else if r.installed && (r.added || r.existing.is_some()) {
         format!("{} updates with System packages already. Nothing to do.", r.name)
     } else {
-        "penjing checks the key against the pinned fingerprint before anything changes. The password dialog asks for the repository, and may ask again for the install.".to_string()
+        "Penjing checks the key against the pinned fingerprint before anything changes. The password dialog asks for the repository, and may ask again for the install.".to_string()
     };
     ui.text(&say, T::new().size(12.5).color(color::TEXT_SECONDARY));
 }
@@ -319,7 +319,7 @@ fn add_repo_job(v: &mut View) {
         || !r.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         || r.id.starts_with('-')
     {
-        a.notes = "The engine named a repository id penjing does not accept.".into();
+        a.notes = "The engine named a repository id Penjing does not accept.".into();
         return;
     }
     // The question comes on top of this dialog; Add repository and install closes it, Cancel leaves it open.

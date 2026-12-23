@@ -45,11 +45,11 @@ pub fn add(link: &str) -> Result<Draft, String> {
 /// name with a quote or a line break cannot write a line of its own.
 fn written_ok(toml: &str) -> Result<(), String> {
     if toml.contains('\\') || toml.chars().any(|c| c.is_control() && c != '\n') {
-        return Err("The page or feed names its file with characters penjing does not write into a manifest.".into());
+        return Err("The page or feed names its file with characters Penjing does not write into a manifest.".into());
     }
     Manifest::read(toml).and_then(|m| names_ok(&m)).map_err(|e| {
         format!(
-            "The draft does not read as a manifest ({e}). The page or feed names its file in a way penjing cannot use."
+            "The draft does not read as a manifest ({e}). The page or feed names its file in a way Penjing cannot use."
         )
     })
 }
@@ -103,7 +103,7 @@ fn add_link(link: &str, notes: &mut Vec<String>) -> Result<String, String> {
             _ => {}
         }
         let ver = version_in_url(&fin)
-            .ok_or_else(|| format!("{fin} has no version number in it, so penjing cannot tell old from new."))?;
+            .ok_or_else(|| format!("{fin} has no version number in it, so Penjing cannot tell old from new."))?;
         if fin != link && version_in_url(link).is_none() {
             notes.push(format!(
                 "This is a \"latest\" link: it leads to {fin} today. penjing follows it on every check."
@@ -131,7 +131,7 @@ fn add_link(link: &str, notes: &mut Vec<String>) -> Result<String, String> {
     repos.dedup();
     for repo in repos.iter().take(5) {
         if let Ok(t) = add_github(repo, None) {
-            notes.push(format!("The page points to GitHub ({repo}); penjing uses its releases, which give a SHA-256."));
+            notes.push(format!("The page points to GitHub ({repo}); Penjing uses its releases, which give a SHA-256."));
             return Ok(t);
         }
     }
@@ -145,7 +145,7 @@ fn add_link(link: &str, notes: &mut Vec<String>) -> Result<String, String> {
     {
         let pat = pattern(&name, &ver);
         notes.push(format!(
-            "The page lists {name}. penjing reads the page on every check and takes the highest version matching {pat}."
+            "The page lists {name}. Penjing reads the page on every check and takes the highest version matching {pat}."
         ));
         return Ok(add_page_source(link, &name, &pat, &ver));
     }
@@ -163,7 +163,7 @@ fn add_redirect(link: &str, fin: &str, ver: &str) -> String {
         (b, n)
     });
     let mut t = format!("# Written by `penjing add` from {link} ({ver}, {file}). Check it before you rely on it.\n");
-    t.push_str("# The site publishes no hash: penjing checks only the size it reports.\n");
+    t.push_str("# The site publishes no hash: Penjing checks only the size it reports.\n");
     t.push_str(&head(&id, &name, &[]));
     t.push_str(&format!("\n[source]\nformat = \"redirect\"\nfeed = \"{link}\"\n"));
     t.push_str(&install_block(&id, &name, kind_of(&file), &file, None));
@@ -173,7 +173,7 @@ fn add_redirect(link: &str, fin: &str, ver: &str) -> String {
 fn add_page_source(page: &str, file: &str, pat: &str, ver: &str) -> String {
     let (id, name) = pretty_name(file).unwrap_or_else(|| ("app".into(), "App".into()));
     let mut t = format!("# Written by `penjing add` from {page} ({ver}, {file}). Check it before you rely on it.\n");
-    t.push_str("# The site publishes no hash: penjing checks only the size it reports.\n");
+    t.push_str("# The site publishes no hash: Penjing checks only the size it reports.\n");
     t.push_str(&head(&id, &name, &[]));
     t.push_str(&format!("\n[source]\nformat = \"page\"\nfeed = \"{page}\"\nfile = \"{pat}\"\n"));
     t.push_str(&install_block(&id, &name, kind_of(file), file, None));
@@ -239,7 +239,7 @@ fn add_file(path: &Path) -> Result<Draft, String> {
         }
         "appimage" => {
             let ver = version_in_url(&file)
-                .ok_or_else(|| format!("{file} has no version in its name, so penjing cannot tell old from new"))?;
+                .ok_or_else(|| format!("{file} has no version in its name, so Penjing cannot tell old from new"))?;
             let (id, _) = pretty_name(&file).ok_or_else(|| format!("cannot read an app name from {file}"))?;
             (id, ver, String::new(), ".appimage")
         }
@@ -247,14 +247,14 @@ fn add_file(path: &Path) -> Result<Draft, String> {
         // (below). Its name gives the app and the version to look for.
         _ if archive_ext(&file).is_some() => {
             let ext = archive_ext(&file).unwrap_or(".tar.gz");
-            let ver = version_in_url(&file).ok_or_else(|| format!("{file} has no version in its name, so penjing cannot tell old from new. Paste the download link instead."))?;
+            let ver = version_in_url(&file).ok_or_else(|| format!("{file} has no version in its name, so Penjing cannot tell old from new. Paste the download link instead."))?;
             let (id, _) = pretty_name(&file)
                 .ok_or_else(|| format!("cannot read an app name from {file}. Paste the download link instead."))?;
             (id, ver, String::new(), ext)
         }
         _ => {
             return Err(format!(
-                "{file}: penjing adds .rpm, .deb, .AppImage and .tar.gz files. For anything else, paste the download link instead."
+                "{file}: Penjing adds .rpm, .deb, .AppImage and .tar.gz files. For anything else, paste the download link instead."
             ));
         }
     };
@@ -264,7 +264,7 @@ fn add_file(path: &Path) -> Result<Draft, String> {
         if github_repo(&url).is_some() { None } else { find_source(&pkg, Some(&ver), Some(ext), sha.as_deref()) };
     if let Some(f) = found.as_ref().filter(|f| f.confidence == "same version") {
         notes.push(format!(
-            "GitHub {} has a file named like yours ({}), but its checksum is not known to match your file, so penjing does not use it by itself. If it is the vendor's own repo, add it by its link: https://github.com/{}",
+            "GitHub {} has a file named like yours ({}), but its checksum is not known to match your file, so Penjing does not use it by itself. If it is the vendor's own repo, add it by its link: https://github.com/{}",
             f.repo, f.asset, f.repo
         ));
     }
@@ -272,7 +272,7 @@ fn add_file(path: &Path) -> Result<Draft, String> {
     if archive_ext(&file).is_some() {
         let Some(f) = &same else {
             let tail = notes.iter().skip(1).cloned().collect::<Vec<_>>().join(" ");
-            return Err(format!("No GitHub release has this very file (same SHA-256), so penjing cannot tell where its updates come from. Paste the download page's link instead. {tail}").trim_end().to_string());
+            return Err(format!("No GitHub release has this very file (same SHA-256), so Penjing cannot tell where its updates come from. Paste the download page's link instead. {tail}").trim_end().to_string());
         };
         // The release's copy is the user's file: look inside the file at hand instead of downloading it again.
         if let Ok(mut l) = LOCAL_ARCHIVE.lock() {
@@ -284,7 +284,7 @@ fn add_file(path: &Path) -> Result<Draft, String> {
         notes.push(format!("GitHub {repo} publishes this very file (same SHA-256): updates come from there."));
         add_github(&repo, Some((&pkg, ext)))?
     } else if let Some(t) = (!url.is_empty()).then(|| vendor_page(&url, &file, &ver)).flatten() {
-        notes.push(format!("{url} lists this file: penjing reads that page on every check."));
+        notes.push(format!("{url} lists this file: Penjing reads that page on every check."));
         t
     } else {
         notes.push(format!(
@@ -331,7 +331,7 @@ pub fn save(toml: &str, file: Option<&str>) -> Result<String, String> {
     }
     std::fs::create_dir_all(apps_dir()).map_err(|e| e.to_string())?;
     std::fs::write(&path, toml).map_err(|e| e.to_string())?;
-    Ok(format!("{} is added. penjing checks it from now on.", m.name))
+    Ok(format!("{} is added. Penjing checks it from now on.", m.name))
 }
 
 fn add_github(repo: &str, want: Option<(&str, &str)>) -> Result<String, String> {
@@ -385,7 +385,7 @@ fn add_github(repo: &str, want: Option<(&str, &str)>) -> Result<String, String> 
         "# Written by `penjing add` from https://github.com/{repo} ({tag}, {asset}). Check it before you rely on it.\n"
     );
     if !has_digest {
-        t.push_str("# WARNING: GitHub gives no SHA-256 for this file, so penjing will refuse to install it.\n");
+        t.push_str("# WARNING: GitHub gives no SHA-256 for this file, so Penjing will refuse to install it.\n");
     }
     t.push_str(&head(&id, &name, &process));
     let asset_pat = if asset.contains(v) { pattern(&asset, v) } else { asset.clone() };

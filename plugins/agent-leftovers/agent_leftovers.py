@@ -193,7 +193,7 @@ def jobs():
                 raise ValueError
             pinned = json.dumps(p)
         except (OSError, ValueError):
-            return go, ["~/.claude/jobs/pins.json is not the list penjing knows: no job is offered"]
+            return go, ["~/.claude/jobs/pins.json is not the list Penjing knows: no job is offered"]
     now = time.time()
     for jid in sorted(os.listdir(JOBS)):
         job = os.path.join(JOBS, jid)
@@ -220,7 +220,7 @@ def jobs():
             kept.append(f"job {jid}: its state.json cannot be read")
             continue
         if not isinstance(st, dict) or not all(isinstance(st.get(k), str) for k in ("state", "updatedAt", "cliVersion")):
-            kept.append(f"job {jid}: its state.json is not the layout penjing knows")
+            kept.append(f"job {jid}: its state.json is not the layout Penjing knows")
             continue
         if st["state"] not in FINISHED:
             kept.append(f"job {jid}: {st['state']}, not finished")

@@ -356,7 +356,7 @@ fn source_row(ui: &Ui, d: &Data, v: &mut View, k: usize, p: &model::PluginRow) {
                     let note = p
                         .setup_note
                         .clone()
-                        .unwrap_or_else(|| format!("{name} is set up: penjing checks it from now on."));
+                        .unwrap_or_else(|| format!("{name} is set up: Penjing checks it from now on."));
                     v.ask(
                         Confirm::SetupSource { id: p.id.clone(), name: name.to_string(), note },
                         ask::setup_source(p),
@@ -432,7 +432,7 @@ fn prefs_sources(ui: &Ui, d: &Data, v: &mut View) {
             _ => format!("{} not installed", x.package),
         };
         let place = if x.added {
-            format!("added by penjing, {}", x.file)
+            format!("added by Penjing, {}", x.file)
         } else {
             format!("set up in {}", x.existing.as_deref().unwrap_or(""))
         };

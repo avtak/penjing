@@ -855,7 +855,7 @@ fn cmd_add(a: &Args) -> Result<bool, String> {
                 };
                 return cmd_add_repo(a, &def, write, pkg, file_draft);
             }
-            Err(why) => repo_note = Some(format!("{why}, so penjing looks for another way to keep it up to date.")),
+            Err(why) => repo_note = Some(format!("{why}, so Penjing looks for another way to keep it up to date.")),
         }
     }
     let d = match apps::add(link) {

@@ -162,7 +162,7 @@ def main(args):
             if not yes and not plan_only:
                 declined = True
                 if not refused:
-                    sys.stdout.write("\npenjing: not done: PackageKit asked a question penjing does not answer yes to.\n")
+                    sys.stdout.write("\npenjing: not done: PackageKit asked a question Penjing does not answer yes to.\n")
             time.sleep(PAUSE)
             os.write(fd, b"y\n" if yes else b"n\n")
             buf = listed = b""

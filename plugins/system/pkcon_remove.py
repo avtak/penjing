@@ -260,7 +260,7 @@ def main(argv):
             elif PROCEED in seen[-300:]:
                 bad = planned(seen, allow)
             else:
-                bad = ["a question penjing did not plan for"]
+                bad = ["a question Penjing did not plan for"]
             if bad:
                 refused = True
                 sys.stdout.write("\npenjing: not done: PackageKit's plan holds more than penjing planned: " + ", ".join(bad) + ". Nothing was removed.\n")

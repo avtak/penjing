@@ -672,7 +672,7 @@ pub fn removable_install(path: &Path, home: &Path) -> Result<(), String> {
     }
     let md = std::fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if md.file_type().is_symlink() {
-        return Err(format!("{} is a link; penjing does not follow it", path.display()));
+        return Err(format!("{} is a link; Penjing does not follow it", path.display()));
     }
     const SHARED: &[&str] = &[
         ".config",
@@ -802,7 +802,7 @@ pub fn plan(id: &str) -> Result<Plan, String> {
     match app.source {
         "system" => {
             plan.how = "packagekit";
-            let m = installed::manager().ok_or("this computer has no package manager penjing knows")?;
+            let m = installed::manager().ok_or("this computer has no package manager Penjing knows")?;
             // pkcon, or PackageKit 1.4's pkgcli where a distribution ships only that (Arch).
             if !crate::plugin::on_path("pkcon|pkgcli") {
                 plan.refused = Some(no_packagekit(m));
@@ -1014,7 +1014,7 @@ fn describe(plan: &Plan) {
         _ => {}
     }
     if plan.leftovers.is_empty() {
-        println!("\nIt leaves no files behind in your home folder that penjing can name for certain.");
+        println!("\nIt leaves no files behind in your home folder that Penjing can name for certain.");
     } else {
         println!("\nFiles it leaves behind (they go to the Trash: you can restore them):");
         for (l, b) in &plan.leftovers {

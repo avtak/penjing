@@ -78,7 +78,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "repositories",
-            description: "Vendors with an official signed repository that penjing knows, and which are set up here.",
+            description: "Vendors with an official signed repository that Penjing knows, and which are set up here.",
             input: no_args,
             read_only: true,
             destructive: false,
@@ -106,7 +106,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "list_apps",
-            description: "The apps installed here that have a launcher (system packages, Flatpak, Snap, AppImages, apps penjing installs): id, name, source, package or app ID, size, icon file. Reading only: uninstalling is the user's, in Penjing's Apps.",
+            description: "The apps installed here that have a launcher (system packages, Flatpak, Snap, AppImages, apps Penjing installs): id, name, source, package or app ID, size, icon file. Reading only: uninstalling is the user's, in Penjing's Apps.",
             input: no_args,
             read_only: true,
             destructive: false,
@@ -141,7 +141,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "history",
-            description: "The last changes penjing made: when, who asked (window, command line, agent), the command, how it ended.",
+            description: "The last changes Penjing made: when, who asked (window, command line, agent), the command, how it ended.",
             input: || json!({"type": "object", "properties": {"count": {"type": "integer", "minimum": 1, "maximum": 500, "description": "how many, newest first (default 50)"}}, "additionalProperties": false}),
             read_only: true,
             destructive: false,
@@ -269,7 +269,7 @@ fn run_limited(mut c: Command, limit: Option<Duration>) -> Result<(bool, String,
             let _ = child.wait();
             // The readers are left: a program it started may still hold the output open.
             return Err(format!(
-                "penjing did not answer within {} seconds, so this call was stopped. Nothing else was changed by stopping it.",
+                "Penjing did not answer within {} seconds, so this call was stopped. Nothing else was changed by stopping it.",
                 l.as_secs()
             ));
         }

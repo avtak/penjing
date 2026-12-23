@@ -310,7 +310,7 @@ fn still_listed(rows: &[&Value], names: &[String]) -> Result<(Vec<String>, Vec<S
     let (here, gone): (Vec<String>, Vec<String>) =
         names.iter().cloned().partition(|n| rows.iter().any(|v| v["id"] == json!(n)));
     if let Some(n) = here.iter().find(|n| rows.iter().any(|v| v["id"] == json!(n) && is_info(v))) {
-        return Err(format!("{n}: shown for information only; penjing does not clean it"));
+        return Err(format!("{n}: shown for information only; Penjing does not clean it"));
     }
     if here.is_empty() && !gone.is_empty() {
         return Err(format!("{}: nothing to clean by that name now. See: penjing clean --dry-run", gone.join(", ")));

@@ -264,7 +264,7 @@ pub fn suggest(link: &str, as_json: bool) -> Result<bool, String> {
     apps::guard_network(netguard::start()?);
     let s = draft(link).map_err(|e| {
         let r = netguard::refused();
-        if r.is_empty() { e } else { format!("{e} (penjing did not follow: {})", r.join("; ")) }
+        if r.is_empty() { e } else { format!("{e} (Penjing did not follow: {})", r.join("; ")) }
     })?;
     change(|l| add_to(l, s.clone()))?;
     history::note(format!("{} ({}), from {}", s.name, s.link, s.source));
@@ -286,7 +286,7 @@ pub fn suggest(link: &str, as_json: bool) -> Result<bool, String> {
 fn stop_after(limit: std::time::Duration) {
     std::thread::spawn(move || {
         std::thread::sleep(limit);
-        let why = format!("looking at the link took longer than {} seconds, so penjing stopped", limit.as_secs());
+        let why = format!("looking at the link took longer than {} seconds, so Penjing stopped", limit.as_secs());
         let raw: Vec<String> = std::env::args().skip(1).collect();
         history::record(&raw, "failed", Some(&why));
         eprintln!("penjing: {why}");
@@ -399,7 +399,7 @@ fn draft(link: &str) -> Result<Suggestion, String> {
                 s.id = id_of(link, &content(&s));
                 return Ok(s);
             }
-            Err(why) => notes.push(format!("{why}, so penjing looks for another way to keep it up to date.")),
+            Err(why) => notes.push(format!("{why}, so Penjing looks for another way to keep it up to date.")),
         }
     }
     let d = apps::add(link)?;
@@ -502,7 +502,7 @@ pub fn accept(id: &str, yes: bool) -> Result<Next, String> {
             }
             Ok(Next::Done(ok))
         }
-        k => Err(format!("penjing does not know a suggestion of kind {k}")),
+        k => Err(format!("Penjing does not know a suggestion of kind {k}")),
     }
 }
 

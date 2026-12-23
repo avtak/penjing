@@ -363,7 +363,7 @@ fn repo_urls(name: &str, text: &str, zypper: bool) -> Vec<(String, bool)> {
 
 /// Every repository file not written by penjing, with the enabled addresses in it (normalized) and whether each
 /// is checked for signatures.
-fn other_repo_files(d: &Def) -> Vec<(String, Vec<(String, bool)>)> {
+fn other_repo_files(d: &Def) -> Vec<RepoFile> {
     // dnf: ask dnf itself. Fedora ships third-party repositories (Google Chrome) in /usr/share/dnf5/repos.d,
     // disabled, and enables them through /etc/dnf/repos.override.d, so files alone miss them (17.11.2026).
     if d.pm == "dnf"
@@ -444,8 +444,11 @@ fn url_host(u: &str) -> &str {
 /// A repository file not written by penjing that already has this repository (the vendor's own, say), and whether
 /// it makes the package manager check signatures. One that does not is never used to install (safety review).
 pub fn existing(d: &Def) -> Option<(String, bool)> {
+    existing_in(&other_repo_files(d), d)
+}
+
+fn existing_in(files: &[RepoFile], d: &Def) -> Option<(String, bool)> {
     let want = norm_url(&d.url, &d.machine);
-    let files = other_repo_files(d);
     let with = |signed: bool| {
         files
             .iter()
@@ -494,7 +497,7 @@ pub fn draft(d: &Def) -> Value {
     let have = installed_version(&d.pm, &v.package);
     let there = added(d);
     let mut notes = vec![format!(
-        "{} publishes an official signed repository. penjing checks its signing key against the fingerprint pinned in penjing, adds it as {}, and installs {} from it. After that, {} updates with System packages.",
+        "{} publishes an official signed repository. Penjing checks its signing key against the fingerprint pinned in Penjing, adds it as {}, and installs {} from it. After that, {} updates with System packages.",
         v.name,
         d.file(),
         v.package,
@@ -510,11 +513,11 @@ pub fn draft(d: &Def) -> Value {
     }
     if let Some(f) = &other {
         notes[0] = format!(
-            "{}'s official repository is set up already, in {f} (not by penjing), so {} updates with System packages. Nothing to add.",
+            "{}'s official repository is set up already, in {f} (not by Penjing), so {} updates with System packages. Nothing to add.",
             v.name, v.package
         );
         if have.is_none() {
-            notes.push(format!("penjing installs {} from it.", v.package));
+            notes.push(format!("Penjing installs {} from it.", v.package));
         }
     }
     let (helper, same) = helper_state();
@@ -526,14 +529,14 @@ pub fn draft(d: &Def) -> Value {
             install_cmd()
         ));
     } else if !same {
-        notes.push(format!("The root helper does not have this penjing's list of vendors yet, so it may refuse. Run again in a terminal: {}", install_cmd()));
+        notes.push(format!("The root helper does not have this Penjing's list of vendors yet, so it may refuse. Run again in a terminal: {}", install_cmd()));
     }
     match (there, &have) {
         (true, Some(ver)) => {
             notes
                 .push(format!("Added already, and {} {ver} is installed: it updates with System packages.", v.package));
         }
-        (true, None) => notes.push("The repository is added already; penjing installs the app from it.".into()),
+        (true, None) => notes.push("The repository is added already; Penjing installs the app from it.".into()),
         (false, Some(ver)) if other.is_none() => {
             notes.push(format!("{} {ver} is installed already; adding the repository keeps it up to date.", v.package));
         }
@@ -552,7 +555,7 @@ pub fn draft(d: &Def) -> Value {
 
 fn unchecked_msg(v: &Vendor, f: &str) -> String {
     format!(
-        "{f} has {}'s repository with its signature check turned off (gpgcheck=0, or trusted=yes). penjing does not install through it, and adds no second copy beside it. Turn the check on there, or remove that file, then try again.",
+        "{f} has {}'s repository with its signature check turned off (gpgcheck=0, or trusted=yes). Penjing does not install through it, and adds no second copy beside it. Turn the check on there, or remove that file, then try again.",
         v.name
     )
 }
@@ -597,7 +600,7 @@ fn gpg(gnupg: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
-        .map_err(|e| format!("gpg: {e} (penjing needs gpg to check signing keys)"))?;
+        .map_err(|e| format!("gpg: {e} (Penjing needs gpg to check signing keys)"))?;
     if o.status.success() { Ok(o.stdout) } else { Err(format!("gpg {} failed", args.first().unwrap_or(&""))) }
 }
 
@@ -635,7 +638,7 @@ fn check_before(d: &Def, work: &Path) -> Result<PathBuf, String> {
     let found = primary_fprs(&String::from_utf8_lossy(&shown));
     if !same_keys(&found, &d.fingerprints) {
         return Err(format!(
-            "{}'s signing key is not the one pinned in penjing. Expected {}, the file holds {}. Nothing changed.",
+            "{}'s signing key is not the one pinned in Penjing. Expected {}, the file holds {}. Nothing changed.",
             d.vendor.name,
             d.fingerprints.join(", "),
             if found.is_empty() { "no key".to_string() } else { found.join(", ") }
@@ -704,11 +707,11 @@ fn pkexec(args: &[&str]) -> Result<bool, String> {
 }
 
 fn find(id: &str) -> Result<(System, Def), String> {
-    let s = system().ok_or("penjing adds repositories with dnf, apt or zypper, and this system has none of them")?;
+    let s = system().ok_or("Penjing adds repositories with dnf, apt or zypper, and this system has none of them")?;
     let v = vendors()
         .into_iter()
         .find(|v| v.id == id)
-        .ok_or_else(|| format!("{id} is not in penjing's list of vendors (penjing repo list)"))?;
+        .ok_or_else(|| format!("{id} is not in Penjing's list of vendors (penjing repo list)"))?;
     let d = resolve(&v, &s)?;
     Ok((s, d))
 }
@@ -724,7 +727,7 @@ pub fn add(id: &str, yes: bool) -> Result<bool, String> {
     }
     let other = found.map(|(f, _)| f);
     if let Some(f) = &other {
-        eprintln!("{}'s official repository is set up already, in {f} (not by penjing): nothing to add.", v.name);
+        eprintln!("{}'s official repository is set up already, in {f} (not by Penjing): nothing to add.", v.name);
     }
     if (added(&d) || other.is_some()) && have_pkg.is_some() {
         println!("{} is installed, and its repository is there: it updates with System packages.", v.package);
@@ -803,7 +806,7 @@ fn install_package(pm: &str, d: &Def) -> Result<(), String> {
         let new: Vec<String> = vendor_files(d).into_iter().filter(|f| !before.contains(f)).collect();
         if d.pm == "apt" && existing(d).is_some() {
             eprintln!(
-                "{} added its own source for the same address ({}). apt stops when two sources name one address with different keys, so penjing takes its copy out (the password dialog asks again); the vendor's file keeps {} updated.",
+                "{} added its own source for the same address ({}). apt stops when two sources name one address with different keys, so Penjing takes its copy out (the password dialog asks again); the vendor's file keeps {} updated.",
                 v.package,
                 new.join(", "),
                 v.name
@@ -906,7 +909,7 @@ fn installed_from(d: &Def) -> Origin {
             match run_text("zypper", &["-n", "-q", "search", "-s", "-r", &ours, "--match-exact", "-t", "package", pkg])
             {
                 Some(out) if out.lines().any(|l| l.starts_with('i')) => Origin::Ours,
-                Some(_) => Origin::Elsewhere("a version not in penjing's repository".into()),
+                Some(_) => Origin::Elsewhere("a version not in Penjing's repository".into()),
                 None => Origin::Unknown,
             }
         }
@@ -948,6 +951,8 @@ pub fn remove(id: &str) -> Result<bool, String> {
 /// `penjing repo list`.
 pub fn list(as_json: bool) -> Result<bool, String> {
     let s = system();
+    // The same for every vendor, and dnf takes a second to say it: asked once.
+    let files = std::cell::OnceCell::new();
     let rows: Vec<Value> = vendors()
         .iter()
         .map(|v| {
@@ -955,8 +960,9 @@ pub fn list(as_json: bool) -> Result<bool, String> {
             match def {
                 Ok(d) => {
                     let have = installed_version(&d.pm, &v.package);
+                    let there = existing_in(files.get_or_init(|| other_repo_files(&d)), &d);
                     json!({"id": v.id, "name": v.name, "package": v.package, "available": true, "url": d.url,
-                           "fingerprints": d.fingerprints, "file": d.file(), "added": added(&d), "existing": existing(&d).map(|(f, _)| f),
+                           "fingerprints": d.fingerprints, "file": d.file(), "added": added(&d), "existing": there.map(|(f, _)| f),
                            "installed": have.is_some(), "version": have})
                 }
                 Err(why) => json!({"id": v.id, "name": v.name, "package": v.package, "available": false, "why": why}),

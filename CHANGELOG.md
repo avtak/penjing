@@ -17,6 +17,12 @@
 - **An update that is refused names the package it would remove or replace,** and the command that shows the plan. On
   openSUSE Tumbleweed one replaced package holds up all updates there: `sudo zypper dup` does them.
 - With no Flatpak app installed, its remotes are not asked: on a fresh Fedora that took over a minute.
+- **Preferences > Sources shows the official repositories at once.** On Fedora it took 15 seconds: dnf was asked the same
+  question for every vendor.
+- The question before a cleanup says how each thing comes back: from the Trash, by itself, or what you would have to
+  do. It said "Your files go to the Trash" for a cache too.
+- npm, pnpm and Bun packages that are newer than the registry's latest version are left alone. With the waiting period
+  off they were offered the older one as an update.
 - The log no longer marks a line like "10 passed, 0 failed", or a package called libgpg-error, as an error.
 
 ## 0.3.13

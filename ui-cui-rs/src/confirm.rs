@@ -110,7 +110,7 @@ pub(crate) fn log_panel(ui: &Ui, d: &Data, v: &mut View) {
             ui.icon(icon::SQUARE_TERMINAL, 14.0, color::TEXT_SECONDARY);
             ui.text("Log", T::new().font(Font::MEDIUM));
             let what = if d.eng.bin() == "penjing" {
-                "What penjing prints, live.".to_string()
+                "What Penjing prints, live.".to_string()
             } else {
                 format!("What {} prints, live.", util::base_name(d.eng.bin()))
             };
