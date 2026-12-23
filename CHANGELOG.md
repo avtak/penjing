@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **History in plain words.** Preferences > History says "Updated 3 apps and 7 system packages" or "Cleaned 4 items,
+  freed about 1.9 GB" in place of the command, by day, with a mark for what worked, worked in part, or failed and why.
+  Open an entry to see all of it. Older entries read the same way.
 - **On a scaled screen the window opens inside it.** On 1920x1080 at 150% it was taller than the screen, so its lower
   end, with the Log button, was out of reach. Where the screen is very low, the sections in the sidebar scroll.
 - **Go back, four corrections:** a version you left and then took again is a way back like any other; Cleanup no longer

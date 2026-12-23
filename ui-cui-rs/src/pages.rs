@@ -7,6 +7,7 @@ mod blocks;
 mod checks;
 mod cleanup;
 mod find;
+mod history;
 mod memory;
 mod projects;
 mod startup;
@@ -20,6 +21,7 @@ pub use blocks::{
 pub use checks::health;
 pub use cleanup::{CLEAN_SORTS, cleanup};
 pub use find::{Find, search_bar, search_field};
+pub use history::{history, history_reads};
 pub use memory::memory;
 pub use projects::projects;
 pub use startup::startup;

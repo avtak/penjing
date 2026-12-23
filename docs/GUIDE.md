@@ -392,8 +392,11 @@ Updates page adds one by its link.
 
 ### History
 
-Every change Penjing made, newest first: from this window, the command line, or an AI agent. Each line shows who
-asked, the command, when, how it ended, and what it reported. The arrows read it again.
+Every change Penjing made, by day, newest first, in plain words: "Updated 3 apps and 7 system packages", "Cleaned 4
+items, freed about 1.9 GB". A mark says how it ended: all of it, only a part, or not at all, and then why. A change
+from the command line or an AI agent says so; the others came from this window. Open an entry to see everything in
+it: what each source did, what did not work, and the command. "Also ran the updater for" names what a source was
+asked to update when it does not say itself what it did. The arrows read it again.
 
 ### About
 

@@ -451,70 +451,6 @@ fn prefs_sources(ui: &Ui, d: &Data, v: &mut View) {
     }
 }
 
-/// What penjing changed (penjing history): newest first, who asked, the command, how it ended, and what the
-/// plugins reported.
-fn prefs_history(ui: &Ui, d: &Data, v: &mut View) {
-    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
-        ui.column(L::new().w(FILL), |ui| {
-            ui.text(
-                "Every change penjing made: from this window, the command line, or an agent.",
-                T::new().color(color::TEXT_SECONDARY),
-            );
-        });
-        if ui.icon_button(
-            icon::REFRESH_CW,
-            B::new().sm().variant(Variant::Ghost).tooltip("Look again").loading(d.history.busy()),
-        ) {
-            v.read(ReadKind::History);
-        }
-    });
-    ui.gap(4.0);
-    let Some(h) = &d.history.data else {
-        let s = if d.history.busy() {
-            "Reading ..."
-        } else if d.history.err.is_empty() {
-            ""
-        } else {
-            d.history.err.as_str()
-        };
-        ui.text(s, T::new().color(color::TEXT_MUTED));
-        return;
-    };
-    if h.history.is_empty() {
-        ui.text("Nothing changed through penjing yet.", T::new().color(color::TEXT_MUTED));
-        return;
-    }
-    for (k, r) in h.history.iter().enumerate() {
-        ui.id_scope(3000 + k, |ui| {
-            ui.column(L::new().w(FILL).gap(3.0).pad_y(6.0), |ui| {
-                ui.row(L::new().w(FILL).gap(8.0).align(Align::Center), |ui| {
-                    let (mark, c) =
-                        if r.result == "done" { (icon::CHECK, color::ACCENT) } else { (icon::X, color::DANGER) };
-                    ui.icon(mark, 14.0, c);
-                    let who = match r.who.as_str() {
-                        "window" => "window",
-                        "agent" => "agent",
-                        _ => "command line",
-                    };
-                    ui.badge(who, None, cui::ControlSize::Sm, Tone::Neutral);
-                    ui.text(&format!("penjing {}", r.command.join(" ")), T::new().font(Font::MEDIUM).nowrap(true));
-                });
-                let time = r.time.rsplit_once(' ').map_or(r.time.as_str(), |(t, _)| t);
-                ui.text(time, T::new().size(12.0).color(color::TEXT_MUTED));
-                for n in r.notes.iter().take(6) {
-                    ui.text(n, T::new().size(12.5).color(color::TEXT_SECONDARY));
-                }
-                if r.notes.len() > 6 {
-                    ui.text(&format!("and {} more", r.notes.len() - 6), T::new().size(12.5).color(color::TEXT_MUTED));
-                }
-                if let Some(e) = &r.error {
-                    ui.text(e, T::new().size(12.5).color(color::DANGER));
-                }
-            });
-        });
-    }
-}
-
 fn prefs_about(ui: &Ui, d: &Data, v: &mut View) {
     ui.column(L::new().w(FILL).gap(12.0).align(Align::Center).pad_y(8.0), |ui| {
         if let Some(b) = v.bonsai {
@@ -581,8 +517,8 @@ pub(crate) fn preferences(ui: &Ui, d: &Data, v: &mut View) {
     if v.prefs_open && v.prefs_tab == 1 && d.repos.data.is_none() && !d.repos.busy() && d.repos.err.is_empty() {
         v.read(ReadKind::Repos);
     }
-    if v.prefs_open && v.prefs_tab == 2 && d.history.data.is_none() && !d.history.busy() && d.history.err.is_empty() {
-        v.read(ReadKind::History);
+    if v.prefs_open && v.prefs_tab == 2 {
+        pages::history_reads(d, v);
     }
     ui.dialog("Preferences", &mut open, None, 560.0, |ui| {
         ui.segmented("prefs-tab", &["General", "Sources", "History", "About"], None, &mut v.prefs_tab, true);
@@ -593,7 +529,7 @@ pub(crate) fn preferences(ui: &Ui, d: &Data, v: &mut View) {
         ui.scroll_fade("prefs-scroll", px(h), 4.0, fade, |ui| match v.prefs_tab {
             0 => prefs_general(ui, d, v),
             1 => prefs_sources(ui, d, v),
-            2 => prefs_history(ui, d, v),
+            2 => pages::history(ui, d, v),
             _ => prefs_about(ui, d, v),
         });
     });

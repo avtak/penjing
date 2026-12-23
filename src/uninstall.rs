@@ -1084,8 +1084,9 @@ pub fn run(
         return Ok(false);
     }
     crate::history::note(format!(
-        "uninstall {}: removed ({})",
+        "uninstall {}: removed {} ({})",
         plan.app.id,
+        plan.app.name,
         plan.items.iter().filter(|i| i.role != "file").map(|i| i.name.as_str()).collect::<Vec<_>>().join(", ")
     ));
     let mut ok = true;

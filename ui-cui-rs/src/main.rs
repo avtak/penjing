@@ -25,6 +25,7 @@ mod get;
 mod look;
 mod model;
 mod pages;
+mod past;
 mod prefs;
 mod rows;
 mod sidebar;

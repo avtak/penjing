@@ -903,13 +903,26 @@ def main():
     elif cmd == "save-app":
         cmd_save_app(rest)
     elif cmd == "history":
+        def row(days, clock, who, command, result, notes=(), error=None):
+            day = time.strftime("%Y-%m-%d", time.localtime(time.time() - days * 86400))
+            r = {"time": f"{day} {clock} +0100", "who": who, "command": command.split(), "result": result}
+            return r | ({"notes": list(notes)} if notes else {}) | ({"error": error} if error else {})
         out({"history": [
-            {"time": "2026-11-18 01:20:04 +0100", "who": "window", "command": ["update", "-y", "--no-summary"], "result": "done",
-             "notes": ["flatpak: updated org.gnome.Platform//51", "uv: updated browser-use", "github-release: updated antigravity, t3code"]},
-            {"time": "2026-11-17 22:41:12 +0100", "who": "agent", "command": ["clean", "-y", "pkg-cache"], "result": "done", "notes": ["system-clean: cleaned pkg-cache"]},
-            {"time": "2026-11-17 21:03:55 +0100", "who": "cli", "command": ["repo", "add", "anydesk", "-y"], "result": "failed",
-             "error": "the password dialog was closed. Nothing changed."},
-        ]})
+            row(0, "00:04:12", "window", "update -y --no-summary", "done",
+                ["system: updated firefox, mesa-dri-drivers, mesa-libGL, mesa-libEGL, mesa-libgbm, curl, libcurl",
+                 "flatpak: asked to update org.gnome.Calculator//stable, org.gnome.Platform//51",
+                 "self-update: updated claude", "github-release: updated antigravity, t3code"]),
+            row(0, "00:02:40", "window", "go-back t3code -y", "done", ["t3code: from 0.1.10 back to 0.1.9"]),
+            row(1, "22:41:12", "agent", "clean -y pkg-cache uv-cache podman-image-ad77cf4a18d8 podman-image-8f87881910f5", "done",
+                ["system-clean: cleaned pkg-cache", "uv: cleaned uv-cache", "containers: cleaned podman-image-ad77cf4a18d8",
+                 "containers: cleaned podman-image-8f87881910f5",
+                 "penjing: Freed about 1.9 GB. 2.9 GB went to the Trash: empty the Trash to free that too."]),
+            row(1, "21:03:55", "cli", "repo add anydesk -y", "failed", error="the password dialog was closed. Nothing changed."),
+            row(1, "18:20:09", "window", "update -y --no-summary", "failed",
+                ["github-release: updated t3code", "npm: update failed: no answer from registry.npmjs.org"]),
+            row(5, "09:12:42", "window", "uninstall system:gnome-maps -y", "done", ["uninstall system:gnome-maps: removed Maps (gnome-maps)"]),
+            row(5, "09:10:03", "window", "set charge-limit 80", "done"),
+        ] + [row(6 + k, "08:30:00", "window", "update -y --no-summary", "done", ["github-release: updated t3code"]) for k in range(30)]})
     elif cmd == "repo" and rest[:1] == ["list"]:
         cmd_repo_list()
     elif cmd == "setup-source" and rest:
