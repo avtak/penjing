@@ -208,8 +208,8 @@ jobs:
       # and checksum here, and the README's link stays the same.
       - name: The tour video
         env:
-          TOUR: v0.3.5/penjing-0.3.5-tour.mp4
-          SHA256: 3ddb12d3d0444f37bda03516ba8b22d44f47504d052289585c3d700fef8bbee7
+          TOUR: v0.3.14/penjing-0.3.14-tour.mp4
+          SHA256: 4875d9cb74c608399b4acb5c0e391c3fbbaa17c1366b31b7aadc8eac989d0791
         run: |
           curl -fsSL --retry 5 --retry-all-errors -o site/tour.mp4 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TOUR"
           echo "$SHA256  site/tour.mp4" | sha256sum -c --strict
