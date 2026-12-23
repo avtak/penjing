@@ -8,6 +8,7 @@
 #
 # Writes into OUT_DIR:
 #   penjing-VERSION-tour.mp4       the tour, 1920x1080, H.264 and AAC, 66 s
+#   penjing-VERSION-short.mp4      half a minute of it, for a post
 #   post/                          four pictures for a post, 1600x900 at twice the size (launch-video/src/post.tsx)
 #   checks/                        the safety probe's icon screenshots (Updates, Apps)
 # With PENJING_VIDEO_SECTIONS=1 also penjing-section-{updates,cleanup,apps,health}.mp4, silent clips of 20 to 40 s for
@@ -272,28 +273,32 @@ if [ ! -d "$remotion/node_modules/remotion" ]; then
     exit 1
 fi
 nice -n 19 python3 -I "$here/tools/video.py" "$work" "$remotion" tour
-node "$here/tools/launch-video/music/score.mjs" "$work/music.wav"
 avail=$(awk '/MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
 [ "$avail" -ge 3000 ] || { echo "only ${avail} MB of RAM available; the render needs 3000 MB" >&2; exit 1; }
-# One browser tab, a small frame cache, and the render first in line if memory runs out (its own process group, so
-# the watchdog stops all of it below 1500 MB available; nothing else is touched).
-( echo 1000 > /proc/self/oom_score_adj; cd "$remotion"
-  exec setsid nice -n 19 npx remotion render src/index.tsx Tour "$work/silent.mp4" --concurrency=1 --crf=18 \
-      --offthreadvideo-cache-size-in-bytes=536870912 --log=error ) &
-rp=$!
-while kill -0 "$rp" 2>/dev/null; do
-    avail=$(awk '/MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
-    if [ "$avail" -lt 1500 ]; then
-        echo "only ${avail} MB of RAM available: the render is stopped" >&2
-        kill -TERM -- "-$rp" 2>/dev/null || kill "$rp"
-        wait "$rp" 2>/dev/null
-        exit 1
-    fi
-    sleep 2
-done
-wait "$rp"
-ffmpeg -loglevel error -y -i "$work/silent.mp4" -i "$work/music.wav" -map 0:v -map 1:a -c:v copy -af volume=1.5dB -c:a aac \
-    -b:a 192k -shortest -movflags +faststart "$out/penjing-$VERSION-tour.mp4"
+# film COMPOSITION NAME: two browser tabs, a small frame cache, and the render first in line if memory runs out (its own
+# process group, so the watchdog stops all of it below 1500 MB available; nothing else is touched). Then its music.
+film() {
+    node "$here/tools/launch-video/music/beat.mjs" "$2" "$work/$2.wav"
+    ( echo 1000 > /proc/self/oom_score_adj; cd "$remotion"
+      exec setsid nice -n 19 npx remotion render src/index.tsx "$1" "$work/$2-silent.mp4" --concurrency=2 --crf=18 \
+          --offthreadvideo-cache-size-in-bytes=536870912 --log=error ) &
+    local rp=$!
+    while kill -0 "$rp" 2>/dev/null; do
+        avail=$(awk '/MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
+        if [ "$avail" -lt 1500 ]; then
+            echo "only ${avail} MB of RAM available: the render is stopped" >&2
+            kill -TERM -- "-$rp" 2>/dev/null || kill "$rp"
+            wait "$rp" 2>/dev/null
+            exit 1
+        fi
+        sleep 2
+    done
+    wait "$rp"
+    ffmpeg -loglevel error -y -i "$work/$2-silent.mp4" -i "$work/$2.wav" -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest \
+        -movflags +faststart "$out/penjing-$VERSION-$2.mp4"
+}
+film Tour tour
+film Short short
 # The pictures for a post, at twice their size.
 mkdir -p "$out/post"
 for id in post-1-one-button post-2-cleanup post-3-dark post-4-all-in-one; do

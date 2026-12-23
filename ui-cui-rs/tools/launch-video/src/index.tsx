@@ -7,12 +7,12 @@ import {FPS, H, K, Leaf, Speed, W, ease, sec, useFonts} from './kit';
 import {Agent, Back, Cleanup, End, GetApps, Hook, Looks, Opening, Updates} from './scenes';
 import {POSTS} from './post';
 
-// On the music's grid: 96 beats a minute, a bar is 2.5 s, and the middle of every change is the first beat of a bar.
+// On the music's grid (music/beat.mjs): 96 beats a minute, a bar is 2.5 s, and the middle of every change is the first beat of a bar.
 const X = 0.8, BAR = 2.5;
 type Part = [string, React.FC, number, string];       // a scene, its bars, and the colour of the leaf that brings it
 const TOUR: Part[] = [['Hook', Hook, 3, ''], ['Opening', Opening, 2, K.green], ['Updates', Updates, 4, K.mint], ['GetApps', GetApps, 3, K.blue],
   ['Cleanup', Cleanup, 4, K.amber], ['Back', Back, 3, K.coral], ['Agent', Agent, 3, K.violet], ['Looks', Looks, 2, K.coral], ['End', End, 2, K.green]];
-// For a post: half a minute. At 1.25 of the speed the beat is 120 and a bar 2 s (music/short.mjs).
+// For a post: half a minute. At 1.25 of the speed the beat is 120 and a bar 2 s (music/beat.mjs).
 const Kinds: React.FC = () => <Cleanup kinds />;
 const SHORT: Part[] = [['Hook', Hook, 3, ''], ['Updates', Updates, 4, K.mint], ['GetApps', GetApps, 2, K.blue], ['Cleanup', Kinds, 2, K.amber], ['Looks', Looks, 2, K.coral], ['End', End, 2, K.green]];
 const frames = (bars: number, speed: number) => sec((bars * BAR + X) / speed);
