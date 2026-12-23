@@ -37,6 +37,7 @@ pub fn update_all(check: &Check) -> Words {
     let mut sources = 0;
     let mut n = 0;
     let mut firmware = false;
+    let mut kept = false;
     for p in &check.plugins {
         let ups = p.result.updates.iter().filter(|u| !u.unsure).count();
         if p.manual {
@@ -44,6 +45,7 @@ pub fn update_all(check: &Check) -> Words {
         } else if ups > 0 {
             sources += 1;
             n += ups;
+            kept |= p.plugin == "github-release";
         }
     }
     let mut happens = String::from("Penjing installs the new versions now. Open apps are skipped.");
@@ -54,7 +56,12 @@ pub fn update_all(check: &Check) -> Words {
         title: format!("Update {} from {}?", plural(n, "app", "apps"), plural(sources, "source", "sources")),
         happens,
         asks: password(true).into(),
-        undo: "Updates cannot be rolled back here.".into(),
+        undo: if kept {
+            "Most updates cannot be taken back. Where Penjing keeps the old version, Apps has a Go back button afterwards."
+        } else {
+            "Penjing cannot take these updates back."
+        }
+        .into(),
         final_: true,
         danger: false,
         action: "Update all".into(),
@@ -65,7 +72,7 @@ pub fn update_all(check: &Check) -> Words {
 /// source whether the app runs); a system package or a Flatpak is not.
 pub fn update_one(plugin: &str, name: &str) -> Words {
     let mut happens = format!("Penjing installs the new version of {name} now.");
-    let mut undo = "Updates cannot be rolled back here.";
+    let mut undo = "Penjing cannot take this update back.";
     if plugin == "github-release" {
         happens.push_str(" If it is open, it is skipped.");
         undo = "If Penjing can keep the old version, Apps has a Go back button for it afterwards.";
@@ -409,7 +416,10 @@ mod tests {
         assert_eq!(w.title, "Update 3 apps from 2 sources?");
         assert!(w.happens.contains("Open apps are skipped") && w.happens.contains("Firmware is not included"), "{w:?}");
         assert!(w.asks.contains("once"), "{w:?}");
-        assert!(w.undo.contains("cannot be rolled back"), "{w:?}");
+        assert_eq!(w.undo, "Penjing cannot take these updates back.");
+        let c: Check =
+            parse(br#"{"plugins":[{"plugin":"github-release","result":{"updates":[{"id":"a"}]}}]}"#).unwrap();
+        assert!(update_all(&c).undo.contains("Go back"), "an app Penjing unpacks keeps its old version");
     }
 
     #[test]
@@ -425,7 +435,7 @@ mod tests {
         assert_eq!(w.title, "Put T3 Code back to 0.1.9?");
         assert!(w.happens.contains("Close the app first") && w.undo.contains("newer settings") && w.final_, "{w:?}");
         assert!(update_one("github-release", "T3 Code").undo.contains("Go back"));
-        assert!(update_one("system", "Firefox").undo.contains("cannot be rolled back"));
+        assert!(update_one("system", "Firefox").undo.contains("cannot take this update back"));
     }
 
     #[test]

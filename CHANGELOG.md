@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The question before "Update all" says which updates have a way back. It said that none has, also where Apps then shows
+  a Go back button.
+
 ## 0.3.14
 
 - **History in plain words.** Preferences > History says "Updated 3 apps and 7 system packages" or "Cleaned 4 items,

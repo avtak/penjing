@@ -105,7 +105,8 @@ Both update buttons ask first:
 
 ![The question before Update all](../ui-cui-rs/screenshots/confirm-update-light.png)
 
-- Updates cannot be rolled back here. The question says so.
+- Penjing cannot take back an update of a package or a Flatpak. The question says so. Where it keeps the old version,
+  Apps has a **Go back** button afterwards.
 - A row marked **Order unknown** has a different version that may not be newer. It is shown so you can look, but
   Update all leaves it alone.
 - **Can't be installed yet** lists updates the system knows of but cannot install, with the reason: something it
