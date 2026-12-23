@@ -30,7 +30,7 @@
 https://github.com/user-attachments/assets/e39ed9bf-e01d-4edb-add2-c02cc8291fed
 
 <p align="center">
-  The 66-second tour, with music. Also <a href="https://youtu.be/OIIr0bF7Qyw">on YouTube</a> and <a href="https://avtak.github.io/penjing/tour.mp4">on its own page</a>.
+  The 66-second tour, with music. Also <a href="https://avtak.github.io/penjing/tour.mp4">on its own page</a>.
 </p>
 
 <picture>
