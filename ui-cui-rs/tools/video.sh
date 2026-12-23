@@ -9,7 +9,7 @@
 # Writes into OUT_DIR:
 #   penjing-VERSION-tour.mp4       the tour, 1920x1080, H.264 and AAC, 66 s
 #   penjing-VERSION-short.mp4      half a minute of it, for a post
-#   post/                          four pictures for a post, 1600x900 at twice the size (launch-video/src/post.tsx)
+#   post/                          pictures for a post, one also in Persian, 1600x900 at twice the size (launch-video/src/post.tsx)
 #   checks/                        the safety probe's icon screenshots (Updates, Apps)
 # With PENJING_VIDEO_SECTIONS=1 also penjing-section-{updates,cleanup,apps,health}.mp4, silent clips of 20 to 40 s for
 # the welcome's Watch buttons. Their clicks were placed on the 0.3.0 window: check each on a still before you use them.
@@ -301,7 +301,8 @@ film Tour tour
 film Short short
 # The pictures for a post, at twice their size.
 mkdir -p "$out/post"
-for id in post-1-one-button post-2-cleanup post-3-dark post-4-all-in-one; do
+for id in post-1-one-button post-2-cleanup post-3-dark post-4-all-in-one post-1-farsi; do
+    [ $id != post-1-farsi ] || [ -f "$remotion/public/fonts/vazirmatn.ttf" ] || continue
     (cd "$remotion" && nice -n 19 npx remotion still src/index.tsx "$id" "$out/post/$id.png" --scale=2 --log=error)
 done
 ls -la "$out" "$out/post"

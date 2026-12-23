@@ -197,6 +197,10 @@ def export_tour(dst):
     os.makedirs(tour, exist_ok=True)
     for name, path in FONTS.items():
         shutil.copyfile(path, os.path.join(pub, 'fonts', f'{name}.ttf'))
+    # Persian, for one of the post's pictures: this computer's Vazirmatn (Fedora: vazirmatn-vf-fonts).
+    found = subprocess.run(['fc-match', '-f', '%{file}', 'Vazirmatn:lang=fa'], capture_output=True, text=True).stdout
+    if 'azirmatn' in found:
+        shutil.copyfile(found, os.path.join(pub, 'fonts', 'vazirmatn.ttf'))
 
     def ff(*args):
         subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', *args], check=True)

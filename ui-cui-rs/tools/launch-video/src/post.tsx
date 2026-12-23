@@ -1,6 +1,7 @@
 // Four pictures for a post, 1600x900: the tour's colours, words and window, standing still. The facts are the README's.
-import React from 'react';
-import {AbsoluteFill, Img, OffthreadVideo, staticFile} from 'remotion';
+import React, {useEffect, useState} from 'react';
+import {loadFont} from '@remotion/fonts';
+import {AbsoluteFill, Img, OffthreadVideo, staticFile, useDelayRender} from 'remotion';
 import {DATA} from './data';
 import {FONT, Icon, K, Pointer, Tile, sec, soft, useFonts} from './kit';
 import {APPS_KINDS, CMDS, Cmd} from './scenes';
@@ -53,6 +54,27 @@ const Commands: React.FC = () => (
   </Page>
 );
 
+// The same in Persian, from right to left. The window and its button stay as they are: Penjing speaks English.
+const Persian: React.FC = () => {
+  const {delayRender, continueRender, cancelRender} = useDelayRender();
+  const [h] = useState(() => delayRender('Vazirmatn'));
+  useEffect(() => { loadFont({family: 'Vazirmatn', url: staticFile('fonts/vazirmatn.ttf'), weight: '100 900'}).then(() => continueRender(h)).catch((e) => cancelRender(e)); }, [h, continueRender, cancelRender]);
+  return (
+    <Page a={K.coral} b={K.mint}>
+      <Shot name="updates" x={-300} y={118} w={1040} tilt={2.5} />
+      {CMDS.map(([c], i) => <Cmd key={c} x={1600 - [234, 566, 238, 556, 270, 634, 226, 590][i]} y={[476, 484, 558, 566, 640, 648, 722, 730][i]} tilt={-[-1.5, 1, 1, -1.5, -1, 1, 1, -1][i]} z={0.62}>{c}</Cmd>)}
+      <div style={{position: 'absolute', left: 120, top: 560, background: K.green, borderRadius: 38, padding: '34px 62px', display: 'flex', alignItems: 'center', gap: 26, boxShadow: `0 34px 80px ${soft(K.green, 0.45)}, 0 0 0 14px ${soft(K.mint, 0.25)}`}}>
+        <Icon name="DOWNLOAD" size={64} color="#fff" /><span style={{fontFamily: FONT.display, fontSize: 72, letterSpacing: -1.5, color: '#fff'}}>Update all</span></div>
+      <Pointer x={502} y={652} />
+      <div style={{position: 'absolute', right: 80, top: 60, display: 'flex', alignItems: 'center', gap: 20}}>
+        <span style={{fontFamily: FONT.display, fontSize: 46, letterSpacing: -1, color: K.ink}}>Penjing</span><Tree size={76} /></div>
+      <div dir="rtl" lang="fa" style={{position: 'absolute', right: 80, top: 152, width: 760, fontFamily: 'Vazirmatn', fontWeight: 700, fontSize: 104, lineHeight: 1.36, color: K.ink}}>
+        <div>هشت دستور.</div><div>یا یک دکمه<span style={{color: K.green}}>.</span></div></div>
+      <div style={{position: 'absolute', right: 80, bottom: 56, fontFamily: FONT.medium, fontSize: 28, color: K.muted}}>github.com/avtak/penjing</div>
+    </Page>
+  );
+};
+
 const KINDS: [string, string, string, string][] = [['Safe', '1.1 GB', K.mint, 'CIRCLE_CHECK'], ['Look first', '6.4 GB', K.amber, 'SEARCH'], ["Can't undo", '2.5 GB', K.coral, 'TRIANGLE_ALERT']];
 const Clean: React.FC = () => (
   <Page a={K.amber} b={K.mint}>
@@ -103,4 +125,4 @@ const Bento: React.FC = () => (
     <div style={{...box, left: 1000, top: 710, width: 540, height: 130, padding: '26px 34px'}}><Head size={32}>Free and open source</Head><Note>No account. No telemetry. GPL-3.0.</Note></div>
   </Page>
 );
-export const POSTS: [string, React.FC][] = [['post-1-one-button', Commands], ['post-2-cleanup', Clean], ['post-3-dark', Dark], ['post-4-all-in-one', Bento]];
+export const POSTS: [string, React.FC][] = [['post-1-one-button', Commands], ['post-2-cleanup', Clean], ['post-3-dark', Dark], ['post-4-all-in-one', Bento], ['post-1-farsi', Persian]];
