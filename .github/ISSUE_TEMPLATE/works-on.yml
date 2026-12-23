@@ -39,7 +39,7 @@ body:
     attributes:
       label: Penjing's version
       description: "`penjing --version`"
-      placeholder: "0.3.13"
+      placeholder: "0.3.14"
     validations:
       required: true
   - type: checkboxes

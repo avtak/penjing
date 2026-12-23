@@ -1,33 +1,31 @@
 # Changelog
 
-## Unreleased
+## 0.3.14
 
 - **History in plain words.** Preferences > History says "Updated 3 apps and 7 system packages" or "Cleaned 4 items,
   freed about 1.9 GB" in place of the command, by day, with a mark for what worked, worked in part, or failed and why.
   Open an entry to see all of it. Older entries read the same way.
-- **On a scaled screen the window opens inside it.** On 1920x1080 at 150% it was taller than the screen, so its lower
+- **The window opens inside a small or scaled screen.** On 1920x1080 at 150% it was taller than the screen, so its lower
   end, with the Log button, was out of reach. Where the screen is very low, the sections in the sidebar scroll.
+- **Setup restore, tried for real on fresh desktops, with Flatpaks, Snaps and GNOME extensions.** An extension is waited
+  for while GNOME asks (it was reported as declined at once). Snaps ask for the password once, not once each, and a
+  classic Snap on Fedora says which folder it needs. A Flatpak from another place than Flathub is saved with that
+  address. npm's global folder in your home folder is accepted before npm has made it. The end of a run says what
+  failed and why, and what was left out.
+- **The question before a cleanup is exact:** it says how each thing comes back, from the Trash, by itself, or what you
+  would have to do. It said "Your files go to the Trash" for a cache too.
+- **Preferences > Sources shows the official repositories at once.** On Fedora it took 15 seconds: dnf was asked the same
+  question for every vendor.
 - **Go back, four corrections:** a version you left and then took again is a way back like any other; Cleanup no longer
   offers the copy you would go back to; with `XDG_STATE_HOME` set, "Update all" leaves the version you left alone; and
   an update after going back does not keep an old folder for good because of a link Penjing made itself.
-- **Tested on KDE Plasma,** at 100% and 150%: the window, and the password dialog of the root helper.
-- **Setup restore, tried for real on a fresh Fedora:** npm's global folder in your home folder is accepted before npm has
-  made it (Penjing's own advice led into an error), the end of a run says why something failed, and without PackageKit
-  it says which command installs it.
 - **An update that is refused names the package it would remove or replace,** and the command that shows the plan. On
   openSUSE Tumbleweed one replaced package holds up all updates there: `sudo zypper dup` does them.
-- With no Flatpak app installed, its remotes are not asked: on a fresh Fedora that took over a minute.
-- **Preferences > Sources shows the official repositories at once.** On Fedora it took 15 seconds: dnf was asked the same
-  question for every vendor.
-- The question before a cleanup says how each thing comes back: from the Trash, by itself, or what you would have to
-  do. It said "Your files go to the Trash" for a cache too.
 - npm, pnpm and Bun packages that are newer than the registry's latest version are left alone. With the waiting period
   off they were offered the older one as an update.
-- **Setup restore, tried with Flatpaks, Snaps and GNOME extensions between two fresh desktops.** An extension is waited
-  for while GNOME asks (it was reported as declined at once); Snaps ask for the password once, not once each; a classic
-  Snap on Fedora says which folder it needs; a Flatpak from another place than Flathub is saved with that address; and
-  the end of a run names what was left out.
+- With no Flatpak app installed, its remotes are not asked: on a fresh Fedora that took over a minute.
 - The log no longer marks a line like "10 passed, 0 failed", or a package called libgpg-error, as an error.
+- Tested on KDE Plasma, at 100% and 150%: the window, and the password dialog of the root helper.
 
 ## 0.3.13
 

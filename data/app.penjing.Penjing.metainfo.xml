@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.14" date="2026-12-23" type="stable">
+      <description>
+        <p>History tells every change in plain words, by day. The window fits on small and scaled screens. A setup restore was tried for real, with Flatpaks, Snaps and GNOME extensions, and its mistakes are fixed. The list of official repositories loads at once.</p>
+      </description>
+    </release>
     <release version="0.3.13" date="2026-12-22" type="stable">
       <description>
         <p>On Ubuntu and Debian one update that would remove a package no longer stops all the others. Ubuntu, Debian and openSUSE say why an update waits. Apps has a Go back button for an app whose last update kept the version before it.</p>
