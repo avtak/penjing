@@ -1,7 +1,7 @@
 //! Between the frames: takes the engine's finished answers, and starts what drawing asked for.
 
 use crate::cui::{LogLevel, Tone, Ui};
-use crate::engine::Task;
+use crate::engine::{Task, says_error};
 use crate::state::{Act, Action, App, Cmd, Data, ReadKind, View};
 use crate::{add, cui, desktop, model, util};
 
@@ -95,7 +95,7 @@ pub(crate) fn poll(ui: &Ui, app: &mut App) {
     check_when_old(d, v);
     version_ended(d, v);
     for (err, line) in d.eng.drain_log() {
-        let lv = if line.starts_with("!!") || line.contains("error") || line.contains("failed") {
+        let lv = if says_error(&line) {
             LogLevel::Error
         } else if err && line.contains("warning") {
             LogLevel::Warn

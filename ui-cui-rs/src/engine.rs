@@ -287,6 +287,20 @@ impl Task {
     }
 }
 
+/// Whether a line of the log tells of an error: Penjing's own mark, or one of the words, unless it counts none
+/// ("0 failed") or is part of a name ("libgpg-error").
+pub fn says_error(line: &str) -> bool {
+    let in_name = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    line.starts_with("!!")
+        || ["error", "errors", "failed"].iter().any(|word| {
+            line.match_indices(word).any(|(at, _)| {
+                let (before, after) = (&line[..at], &line[at + word.len()..]);
+                let last = before.trim_end().rsplit(|c: char| c.is_whitespace() || "(,;:".contains(c)).next();
+                !before.ends_with(in_name) && !after.starts_with(in_name) && !matches!(last, Some("0" | "no" | "No"))
+            })
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,5 +374,30 @@ mod tests {
         assert_eq!(trim_marks("-> Stopped Firefox"), "Stopped Firefox");
         assert_eq!(trim_marks("!! failed"), "failed");
         assert_eq!(trim_marks("x -> y"), "x -> y");
+    }
+
+    #[test]
+    fn a_count_of_no_errors_is_not_an_error() {
+        for good in [
+            "run-gates: 10 passed, 0 failed, 0 skipped in 261.65s.",
+            "found 0 errors (0 failed)",
+            "Finished, no errors.",
+            "Compiling thiserror v2.0.17",
+            "libgpg-error 1.51-1.fc45 -> 1.52-1.fc45",
+        ] {
+            assert!(!says_error(good), "{good}");
+        }
+        for bad in [
+            "!! npm: exit 1",
+            "run-gates: 0 passed, 10 failed, 0 skipped",
+            "0 failed to start, 1 failed to stop",
+            "error[E0308]: mismatched types",
+            "npm error code EACCES",
+            "Downloading 2.0 failed",
+            "Downloading...failed",
+            "2 errors",
+        ] {
+            assert!(says_error(bad), "{bad}");
+        }
     }
 }

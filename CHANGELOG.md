@@ -14,6 +14,7 @@
 - **An update that is refused names the package it would remove or replace,** and the command that shows the plan. On
   openSUSE Tumbleweed one replaced package holds up all updates there: `sudo zypper dup` does them.
 - With no Flatpak app installed, its remotes are not asked: on a fresh Fedora that took over a minute.
+- The log no longer marks a line like "10 passed, 0 failed", or a package called libgpg-error, as an error.
 
 ## 0.3.13
 
