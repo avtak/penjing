@@ -40,28 +40,45 @@ unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 export XDG_RUNTIME_DIR=$sandbox/run
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 export PENJING_BIN=$here/fake/penjing PENJING_FAKE_DELAY=0.3 CUI_RENDERER=software CUI_SCALE=1
+# This version's number in About, and no suggested apps: two of their cards push the list of apps off the page.
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$here/Cargo.toml" | head -1)
+export PENJING_FAKE_VERSION=$version PENJING_FAKE_SUGGESTIONS=0
 # The top bar icon is a stand-in too: it shows nothing and answers --probe with PENJING_FAKE_TRAY (0: a top bar).
 export PENJING_TRAY_BIN=$here/fake/penjing-tray
 # A throwaway home, so the Backup page shows ~/.config/penjing/setup.toml and nothing personal.
 export HOME=$sandbox/home XDG_CONFIG_HOME=$sandbox/home/.config PENJING_CUI_DISK=/
 mkdir -p "$XDG_CONFIG_HOME/penjing" "$sandbox/bin"
 printf '# fake snapshot\n' > "$XDG_CONFIG_HOME/penjing/setup.toml"
-# The welcome shows only on a first start: this home has seen it (PENJING_CUI_WELCOME=1|2|3 shows a step).
-printf '[window]\nwelcomed=1\n' > "$XDG_CONFIG_HOME/penjing/window.ini"
+# The welcome shows only on a first start: this home has seen it (PENJING_CUI_WELCOME=1|2|3 shows a step). It has seen
+# this version too, else a line about what is new moves the page down. fresh_home KEY=VALUE adds a choice.
+fresh_home() {
+    printf '%s\n' '[window]' welcomed=1 "seen_version=$version" "$@" > "$XDG_CONFIG_HOME/penjing/window.ini"
+}
+fresh_home
 touch -d '2026-11-14 18:42' "$XDG_CONFIG_HOME/penjing/setup.toml"
 printf '#!/bin/sh\necho "$*" >> %s/opened.log\n' "$sandbox" > "$sandbox/bin/xdg-open"
 chmod +x "$sandbox/bin/xdg-open"
 export PATH=$sandbox/bin:$PATH
 
-# shot NAME WAIT_SECONDS [VAR=VALUE ...]
+# PENJING_SHOTS_MATCH='^(apps|history)-': only the pictures whose name matches (a regular expression).
+wanted() { [[ $1 =~ ${PENJING_SHOTS_MATCH:-} ]]; }
+
+# The pointer out of the way: no row lit up, no tooltip. Two moves, as the window sees only a change.
+away() {
+    xdotool mousemove 4 4 mousemove 2 2
+    sleep 0.3
+}
+
+# shot NAME WAIT_SECONDS [VAR=VALUE ...]. Each picture has its own state file: a job of the fake engine that outlives
+# its window writes there, not into the next picture.
 shot() {
     local name=$1 wait=$2
+    wanted "$name" || return 0
     shift 2
-    rm -f "$sandbox/state.json"
-    env PENJING_FAKE_STATE="$sandbox/state.json" "$@" "$bin" >/dev/null 2>&1 &
+    env PENJING_FAKE_STATE="$sandbox/$name.json" "$@" "$bin" >/dev/null 2>&1 &
     pid=$!
-    xdotool mousemove 2 2   # out of the way: no row lit up, no tooltip
     sleep "$wait"
+    away
     # SIZE=WxH shot ...: the window resized to that (640x560 is the smallest), the picture cut to it.
     if [ -n "${SIZE:-}" ]; then
         win=$(xdotool search --name Penjing | head -1)
@@ -69,7 +86,9 @@ shot() {
         sleep 1
         import -display "$disp" -window root -crop "${SIZE}+0+0" +repage "$out/$name.png"
     else
-        import -display "$disp" -window root "$out/$name.png"
+        # At a large text size the window is smaller than the screen: only the window, not the black around it.
+        eval "$(xdotool search --name Penjing getwindowgeometry --shell | grep -E '^(X|Y|WIDTH|HEIGHT)=[0-9]+$')"
+        import -display "$disp" -window root -crop "${WIDTH}x$HEIGHT+$X+$Y" +repage "$out/$name.png"
     fi
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
@@ -80,11 +99,12 @@ shot() {
 # opens at; empty keeps 1120x760), run the steps as a person would, and save the top left corner of that size.
 clicked() {
     local name=$1 size=$2 steps=$3
+    wanted "$name" || return 0
     shift 3
-    rm -f "$sandbox/state.json"
-    env PENJING_FAKE_STATE="$sandbox/state.json" "$@" "$bin" >/dev/null 2>&1 &
+    env PENJING_FAKE_STATE="$sandbox/$name.json" "$@" "$bin" >/dev/null 2>&1 &
     pid=$!
     sleep 2.5
+    away
     if [ -n "$size" ]; then
         xdotool search --name Penjing windowsize "${size%x*}" "${size#*x}"
         sleep 0.8
@@ -111,22 +131,36 @@ welcome_shots() {
     clicked welcome-3-large-light "" 'sleep 4' CUI_THEME=light PENJING_CUI_WELCOME=3
     clicked welcome-3-large-dark "" 'sleep 4' CUI_THEME=dark PENJING_CUI_WELCOME=3
 }
+# Down to the switch of the reminders, in the small window.
+reminders='xdotool mousemove 380 400 click --repeat 3 --delay 80 5; sleep 0.8; away'
 # Preferences > General after choosing Bold text and Larger: the note and Restart now (the choices are written to
 # window.ini, so the throwaway home is reset after).
 text_prefs_shots() {
     local theme
     for theme in light dark; do
         clicked "preferences-text-$theme" "" 'xdotool mousemove 798 382 click 1; sleep 0.5; xdotool mousemove 704 431 click 1; sleep 0.5; xdotool mousemove 600 700; sleep 0.5' CUI_THEME=$theme PENJING_CUI_PREFS=general
-        printf '[window]\nwelcomed=1\n' > "$XDG_CONFIG_HOME/penjing/window.ini"
+        fresh_home
     done
 }
 # Preferences > General, scrolled to Top bar: kept in the top bar (light), and a desktop without one (dark).
 topbar_shots() {
-    printf '[window]\nwelcomed=1\non_close=tray\n' > "$XDG_CONFIG_HOME/penjing/window.ini"
+    fresh_home on_close=tray
     clicked preferences-topbar-light "" 'xdotool mousemove 560 400; sleep 0.3; xdotool click 5 click 5 click 5 click 5; sleep 0.8' CUI_THEME=light PENJING_CUI_PREFS=general
-    printf '[window]\nwelcomed=1\n' > "$XDG_CONFIG_HOME/penjing/window.ini"
+    fresh_home
     clicked preferences-topbar-none-dark "" 'xdotool mousemove 560 400; sleep 0.3; xdotool click 5 click 5 click 5 click 5; sleep 0.8' CUI_THEME=dark PENJING_CUI_PREFS=general PENJING_FAKE_TRAY=2
 }
+# Preferences > History: the list, and its first entry opened. PENJING_SHOTS_ONLY=history: just those.
+history_shots() {
+    local theme
+    for theme in light dark; do
+        shot "history-$theme" 2.5 CUI_THEME=$theme PENJING_CUI_PREFS=history
+    done
+    clicked history-open-light "" 'xdotool mousemove 565 334 click 1; sleep 0.5; away' CUI_THEME=light PENJING_CUI_PREFS=history
+}
+if [ "${PENJING_SHOTS_ONLY:-}" = history ]; then
+    history_shots
+    exit 0
+fi
 if [ "${PENJING_SHOTS_ONLY:-}" = topbar ]; then
     topbar_shots
     exit 0
@@ -198,7 +232,7 @@ if [ "${PENJING_SHOTS_ONLY:-}" = welcome ]; then
     # Preferences > General has the colour row.
     shot "preferences-light" 2.5 CUI_THEME=light PENJING_CUI_PREFS=general
     shot "preferences-dark" 2.5 CUI_THEME=dark PENJING_CUI_PREFS=general
-    clicked preferences-reminders-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_PREFS=general
+    clicked preferences-reminders-light 760x560 "$reminders" CUI_THEME=light PENJING_CUI_PREFS=general
     shot "preferences-violet-dark" 2.5 CUI_THEME=dark PENJING_CUI_PREFS=general PENJING_CUI_ACCENT=violet
     # The window in the other accents (also a choice in the welcome's second step).
     for accent in neutral violet blue amber orange coral rose; do
@@ -212,7 +246,7 @@ if [ "${PENJING_SHOTS_ONLY:-}" = welcome ]; then
     clicked welcome-2-violet-dark 760x560 'sleep 0.5' CUI_THEME=dark PENJING_CUI_WELCOME=2 PENJING_CUI_ACCENT=violet
     # About has the welcome's two buttons.
     shot "about-dark" 2.5 CUI_THEME=dark PENJING_CUI_PREFS=about
-    clicked about-newer-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_PREFS=about PENJING_FAKE_NEWER=1
+    clicked about-newer-light 760x560 'sleep 0.5' PENJING_FAKE_VERSION= CUI_THEME=light PENJING_CUI_PREFS=about PENJING_FAKE_NEWER=1
     exit 0
 fi
 
@@ -227,6 +261,7 @@ for theme in light dark; do
 done
 text_prefs_shots
 topbar_shots
+history_shots
 # Cleanup while an older root helper is installed: the line with the command that updates it.
 shot cleanup-helper-old-light 3 CUI_THEME=light PENJING_CUI_PAGE=cleanup PENJING_FAKE_HELPER=old
 SIZE=640x560 shot cleanup-helper-old-640-dark 4 CUI_THEME=dark PENJING_CUI_PAGE=cleanup PENJING_FAKE_HELPER=old
@@ -244,7 +279,6 @@ shot "uninstall-persian-light" 4 CUI_THEME=light PENJING_CUI_PAGE=apps PENJING_C
 shot "uninstall-refused-light" 4 CUI_THEME=light PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=system:gnome-software
 shot "sources-light" 2.5 CUI_THEME=light PENJING_CUI_PREFS=sources
 shot "about-dark" 2.5 CUI_THEME=dark PENJING_CUI_PREFS=about
-shot "updates-log-dark" 2.5 CUI_THEME=dark PENJING_CUI_LOG=1
 shot "add-light" 3 CUI_THEME=light PENJING_CUI_ADD=https://github.com/zellij-org/zellij
 shot "add-dark" 3 CUI_THEME=dark PENJING_CUI_ADD=https://github.com/zellij-org/zellij
 shot "add-repo-light" 3 CUI_THEME=light PENJING_CUI_ADD=https://anydesk.com/en/downloads/linux
@@ -255,8 +289,7 @@ fi
 
 # Clicks, as a person would (coordinates for the 1120x760 window at scale 1): Update all (the question, then
 # the live log), then the confirmations for Stop and for emptying the Trash.
-rm -f "$sandbox/state.json"
-env PENJING_FAKE_STATE="$sandbox/state.json" CUI_THEME=light "$bin" >/dev/null 2>&1 &
+env PENJING_FAKE_STATE="$sandbox/clicks.json" CUI_THEME=light "$bin" >/dev/null 2>&1 &
 pid=$!
 sleep 2.5
 xdotool mousemove 997 83 click 1                    # Update all asks first
@@ -267,7 +300,7 @@ import -display "$disp" -window root "$out/update-running-light.png"; echo "$out
 sleep 3
 xdotool mousemove 90 423 click 1                    # Memory
 sleep 1
-xdotool mousemove 1017 ${STOP_Y:-325} click 1       # Stop on the first app
+xdotool mousemove 1017 ${STOP_Y:-374} click 1       # Stop on the first app
 sleep 1
 import -display "$disp" -window root "$out/confirm-stop-light.png"; echo "$out/confirm-stop-light.png"
 xdotool key Escape
@@ -275,7 +308,7 @@ sleep 0.6
 xdotool mousemove 90 247 click 1                    # Cleanup
 sleep 0.8
 xdotool mousemove 600 175 click 1; sleep 0.4; xdotool type 312; sleep 0.6   # the search leaves only the Trash
-xdotool mousemove ${TRASH_X:-340} ${TRASH_Y:-272} click 1   # tick the Trash
+xdotool mousemove ${TRASH_X:-340} ${TRASH_Y:-325} click 1   # tick the Trash
 sleep 0.4
 xdotool mousemove ${CLEAN_X:-975} 93 click 1        # Clean
 sleep 1
@@ -283,23 +316,28 @@ import -display "$disp" -window root "$out/confirm-trash-light.png"; echo "$out/
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
 
+# The log while Update all runs, dark.
+clicked updates-log-dark "" 'xdotool mousemove 997 83 click 1; sleep 0.8; xdotool mousemove 710 477 click 1; sleep 0.5; away' CUI_THEME=dark
+# Updates that can't be installed yet, each with its reason, as on Ubuntu.
+clicked updates-held-light 760x560 'away' CUI_THEME=light PENJING_FAKE_HELD=1
+
 # The question before a change, at 760x560: Update all, one item, a cleanup with the Trash
-# ticked (for good), a source's Set up over Preferences, and the charge limit.
+# ticked (for good), a source's Set up over Preferences, the charge limit, and an app going back to its last version.
 clicked confirm-update-light 760x560 'xdotool mousemove 662 82 click 1' CUI_THEME=light
 clicked confirm-update-one-light 760x560 'xdotool mousemove 677 212 click 1' CUI_THEME=light
 clicked confirm-clean-light 760x560 'xdotool mousemove 330 238 click 1; sleep 0.4; xdotool type 312; sleep 0.6; xdotool mousemove 111 380 click 1; sleep 0.5; xdotool mousemove 232 175 click 1' CUI_THEME=light PENJING_CUI_PAGE=cleanup
 clicked confirm-setup-light 760x560 'xdotool mousemove 606 337 click 1' CUI_THEME=light PENJING_CUI_PREFS=sources
 clicked confirm-battery-light 760x560 'xdotool mousemove 498 430 click 1; sleep 0.3; xdotool key Left Left Left Left Left; sleep 0.5; xdotool mousemove 677 420 click 1' CUI_THEME=light PENJING_CUI_PAGE=battery
+clicked confirm-go-back-light 760x560 'xdotool mousemove 420 400 click --repeat 6 --delay 80 5; sleep 0.8; xdotool mousemove 588 446 click 1' CUI_THEME=light PENJING_CUI_PAGE=apps
 
 # Update reminders: the switch in Preferences, and the quiet line when a newer Penjing was seen (the fake engine
 # says so with PENJING_FAKE_NEWER=1).
-clicked preferences-reminders-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_PREFS=general
-clicked updates-newer-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_FAKE_NEWER=1
-clicked about-newer-light 760x560 'sleep 0.5' CUI_THEME=light PENJING_CUI_PREFS=about PENJING_FAKE_NEWER=1
+clicked preferences-reminders-light 760x560 "$reminders" CUI_THEME=light PENJING_CUI_PREFS=general
+clicked updates-newer-light 760x560 'sleep 0.5' PENJING_FAKE_VERSION= CUI_THEME=light PENJING_FAKE_NEWER=1
+clicked about-newer-light 760x560 'sleep 0.5' PENJING_FAKE_VERSION= CUI_THEME=light PENJING_CUI_PREFS=about PENJING_FAKE_NEWER=1
 
 # Uninstall, as a person would: the dialog, then Remove, with the live log (760x560).
-rm -f "$sandbox/state.json"
-env PENJING_FAKE_STATE="$sandbox/state.json" CUI_THEME=light PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=system:firefox "$bin" >/dev/null 2>&1 &
+env PENJING_FAKE_STATE="$sandbox/uninstall-running.json" CUI_THEME=light PENJING_CUI_PAGE=apps PENJING_CUI_UNINSTALL=system:firefox "$bin" >/dev/null 2>&1 &
 pid=$!
 sleep 4
 win=$(xdotool search --name Penjing | head -1)

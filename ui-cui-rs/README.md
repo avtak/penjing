@@ -133,7 +133,7 @@ canned JSON in the real shapes and only prints what an action would do. With `PE
 it remembers actions. Use a throwaway `XDG_CONFIG_HOME` if you try Save snapshot or the style.
 
 For screenshots and tests: `PENJING_CUI_WELCOME=1|2|3` (the welcome at that step, not remembered; a screenshot hook such as `PENJING_CUI_PAGE` skips the welcome, so does a link or file argument), `PENJING_CUI_PAGE=updates|apps|cleanup|storage|memory|startup|battery|health|backup`,
-`PENJING_CUI_PREFS=general|sources|about`, `PENJING_CUI_WHATS_NEW=1` (the line on Updates after Penjing updated itself), the fake engine's `PENJING_FAKE_NEWER=1` (a newer Penjing was seen) and `PENJING_FAKE_OWN=1` (Penjing's own update is waiting), `PENJING_FAKE_BATTERY=conflict|system` (TLP sets the limit too; GNOME's setting is on), `PENJING_FAKE_ICONS=drawn` (the drawn stand-ins even where this computer has the apps' own icons, which the fake engine otherwise uses for its sample apps), `PENJING_CUI_LOOK=1`, `PENJING_CUI_LOG=1`, `PENJING_CUI_ADD=LINK`, `PENJING_CUI_UNINSTALL=ID` (opens that app's uninstall dialog), `PENJING_CUI_MOTION=reduced|full` (overrides the desktop's reduce-animations setting), `PENJING_CUI_SYSTEM_FRAME=1` (the desktop's own title bar instead of the window's frame), `PENJING_TRAY_BIN=PATH` (where `penjing-tray` is),
+`PENJING_CUI_PREFS=general|sources|history|about`, `PENJING_CUI_WHATS_NEW=1` (the line on Updates after Penjing updated itself), the fake engine's `PENJING_FAKE_NEWER=1` (a newer Penjing was seen) and `PENJING_FAKE_OWN=1` (Penjing's own update is waiting), `PENJING_FAKE_HELD=1` (updates that can't be installed yet, as on Ubuntu), `PENJING_FAKE_VERSION=0.3.13` (the version About shows), `PENJING_FAKE_BATTERY=conflict|system` (TLP sets the limit too; GNOME's setting is on), `PENJING_FAKE_ICONS=drawn` (the drawn stand-ins even where this computer has the apps' own icons, which the fake engine otherwise uses for its sample apps), `PENJING_CUI_LOOK=1`, `PENJING_CUI_LOG=1`, `PENJING_CUI_ADD=LINK`, `PENJING_CUI_UNINSTALL=ID` (opens that app's uninstall dialog), `PENJING_CUI_MOTION=reduced|full` (overrides the desktop's reduce-animations setting), `PENJING_CUI_SYSTEM_FRAME=1` (the desktop's own title bar instead of the window's frame), `PENJING_TRAY_BIN=PATH` (where `penjing-tray` is),
 `PENJING_CUI_DISK=/`, `PENJING_CUI_FRAMES=1` (frame times on stderr), and CUI's own `CUI_THEME=light|dark`, `CUI_SCALE`, `CUI_RENDERER=software`.
 
 ## Screenshots
@@ -141,13 +141,15 @@ For screenshots and tests: `PENJING_CUI_WELCOME=1|2|3` (the welcome at that step
 `tools/shots.sh` starts its own `Xvfb :99`, runs the window with the fake engine, a throwaway home, no session bus
 and a stub `xdg-open`, and saves every section in light and dark, Preferences, the log, Add an app, the Apps list and
 the uninstall dialogs, clicked flows (the Update all question, then its live log; the Stop question; the
-empty-the-Trash question; Uninstall with the live log), and at 760x560 (`SIZE=760x560`) the
-questions before a change, the uninstall dialog and the reminder switch, and Updates, Apps, Cleanup and Health at
+empty-the-Trash question; Uninstall with the live log), and at 760x560 (`SIZE=760x560`) the updates that can't be
+installed yet, the questions before a change (Go back too), the uninstall dialog and the reminder switch, and Updates, Apps, Cleanup and Health at
 760 and 640 px wide (the smallest), light and dark, into `screenshots/`. `fake/penjing-tray` stands in for the top
 bar icon (`PENJING_FAKE_TRAY=2`: no top bar); `PENJING_SHOTS_ONLY=topbar` takes Preferences > General > Top bar.
 `PENJING_SHOTS_ONLY=text` takes Updates and Preferences at the largest text size and with bold text on a 1366x768
 screen, `PENJING_SHOTS_ONLY=prefs` Preferences after choosing bold text and a larger size (the note and Restart now),
-and `PENJING_SHOTS_ONLY=welcome` the welcome and the colours.
+`PENJING_SHOTS_ONLY=history` Preferences > History, and `PENJING_SHOTS_ONLY=welcome` the welcome and the colours.
+`PENJING_SHOTS_MATCH='^(apps|history)-'` takes only the pictures whose name matches. The clicks are at fixed places:
+look at each picture before you commit it, and commit only the ones the README, the guide or the metainfo file use.
 
 ## Measurements
 

@@ -97,6 +97,7 @@ def cmd_check(last=False):
                 for _ in ST.get("went_back", []) if pid == "github-release"]
         result = {"updates": ups}
         if pid == "system" and os.environ.get("PENJING_FAKE_HELD"):   # as on Ubuntu (plugins/system/apt_held.py)
+            result["updates"] = [u | {k: u[k].replace(".fc45", "") for k in ("installed", "available")} for u in ups]
             result["held"] = [
                 {"id": "ffmpeg", "name": "ffmpeg", "installed": "9.0.1-4", "available": "9.0.2-1", "reason": "it needs liboapv11 0.2 or newer, which no repository has yet"},
                 {"id": "code", "name": "code", "installed": "1.118.0", "available": "1.119.1", "reason": "you put it on hold", "next": "To let it update: sudo apt-mark unhold code"},
@@ -248,7 +249,7 @@ def cmd_checks():
             ]}},
         {"plugin": "backup-check", "name": "Backup check", "result": {
             "group": "What else is backed up",
-            "description": "What penjing can see from here. It does not mean the rest is safe: files outside git repositories, and anything a check did not look at, are not judged.",
+            "description": "What Penjing can see from here. It does not mean the rest is safe: files outside git repositories, and anything a check did not look at, are not judged.",
             "checks": [
                 {"id": "tools", "name": "Backup tools", "state": "warn",
                  "detail": "No backup tool found that runs on its own. Looked at: timers, your crontab, /etc/cron.*, Déjà Dup, Pika Backup, Vorta, Snapper, Timeshift, btrbk."},
@@ -488,13 +489,13 @@ def cmd_update(args):
         for u in ups:
             if not ids or u["id"] in ids:
                 targets.append((pid, u))
-    err("==> Checking every source (fake engine: nothing is installed)", delay=0.3)
+    err("==> Checking every source", delay=0.3)
     for pid, u in targets:
         err(f"[{pid}] Downloading {u['name']} {u['available']} ...", delay=0.3)
         err(f"[{pid}] Installing {u['name']} {u['installed']} -> {u['available']}", delay=0.3)
         ST["updated"].append(f"{pid}:{u['id']}")
     save_state(ST)
-    print(f"Updated {len(targets)} items.")
+    print(f"Updated {len(targets)} items. (fake: nothing installed)")
 
 
 REPO_ANYDESK = {
@@ -515,16 +516,16 @@ def cmd_add(args):
              "path": f"{HOME}/.config/penjing/apps/anydesk.toml", "notes": [
                  "This file is AnyDesk's own package (anydesk 8.1.0). Adding AnyDesk's official repository installs the same "
                  "app and keeps it up to date; installing only this file leaves it without updates.",
-                 "AnyDesk publishes an official signed repository. penjing checks its signing key against the fingerprint pinned "
-                 "in penjing, adds it as /etc/yum.repos.d/penjing-anydesk.repo, and installs anydesk from it. After that, "
+                 "AnyDesk publishes an official signed repository. Penjing checks its signing key against the fingerprint pinned "
+                 "in Penjing, adds it as /etc/yum.repos.d/penjing-anydesk.repo, and installs anydesk from it. After that, "
                  "AnyDesk updates with System packages."]})
         return
     if "anydesk.com" in link:
         added = "anydesk" in ST.get("repos", [])
         out({"repo": dict(REPO_ANYDESK, added=added, installed=added, version="8.1.0" if added else None), "id": "anydesk",
              "installed": added, "notes": [
-                 "AnyDesk publishes an official signed repository. penjing checks its signing key against the fingerprint pinned "
-                 "in penjing, adds it as /etc/yum.repos.d/penjing-anydesk.repo, and installs anydesk from it. After that, "
+                 "AnyDesk publishes an official signed repository. Penjing checks its signing key against the fingerprint pinned "
+                 "in Penjing, adds it as /etc/yum.repos.d/penjing-anydesk.repo, and installs anydesk from it. After that, "
                  "AnyDesk updates with System packages."]})
         return
     if "github.com/" not in link and not link.startswith("/"):
@@ -536,7 +537,7 @@ def cmd_add(args):
             f'asset = "{name}-x86_64-unknown-linux-musl.tar.gz"\n\n[install]\nkind = "tarball"\nbin = "{name}"\n')
     out({"toml": toml, "id": name, "installed": name in ("zellij",), "file": link if link.startswith("/") else None,
          "path": f"{HOME}/.config/penjing/apps/{name}.toml",
-         "notes": [f"Releases come from GitHub: {repo} (newest 0.43.1).", "The asset for this laptop: x86_64, musl.", "Fake engine: nothing is saved."]})
+         "notes": [f"Releases come from GitHub: {repo} (newest 0.43.1).", "The asset for this laptop: x86_64, musl."]})
 
 
 def cmd_save_app(args):
@@ -863,7 +864,9 @@ def main():
     cmd = a[0] if a else "help"
     rest = a[1:]
     if cmd in ("--version", "-V", "version"):
-        print("penjing 0.2.0 (fake)" if "system:penjing" in ST["updated"] else "penjing 0.1.0 (fake)")
+        # PENJING_FAKE_VERSION=0.3.13 answers as that version does, for pictures of About.
+        shown = os.environ.get("PENJING_FAKE_VERSION")
+        print("penjing 0.2.0 (fake)" if "system:penjing" in ST["updated"] else f"penjing {shown or '0.1.0 (fake)'}")
     elif cmd == "remind":
         # `remind status --json`, `remind on`, `remind off`; PENJING_FAKE_NEWER=1 says a newer Penjing was seen.
         if rest[:1] == ["status"]:
@@ -911,7 +914,7 @@ def main():
             row(0, "00:04:12", "window", "update -y --no-summary", "done",
                 ["system: updated firefox, mesa-dri-drivers, mesa-libGL, mesa-libEGL, mesa-libgbm, curl, libcurl",
                  "flatpak: asked to update org.gnome.Calculator//stable, org.gnome.Platform//51",
-                 "self-update: updated claude", "github-release: updated antigravity, t3code"]),
+                 "self-update: updated claude", "github-release: updated zcode, t3code"]),
             row(0, "00:02:40", "window", "go-back t3code -y", "done", ["t3code: from 0.1.10 back to 0.1.9"]),
             row(1, "22:41:12", "agent", "clean -y pkg-cache uv-cache podman-image-ad77cf4a18d8 podman-image-8f87881910f5", "done",
                 ["system-clean: cleaned pkg-cache", "uv: cleaned uv-cache", "containers: cleaned podman-image-ad77cf4a18d8",
