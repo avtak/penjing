@@ -111,6 +111,9 @@ Both update buttons ask first:
 - **Can't be installed yet** lists updates the system knows of but cannot install, with the reason: something it
   needs is not there yet, it would remove another package, you put it on hold. They have no button. Most install on
   their own once what they wait for arrives; where it is up to you, the line says what you can do.
+
+  ![Updates that can't be installed yet, each with its reason](../ui-cui-rs/screenshots/updates-held-light.png)
+
 - Firmware has its own **Update** button on its card ("Update all skips this. Use Update below."), because a firmware
   update can need a restart. Update all never installs firmware, and its question says so.
 - A source that failed shows the reason, and the other sources still work.
@@ -159,6 +162,8 @@ Close the app before. What you saved in the app's folder stays; an older version
 settings. **Update all** then leaves the version you went back from alone; its own Update button in Updates takes it
 again, and a newer version is offered as always. An AppImage or a single program can go back from its first update with
 Penjing 0.3.13 or newer. System packages, Flatpaks, Snaps and apps with their own updater have no Go back.
+
+![The question before an app goes back to the version before](../ui-cui-rs/screenshots/confirm-go-back-light.png)
 
 **Uninstall** opens a question that shows what removing would do, before anything is removed:
 
@@ -343,7 +348,7 @@ The gear in the sidebar, or Ctrl+,. Four tabs.
 
 ### General
 
-![Preferences](../ui-cui-rs/screenshots/preferences-reminders-light.png)
+![Preferences](../ui-cui-rs/screenshots/preferences-light.png)
 
 - **Style.** Light, dark, or as the system says. It applies at once and is kept for the next start.
 - **Colour.** The accent of buttons, switches and the background: neutral, violet, blue, green (the default),
@@ -392,11 +397,15 @@ Updates page adds one by its link.
 
 ### History
 
+![History](../ui-cui-rs/screenshots/history-light.png)
+
 Every change Penjing made, by day, newest first, in plain words: "Updated 3 apps and 7 system packages", "Cleaned 4
 items, freed about 1.9 GB". A mark says how it ended: all of it, only a part, or not at all, and then why. A change
 from the command line or an AI agent says so; the others came from this window. Open an entry to see everything in
 it: what each source did, what did not work, and the command. "Also ran the updater for" names what a source was
 asked to update when it does not say itself what it did. The arrows read it again.
+
+![One entry opened: what each source did, and the command](../ui-cui-rs/screenshots/history-open-light.png)
 
 ### About
 

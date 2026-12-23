@@ -66,9 +66,25 @@ https://github.com/user-attachments/assets/6afbe65e-9b77-450a-b8c4-ef3dbfcdbdff
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="ui-cui-rs/screenshots/cleanup-dark.png">
-        <img src="ui-cui-rs/screenshots/cleanup-light.png" alt="Cleanup: items with sizes, the ones that cannot be undone marked Can't undo and unticked">
+        <img src="ui-cui-rs/screenshots/cleanup-light.png" alt="Cleanup: what is safe to clean is ticked, each item with its size; what to look at first is not ticked">
       </picture>
       <p align="center"><b>Cleanup</b> with sizes first; "Can't undo" is never ticked for you</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="ui-cui-rs/screenshots/storage-dark.png">
+        <img src="ui-cui-rs/screenshots/storage-light.png" alt="Storage: a bar of what fills the disk, then big files, old downloads, old screenshots and copies, each with its size">
+      </picture>
+      <p align="center"><b>Storage</b> shows what fills your disk, and you choose what goes</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="ui-cui-rs/screenshots/history-dark.png">
+        <img src="ui-cui-rs/screenshots/history-light.png" alt="History: every change in plain words, by day, with how it ended and who asked for it">
+      </picture>
+      <p align="center"><b>History</b> tells every change in plain words, also what an AI agent did</p>
     </td>
   </tr>
 </table>
