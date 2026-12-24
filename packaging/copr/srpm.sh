@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The source package for COPR, made by .copr/Makefile (make srpm). COPR clones main: this script and the spec are the
 # recipe, from main. The source is the newest published release (or PENJING_COPR_TAG). Writes into the folder given:
-#   penjing-<ver>.tar.gz            the release tag's source, no vendor folder, no preview videos or screenshots
+#   penjing-<ver>.tar.gz            the release tag's source, no vendor folder, no screenshots
 #   penjing-<ver>-vendor.tar.xz     the Rust crates of both crates, vendored, with cargo's config that points at them
 #   penjing-<ver>-<rel>.<dist>.src.rpm
 # The release: PENJING_COPR_TAG (tests, by-hand builds), else https://github.com/avtak/penjing/releases/latest, read
@@ -31,8 +31,8 @@ ui="$(git -C "$root" show "$tag:ui-cui-rs/Cargo.toml" | sed -n 's/^version = "\(
 
 work="$(mktemp -d)"; trap 'rm -rf -- "$work"' EXIT
 src="$work/penjing-$ver"
-# No preview videos and screenshots (docs/media, ui-cui-rs/screenshots): the build does not use them.
-git -C "$root" archive --format=tar --prefix="penjing-$ver/" "$tag" -- . ':(exclude)docs/media' ':(exclude)ui-cui-rs/screenshots' | tar -x -C "$work"
+# No screenshots (ui-cui-rs/screenshots): the build does not use them.
+git -C "$root" archive --format=tar --prefix="penjing-$ver/" "$tag" -- . ':(exclude)ui-cui-rs/screenshots' | tar -x -C "$work"
 tar -C "$work" --owner=0 --group=0 --sort=name -czf "$out/penjing-$ver.tar.gz" "penjing-$ver"
 
 # The crates: fetched now, from crates.io, into each crate's vendor/ folder; the build reads them offline.
