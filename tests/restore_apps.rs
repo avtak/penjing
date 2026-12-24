@@ -222,10 +222,9 @@ fn a_removed_deb_is_not_installed() {
         "id = \"tool\"\nname = \"Tool\"\n[source]\ngithub = \"o/tool\"\nasset = \".deb\"\n[install]\nkind = \"deb\"\ndeb = \"tool\"\n",
     )
     .unwrap();
-    for (state, version) in [("config-files", "null"), ("installed", "\"1.2.3\"")] {
+    for (state, version) in [("config-files", "null"), ("half-installed", "null"), ("installed", "\"1.2.3\"")] {
         lab.stub("dpkg-query", &format!("case \"$*\" in *Status*) echo '{state} 1.2.3-1' ;; *) echo 1.2.3-1 ;; esac"));
         let (_, said) = penjing(&lab.0, &["plugin-github-release", "list"]);
-        assert_eq!(said.contains(&format!("\"version\":{version}")), state == "installed", "{state}: {said}");
-        assert_eq!(said.contains("1.2.3"), state == "installed", "{state}: {said}");
+        assert!(said.contains(&format!("\"name\":\"Tool\",\"version\":{version}")), "{state}: {said}");
     }
 }

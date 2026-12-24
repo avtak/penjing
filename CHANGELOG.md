@@ -4,6 +4,28 @@
 
 - The question before "Update all" says which updates have a way back. It said that none has, also where Apps then shows
   a Go back button.
+- **An app's folder is replaced only when what is in it is the app's.** A version file beside the folder counted as proof,
+  so something you put in the folder's place could be moved aside, and removed two updates later. A link or a folder in
+  the place of an AppImage or a program is left alone too.
+- **A setup restore shows where each app goes,** its command included, before it installs. An app from a snapshot cannot go
+  over a hidden file such as `~/.bashrc` or outside your home folder.
+- **Going back twice leaves both versions:** "Update all" brought the newer one back. Cleanup no longer offers the copy
+  you would go back to in two more cases.
+- A pre-release from npm, pnpm or Bun is never taken back to an older version, nor a stable one to its pre-release.
+- Removing a Flatpak or Snap counts as done only when that is certain. With snapd down, Penjing took the app for removed
+  and moved what you had ticked to the Trash.
+- An agent's suggestion cannot take the name of an app Penjing knows, and with it that app's updates.
+- Fedora: Docker's own repository is recognised when it is set up already.
+- Ubuntu and Debian: an app removed with `apt remove` no longer counts as installed; a package installed for two
+  processors is two rows; and names that begin alike (`foo`, `foo-2`) are no longer mixed up.
+- Arch: apps that come only as an .rpm are no longer offered.
+- A restore of Snaps asks for the password in Penjing too, and one Snap that cannot be installed does not stop the rest.
+- Get apps says so when an app is there already but its command is not found yet, in place of a failed install.
+- The reminder no longer brings back an old number when you update while its notification is on the screen.
+- The window opens inside a small screen at 100% too (1366x768 with a panel).
+- History names the app you took back. The question before removing an app no longer shows another app's error.
+- `penjing setup restore`, `repo add` and `repo remove` wait for a running update, and `repo add` always asks before it
+  installs.
 
 ## 0.3.14
 
