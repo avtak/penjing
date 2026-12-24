@@ -53,7 +53,7 @@ stdout carries exactly one JSON object. Progress and tool output go to stderr, a
 
 | `snapshot` | package plugins, optional: `{"items": [ID], "manager", "sources": [{"name", "url", "kind", "detail"}]}`. What the user chose (not dependencies), as IDs `restore` can install again. Leave out what cannot be fetched again by name (a package from a file, a tool from git or a path). `manager` (dnf, apt, zypper, pacman): restored only where the same one runs. `sources`: extra repositories or remotes, URLs only, never credentials |
 | `restore --dry-run ID...` | `{"install": [ID], "have": [ID], "skipped": [{"id", "reason"}], "manager"}`: each ID in exactly one list. `have`: installed already. Installs nothing; may refresh package lists |
-| `restore ID...` | Installs the IDs: `{"installed": [ID], "failed": [{"id", "error"}], "notes": [text]}`. Check each one afterwards; penjing checks again with a dry run, and an ID not in `have` then failed, whatever the plugin said |
+| `restore ID...` | Installs the IDs: `{"installed": [ID], "have": [ID], "failed": [{"id", "error"}], "notes": [text]}` (`have`, optional: installed already). Check each one afterwards; penjing checks again with a dry run, and an ID not in `have` then failed, whatever the plugin said |
 
 `notes` holds lines the user must read after an update, for example "Reboot recommended" or "Restart T3 Code".
 
@@ -110,7 +110,8 @@ are never added by penjing: each asks the user to trust its signing key. A token
 private repositories) cannot be told apart: look at the file before you share it. App manifests are written back
 to `~/.config/penjing/apps` and installed by the github-release plugin. The dry run runs nothing a manifest names
 (its `version_cmd` or `updater`): it looks for the app's files and packages only, and prints the commands penjing
-will run from then on; an `updater` manifest's command is never run by the restore itself. Every ID is checked
+will run from then on, and where the app goes (its path, version file and command): only to a place for apps in the
+home folder, never over a hidden file; an `updater` manifest's command is never run by the restore itself. Every ID is checked
 before it is passed on (no leading `-`, no spaces or shell characters; a `/` only in npm's `@scope/name`, since npm
 and bun read `user/repo` as GitHub). Without a terminal to ask on, a restore installs only with `-y`. Still: a
 snapshot can name any package and app, so restore your own snapshots, not one from someone else.
