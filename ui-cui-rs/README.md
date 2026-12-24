@@ -150,6 +150,7 @@ bar icon (`PENJING_FAKE_TRAY=2`: no top bar); `PENJING_SHOTS_ONLY=topbar` takes 
 `PENJING_SHOTS_ONLY=text` takes Updates and Preferences at the largest text size and with bold text on a 1366x768
 screen, `PENJING_SHOTS_ONLY=prefs` Preferences after choosing bold text and a larger size (the note and Restart now),
 `PENJING_SHOTS_ONLY=history` Preferences > History, and `PENJING_SHOTS_ONLY=welcome` the welcome and the colours.
+The rest are to look at: git keeps only the pictures a document shows. For a new one, `git add -f` it.
 `PENJING_SHOTS_MATCH='^(apps|history)-'` takes only the pictures whose name matches. The clicks are at fixed places:
 look at each picture before you commit it, and commit only the ones the README, the guide or the metainfo file use.
 

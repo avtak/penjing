@@ -3,3 +3,5 @@ test/distros/*.png
 __pycache__/
 *.pyc
 dist/
+# shots.sh takes every page in every look; only the pictures a document shows are kept (git add -f NAME for a new one).
+ui-cui-rs/screenshots/*.png
