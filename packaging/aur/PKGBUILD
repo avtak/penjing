@@ -6,7 +6,7 @@
 # The version and checksums below are those of the last change to this file.
 
 pkgname=penjing-bin
-pkgver=0.3.5
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="Update everything on your laptop, and look after it"
 arch=('x86_64')
@@ -28,8 +28,8 @@ options=('!strip' '!debug')
 _name="penjing-$pkgver-x86_64-linux"
 source=("$url/releases/download/v$pkgver/$_name.tar.gz"
         "SHA256SUMS-$pkgver::$url/releases/download/v$pkgver/SHA256SUMS")
-sha256sums=('f1e1e46852bb1637c7ed9d1c8f99b3bb493ae164271b782392519f86137fc08c'
-            'eb788a409c530f318cd77bffaceee7c45ef665735b9adefb8c24ff1b87fa583f')
+sha256sums=('ee55116efdc02c2bd8aefa19537c63f433457f390ed6114705ae836b96e7d03a'
+            '618da583132ae8d82f9eed6da8f9721e44b3a8cdf57fd7409e4ccf4f4a520535')
 
 prepare() {
   # The tarball's line in the release's own SHA256SUMS must match too.
