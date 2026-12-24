@@ -385,8 +385,8 @@ agent's, so the engine refuses it those things (and uninstalling, the Trash, res
 asked in a roundabout way. Every change an agent makes is in the history.
 
 An agent that can also run shell commands does not have to use MCP. It runs `penjing` as you, and Penjing cannot
-tell it from you, so the gate does not apply to it. What still holds: with no terminal to ask on, Penjing changes
-nothing unless the command has `-y`, and an agent's own shell access is only as safe as the confirmations you
+tell it from you, so the gate does not apply to it. What still holds: with no terminal to ask on, Penjing updates,
+cleans, installs, removes and restores nothing unless the command has `-y` (settings do not ask), and an agent's own shell access is only as safe as the confirmations you
 keep on in your agent's client. Give your agent the MCP server, and keep the prompts for shell commands on.
 Details: [docs/MCP.md](docs/MCP.md).
 

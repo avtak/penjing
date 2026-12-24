@@ -124,8 +124,9 @@ Usage:
                                       (window, command line, agent), what, and how it ended
   penjing --version
 
--y: answer yes to the question a change asks. With no terminal to ask on (a script, a pipe), a change is refused
-unless it has -y.
+-y: answer yes to the question a change asks. With no terminal to ask on (a script, a pipe), an update, a cleanup, an
+install, a removal, going back, a restore, stopping an app and moving files to the Trash are refused without it.
+Settings (set, enable, disable, remind) and taking a repository out do not ask.
 
 Plugins: PLUGINS.md. Config: ~/.config/penjing/config.toml";
 
@@ -204,8 +205,14 @@ fn main() -> ExitCode {
     };
     // One change at a time: two updates at once would share the staging folder (apps.rs), and two package jobs
     // would wait on each other's lock. The lock goes when this process ends.
-    let accepting = (args.cmd == "suggestions" && args.rest.first().is_some_and(|x| x == "accept"))
-        || (matches!(args.cmd.as_str(), "get" | "go-back") && !args.rest.is_empty());
+    let first = args.rest.first().map_or("", String::as_str);
+    let accepting = match args.cmd.as_str() {
+        "suggestions" => first == "accept",
+        "get" | "go-back" | "setup-source" => !first.is_empty(),
+        "setup" => first == "restore" && !args.dry_run,
+        "repo" => matches!(first, "add" | "remove"),
+        _ => false,
+    };
     let _one = if (matches!(args.cmd.as_str(), "update" | "clean" | "uninstall") && !args.dry_run) || accepting {
         match one_at_a_time() {
             Ok(f) => f,
@@ -597,7 +604,7 @@ fn cmd_query(a: &Args) -> Result<bool, String> {
     }
     match (a.cmd.as_str(), &a.plugin) {
         ("check", None) => last_check::keep(&all, began),
-        ("check", Some(_)) => last_check::keep_some(&all),
+        ("check", Some(_)) => last_check::keep_some(&all, began),
         _ => {}
     }
     if a.json {

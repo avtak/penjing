@@ -261,3 +261,30 @@ fn without_a_timer_file_the_switch_says_so() {
     assert!(String::from_utf8_lossy(&o.stderr).contains("not installed"), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(!lab.read("home/.config/penjing/config.toml").contains("reminders"), "nothing is remembered as on");
 }
+
+/// The notification waits minutes for a click. Who updates everything meanwhile must not be told about it again: the
+/// reminder used to write its old count back (review 24.12.2026).
+#[test]
+fn what_happens_while_the_notification_waits_is_kept() {
+    let lab = Lab::new("meanwhile");
+    let d = lab.dir.display();
+    write_exec(
+        &lab.dir.join("plugins/fakeup/fakeup.sh"),
+        &format!(
+            "#!/bin/sh\n[ -e {d}/all-done ] && echo '{{\"updates\":[]}}' || echo '{{\"updates\":[{{\"id\":\"a\"}}]}}'\n"
+        ),
+    );
+    // The user updates everything, and the window checks, while the notification is on the screen.
+    write_exec(
+        &lab.dir.join("bin/notify-send"),
+        &format!(
+            "#!/bin/sh\nif [ \"$1\" = --help ]; then echo '--action'; exit 0; fi\ntouch {d}/all-done\nsleep 1.1\n{} check --json > {d}/checked\n",
+            env!("CARGO_BIN_EXE_penjing")
+        ),
+    );
+    let o = lab.penjing(&["remind"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(lab.read("checked").contains("fakeup"), "the check ran");
+    let st = lab.state();
+    assert_eq!((&st["counts"]["fakeup"], &st["notified_count"]), (&0.into(), &0.into()), "{st}");
+}

@@ -63,9 +63,35 @@ fn save_state(s: &State) {
     if let Some(d) = p.parent() {
         let _ = std::fs::create_dir_all(d);
     }
-    let tmp = p.with_extension("json.tmp");
+    let tmp = p.with_extension(format!("{}.tmp", std::process::id()));
     if std::fs::write(&tmp, serde_json::to_string(s).unwrap_or_default()).is_ok() {
         let _ = std::fs::rename(&tmp, &p);
+    }
+}
+
+/// Reads what is remembered, changes it and writes it back, with nobody else in between: the reminder, the top bar icon
+/// and a check in the window write the same file. Returns what is remembered now.
+fn change(f: impl FnOnce(&mut State)) -> State {
+    let lock = state_path().and_then(|p| {
+        let _ = p.parent().map(std::fs::create_dir_all);
+        std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(p.with_extension("lock")).ok()
+    });
+    // Held only for this moment, so waiting is short. Without a lock (a read-only home) it goes on as before.
+    let _held = lock.as_ref().map(std::fs::File::lock);
+    let mut st = load_state();
+    f(&mut st);
+    save_state(&st);
+    st
+}
+
+/// The counts of a quiet check that began at `began`. A full check that ended since then knows better.
+fn note_counts(st: &mut State, counts: BTreeMap<String, usize>, began: i64) {
+    if st.checked <= began {
+        st.counts = counts;
+        st.checked = now();
+    }
+    if st.counts.values().sum::<usize>() == 0 {
+        st.notified_count = 0; // the next updates are new ones
     }
 }
 
@@ -171,6 +197,7 @@ fn check_counts(old: &BTreeMap<String, usize>) -> Result<BTreeMap<String, usize>
     let cfg = config::load()?;
     let mut out = BTreeMap::new();
     let mut answers = vec![];
+    let began = last_check::now();
     for p in plugin::discover()? {
         // A source with its own button (firmware) is never counted; one that cannot check cannot be counted.
         if cfg.disabled.contains(&p.id)
@@ -194,7 +221,7 @@ fn check_counts(old: &BTreeMap<String, usize>) -> Result<BTreeMap<String, usize>
             }
         }
     }
-    last_check::keep_some(&answers); // the window opens with them
+    last_check::keep_some(&answers, began); // the window opens with them
     Ok(out)
 }
 
@@ -332,7 +359,7 @@ fn open_window() {
     let quiet = |c: &mut Command| {
         c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
     };
-    if let Ok(exe) = std::env::current_exe()
+    if let Some(exe) = paths::self_exe()
         && let Some(cui) = exe.parent().map(|d| d.join("penjing-cui")).filter(|p| p.is_file())
     {
         let env_set: Vec<&str> = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"]
@@ -346,7 +373,7 @@ fn open_window() {
     if on_path("gtk-launch") && quiet(Command::new("gtk-launch").arg(APP_ID)) {
         return;
     }
-    if let Ok(exe) = std::env::current_exe()
+    if let Some(exe) = paths::self_exe()
         && let Some(cui) = exe.parent().map(|d| d.join("penjing-cui")).filter(|p| p.is_file())
     {
         let _ = Command::new(cui).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
@@ -437,40 +464,41 @@ fn notify(n: &Note) -> bool {
 
 /// `penjing remind`: the quiet check, the version look (only when reminders are on), and at most one notification.
 pub fn run() -> Result<bool, String> {
-    let mut st = load_state();
+    let before = load_state();
     let t = now();
-    st.counts = check_counts(&st.counts)?;
-    st.checked = t;
-    let waiting: usize = st.counts.values().sum();
-
-    let current = env!("CARGO_PKG_VERSION");
-    if config::load()?.reminders.on {
-        let due = st.latest.as_ref().is_none_or(|l| t - l.asked >= VERSION_EVERY || l.asked > t);
-        if due {
-            let mut l = st.latest.take().unwrap_or_default();
-            l.asked = t;
-            if let Some((version, url)) = fetch_latest() {
-                (l.version, l.url) = (version, url);
-            }
-            st.latest = Some(l);
+    let counts = check_counts(&before.counts)?;
+    let mut latest = None;
+    if config::load()?.reminders.on
+        && before.latest.as_ref().is_none_or(|l| t - l.asked >= VERSION_EVERY || l.asked > t)
+    {
+        let mut l = before.latest.unwrap_or_default();
+        l.asked = t;
+        if let Some((version, url)) = fetch_latest() {
+            (l.version, l.url) = (version, url);
         }
+        latest = Some(l);
     }
-
-    let newer = unannounced(&st, current);
-    if waiting == 0 {
-        st.notified_count = 0; // the next updates are new ones
-    }
+    // Saved before the notification: it waits minutes for a click, and the user may update everything meanwhile.
+    let st = change(|st| {
+        note_counts(st, counts, t);
+        if latest.is_some() {
+            st.latest = latest;
+        }
+    });
+    let waiting: usize = st.counts.values().sum();
+    let newer = unannounced(&st, env!("CARGO_PKG_VERSION"));
     if let Some(note) = plan(&st, waiting, newer.as_deref(), t, tray_running())
         && notify(&note)
     {
-        if waiting > 0 {
-            (st.notified_count, st.notified_at) = (waiting, t);
-        }
-        if let (Some(v), Some(l)) = (&note.names_version, st.latest.as_mut()) {
-            l.notified = v.clone();
-        }
+        change(|st| {
+            if waiting > 0 && st.counts.values().sum::<usize>() > 0 {
+                (st.notified_count, st.notified_at) = (waiting, t);
+            }
+            if let (Some(v), Some(l)) = (&note.names_version, st.latest.as_mut()) {
+                l.notified = v.clone();
+            }
+        });
     }
-    save_state(&st);
     println!(
         "{}",
         if waiting == 0 { "Nothing is waiting.".to_string() } else { format!("{}.", waiting_title(waiting)) }
@@ -480,14 +508,9 @@ pub fn run() -> Result<bool, String> {
 
 /// `penjing remind check`: the quiet check alone, for Penjing's top bar icon. No notification, no network.
 pub fn check_only() -> Result<bool, String> {
-    let mut st = load_state();
-    st.counts = check_counts(&st.counts)?;
-    st.checked = now();
-    let waiting: usize = st.counts.values().sum();
-    if waiting == 0 {
-        st.notified_count = 0;
-    }
-    save_state(&st);
+    let t = now();
+    let counts = check_counts(&load_state().counts)?;
+    let waiting: usize = change(|st| note_counts(st, counts, t)).counts.values().sum();
     println!(
         "{}",
         if waiting == 0 { "Nothing is waiting.".to_string() } else { format!("{}.", waiting_title(waiting)) }
@@ -499,24 +522,24 @@ pub fn check_only() -> Result<bool, String> {
 /// shows. `found`: per source that counts (on, not firmware, a package source), its updates, or None when it could
 /// not answer (it keeps its last count). `all`: every source was asked (no -p): then this is a full check.
 pub fn note_check(found: &[(String, Option<usize>)], all: bool) {
-    let mut st = load_state();
-    let old = std::mem::take(&mut st.counts);
-    if !all {
-        st.counts = old.clone();
-    }
-    for (id, n) in found {
-        match n.or_else(|| old.get(id).copied()) {
-            Some(n) => st.counts.insert(id.clone(), n),
-            None => st.counts.remove(id),
-        };
-    }
-    if all {
-        st.checked = now();
-    }
-    if st.counts.values().sum::<usize>() == 0 {
-        st.notified_count = 0;
-    }
-    save_state(&st);
+    change(|st| {
+        let old = std::mem::take(&mut st.counts);
+        if !all {
+            st.counts = old.clone();
+        }
+        for (id, n) in found {
+            match n.or_else(|| old.get(id).copied()) {
+                Some(n) => st.counts.insert(id.clone(), n),
+                None => st.counts.remove(id),
+            };
+        }
+        if all {
+            st.checked = now();
+        }
+        if st.counts.values().sum::<usize>() == 0 {
+            st.notified_count = 0;
+        }
+    });
 }
 
 /// Where Penjing's top bar icon keeps its lock while it runs (penjing-tray reads the same path).

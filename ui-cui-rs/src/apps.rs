@@ -414,6 +414,11 @@ fn plan_for<'a>(d: &'a Data, id: &str) -> Option<&'a Plan> {
     d.plan.data.as_ref().filter(|p| p.id == id)
 }
 
+/// Why there is no plan for this app. The error of the app looked at before is not it.
+fn plan_error<'a>(d: &'a Data, id: &str) -> Option<&'a str> {
+    (d.plan_for == id && !d.plan.busy()).then_some(d.plan.err.as_str()).filter(|e| !e.is_empty())
+}
+
 /// What to say about how the app itself is removed, and about the Trash.
 pub fn how_lines(p: &Plan) -> Vec<&'static str> {
     let mut v = vec![];
@@ -435,7 +440,8 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
     let Some(t) = v.apps.target.as_ref().map(|t| (t.id.clone(), t.name.clone())) else { return };
     let (id, name) = t;
     // The plan for this app is asked for until it is here (a read for another app may still be running).
-    if v.apps.open && plan_for(d, &id).is_none() && !d.plan.busy() && d.plan.err.is_empty() {
+    let failed = plan_error(d, &id);
+    if v.apps.open && plan_for(d, &id).is_none() && !d.plan.busy() && failed.is_none() {
         v.read(ReadKind::Plan);
     }
     let plan = plan_for(d, &id).cloned();
@@ -452,8 +458,8 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
     let title = format!("Remove {}?", label(&name));
     ui.dialog(&title, &mut open, None, 560.0, |ui| {
         match &plan {
-            None if !d.plan.err.is_empty() => {
-                ui.alert("Could not look at what removing it takes", &d.plan.err, Tone::Danger);
+            None if failed.is_some() => {
+                ui.alert("Could not look at what removing it takes", failed.unwrap_or(""), Tone::Danger);
             }
             None => glass(ui, edge, L::new().w(FILL).pad(18.0).gap(12.0), |ui| {
                 ui.text("Looking at what removing it takes ...", T::new().color(color::TEXT_SECONDARY));

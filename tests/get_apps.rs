@@ -110,3 +110,19 @@ fn an_agent_reads_the_list_and_cannot_install_from_it() {
     assert_eq!((&agent["name"], &agent["by"]), (&window["name"], &window["by"]));
     assert!(h.installs().is_empty());
 }
+
+/// Installed with npm before its folder was on PATH: there already, not a failed install (review 24.12.2026).
+#[test]
+fn an_app_npm_has_already_is_no_failure() {
+    let h = Home::new("npm", "", true);
+    let npm = "#!/bin/sh\necho \"$*\" >> $HOME/calls\ncase \"$1\" in ls) echo '{\"dependencies\":{\"@openai/codex\":{\"version\":\"1.0.0\"}}}' ;; esac\n";
+    std::fs::write(h.0.join("bin/npm"), npm).unwrap();
+    std::fs::set_permissions(h.0.join("bin/npm"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    if std::env::var("PATH").unwrap_or_default().split(':').any(|d| Path::new(d).join("codex").exists()) {
+        return; // it is on this computer's own PATH, so Penjing finds it there
+    }
+    let o = h.get("", &["codex", "-y"]);
+    let said = String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr);
+    assert!(o.status.success() && said.contains("Codex CLI is installed already"), "{said}");
+    assert!(h.installs().is_empty());
+}

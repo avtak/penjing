@@ -80,7 +80,10 @@ jobs:
             curl -fsSL --retry 5 --retry-all-errors -O "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$f"
           done
           sha256sum -c --ignore-missing --strict SHA256SUMS
-          gh attestation verify "$tarball" --repo "$GITHUB_REPOSITORY"
+          # Built by the release workflow, from the commit the release is tagged at: not by any other run here.
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)"
+          gh attestation verify "$tarball" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-digest "$commit"
           # Releases up to 0.3.8 are for PCs only, and this can run for one of them by hand.
           if grep -qF "_arm64.deb" SHA256SUMS; then arches='["x86_64", "aarch64"]'; else arches='["x86_64"]'; fi
           echo "arches=$arches" >> "$GITHUB_OUTPUT"
@@ -191,7 +194,13 @@ jobs:
             if [ "$arch" = amd64 ] || grep -qF " $f" SHA256SUMS; then get "$f"; fi
           done
           sha256sum -c --ignore-missing --strict SHA256SUMS
-          for f in *.deb; do gh attestation verify "$f" --repo "$GITHUB_REPOSITORY"; done
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)"
+          for f in *.deb; do
+            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-digest "$commit"
+            have="$(dpkg-deb -f "$f" Version)"
+            [ "${have%-*}" = "$VERSION" ] || { echo "$f says it is version $have, not $VERSION"; exit 1; }
+          done
           command -v apt-ftparchive >/dev/null || { sudo apt-get update -q; sudo apt-get install -y -q apt-utils; }
       - name: Sign
         env:

@@ -552,6 +552,12 @@ fn forget(id: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_suggestion_takes_no_known_apps_name() {
+        assert!(not_penjings_own("t3code", "T3 Code").unwrap_err().contains("knows an app"));
+        assert!(not_penjings_own("something-else", "Else").is_ok());
+    }
+
     fn one(link: &str, toml: &str) -> Suggestion {
         let mut s = Suggestion {
             id: String::new(),

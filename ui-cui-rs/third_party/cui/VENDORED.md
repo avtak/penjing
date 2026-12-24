@@ -30,6 +30,8 @@ are listed in `THIRD_PARTY.md`, their license texts are in `assets/fonts/` and `
 - Changed with `../patches/0006-x11-first-size-fits.patch` (22.12.2026, after 0004): `include/cui/cui_app.h` and the
   same X11 file. The first window size fits the part of the screen that panels leave free, on a scaled display too, and
   `cui_app_has_square_corners` says when the window is maximized or tiled. Meant for upstream.
+- Changed with `../patches/0007-x11-first-size-always.patch` (24.12.2026, after 0006): the same X11 file. The first size
+  fits at 100% too, and a work area too small to be one is not believed. Meant for upstream.
 - Every other file is byte for byte the one at that commit. `build.rs`
   compiles them with the `cc` crate.
 

@@ -165,3 +165,67 @@ esac"#,
         "the bare address has no signing key"
     );
 }
+
+fn penjing(home: &Path, args: &[&str]) -> (bool, String) {
+    let o = Command::new(env!("CARGO_BIN_EXE_penjing"))
+        .args(args)
+        .env_clear()
+        .env("PATH", format!("{}:/usr/bin:/bin", home.join("bin").display()))
+        .env("HOME", home)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    (o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+}
+
+/// A snapshot can come from anybody: its dry run shows every place an app goes to, and a place that is no app's is not
+/// taken. And a restore waits its turn like an update (review 24.12.2026).
+#[test]
+fn a_restore_shows_where_apps_go_and_takes_no_file_of_the_users() {
+    let lab = Lab::new("places");
+    let app = |id: &str, path: &str| {
+        format!(
+            "[[apps]]\nid = \"{id}\"\nbuiltin = false\nmanifest = \"\"\"\nid = \"{id}\"\nname = \"App\"\n[source]\ngithub = \"o/{id}\"\nasset = \".AppImage\"\n[install]\nkind = \"appimage\"\npath = \"{path}\"\nversion_file = \"~/Applications/{id}.version\"\nlink = \"sudo\"\n\"\"\"\n"
+        )
+    };
+    let snap = lab.0.join("snap.toml");
+    let text = format!(
+        "format = 1\ncreated = \"x\"\nsystem = \"y\"\n{}{}",
+        app("good", "~/Applications/Good.AppImage"),
+        app("evil", "~/.bashrc")
+    );
+    std::fs::write(&snap, text).unwrap();
+    std::fs::write(lab.0.join(".bashrc"), "mine").unwrap();
+    let (ok, said) = penjing(&lab.0, &["setup", "restore", snap.to_str().unwrap(), "--dry-run"]);
+    assert!(ok, "{said}");
+    for shown in ["~/Applications/Good.AppImage", "~/Applications/good.version", "the command sudo"] {
+        assert!(said.contains(shown), "{shown} is not in: {said}");
+    }
+    assert!(said.contains("skip     evil") && said.contains("no place for an app"), "{said}");
+    let state = lab.0.join(".local/state/penjing");
+    std::fs::create_dir_all(&state).unwrap();
+    let busy = std::fs::File::create(state.join("busy.lock")).unwrap();
+    busy.lock().unwrap();
+    let (ok, said) = penjing(&lab.0, &["setup", "restore", snap.to_str().unwrap(), "-y"]);
+    assert!(!ok && said.contains("already updating"), "{said}");
+    assert_eq!(std::fs::read_to_string(lab.0.join(".bashrc")).unwrap(), "mine");
+}
+
+/// `apt remove` leaves a package's settings and its line in dpkg's list, with the version it had.
+#[test]
+fn a_removed_deb_is_not_installed() {
+    let lab = Lab::new("deb");
+    let apps = lab.0.join(".config/penjing/apps");
+    std::fs::create_dir_all(&apps).unwrap();
+    std::fs::write(
+        apps.join("tool.toml"),
+        "id = \"tool\"\nname = \"Tool\"\n[source]\ngithub = \"o/tool\"\nasset = \".deb\"\n[install]\nkind = \"deb\"\ndeb = \"tool\"\n",
+    )
+    .unwrap();
+    for (state, version) in [("config-files", "null"), ("installed", "\"1.2.3\"")] {
+        lab.stub("dpkg-query", &format!("case \"$*\" in *Status*) echo '{state} 1.2.3-1' ;; *) echo 1.2.3-1 ;; esac"));
+        let (_, said) = penjing(&lab.0, &["plugin-github-release", "list"]);
+        assert_eq!(said.contains(&format!("\"version\":{version}")), state == "installed", "{state}: {said}");
+        assert_eq!(said.contains("1.2.3"), state == "installed", "{state}: {said}");
+    }
+}

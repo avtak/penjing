@@ -38,6 +38,7 @@ pub(crate) fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
             {
                 d.plan.data = None;
                 d.plan.err.clear();
+                d.plan_for.clone_from(&t.id);
                 d.plan.start(&eng, &["uninstall", &t.id, "--dry-run", "--json"], 180);
             }
         }

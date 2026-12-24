@@ -400,7 +400,7 @@ plugins or the system's own packages. The password setting and the reminder swit
 
 Not offered at all: repositories, installing tools or apps, restoring a setup, moving files to the Trash, clearing
 a cache, and uninstalling an app. An agent that runs shell commands is not marked and acts as the user. What holds
-for every caller: a change with no terminal to ask on and no `-y` is refused. Details: [MCP.md](MCP.md).
+for every caller: an update, a cleanup, an install or a removal with no terminal to ask on and no `-y` is refused. Details: [MCP.md](MCP.md).
 
 ## Plugins
 

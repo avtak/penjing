@@ -264,7 +264,8 @@ fn deed(names: &Names, plain: &[&str], options: &[(&str, &str)], n: &Notes) -> (
             two("Installed", "install", &name)
         }
         ["go-back", id, ..] => {
-            let name = app(names, "github-release", id);
+            // The window names the app as the list of apps does: "penjing:t3code".
+            let name = app(names, "github-release", id.strip_prefix("penjing:").unwrap_or(id));
             let to = n.other.iter().find_map(|o| o.rsplit_once(" back to ")).map(|(_, v)| v);
             let to = to.unwrap_or("its previous version");
             (format!("{name} went back to {to}"), format!("take {name} back to {to}"))
@@ -568,6 +569,7 @@ mod tests {
                 vec!["uninstall system:gnome-maps: removed Maps (gnome-maps)"],
                 "Removed Maps",
             ),
+            ("go-back penjing:t3code -y", vec!["t3code: from 0.1.10 back to 0.1.9"], "T3 Code went back to 0.1.9"),
             ("go-back t3code -y", vec!["t3code: from 0.1.10 back to 0.1.9"], "T3 Code went back to 0.1.9"),
             ("repo add anydesk -y", vec![], "Set up the official repository of AnyDesk"),
             ("repo remove other -y", vec![], "Removed the official repository of other"),

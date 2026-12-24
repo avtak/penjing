@@ -211,6 +211,8 @@ pub struct Data {
     pub apps: Slot<model::Apps>,
     pub projects: Slot<model::Projects>,
     pub plan: Slot<model::Plan>,
+    /// The app that plan was asked for: its error is not another app's.
+    pub plan_for: String,
     /// Apps an agent suggested, waiting for the user (`penjing suggestions --json`: a local file, quick).
     pub suggestions: Slot<model::Suggestions>,
     /// The apps to pick from (`penjing get --json`), read when Get apps is opened.
@@ -261,6 +263,7 @@ impl Data {
             apps: Slot::new(),
             projects: Slot::new(),
             plan: Slot::new(),
+            plan_for: String::new(),
             suggestions: Slot::new(),
             get: Slot::new(),
             version_task: Some(eng.run(&["--version"], false, None)),

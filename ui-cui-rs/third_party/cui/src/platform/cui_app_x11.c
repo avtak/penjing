@@ -180,8 +180,9 @@ static void cui__x11_usable_size(Display *dpy, int screen, int *w, int *h) {
                 aw = (long)(aw * s);
                 ah = (long)(ah * s);
             }
-            if (aw > 0 && aw < *w) *w = (int)aw;
-            if (ah > 0 && ah < *h) *h = (int)ah;
+            /* A window manager that is still starting can give a tiny one: that is no size for a window. */
+            if (aw >= 320 && aw < *w) *w = (int)aw;
+            if (ah >= 240 && ah < *h) *h = (int)ah;
         }
         XFree(data);
     }
@@ -500,16 +501,17 @@ bool cui__plat_init(cui_app *app) {
                      PointerMotionMask | EnterWindowMask | LeaveWindowMask | StructureNotifyMask | FocusChangeMask;
     x->width = (int)(app->desc.width * x->scale);
     x->height = (int)(app->desc.height * x->scale);
-    /* On a scaled display, or with a scale factor above 1, the first size can be larger than the screen (1120 x 760 at
-     * 150% on 1920 x 1080): keep it in the part panels leave free, below the smallest size too when even that is
-     * larger. */
-    if (x->scale > 1.0f) {
+    /* The first size can be larger than the screen (1120 x 760 at 150% on 1920 x 1080, or at 100% on 1366 x 768 with a
+     * panel): keep it in the part panels leave free, below the smallest size too when even that is larger. */
+    {
         int sw, sh;
         cui__x11_usable_size(x->dpy, x->screen, &sw, &sh);
         /* A little free on each side: a window as tall as the screen counts as maximized vertically. */
         int free_ = (int)(16 * x->scale);
-        if (x->width > sw - free_) x->width = sw - free_;
-        if (x->height > sh - free_) x->height = sh - free_;
+        if (sw > free_ && x->width > sw - free_) x->width = sw - free_;
+        if (sh > free_ && x->height > sh - free_) x->height = sh - free_;
+        if (x->width < 1) x->width = 1;
+        if (x->height < 1) x->height = 1;
     }
     x->win = XCreateWindow(x->dpy, root, 0, 0, (unsigned)x->width, (unsigned)x->height, 0, x->depth, InputOutput, x->visual,
                            CWColormap | CWBorderPixel | CWBackPixel | CWEventMask, &swa);

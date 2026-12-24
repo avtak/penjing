@@ -1232,6 +1232,11 @@ mod tests {
             norm_url("https://brave-browser-rpm-release.s3.brave.com/$basearch/", "x86_64", "45"),
             norm_url("https://Brave-browser-rpm-release.s3.brave.com/x86_64", "x86_64", "45")
         );
+        // Docker's file has both variables, and dnf gives the same repository with both filled in.
+        assert_eq!(
+            norm_url("https://download.docker.com/linux/fedora/$releasever/$basearch/stable", "x86_64", "45"),
+            norm_url("https://download.docker.com/linux/fedora/45/x86_64/stable/", "x86_64", "45")
+        );
     }
 
     #[test]

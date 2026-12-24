@@ -43,7 +43,7 @@ fn name_of(d: &Data, plugin: &str, id: &str) -> Option<String> {
     }
     // An npm or uv tool may share its name with an app of the menu, so only the sources with apps are looked up.
     let kind = match plugin {
-        "github-release" => "penjing",
+        "github-release" | "penjing" => "penjing",
         "flatpak" | "system" | "snap" => plugin,
         p if p.starts_with("flatpak") => "flatpak",
         _ => return None,

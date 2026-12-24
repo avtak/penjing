@@ -35,10 +35,19 @@ fn write(f: &Path, v: &Value) {
     }
 }
 
+/// The lock two checks that end together take turns with; released when it is dropped.
+fn hold(f: &Path) -> Option<std::fs::File> {
+    let _ = f.parent().map(std::fs::create_dir_all);
+    let l = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(f.with_extension("lock")).ok()?;
+    l.lock().ok()?;
+    Some(l)
+}
+
 /// A check of every source ended: `plugins` as `check --json` prints them. `began`: when it began, as a change made
 /// while it ran may not be in it.
 pub fn keep(plugins: &[Value], began: i64) {
     if let Some(f) = file() {
+        let _held = hold(&f);
         write(
             &f,
             &json!({"began": began, "checked": began / 1000, "version": env!("CARGO_PKG_VERSION"), "plugins": plugins}),
@@ -47,10 +56,15 @@ pub fn keep(plugins: &[Value], began: i64) {
 }
 
 /// A check of some sources only, or the quiet one of the reminder and the top bar icon: their answers take the place
-/// of the old ones. The time stays that of the last full check. A source that failed keeps its last answer.
-pub fn keep_some(plugins: &[Value]) {
+/// of the old ones. The time stays that of the last full check. A source that failed keeps its last answer. `began`: when
+/// this check began: a full one that began later knows better, and stays.
+pub fn keep_some(plugins: &[Value], began: i64) {
     let Some(f) = file() else { return };
+    let _held = hold(&f);
     let Some(mut v) = read(&f) else { return };
+    if v["began"].as_i64().is_some_and(|b| b > began) {
+        return;
+    }
     if let Some(rows) = v["plugins"].as_array_mut() {
         for p in plugins.iter().filter(|p| p["error"].is_null()) {
             if let Some(old) = rows.iter_mut().find(|r| r["plugin"] == p["plugin"]) {
@@ -67,7 +81,10 @@ pub fn last() -> Value {
     let began = v["began"].as_i64().unwrap_or(0);
     let changed = changed_since().into_iter().filter_map(|p| modified(&p)).max();
     v["old"] = json!(is_old(began, now(), changed) || v["version"] != env!("CARGO_PKG_VERSION"));
-    drop_own_done(&mut v, env!("CARGO_PKG_VERSION"));
+    // Only in an answer an older Penjing kept: this one's own list may name a new build of the same version.
+    if v["version"] != env!("CARGO_PKG_VERSION") {
+        drop_own_done(&mut v, env!("CARGO_PKG_VERSION"));
+    }
     v
 }
 
