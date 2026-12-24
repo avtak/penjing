@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- AI agents (MCP): a tool that only reads answers with its result alone. Progress lines came behind it, hundreds of them
+  for app data. The tools now also say why an update waits, which version an app can go back to, and that the waiting
+  period is the user's.
+- The guide has the waiting period and the apps an agent suggests, and the documents were checked against the program.
+
 ## 0.4.0
 
 0.4 makes what 0.3 brought dependable: an outside review of the code named 28 mistakes, and all are fixed here.

@@ -43,7 +43,7 @@ fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "check_updates",
-            description: "What updates are waiting, per source (system packages, Flatpak, Snap, developer tools, apps from GitHub and vendor feeds, firmware), with installed and newest versions.",
+            description: "What updates are waiting, per source (system packages, Flatpak, Snap, developer tools, apps from GitHub and vendor feeds, firmware), with installed and newest versions. `held`: newer versions that cannot be installed yet, with the reason and what the user can do. `unsure` or `left` on an update: its order is unknown, or the user went back from it, so taking it is theirs to choose.",
             input: no_args,
             read_only: true,
             destructive: false,
@@ -106,7 +106,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "list_apps",
-            description: "The apps installed here that have a launcher (system packages, Flatpak, Snap, AppImages, apps Penjing installs): id, name, source, package or app ID, size, icon file. Reading only: uninstalling is the user's, in Penjing's Apps.",
+            description: "The apps installed here that have a launcher (system packages, Flatpak, Snap, AppImages, apps Penjing installs): id, name, source, package or app ID, size, icon file, and `back`: the version an app can go back to. Reading only: uninstalling and going back are the user's, in Penjing's Apps.",
             input: no_args,
             read_only: true,
             destructive: false,
@@ -167,7 +167,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "set",
-            description: "Change a care setting: the power profile (e.g. profile power-saver), the battery charge limit (charge-limit 80), an app or job at startup (app:<file>.desktop on|off, job:<unit> on|off). Not the password setting.",
+            description: "Change a care setting: the power profile (e.g. profile power-saver), the battery charge limit (charge-limit 80), an app or job at startup (app:<file>.desktop on|off, job:<unit> on|off). Not the password setting, nor the waiting period for new versions.",
             input: || json!({"type": "object", "properties": {"setting": {"type": "string"}, "value": {"type": "string"}}, "required": ["setting", "value"], "additionalProperties": false}),
             read_only: false,
             destructive: false,
@@ -375,6 +375,19 @@ fn command_for(name: &str, a: &Value) -> Result<Vec<String>, String> {
     })
 }
 
+/// What the agent reads. A tool that only reads answers with its result alone: what the sources say meanwhile (progress,
+/// notes) made hundreds of lines behind it, and the JSON no JSON any more (24.12.2026). A change reports on stderr too
+/// (what was updated, cleaned, what failed), and so does what went wrong: the agent needs both.
+fn told(read_only: bool, ok: bool, out: &str, err: &str) -> String {
+    let (out, err) = (out.trim(), err.trim());
+    match (out.is_empty(), err.is_empty() || (read_only && ok && !out.is_empty())) {
+        (true, true) => "done".into(),
+        (false, true) => out.into(),
+        (true, false) => err.into(),
+        (false, false) => format!("{out}\n\n{err}"),
+    }
+}
+
 /// The arguments against the tool's schema: an object, only its properties, each of its type. Anything else is
 /// refused rather than ignored (an ignored key such as "plugin" would have widened `update` to every source).
 fn check_args(t: &Tool, a: &Value) -> Result<(), String> {
@@ -403,22 +416,13 @@ fn check_args(t: &Tool, a: &Value) -> Result<(), String> {
 }
 
 fn call(name: &str, a: &Value) -> Value {
-    let checked = tools()
-        .into_iter()
-        .find(|t| t.name == name)
-        .ok_or(format!("no tool named {name}"))
-        .and_then(|t| check_args(&t, a));
+    let tool = tools().into_iter().find(|t| t.name == name);
+    let read_only = tool.as_ref().is_some_and(|t| t.read_only);
+    let checked = tool.ok_or(format!("no tool named {name}")).and_then(|t| check_args(&t, a));
     let result = checked.and_then(|()| command_for(name, a)).and_then(|c| penjing(&c, limit(name)));
     match result {
         Ok((ok, out, err)) => {
-            let mut text = out.trim().to_string();
-            // Changes report on stderr (what was updated, cleaned, what failed): the agent needs both.
-            if !err.trim().is_empty() {
-                if !text.is_empty() {
-                    text.push_str("\n\n");
-                }
-                text.push_str(err.trim());
-            }
+            let mut text = told(read_only, ok, &out, &err);
             if text.len() > 200_000 {
                 let mut cut = 200_000;
                 while !text.is_char_boundary(cut) {
@@ -427,7 +431,7 @@ fn call(name: &str, a: &Value) -> Value {
                 text.truncate(cut);
                 text.push_str("\n[cut: more than 200 KB]");
             }
-            json!({"content": [{"type": "text", "text": if text.is_empty() { "done".into() } else { text }}], "isError": !ok})
+            json!({"content": [{"type": "text", "text": text}], "isError": !ok})
         }
         Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
     }
@@ -559,6 +563,15 @@ mod tests {
         assert!(check_args(&upd, &json!({"plugin": "flatpak"})).is_err(), "an unknown key is refused, not ignored");
         assert!(check_args(&upd, &json!({"source": 5})).is_err());
         assert!(check_args(&upd, &json!({"source": "flatpak", "items": ["a"]})).is_ok());
+    }
+
+    #[test]
+    fn a_read_answers_with_its_result_alone() {
+        assert_eq!(told(true, true, "{}\n", "10 of 148 read\n"), "{}");
+        assert_eq!(told(true, false, "{}", "!! npm: no answer"), "{}\n\n!! npm: no answer", "what failed is said");
+        assert_eq!(told(true, true, "", "nothing here"), "nothing here");
+        assert_eq!(told(false, true, "ok", "-> One: 1 -> 2"), "ok\n\n-> One: 1 -> 2", "a change says what it did");
+        assert_eq!(told(false, true, "", ""), "done");
     }
 
     #[test]
