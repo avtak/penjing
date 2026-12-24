@@ -686,17 +686,6 @@ fn check_before(d: &Def, work: &Path) -> Result<PathBuf, String> {
     Ok(key)
 }
 
-pub fn ask(question: &str) -> bool {
-    use std::io::IsTerminal;
-    if !std::io::stdin().is_terminal() {
-        return false;
-    }
-    eprint!("{question} [y/N] ");
-    let mut line = String::new();
-    let _ = std::io::stdin().read_line(&mut line);
-    matches!(line.trim(), "y" | "Y" | "yes")
-}
-
 fn pkexec(args: &[&str]) -> Result<bool, String> {
     let st = Command::new("pkexec")
         .arg(HELPER)
@@ -739,7 +728,7 @@ pub fn add(id: &str, yes: bool) -> Result<bool, String> {
         if !add_repository(&d, yes)? {
             return Ok(false);
         }
-    } else if !yes && !ask(&format!("Install {} from it?", v.package)) {
+    } else if !yes && !crate::ask::ask(&format!("Install {} from it?", v.package)) {
         println!("Nothing changed. Run again with -y to install it without asking.");
         return Ok(false);
     }
@@ -767,7 +756,7 @@ fn add_repository(d: &Def, yes: bool) -> Result<bool, String> {
         d.fingerprints.join(", "),
         d.file()
     );
-    if !yes && !ask(&format!("Add it and install {}?", v.package)) {
+    if !yes && !crate::ask::ask(&format!("Add it and install {}?", v.package)) {
         println!("Nothing changed. Run again with -y to add it without asking.");
         return Ok(false);
     }

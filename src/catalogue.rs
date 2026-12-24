@@ -298,7 +298,7 @@ pub fn install(id: &str, yes: bool) -> Result<bool, String> {
 /// restore. Each looks afterwards whether it arrived.
 fn by_plugin(e: &Entry, plugin_id: &str, sub: &str, item: &str, from: &str, yes: bool) -> Result<bool, String> {
     eprintln!("{} by {}: from {from}.", e.name, e.by);
-    if !yes && !repos::ask(&format!("Install {}?", e.name)) {
+    if !yes && !crate::ask::ask(&format!("Install {}?", e.name)) {
         say!("Nothing changed. Run again with -y to install it without asking.");
         return Ok(false);
     }
@@ -326,7 +326,7 @@ fn has(list: &Value, item: &str) -> bool {
 fn from_flathub(e: &Entry, app: &str, yes: bool) -> Result<bool, String> {
     let inst = installation(remotes)?;
     eprintln!("{} by {}: {app} from Flathub, where its maker is verified.", e.name, e.by);
-    if !yes && !repos::ask(&format!("Install {}?", e.name)) {
+    if !yes && !crate::ask::ask(&format!("Install {}?", e.name)) {
         say!("Nothing changed. Run again with -y to install it without asking.");
         return Ok(false);
     }

@@ -13,6 +13,8 @@ macro_rules! say {
 }
 
 mod apps;
+mod ask;
+mod busy;
 mod care;
 mod catalogue;
 mod config;
@@ -28,6 +30,7 @@ mod netguard;
 mod paths;
 mod plugin;
 mod remind;
+mod removed;
 mod repos;
 mod setup;
 mod sources;
@@ -205,24 +208,12 @@ fn main() -> ExitCode {
     };
     // One change at a time: two updates at once would share the staging folder (apps.rs), and two package jobs
     // would wait on each other's lock. The lock goes when this process ends.
-    let first = args.rest.first().map_or("", String::as_str);
-    let accepting = match args.cmd.as_str() {
-        "suggestions" => first == "accept",
-        "get" | "go-back" | "setup-source" => !first.is_empty(),
-        "setup" => first == "restore" && !args.dry_run,
-        "repo" => matches!(first, "add" | "remove"),
-        _ => false,
-    };
-    let _one = if (matches!(args.cmd.as_str(), "update" | "clean" | "uninstall") && !args.dry_run) || accepting {
-        match one_at_a_time() {
-            Ok(f) => f,
-            Err(e) => {
-                eprintln!("penjing: {e}");
-                return ExitCode::from(1);
-            }
+    let _one = match busy::hold(&args.cmd, args.rest.first().map_or("", String::as_str), args.dry_run) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("penjing: {e}");
+            return ExitCode::from(1);
         }
-    } else {
-        None
     };
     // An agent's suggestions are capped per day before they are recorded, so they cannot fill the history.
     if args.cmd == "suggest" && history::agent() && suggest::too_many_today() {
@@ -258,25 +249,6 @@ fn main() -> ExitCode {
             eprintln!("penjing: {e}");
             ExitCode::from(2)
         }
-    }
-}
-
-/// Holds `penjing/busy.lock` in the state folder while a change runs. None when the lock cannot be made at all (a
-/// read-only home): the change then runs as it did before the lock existed.
-fn one_at_a_time() -> Result<Option<std::fs::File>, String> {
-    let Some(dir) = paths::state_home().map(|s| s.join("penjing")) else { return Ok(None) };
-    if std::fs::create_dir_all(&dir).is_err() {
-        return Ok(None);
-    }
-    let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("busy.lock")) else {
-        return Ok(None);
-    };
-    match f.try_lock() {
-        Ok(()) => Ok(Some(f)),
-        Err(std::fs::TryLockError::WouldBlock) => {
-            Err("Penjing is already updating, cleaning or removing an app (in its window, the top bar or another terminal). Try again when it has finished.".into())
-        }
-        Err(_) => Ok(None),
     }
 }
 
