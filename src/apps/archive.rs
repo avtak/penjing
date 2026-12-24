@@ -1,7 +1,7 @@
 //! Looking into an archive, without unpacking it, to draft its manifest.
 
 use super::assets::pattern;
-use super::exec::{GUARD, cmd, private_dir, run_text, state_dir};
+use super::exec::{GUARD, cmd, private_dir, state_dir};
 use std::path::{Path, PathBuf};
 
 /// Bigger archives are not downloaded just to draft a manifest.
@@ -40,7 +40,7 @@ pub(super) fn inspect_archive(url: &str, size: u64, id: &str, ver: &str) -> Resu
         .and_then(|l| l.clone())
         .filter(|(asset, p)| url.ends_with(&format!("/{asset}")) && p.is_file());
     if let Some((_, p)) = local {
-        let list = run_text("tar", &["-tvf", &p.to_string_lossy()]).ok_or("Could not list the archive.")?;
+        let list = list_archive(&p.to_string_lossy()).ok_or("Could not list the archive.")?;
         return archive_layout(&list, id, ver);
     }
     if !url.starts_with("https://") {
@@ -62,9 +62,27 @@ pub(super) fn inspect_archive(url: &str, size: u64, id: &str, ver: &str) -> Resu
         .args(["-fsSL", "-m", "300", "--max-filesize", &max.to_string(), "-o", &f, "--", url])
         .status()
         .is_ok_and(|s| s.success());
-    let list = if got { run_text("tar", &["-tvf", &f]) } else { None };
+    let list = if got { list_archive(&f) } else { None };
     let _ = std::fs::remove_dir_all(&dir);
     archive_layout(&list.ok_or("Could not download or list the archive.")?, id, ver)
+}
+
+/// A list longer than this is no app's: a small archive can name millions of files.
+const LIST_MAX: u64 = 32 << 20;
+
+/// `tar -tv`, read only so far. None when tar cannot list it, or the list is too long.
+fn list_archive(file: &str) -> Option<String> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = cmd("tar").args(["-tvf", file]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut said = vec![];
+    let read = child.stdout.take()?.take(LIST_MAX + 1).read_to_end(&mut said);
+    if read.is_err() || said.len() as u64 > LIST_MAX {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    child.wait().ok()?.success().then(|| String::from_utf8_lossy(&said).into_owned())
 }
 
 /// From `tar -tv` output: (folder, program). Pure, for tests.

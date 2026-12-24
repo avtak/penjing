@@ -66,7 +66,18 @@ pub(super) fn exchange(
     coming: Option<HashSet<Vec<u8>>>,
     names: (&str, &str),
 ) -> Result<String, String> {
-    if !ours_or_free(m, dest) {
+    let state = stage.parent().ok_or("the state folder has no parent")?;
+    let list = list_of(state, &m.id);
+    let own = read_list(&list);
+    if dest.is_symlink() {
+        return Err(format!(
+            "{} is a link, not {}'s own folder. Nothing was moved. Put a folder there, or change `path` in {}.",
+            dest.display(),
+            m.name,
+            manifest_path(&m.id).display()
+        ));
+    }
+    if !ours_or_free(m, dest, own.as_ref()) {
         return Err(format!(
             "{} is there already and holds something else than {}. Nothing was moved. Change `path` in {} to a folder of its own.",
             dest.display(),
@@ -74,9 +85,6 @@ pub(super) fn exchange(
             manifest_path(&m.id).display()
         ));
     }
-    let state = stage.parent().ok_or("the state folder has no parent")?;
-    let list = list_of(state, &m.id);
-    let own = read_list(&list);
     let have = installed(m);
     let mut kept = String::new();
     let mut bak = None;
@@ -181,13 +189,35 @@ fn tree(dir: &Path) -> Vec<PathBuf> {
 
 /// Whether `dest` is free, or this app's own install: an update moves it aside, so it must not be a folder that only
 /// has the app's name (`~/.local/share/zoxide` is where zoxide keeps its own data). Review 20.12.2026.
-fn ours_or_free(m: &Manifest, dest: &Path) -> bool {
+/// What proves it is in the folder itself: a version file beside it stays when the user puts something else there
+/// (review 24.12.2026). `own`: the files Penjing noted when it put the app there; most of them are still there.
+fn ours_or_free(m: &Manifest, dest: &Path, own: Option<&HashSet<Vec<u8>>>) -> bool {
+    use std::os::unix::ffi::OsStrExt;
     let i = &m.install;
-    let Ok(md) = std::fs::metadata(dest) else { return dest.symlink_metadata().is_err() };
-    (md.is_dir() && std::fs::read_dir(dest).is_ok_and(|mut d| d.next().is_none()))
+    let Ok(md) = std::fs::symlink_metadata(dest) else { return true };
+    if !md.is_dir() {
+        return false;
+    }
+    let inside = |p: &String| Some(expand(p)).is_some_and(|p| p.starts_with(dest) && p.is_file());
+    std::fs::read_dir(dest).is_ok_and(|mut d| d.next().is_none())
         || i.exec.iter().chain(&i.old_exec).any(|x| dest.join(x).is_file())
-        || i.version_asar.as_deref().is_some_and(|a| expand(a).is_file())
-        || i.version_file.as_deref().is_some_and(|f| expand(f).is_file())
+        || i.version_asar.iter().chain(&i.version_file).any(inside)
+        || own.is_some_and(|o| {
+            let there = |f: &&Vec<u8>| dest.join(std::ffi::OsStr::from_bytes(f)).symlink_metadata().is_ok();
+            o.iter().filter(there).count() * 2 > o.len()
+        })
+}
+
+/// The same for an app that is one file (an AppImage, a plain program): a link or a folder at its place is not it.
+pub(super) fn file_or_free(name: &str, dest: &Path) -> Result<(), String> {
+    match std::fs::symlink_metadata(dest) {
+        Ok(md) if !md.is_file() => Err(format!(
+            "{} is a {}, not {name}'s file. Nothing was moved.",
+            dest.display(),
+            if md.is_dir() { "folder" } else { "link or a special file" }
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Copies one file or link from the old install to the same place in the new one. What is there already stays, or with

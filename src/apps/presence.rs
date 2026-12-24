@@ -154,9 +154,7 @@ pub(super) fn on_disk(m: &Manifest) -> bool {
     m.install.path.as_deref().is_some_and(|p| expand(p).exists())
         || m.install.version_file.as_deref().is_some_and(|p| expand(p).exists())
         || m.install.rpm.as_deref().is_some_and(|r| run_text("rpm", &["-q", "--", r]).is_some())
-        || m.install.deb.as_deref().is_some_and(|d| {
-            run_text("dpkg-query", &["-W", "-f", "${Version}", "--", d]).is_some_and(|v| !v.trim().is_empty())
-        })
+        || m.install.deb.as_deref().is_some_and(|d| deb_version(d).is_some())
         || m.install.flatpak.as_deref().is_some_and(|f| run_text("flatpak", &["info", "--", f]).is_some())
 }
 

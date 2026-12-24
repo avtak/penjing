@@ -3,7 +3,7 @@
 use super::download::verify;
 use super::exec::{gpg, private_dir, sh_quiet, state_dir};
 use super::manifest::Manifest;
-use super::sources::{Hash, Release};
+use super::sources::{Hash, Release, plain_url};
 use super::version::key;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -55,7 +55,8 @@ impl Work {
     }
 
     fn get(&self, name: &str, url: &str) -> Result<(), String> {
-        sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &self.file(name), url])
+        plain_url(url)?;
+        sh_quiet("curl", &["-fsSL", "-m", "30", "-o", &self.file(name), "--", url])
     }
 
     /// The signing key, as key.gpg: exactly one key, the pinned one.

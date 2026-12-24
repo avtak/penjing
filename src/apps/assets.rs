@@ -1,6 +1,6 @@
 //! File names of downloads: which one suits this computer, and what its name says.
 
-use super::exec::{GUARD, apt_system};
+use super::exec::{GUARD, native_package};
 use super::github::starts_with_name;
 use super::version::find_version;
 
@@ -58,8 +58,11 @@ fn other_arch(file: &str, arch: &str) -> bool {
 fn other_arch_folder(url: &str, arch: &str) -> bool {
     url.split('/').skip(3).any(|part| {
         let l = part.to_lowercase();
+        let on_linux = l.contains("linux");
         let word = l.trim_start_matches("linux").trim_end_matches("linux").trim_matches(['-', '_']);
+        // "linux-arm" is what some makers call their ARM folder (Antigravity).
         ARCHES.iter().any(|(a, words)| *a != arch && words.contains(&word))
+            || (arch != "aarch64" && on_linux && word == "arm")
     })
 }
 
@@ -128,12 +131,10 @@ fn pick_for(arch: &str, names: &[String], name: Option<&str>, ext: Option<&str>)
     if GUARD.get().is_some() && tar.is_some() {
         return tar.map(|n| (n, "tar"));
     }
-    if apt_system() {
-        if let Some(n) = find(&|n| n.ends_with(".deb")) {
-            return Some((n, "deb"));
-        }
-    } else if let Some(n) = find(&|n| n.ends_with(".rpm")) {
-        return Some((n, "rpm"));
+    if let Some(own) = native_package()
+        && let Some(n) = find(&|n| n.ends_with(&format!(".{own}")))
+    {
+        return Some((n, own));
     }
     tar.map(|n| (n, "tar"))
 }
@@ -156,7 +157,6 @@ pub(super) fn archive_ext(file: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::exec::apt_system;
     use super::super::github::github_repo;
     use super::*;
 
@@ -185,8 +185,9 @@ mod tests {
         .iter()
         .map(std::string::ToString::to_string)
         .collect();
-        // The system's own package format only: on Ubuntu or Debian an .rpm is no use.
-        if apt_system() {
+        // The system's own package format only: on Ubuntu, Debian or Arch an .rpm is no use.
+        let rpm = native_package() == Some("rpm");
+        if !rpm {
             assert_eq!(pick_for("x86_64", &w, None, None), None);
         } else {
             assert_eq!(pick_for("x86_64", &w, None, None).unwrap().0, "windscribe_2.25.8_amd64_fedora.rpm");
@@ -197,7 +198,7 @@ mod tests {
                 .map(std::string::ToString::to_string)
                 .collect();
         assert_eq!(pick_for("x86_64", &mac, None, None).unwrap().0, "uv-x86_64-unknown-linux-gnu.tar.gz");
-        if !apt_system() {
+        if rpm {
             assert_eq!(
                 pick_for("x86_64", &w, Some("windscribe"), Some(".rpm")).unwrap().0,
                 "windscribe_2.25.8_amd64_fedora.rpm"
@@ -220,6 +221,7 @@ mod tests {
         let wrong = |arch: &str, url: &str| wrong_for(arch, &format!("https://dl.example.com/{url}")).is_some();
         assert!(wrong("aarch64", "hub/2.4/linux-x64/App.tar.gz") && !wrong("x86_64", "hub/2.4/linux-x64/App.tar.gz"));
         assert!(wrong("x86_64", "arm64/App.tar.gz") && !wrong("x86_64", "arm64/App-x86_64.tar.gz"));
+        assert!(wrong("x86_64", "hub/2.4/linux-arm/App.tar.gz") && !wrong("aarch64", "hub/2.4/linux-arm/App.tar.gz"));
         assert!(!wrong("x86_64", "me/arm64-tools/releases/download/v1/App.tar.gz"));
     }
 }

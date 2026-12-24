@@ -6,7 +6,7 @@ use super::exec::state_dir;
 use super::install::{menu_entry, write_version};
 use super::manifest::{Manifest, expand, manifests};
 use super::presence::{installed, running};
-use super::swap::{backup_stamp, exchange, keep_old_names, list_of_kept};
+use super::swap::{backup_stamp, exchange, file_or_free, keep_old_names, list_of_kept};
 use super::version::order;
 use serde_json::json;
 use std::cmp::Ordering::{Equal, Less};
@@ -53,21 +53,37 @@ pub(super) fn forget_if_gone(m: &Manifest, state: &Path) {
 
 /// After an update: the user took the version they had left again, so it is one like any other, also to go back to.
 pub(super) fn taken_again(m: &Manifest, state: &Path) {
-    if let (Some(l), Some(now)) = (left(m, state), installed(m))
-        && order(&l, &now) == Some(Equal)
+    let was = left(m, state);
+    if let Some(now) = installed(m)
+        && is_one_of(&now, &was)
     {
-        let _ = std::fs::remove_file(left_file(m, state));
+        let rest: Vec<String> = was.into_iter().filter(|l| order(l, &now) != Some(Equal)).collect();
+        note_left(m, state, &rest);
     }
+}
+
+pub(super) fn is_one_of(version: &str, left: &[String]) -> bool {
+    left.iter().any(|l| order(version, l) == Some(Equal))
+}
+
+fn note_left(m: &Manifest, state: &Path, versions: &[String]) {
+    let f = left_file(m, state);
+    let _ = if versions.is_empty() {
+        std::fs::remove_file(f)
+    } else {
+        std::fs::write(f, versions.iter().map(|v| format!("{v}\n")).collect::<String>())
+    };
 }
 
 fn left_file(m: &Manifest, state: &Path) -> PathBuf {
     state.join(format!("{}.left", m.id))
 }
 
-/// The version the user went back from. "Update all" leaves it alone until a newer one is out.
-pub(super) fn left(m: &Manifest, state: &Path) -> Option<String> {
-    let v = std::fs::read_to_string(left_file(m, state)).ok()?;
-    Some(v.trim().to_string()).filter(|v| !v.is_empty())
+/// The versions the user went back from, one a line: someone who goes back twice left both (review 24.12.2026).
+/// "Update all" leaves them alone until a newer one is out.
+pub(super) fn left(m: &Manifest, state: &Path) -> Vec<String> {
+    let v = std::fs::read_to_string(left_file(m, state)).unwrap_or_default();
+    v.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
 }
 
 /// The copy to go back to: the newest one kept that is not newer than what is installed, nor what the user left.
@@ -81,9 +97,8 @@ pub(super) fn kept(m: &Manifest, state: &Path) -> Option<Kept> {
     }
     let (have, left) = (installed(m), left(m, state));
     all.into_iter().find(|k| {
-        let same = |v: &Option<String>| v.as_deref().is_some_and(|v| order(&k.version, v) == Some(Equal));
-        !same(&left)
-            && !same(&have)
+        !is_one_of(&k.version, &left)
+            && !have.as_deref().is_some_and(|h| order(&k.version, h) == Some(Equal))
             // Not readable: the app may be broken, which is when going back is wanted.
             && have.as_deref().is_none_or(|h| matches!(order(&k.version, h), Some(Less) | None))
     })
@@ -128,8 +143,8 @@ fn put_back(m: &Manifest, k: &Kept, state: &Path) -> Result<String, String> {
     let have = installed(m);
     let dest = expand(m.install.path.as_deref().ok_or("no install.path")?);
     // One file's place, and something else is there now: it stays.
-    if old_file(m, state).is_some() && std::fs::metadata(&dest).is_ok_and(|md| !md.is_file()) {
-        return Err(format!("{} is not {}'s file any more. Nothing was moved.", dest.display(), m.name));
+    if old_file(m, state).is_some() {
+        file_or_free(&m.name, &dest)?;
     }
     let mut said = match m.install.kind.as_str() {
         "appimage" => trade(&k.path, &dest)?,
@@ -142,7 +157,11 @@ fn put_back(m: &Manifest, k: &Kept, state: &Path) -> Result<String, String> {
     }
     write_version(m, &k.version)?;
     if let Some(h) = &have {
-        let _ = std::fs::write(left_file(m, state), format!("{h}\n"));
+        let mut all = left(m, state);
+        if !is_one_of(h, &all) {
+            all.push(h.clone());
+        }
+        note_left(m, state, &all);
         said.push_str(&format!(" \"Update all\" leaves {h} alone; a newer version is offered as always."));
     }
     // Looked at afterwards, as after an update.
@@ -301,7 +320,7 @@ mod tests {
         assert_eq!((t.read("app/tool"), t.read("app/gone")), ("one".into(), "1".into()));
         assert_eq!((t.read("app/db"), t.read("app/new-db")), ("saved in 2".into(), "also mine".into()));
         assert!(!t.0.join("app/only-in-2").exists(), "what version 2 brought stays with it");
-        assert_eq!((installed(&m).as_deref(), left(&m, &state).as_deref()), (Some("1.0"), Some("2.0")));
+        assert_eq!((installed(&m).as_deref(), left(&m, &state)), (Some("1.0"), vec!["2.0".to_string()]));
         // The newer copy is there, but it is no way back.
         assert!(kept(&m, &state).is_none());
         // Forward again, and back again: the user's files are still told from the app's own.
@@ -373,11 +392,54 @@ mod tests {
         assert!(e.contains("something else") && e.contains("Nothing was moved"), "{e}");
         assert_eq!(t.read("app/letters.txt"), "mine");
         assert!(t.0.join("app.bak-1.0-20260101-000000/tool").is_file());
+        // The version file `penjing add` puts beside the folder says nothing about what is in the folder now.
+        let m = app(&t, "tar", "app", "exec = \"tool\"\n");
+        write_version(&m, "2.0").unwrap();
+        let e = put_back(&m, &kept(&m, &state).unwrap(), &state).unwrap_err();
+        assert!(e.contains("something else") && t.read("app/letters.txt") == "mine", "{e}");
+        // One file's place: a folder, a link and a link to nowhere stay too.
         let m = app(&t, "appimage", "app", "");
         t.file("app.AppImage.old", "one");
         note_kept(&m, &state, Some("1.0"));
-        let e = put_back(&m, &kept(&m, &state).unwrap(), &state).unwrap_err();
-        assert!(e.contains("Nothing was moved") && t.read("app/letters.txt") == "mine", "{e}");
+        let refused = |what: &str| {
+            let e = put_back(&m, &kept(&m, &state).unwrap(), &state).unwrap_err();
+            assert!(e.contains("Nothing was moved"), "{what}: {e}");
+        };
+        refused("a folder");
+        assert_eq!(t.read("app/letters.txt"), "mine");
+        std::fs::rename(t.0.join("app"), t.0.join("elsewhere")).unwrap();
+        for to in ["elsewhere/letters.txt", "nowhere", "elsewhere"] {
+            std::os::unix::fs::symlink(t.0.join(to), t.0.join("app")).unwrap();
+            refused(to);
+            assert!(t.0.join("app").is_symlink());
+            // An unpacked app's folder as well: a link there is not followed.
+            let tar = app(&t, "tar", "app", "exec = \"letters.txt\"\n");
+            t.file("app.bak-1.0-20260101-000000/letters.txt", "one");
+            let e = put_back(&tar, &kept(&tar, &state).unwrap(), &state).unwrap_err();
+            assert!(e.contains("is a link"), "{e}");
+            std::fs::remove_file(t.0.join("app")).unwrap();
+        }
+        assert_eq!(t.read("elsewhere/letters.txt"), "mine");
+    }
+
+    /// 3.0, back to 2.0, back to 1.0: neither comes back by itself (review 24.12.2026).
+    #[test]
+    fn going_back_twice_leaves_both_versions() {
+        let t = Tmp::new("back-twice");
+        let (m, state) = (app(&t, "tar", "app", "exec = \"tool\"\n"), t.0.join("state"));
+        t.file("app/tool", "three");
+        write_version(&m, "3.0").unwrap();
+        t.file("app.bak-1.0-20260101-000000/tool", "one");
+        t.file("app.bak-2.0-20260102-000000/tool", "two");
+        put_back(&m, &kept(&m, &state).unwrap(), &state).unwrap();
+        assert_eq!(kept(&m, &state).unwrap().version, "1.0");
+        put_back(&m, &kept(&m, &state).unwrap(), &state).unwrap();
+        assert_eq!((t.read("app/tool"), left(&m, &state)), ("one".into(), vec!["3.0".into(), "2.0".into()]));
+        assert!(kept(&m, &state).is_none(), "nothing older is left");
+        // One of them taken again: only that one is a version like any other.
+        write_version(&m, "2.0").unwrap();
+        taken_again(&m, &state);
+        assert_eq!(left(&m, &state), ["3.0"]);
     }
 
     /// Back from 2.0, then 2.0 again after all, then 3.0: the way back is 2.0, not the older 1.0 (review 22.12.2026).
@@ -390,11 +452,11 @@ mod tests {
         t.file("app.bak-1.0-20260101-000000/tool", "one");
         put_back(&m, &kept(&m, &state).unwrap(), &state).unwrap();
         taken_again(&m, &state);
-        assert_eq!(left(&m, &state).as_deref(), Some("2.0"), "still on 1.0: it stays left");
+        assert_eq!(left(&m, &state), ["2.0"], "still on 1.0: it stays left");
         std::thread::sleep(std::time::Duration::from_millis(1100)); // the kept folders are named by the second
         update(&t, &m, "2.0", &[("tool", "two")]);
         taken_again(&m, &state);
-        assert!(left(&m, &state).is_none());
+        assert!(left(&m, &state).is_empty());
         std::thread::sleep(std::time::Duration::from_millis(1100));
         update(&t, &m, "3.0", &[("tool", "three")]);
         assert_eq!(kept(&m, &state).unwrap().version, "2.0");
@@ -429,10 +491,10 @@ mod tests {
         write_version(&m, "2.0").unwrap();
         note_kept(&m, &state, Some("1.0"));
         forget_if_gone(&m, &state);
-        assert!(kept(&m, &state).is_some() && left(&m, &state).is_some(), "an update keeps them");
+        assert!(kept(&m, &state).is_some() && !left(&m, &state).is_empty(), "an update keeps them");
         std::fs::remove_file(t.0.join("tool")).unwrap();
         forget_if_gone(&m, &state);
-        assert!(kept(&m, &state).is_none() && left(&m, &state).is_none());
+        assert!(kept(&m, &state).is_none() && left(&m, &state).is_empty());
     }
 
     #[test]

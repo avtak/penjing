@@ -1,6 +1,6 @@
 //! Is there an update, and may it be installed?
 
-use super::back::left;
+use super::back::{is_one_of, left};
 use super::exec::state_dir;
 use super::manifest::Manifest;
 use super::presence::{installed, updater_check, updater_version};
@@ -33,7 +33,7 @@ pub(super) fn check_one(m: &Manifest) -> Result<Option<Value>, String> {
     let Some(h) = have.as_deref() else { return Ok(Some(row(m, None, &r.tag))) };
     Ok(match order(&r.tag, h) {
         // The user went back from this very version: shown, so they can take it again, never put back by itself.
-        Some(std::cmp::Ordering::Greater) if went_back(&r.tag, left(m, &state_dir()).as_deref()) => {
+        Some(std::cmp::Ordering::Greater) if is_one_of(&r.tag, &left(m, &state_dir())) => {
             let mut v = row(m, have, &format!("{} (you went back from it)", r.tag));
             v["unsure"] = json!(true);
             v["left"] = json!(true);
@@ -48,10 +48,6 @@ pub(super) fn check_one(m: &Manifest) -> Result<Option<Value>, String> {
             Some(v)
         }
     })
-}
-
-fn went_back(tag: &str, left: Option<&str>) -> bool {
-    left.is_some_and(|l| order(tag, l) == Some(std::cmp::Ordering::Equal))
 }
 
 /// A `check` row "Update all" installs: not one whose version order is unknown, nor one the user went back from.
@@ -101,9 +97,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_version_the_user_left_is_held_back() {
-        assert!(went_back("v2.0", Some("2.0")));
-        assert!(!went_back("v2.1", Some("2.0")), "a newer one is offered again");
-        assert!(!went_back("v2.0", None));
+    fn only_the_versions_the_user_left_are_held_back() {
+        let left = ["3.0".to_string(), "2.0".to_string()];
+        assert!(is_one_of("v3.0", &left) && is_one_of("v2.0", &left));
+        assert!(!is_one_of("v3.1", &left), "a newer one is offered again");
+        assert!(!is_one_of("v2.0", &[]));
     }
 }

@@ -1,7 +1,7 @@
 //! What other parts of penjing ask about its apps: what it installed, where an app comes from, what a snapshot holds.
 
 use super::back::{kept, old_file};
-use super::exec::{apt_system, home, state_dir};
+use super::exec::{home, state_dir, wrong_package};
 use super::manifest::{Install, Manifest, expand, manifest_path, manifests, names_ok, plain};
 use super::presence::on_disk;
 use super::swap::backup_stamp;
@@ -153,8 +153,44 @@ pub struct Recorded {
     pub updater: bool,
     /// The commands this manifest makes penjing run later (version check, updater), to show before a restore.
     pub commands: Vec<String>,
+    /// Where it goes: the file or folder, the file that keeps its version, its command. Shown before a restore too.
+    pub places: Vec<String>,
     /// The app is on this machine (looked for without running anything the manifest names).
     pub present: bool,
+}
+
+/// Where a manifest from a snapshot may put things: into the home folder, and there not into a hidden one but
+/// `~/.local`'s for programs. A file another computer's snapshot names would otherwise replace the user's own
+/// (`~/.bashrc`; review 24.12.2026). One the user writes or saves themself is not limited like this.
+fn places_ok(m: &Manifest) -> Result<(), String> {
+    let i = &m.install;
+    let one_file = matches!(i.kind.as_str(), "appimage" | "binary");
+    let ends = |p: &Path, x: &str| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(x));
+    let allowed = |p: &Path, note: bool| {
+        let Ok(rel) = p.strip_prefix(home()) else { return false };
+        let parts: Vec<&str> = rel.components().filter_map(|c| c.as_os_str().to_str()).collect();
+        let place = match parts.as_slice() {
+            [".local", "bin", rest @ ..] => !rest.is_empty() && one_file,
+            [".local", "opt" | "share", rest @ ..] => {
+                !rest.is_empty() && !rest.iter().any(|x| x.starts_with('.')) && (note || i.kind != "binary")
+            }
+            [] => false,
+            all => !all.iter().any(|x| x.starts_with('.')),
+        };
+        place && (note || i.kind != "appimage" || ends(p, "AppImage"))
+    };
+    let path = i.path.as_deref().map(expand);
+    if let Some(p) = path.as_deref().filter(|p| !allowed(p, false)) {
+        return Err(format!("it would go to {}, which is no place for an app", p.display()));
+    }
+    // The version file: inside the app's own folder, or called .version.
+    if let Some(f) = i.version_file.as_deref().map(expand) {
+        let inside = !one_file && path.as_deref().is_some_and(|p| f.starts_with(p) && f != p);
+        if !(inside || (allowed(&f, true) && ends(&f, "version"))) {
+            return Err(format!("it would keep its version in {}, which may be a file of yours", f.display()));
+        }
+    }
+    Ok(())
 }
 
 /// Read a manifest from a snapshot. Runs nothing it names: a snapshot may come from another machine, and
@@ -165,6 +201,7 @@ pub fn recorded(toml: &str) -> Result<Recorded, String> {
         return Err(format!("id \"{}\" must be one word without / or dots", m.id));
     }
     names_ok(&m)?;
+    places_ok(&m)?;
     for v in [&m.install.rpm, &m.install.deb, &m.install.flatpak].into_iter().flatten() {
         if !plain(v) {
             return Err(format!("\"{v}\" is not a package name"));
@@ -186,13 +223,12 @@ pub fn recorded(toml: &str) -> Result<Recorded, String> {
     } else {
         m.source.format.clone().unwrap_or_else(|| "no source".into())
     };
-    let wrong_system = match (m.install.kind.as_str(), apt_system()) {
-        ("rpm", true) => Some("it comes as an .rpm, and this system uses .deb".to_string()),
-        ("deb", false) => Some("it comes as a .deb, and this system uses .rpm".to_string()),
-        _ => None,
-    };
+    let i = &m.install;
+    let mut places: Vec<String> = i.path.iter().chain(&i.version_file).cloned().collect();
+    places.extend(i.link.iter().map(|l| format!("the command {l}")));
     Ok(Recorded {
-        wrong_system,
+        wrong_system: wrong_package(&m.install.kind),
+        places,
         updater: m.install.kind == "updater",
         commands,
         present: on_disk(&m),
@@ -205,6 +241,43 @@ pub fn recorded(toml: &str) -> Result<Recorded, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_snapshot_names_only_places_for_apps() {
+        let place = |kind: &str, path: &str, version: &str| {
+            recorded(&format!(
+                "id = \"x\"\nname = \"X\"\n[source]\ngithub = \"o/x\"\n[install]\nkind = \"{kind}\"\npath = \"{path}\"\nversion_file = \"{version}\"\nlink = \"sudo\"\n"
+            ))
+        };
+        for (kind, path, version) in [
+            ("appimage", "~/Applications/X.AppImage", "~/Applications/X.version"),
+            ("binary", "~/.local/bin/x", "~/.local/share/x.version"),
+            ("binary", "~/tools/x", "~/tools/x.version"),
+            ("tar", "~/.local/opt/x", "~/.local/opt/x.version"),
+            ("tar", "~/.local/share/x", "~/.local/share/x/VERSION"),
+        ] {
+            let r = place(kind, path, version).unwrap_or_else(|e| panic!("{path}: {e}"));
+            assert_eq!(r.places, [path, version, "the command sudo"], "all of it is shown");
+        }
+        let good = "~/Applications/X.version";
+        for (kind, path, version) in [
+            ("appimage", "~/.bashrc", good),
+            ("appimage", "~/.config/autostart/x.AppImage", good),
+            ("appimage", "~/letter.odt", good),
+            ("binary", "~/.ssh/authorized_keys", good),
+            ("binary", "~/.local/share/keyrings/login.keyring", good),
+            ("tar", "~/.local/share", good),
+            ("tar", "~/.config", good),
+            ("tar", "/etc/x", good),
+            ("appimage", "~/Applications/X.AppImage", "~/.profile"),
+            ("tar", "~/.local/opt/x", "~/Documents/notes.txt"),
+        ] {
+            assert!(place(kind, path, version).is_err(), "{kind} {path} {version}");
+        }
+        for (id, text) in super::super::manifest::catalogue() {
+            assert!(recorded(&text).is_ok(), "{id}");
+        }
+    }
 
     #[test]
     fn a_suggestion_names_its_source_and_owner() {

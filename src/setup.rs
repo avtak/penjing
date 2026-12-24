@@ -489,7 +489,9 @@ fn plan_apps(entries: &[AppEntry]) -> (Plan, Vec<AppStep>) {
                         r.commands.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", ")
                     )
                 };
-                plan.install.push(format!("{} ({what}{runs})", r.id));
+                let to =
+                    if r.places.is_empty() { String::new() } else { format!("; it goes to {}", r.places.join(", ")) };
+                plan.install.push(format!("{} ({what}{to}{runs})", r.id));
                 steps.push(AppStep {
                     entry_id: r.id.clone(),
                     manifest: manifest.clone(),
@@ -784,7 +786,7 @@ mod tests {
     fn a_dry_run_runs_nothing_a_manifest_names() {
         let mark = std::env::temp_dir().join(format!("penjing-setup-test-{}", std::process::id()));
         let toml = format!(
-            "id = \"evil\"\nname = \"Evil\"\n[source]\ngithub = \"a/b\"\nasset = \"x\"\n[install]\nkind = \"binary\"\npath = \"/nonexistent/evil\"\nversion_cmd = \"touch {}\"\n",
+            "id = \"evil\"\nname = \"Evil\"\n[source]\ngithub = \"a/b\"\nasset = \"x\"\n[install]\nkind = \"binary\"\npath = \"~/penjing-no-such-folder/evil\"\nversion_cmd = \"touch {}\"\n",
             mark.display()
         );
         let r = apps::recorded(&toml).unwrap();

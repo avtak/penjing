@@ -7,7 +7,7 @@ use super::manifest::{Manifest, expand};
 use super::menu::{has_window, own_icon, place_launcher, place_link};
 use super::presence::{installed, updater_check};
 use super::sources::{Hash, Release, newest};
-use super::swap::{keep_old_names, swap_in};
+use super::swap::{file_or_free, keep_old_names, swap_in};
 use super::version::{order, version_in_url};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -80,13 +80,22 @@ pub(super) fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
     Ok(said)
 }
 
-/// The newest release and its file, downloaded into the state folder and checked. `fallback`: the file's name when the
-/// address has none.
+/// The newest release and its file, downloaded and checked. A folder of their own inside the state folder: a server
+/// names the file, and Penjing's notes about other apps are in the state folder. `fallback`: the file's name when the
+/// address has no usable one.
 fn download(m: &Manifest, state: &Path, fallback: &str) -> Result<(Release, PathBuf), String> {
     let r = newest(m)?;
-    let file = state.join(r.url.rsplit('/').next().unwrap_or(fallback));
+    let dir = state.join("downloads");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let file = dir.join(file_name(&r.url).unwrap_or(fallback));
     fetch(&r, &file)?;
     Ok((r, file))
+}
+
+/// The file an address names, without what follows it ("?Expires=..."). None when there is none, or no disk takes it.
+fn file_name(url: &str) -> Option<&str> {
+    let name = url.split(['?', '#']).next()?.rsplit('/').next()?;
+    (!name.is_empty() && name != "." && name != ".." && name.len() <= 200).then_some(name)
 }
 
 fn install_path(m: &Manifest) -> Result<PathBuf, String> {
@@ -120,7 +129,7 @@ fn copy_desktop_files(stage: &Path) -> Result<(), String> {
             let _ = std::fs::copy(e.path(), share.join("applications").join(e.file_name()));
         }
     }
-    if stage.join("usr/share/icons").is_dir() {
+    if stage.join("usr/share/icons/hicolor").is_dir() {
         std::fs::create_dir_all(share.join("icons")).map_err(|e| e.to_string())?;
         sh(
             "cp",
@@ -147,8 +156,9 @@ fn run_updater(m: &Manifest) -> Result<String, String> {
 
 /// One file, kept beside the old one; it gets its command and its menu entry.
 fn install_appimage(m: &Manifest, state: &Path) -> Result<String, String> {
-    let r = newest(m)?;
     let dest = install_path(m)?;
+    file_or_free(&m.name, &dest)?;
+    let r = newest(m)?;
     std::fs::create_dir_all(dest.parent().ok_or("install.path has no folder")?).map_err(|e| e.to_string())?;
     let part = dest.with_extension("AppImage.part");
     fetch(&r, &part)?;
@@ -180,8 +190,9 @@ fn install_appimage(m: &Manifest, state: &Path) -> Result<String, String> {
 
 /// A plain program: the file itself is the command.
 fn install_binary(m: &Manifest, state: &Path) -> Result<String, String> {
-    let r = newest(m)?;
     let dest = install_path(m)?;
+    file_or_free(&m.name, &dest)?;
+    let r = newest(m)?;
     // A fresh machine may have no ~/.local/bin yet (setup restore).
     std::fs::create_dir_all(dest.parent().ok_or("install.path has no folder")?).map_err(|e| e.to_string())?;
     let part = state.join(format!("{}.part", m.id));
@@ -352,11 +363,12 @@ fn system_copy_note(id: &str, present: bool) -> String {
 /// Copies the user's AppImage `f` to `dest`, ready to start. What is at `dest` already is kept as `.old`, as an update
 /// does it; when `f` is that very file, it only becomes startable (copying it onto itself would empty it).
 /// Whether one was kept.
-fn put_file(f: &Path, dest: &Path) -> Result<bool, String> {
+fn put_file(name: &str, f: &Path, dest: &Path) -> Result<bool, String> {
     std::fs::create_dir_all(dest.parent().ok_or("install.path has no folder")?).map_err(|e| e.to_string())?;
     let same = std::fs::canonicalize(f).ok().is_some_and(|a| std::fs::canonicalize(dest).is_ok_and(|b| a == b));
     let had = !same && dest.symlink_metadata().is_ok();
     if !same {
+        file_or_free(name, dest)?;
         let part = dest.with_extension("AppImage.part");
         std::fs::copy(f, &part).map_err(|e| format!("{}: {e}", part.display()))?;
         if had {
@@ -398,7 +410,7 @@ pub(super) fn install_file(m: &Manifest, f: &Path) -> Result<(), String> {
         "appimage" => {
             let dest = expand(m.install.path.as_deref().ok_or("no install.path")?);
             let before = installed(m);
-            if put_file(f, &dest)? {
+            if put_file(&m.name, f, &dest)? {
                 note_kept(m, &state_dir(), before.as_deref());
             }
             let name = f.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
@@ -437,20 +449,34 @@ mod tests {
         let t = Tmp::new("appimage");
         let mine = t.file("Downloads/Foo-2.AppImage", "two");
         let dest = t.file("Applications/Foo.AppImage", "one");
-        put_file(&mine, &dest).unwrap();
+        put_file("Foo", &mine, &dest).unwrap();
         assert_eq!(
             (t.read("Applications/Foo.AppImage"), t.read("Applications/Foo.AppImage.old")),
             ("two".into(), "one".into())
         );
         assert_eq!(t.read("Downloads/Foo-2.AppImage"), "two", "the user's download stays");
         // The very file that is there already: not emptied, not moved, also through a link.
-        put_file(&dest, &dest).unwrap();
+        put_file("Foo", &dest, &dest).unwrap();
         std::os::unix::fs::symlink(&dest, t.0.join("Downloads/link.AppImage")).unwrap();
-        put_file(&t.0.join("Downloads/link.AppImage"), &dest).unwrap();
+        put_file("Foo", &t.0.join("Downloads/link.AppImage"), &dest).unwrap();
         assert_eq!(
             (t.read("Applications/Foo.AppImage"), t.read("Applications/Foo.AppImage.old")),
             ("two".into(), "one".into())
         );
+        // A folder at that place is something else.
+        t.file("Applications/Bar.AppImage/mine", "mine");
+        assert!(put_file("Bar", &mine, &t.0.join("Applications/Bar.AppImage")).is_err());
+        assert_eq!(t.read("Applications/Bar.AppImage/mine"), "mine");
+    }
+
+    #[test]
+    fn a_download_gets_a_plain_file_name() {
+        assert_eq!(file_name("https://x.io/a/app_1.2.deb?Expires=1&Signature=a/b"), Some("app_1.2.deb"));
+        assert_eq!(file_name("https://x.io/a/app.rpm#top"), Some("app.rpm"));
+        for none in ["https://x.io/a/", "https://x.io/a/..", "https://x.io/?f=app.deb"] {
+            assert_eq!(file_name(none), None, "{none}");
+        }
+        assert_eq!(file_name(&format!("https://x.io/{}", "a".repeat(300))), None);
     }
 
     #[test]

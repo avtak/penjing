@@ -38,16 +38,40 @@ pub(crate) fn private_dir(parent: &Path, prefix: &str) -> Result<PathBuf, String
     Err(format!("could not make a private folder in {}", parent.display()))
 }
 
-/// Ubuntu, Debian and their family: .deb is the system's own package format there, .rpm elsewhere.
-pub(super) fn apt_system() -> bool {
-    run_text("sh", &["-c", "command -v apt-get"]).is_some()
+/// The package files this system installs itself: ".deb" on Ubuntu, Debian and their family, ".rpm" on Fedora and
+/// openSUSE. None on Arch and wherever else neither is the system's own.
+pub(super) fn native_package() -> Option<&'static str> {
+    use crate::plugin::on_path;
+    if on_path("apt-get") {
+        Some("deb")
+    } else if ["dnf5", "dnf", "zypper"].iter().any(|p| on_path(p)) {
+        Some("rpm")
+    } else if on_path("pacman") {
+        None // rpm can be there as a tool; the system does not know what it installs
+    } else {
+        on_path("rpm").then_some("rpm")
+    }
+}
+
+/// Why a file of `kind` ("rpm", "deb") is no use on this system; None when it is, and for every other kind.
+pub(super) fn wrong_package(kind: &str) -> Option<String> {
+    if !matches!(kind, "rpm" | "deb") || native_package() == Some(kind) {
+        return None;
+    }
+    Some(match native_package() {
+        Some(own) => {
+            format!("it comes as {} .{kind}, and this system uses .{own}", if kind == "rpm" { "an" } else { "a" })
+        }
+        None => format!("it comes as a .{kind}, and this system installs neither .rpm nor .deb files"),
+    })
 }
 
 /// An installed .deb's upstream version: "1:15.1.0-1ubuntu2" -> "15.1.0". The epoch and the Debian revision
 /// (after the last "-") would read as a pre-release when compared with a release tag.
 pub(super) fn deb_version(pkg: &str) -> Option<String> {
-    let v = run_text("dpkg-query", &["-W", "-f", "${Version}", pkg])?;
-    let v = v.trim();
+    // A package removed without --purge keeps its settings and its line in dpkg's list, with the old version.
+    let v = run_text("dpkg-query", &["-W", "-f", "${db:Status-Status} ${Version}\n", "--", pkg])?;
+    let v = v.lines().find_map(|l| l.strip_prefix("installed "))?.trim();
     let v = v.split_once(':').map_or(v, |x| x.1);
     let v = v.rsplit_once('-').map_or(v, |x| x.0);
     (!v.is_empty()).then(|| v.to_string())

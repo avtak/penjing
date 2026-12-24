@@ -2,7 +2,7 @@
 
 use super::archive::{LOCAL_ARCHIVE, inspect_archive};
 use super::assets::{archive_ext, is_download, kind_of, pattern, pick_asset, pretty_name, stable_suffix};
-use super::exec::{apt_system, run_text};
+use super::exec::{run_text, wrong_package};
 use super::github::{find_source, gh_api, gh_failed, github_repo};
 use super::install::install_file;
 use super::manifest::{Manifest, apps_dir, manifest_path, names_ok};
@@ -29,7 +29,9 @@ pub fn add(link: &str) -> Result<Draft, String> {
     let link = link.trim();
     let path = Path::new(link.strip_prefix("file://").unwrap_or(link));
     if !link.contains("://") || link.starts_with("file://") {
-        return add_file(path);
+        let d = add_file(path)?;
+        written_ok(&d.toml)?;
+        return Ok(d);
     }
     let mut notes = vec![];
     let toml = add_link(link, &mut notes)?;
@@ -89,18 +91,8 @@ fn add_link(link: &str, notes: &mut Vec<String>) -> Result<String, String> {
         if let Some(repo) = github_repo(&fin) {
             return add_github(&repo, None);
         }
-        match (kind_of(fin.split(['?', '#']).next().unwrap_or(&fin)), apt_system()) {
-            ("deb", false) => {
-                return Err(format!(
-                    "{fin} is a .deb, for Ubuntu and Debian. This system uses .rpm: look for the app's .rpm or AppImage."
-                ));
-            }
-            ("rpm", true) => {
-                return Err(format!(
-                    "{fin} is an .rpm, for Fedora and openSUSE. This system uses .deb: look for the app's .deb or AppImage."
-                ));
-            }
-            _ => {}
+        if let Some(why) = wrong_package(kind_of(fin.split(['?', '#']).next().unwrap_or(&fin))) {
+            return Err(format!("{fin}: {why}. Look for the app's AppImage, or its package for this system."));
         }
         let ver = version_in_url(&fin)
             .ok_or_else(|| format!("{fin} has no version number in it, so Penjing cannot tell old from new."))?;
@@ -222,10 +214,8 @@ fn add_file(path: &Path) -> Result<Draft, String> {
             (l.next().unwrap_or_default(), l.next().unwrap_or_default(), l.next().unwrap_or_default(), ".rpm")
         }
         "deb" => {
-            if !apt_system() {
-                return Err(format!(
-                    "{file} is a .deb, for Ubuntu and Debian. This system uses .rpm: look for the app's .rpm or AppImage."
-                ));
+            if let Some(why) = wrong_package("deb") {
+                return Err(format!("{file}: {why}. Look for the app's AppImage, or its package for this system."));
             }
             let field =
                 |f: &str| run_text("dpkg-deb", &["-f", &p, f]).map(|v| v.trim().to_string()).unwrap_or_default();

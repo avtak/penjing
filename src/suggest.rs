@@ -409,6 +409,7 @@ fn draft(link: &str) -> Result<Suggestion, String> {
     if apps::manifest_path(&d.id).exists() {
         return Err(format!("{} is in Penjing's list already.", o.name));
     }
+    not_penjings_own(&d.id, &o.name)?;
     if d.toml.contains("FILL IN") {
         return Err(format!(
             "{} comes as an archive that Penjing cannot set up by itself. The user can add it with the + in Penjing's Apps, where they fill in two lines.",
@@ -433,6 +434,17 @@ fn draft(link: &str) -> Result<Suggestion, String> {
     s.toml = toml;
     s.id = id_of(link, &content(&s));
     Ok(s)
+}
+
+/// A manifest of the user's goes before the one Penjing ships for an app of the same id. So a suggestion by that name
+/// would take over the updates of an app Penjing knows (review 24.12.2026).
+fn not_penjings_own(id: &str, name: &str) -> Result<(), String> {
+    if apps::catalogue().iter().any(|(own, _)| own == id) {
+        return Err(format!(
+            "Penjing knows an app called \"{id}\" already and where its updates come from, so {name} cannot be suggested under that name. If it is missing here, the user finds it under Apps, Get apps."
+        ));
+    }
+    Ok(())
 }
 
 /// `penjing suggestions [--json]`.
@@ -488,6 +500,7 @@ pub fn accept(id: &str, yes: bool) -> Result<Next, String> {
             if let Some(n) = note {
                 say(&n);
             }
+            not_penjings_own(&s.app, &s.name)?;
             let msg = apps::save(&toml, None)?;
             forget(id)?;
             history::note(format!("{} ({}), suggested by {who}: added", s.name, s.link));

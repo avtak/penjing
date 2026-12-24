@@ -131,6 +131,7 @@ pub struct Def {
     pub suite: String,
     pub components: String,
     pub machine: String,
+    pub releasever: String,
     pub key_url: String,
     pub fingerprints: Vec<String>,
     /// dnf checks the metadata's signature on every refresh (false: only penjing, once, when adding).
@@ -191,6 +192,7 @@ pub fn resolve(v: &Vendor, s: &System) -> Result<Def, String> {
         suite: fill(&r.suite),
         components: r.components.clone(),
         machine: s.machine.clone(),
+        releasever: s.releasever.clone(),
         key_url: fill(&r.key_url),
         fingerprints: r.fingerprints.clone(),
         metadata_checked: r.repo_gpgcheck != "0",
@@ -282,9 +284,10 @@ pub fn added(d: &Def) -> bool {
     text.lines().any(|l| l.trim() == line) && Path::new(&d.key_file()).is_file()
 }
 
-/// An address as written in a repository file, compared loosely: no trailing "/", lowercase, $basearch filled in.
-fn norm_url(u: &str, machine: &str) -> String {
-    u.trim().trim_end_matches('/').replace("$basearch", machine).to_lowercase()
+/// An address as written in a repository file, compared loosely: no trailing "/", lowercase, $basearch and
+/// $releasever filled in (dnf gives its own repositories with both filled in).
+fn norm_url(u: &str, machine: &str, release: &str) -> String {
+    u.trim().trim_end_matches('/').replace("$basearch", machine).replace("$releasever", release).to_lowercase()
 }
 
 /// The enabled repository addresses in one repository file, each with whether that entry makes the package manager
@@ -395,7 +398,7 @@ fn other_repo_files(d: &Def) -> Vec<RepoFile> {
             let Ok(text) = std::fs::read_to_string(&f) else { continue };
             let urls = repo_urls(&name, &text, d.pm == "zypper")
                 .into_iter()
-                .map(|(u, signed)| (norm_url(&u, &d.machine), signed))
+                .map(|(u, signed)| (norm_url(&u, &d.machine, &d.releasever), signed))
                 .collect();
             out.push((f.display().to_string(), urls));
         }
@@ -430,7 +433,7 @@ fn dnf_enabled_repos(d: &Def) -> Option<Vec<RepoFile>> {
             .into_iter()
             .flatten()
             .filter_map(|u| u.as_str())
-            .map(|u| (norm_url(u, &d.machine), signed))
+            .map(|u| (norm_url(u, &d.machine, &d.releasever), signed))
             .collect();
         out.push((file, urls));
     }
@@ -448,7 +451,7 @@ pub fn existing(d: &Def) -> Option<(String, bool)> {
 }
 
 fn existing_in(files: &[RepoFile], d: &Def) -> Option<(String, bool)> {
-    let want = norm_url(&d.url, &d.machine);
+    let want = norm_url(&d.url, &d.machine, &d.releasever);
     let with = |signed: bool| {
         files
             .iter()
@@ -460,7 +463,7 @@ fn existing_in(files: &[RepoFile], d: &Def) -> Option<(String, bool)> {
 
 /// The files not written by penjing that name a repository on the vendor's server.
 fn vendor_files(d: &Def) -> Vec<String> {
-    let want = norm_url(&d.url, &d.machine);
+    let want = norm_url(&d.url, &d.machine, &d.releasever);
     let host = url_host(&want);
     other_repo_files(d)
         .into_iter()
@@ -662,8 +665,7 @@ fn check_before(d: &Def, work: &Path) -> Result<PathBuf, String> {
             (format!("{dir}Release"), Some(format!("{dir}Release.gpg")))
         }
     } else {
-        let rel = system().map(|s| s.releasever).unwrap_or_default();
-        let base = d.url.replace("$basearch", &d.machine).replace("$releasever", &rel);
+        let base = d.url.replace("$basearch", &d.machine).replace("$releasever", &d.releasever);
         let base = base.trim_end_matches('/');
         (format!("{base}/repodata/repomd.xml"), Some(format!("{base}/repodata/repomd.xml.asc")))
     };
@@ -733,7 +735,12 @@ pub fn add(id: &str, yes: bool) -> Result<bool, String> {
         println!("{} is installed, and its repository is there: it updates with System packages.", v.package);
         return Ok(true);
     }
-    if !added(&d) && other.is_none() && !add_repository(&d, yes)? {
+    if !added(&d) && other.is_none() {
+        if !add_repository(&d, yes)? {
+            return Ok(false);
+        }
+    } else if !yes && !ask(&format!("Install {} from it?", v.package)) {
+        println!("Nothing changed. Run again with -y to install it without asking.");
         return Ok(false);
     }
     if have_pkg.is_none() {
@@ -884,7 +891,7 @@ fn installed_from(d: &Def) -> Origin {
         }
         "apt" => {
             let Some(out) = run_text("apt-cache", &["policy", pkg]) else { return Origin::Unknown };
-            let want = norm_url(&d.url, &d.machine);
+            let want = norm_url(&d.url, &d.machine, &d.releasever);
             let mut inside = false;
             let mut sources = vec![];
             for l in out.lines() {
@@ -897,7 +904,7 @@ fn installed_from(d: &Def) -> Origin {
                     sources.push(t.split_whitespace().nth(1).unwrap_or("").to_string());
                 }
             }
-            if sources.iter().any(|u| norm_url(u, &d.machine) == want) {
+            if sources.iter().any(|u| norm_url(u, &d.machine, &d.releasever) == want) {
                 Origin::Ours
             } else if sources.iter().all(|u| u.starts_with('/')) {
                 Origin::Elsewhere("installed, but in no repository now".into())
@@ -1222,8 +1229,8 @@ mod tests {
             vec![("https://deb.anydesk.com".into(), true), ("https://t.example".into(), false)]
         );
         assert_eq!(
-            norm_url("https://brave-browser-rpm-release.s3.brave.com/$basearch/", "x86_64"),
-            norm_url("https://Brave-browser-rpm-release.s3.brave.com/x86_64", "x86_64")
+            norm_url("https://brave-browser-rpm-release.s3.brave.com/$basearch/", "x86_64", "45"),
+            norm_url("https://Brave-browser-rpm-release.s3.brave.com/x86_64", "x86_64", "45")
         );
     }
 

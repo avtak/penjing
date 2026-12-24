@@ -158,6 +158,9 @@ pub fn start() -> Result<String, String> {
 }
 
 /// One SOCKS5 connection (RFC 1928): no authentication, CONNECT only, to port 443 of a public address.
+/// The biggest thing looked at behind an agent's link is an archive of 50 MB (apps/archive.rs).
+const MOST_PER_CONNECTION: u64 = 60 << 20;
+
 fn serve(mut c: TcpStream) -> std::io::Result<()> {
     c.set_read_timeout(Some(Duration::from_secs(15)))?;
     let mut head = [0u8; 2];
@@ -223,10 +226,12 @@ fn serve(mut c: TcpStream) -> std::io::Result<()> {
     let idle = Some(Duration::from_secs(330));
     c.set_read_timeout(idle)?;
     up.set_read_timeout(idle)?;
-    let (mut c2, mut up2) = (c.try_clone()?, up.try_clone()?);
+    let (mut c2, up2) = (c.try_clone()?, up.try_clone()?);
     let back = std::thread::spawn(move || {
-        let _ = std::io::copy(&mut up2, &mut c2);
-        let _ = c2.shutdown(Shutdown::Write);
+        // curl's own --max-filesize counts only what a server announces (before curl 8.4), so the limit is here too.
+        let most = std::io::copy(&mut up2.take(MOST_PER_CONNECTION), &mut c2);
+        let how = if most.is_ok_and(|n| n >= MOST_PER_CONNECTION) { Shutdown::Both } else { Shutdown::Write };
+        let _ = c2.shutdown(how);
     });
     let mut up = up;
     let _ = std::io::copy(&mut c, &mut up);
