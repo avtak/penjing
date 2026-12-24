@@ -2,7 +2,7 @@
 
 Where Penjing is going. Open an issue if something here matters to you, or if something is missing.
 
-## 0.3 (now): Linux only
+## 0.4 (now): Linux only
 
 Everything in the [README](README.md): updates from every source, cleanup, storage, memory, startup, battery,
 health, backup check, history, the window, the command line and the MCP server, and apps your AI agent suggests for
@@ -42,5 +42,5 @@ you to install. 0.2 was the first public version; the 0.1 versions before it wer
 ## Not verified yet
 
 Known gaps in testing, so you know what is less sure: the root helper's password dialog on desktops other than GNOME (system updates on KDE work), a real
-firmware update, a real setup restore, the docker and libvirt paths of the cleanup, the window on HiDPI and under
+firmware update, the docker and libvirt paths of the cleanup, the window on HiDPI and under
 a non-admin user.

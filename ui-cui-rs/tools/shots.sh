@@ -13,7 +13,9 @@ bin=$here/target/release/penjing-cui
 disp=${PENJING_SHOTS_DISPLAY:-:99}
 W=1120 H=760
 # PENJING_SHOTS_ONLY=text: a laptop screen of 1366x768, for the largest text size.
-[ "${PENJING_SHOTS_ONLY:-}" = text ] && W=1366 H=768
+[ "${PENJING_SHOTS_ONLY:-}" = text ] && W=1366 H=768 ROOM=0
+# The window keeps a little of the screen free when it opens, so the screen is larger than the picture.
+ROOM=${ROOM-40}
 mkdir -p "$out"
 sandbox=$(mktemp -d)
 xvfb=
@@ -29,7 +31,7 @@ if [ -e "/tmp/.X${disp#:}-lock" ]; then
     echo "display $disp is in use; set PENJING_SHOTS_DISPLAY" >&2
     exit 1
 fi
-Xvfb "$disp" -screen 0 ${W}x${H}x24 -nolisten tcp >/dev/null 2>&1 &
+Xvfb "$disp" -screen 0 $((W + ROOM))x$((H + ROOM))x24 -nolisten tcp >/dev/null 2>&1 &
 xvfb=$!
 for _ in $(seq 50); do [ -e "/tmp/.X${disp#:}-lock" ] && break; sleep 0.1; done
 sleep 0.5
@@ -111,7 +113,7 @@ clicked() {
     fi
     eval "$steps"
     sleep 1
-    import -display "$disp" -window root ${size:+-crop "$size+0+0" +repage} "$out/$name.png"
+    import -display "$disp" -window root -crop "${size:-${W}x$H}+0+0" +repage "$out/$name.png"
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
     echo "$out/$name.png"
@@ -296,13 +298,13 @@ xdotool mousemove 997 83 click 1                    # Update all asks first
 sleep 0.8
 xdotool mousemove 710 477 click 1                   # ... and goes on
 sleep 1.3
-import -display "$disp" -window root "$out/update-running-light.png"; echo "$out/update-running-light.png"
+import -display "$disp" -window root -crop "${W}x$H+0+0" +repage "$out/update-running-light.png"; echo "$out/update-running-light.png"
 sleep 3
 xdotool mousemove 90 423 click 1                    # Memory
 sleep 1
 xdotool mousemove 1017 ${STOP_Y:-374} click 1       # Stop on the first app
 sleep 1
-import -display "$disp" -window root "$out/confirm-stop-light.png"; echo "$out/confirm-stop-light.png"
+import -display "$disp" -window root -crop "${W}x$H+0+0" +repage "$out/confirm-stop-light.png"; echo "$out/confirm-stop-light.png"
 xdotool key Escape
 sleep 0.6
 xdotool mousemove 90 247 click 1                    # Cleanup
@@ -312,7 +314,7 @@ xdotool mousemove ${TRASH_X:-340} ${TRASH_Y:-325} click 1   # tick the Trash
 sleep 0.4
 xdotool mousemove ${CLEAN_X:-975} 93 click 1        # Clean
 sleep 1
-import -display "$disp" -window root "$out/confirm-trash-light.png"; echo "$out/confirm-trash-light.png"
+import -display "$disp" -window root -crop "${W}x$H+0+0" +repage "$out/confirm-trash-light.png"; echo "$out/confirm-trash-light.png"
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
 

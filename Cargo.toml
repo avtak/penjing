@@ -1,6 +1,6 @@
 [package]
 name = "penjing"
-version = "0.3.14"
+version = "0.4.0"
 edition = "2024"
 description = "Updates everything on a Linux laptop, from any source, and looks after it"
 license = "GPL-3.0-or-later"

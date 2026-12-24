@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/avtak/penjing/actions/workflows/ci.yml"><img src="https://github.com/avtak/penjing/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="../../releases"><img src="https://img.shields.io/badge/version-0.3.14-2e7d32" alt="Version 0.3.14"></a>
+  <a href="../../releases"><img src="https://img.shields.io/badge/version-0.4.0-2e7d32" alt="Version 0.4.0"></a>
   <img src="https://img.shields.io/badge/platform-Linux-1f6feb" alt="Linux">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-555" alt="GPL-3.0 licence"></a>
 </p>
@@ -126,7 +126,7 @@ The key signs only this repository. Its fingerprint: `B0CF 73EC BFF5 745D 84AD A
 
 From the [Releases page](../../releases), download the one file for your system (`x86_64` and `amd64`
 in a name: PCs; `aarch64` and `arm64`: ARM, such as a Raspberry Pi 5 or a Snapdragon laptop, little tested so far).
-The newest is **0.3.14**.
+The newest is **0.4.0**.
 Download it, and `SHA256SUMS` if you want to check it first: `sha256sum -c --ignore-missing SHA256SUMS`.
 
 | Your system | Download | Install it |
@@ -395,7 +395,7 @@ Details: [docs/MCP.md](docs/MCP.md).
 The aim: one careful caretaker for a Linux laptop, current, clean and healthy, that you can trust with root and
 that lets AI agents help without being able to do harm.
 
-- **Now, 0.3:** everything above, on Linux only. Every version keeps its own page on the Releases page.
+- **Now, 0.4:** everything above, on Linux only. Every version keeps its own page on the Releases page.
 - **Next:** the AUR and openSUSE's Build Service.
 - **Later:** interface languages, screen readers and native Wayland for the window, macOS (the engine with a
   Homebrew source), and backing up your files, not only the list of what is installed.

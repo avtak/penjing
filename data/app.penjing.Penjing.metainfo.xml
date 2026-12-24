@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.0" date="2026-12-24" type="stable">
+      <description>
+        <p>What 0.3 brought, made dependable. An outside review of the code named 28 mistakes, and all are fixed: your own files in an app's place stay, a setup restore shows where every app goes, going back twice leaves both versions, and the window fits on small screens.</p>
+      </description>
+    </release>
     <release version="0.3.14" date="2026-12-23" type="stable">
       <description>
         <p>History tells every change in plain words, by day. The window fits on small and scaled screens. A setup restore was tried for real, with Flatpaks, Snaps and GNOME extensions, and its mistakes are fixed. The list of official repositories loads at once.</p>

@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
-- The question before "Update all" says which updates have a way back. It said that none has, also where Apps then shows
-  a Go back button.
+0.4 makes what 0.3 brought dependable: an outside review of the code named 28 mistakes, and all are fixed here.
+
 - **An app's folder is replaced only when what is in it is the app's.** A version file beside the folder counted as proof,
   so something you put in the folder's place could be moved aside, and removed two updates later. A link or a folder in
   the place of an AppImage or a program is left alone too.
@@ -22,6 +22,8 @@
 - A restore of Snaps asks for the password in Penjing too, and one Snap that cannot be installed does not stop the rest.
 - Get apps says so when an app is there already but its command is not found yet, in place of a failed install.
 - The reminder no longer brings back an old number when you update while its notification is on the screen.
+- The question before "Update all" says which updates have a way back. It said that none has, also where Apps then shows
+  a Go back button.
 - The window opens inside a small screen at 100% too (1366x768 with a panel).
 - History names the app you took back. The question before removing an app no longer shows another app's error.
 - `penjing setup restore`, `repo add` and `repo remove` wait for a running update, and `repo add` always asks before it
