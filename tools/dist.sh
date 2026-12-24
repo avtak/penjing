@@ -12,10 +12,9 @@ for f in target/release/penjing target/release/penjing-tray ui-cui-rs/target/rel
 done
 stage="$(mktemp -d)"; trap 'rm -rf -- "$stage"' EXIT
 mkdir -p "$stage/$name"
-# What install.sh copies, the docs, and nothing else: no sources, no tests, no build output, and not the README's
-# video preview (docs/media), which is bigger than Penjing.
+# What install.sh copies, the docs, and nothing else: no sources, no tests, no build output.
 git ls-files -z -- install.sh Makefile LICENSE README.md CHANGELOG.md SECURITY.md ROADMAP.md CONTRIBUTING.md TRADEMARKS.md THIRD-PARTY-NOTICES PLUGINS.md APPS.md docs ui-cui-rs/third_party/cui/LICENSE \
-  plugins apps helper repos data ui-cui-rs/assets/app.penjing.Penjing.svg ':!docs/media' | xargs -0 cp --parents -p -t "$stage/$name"
+  plugins apps helper repos data ui-cui-rs/assets/app.penjing.Penjing.svg | xargs -0 cp --parents -p -t "$stage/$name"
 install -D -m 755 target/release/penjing "$stage/$name/target/release/penjing"
 install -D -m 755 target/release/penjing-tray "$stage/$name/target/release/penjing-tray"
 install -D -m 755 ui-cui-rs/target/release/penjing-cui "$stage/$name/ui-cui-rs/target/release/penjing-cui"
