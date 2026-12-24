@@ -182,6 +182,7 @@ fn have<'a>(e: &Entry, apps: &'a [App]) -> Option<&'a App> {
     apps.iter().find(|a| {
         (a.source == "flatpak" && e.flatpak.as_deref() == Some(a.package.as_str()))
             || (a.source == "system" && e.packages.contains(&a.package))
+            || (a.source == "penjing" && e.known.as_deref() == Some(a.package.as_str()))
             || a.name.eq_ignore_ascii_case(&e.name)
     })
 }
@@ -304,14 +305,22 @@ fn by_plugin(e: &Entry, plugin_id: &str, sub: &str, item: &str, from: &str, yes:
     let p = plugin::find(plugin_id)?;
     p.usable()?;
     let said = p.call(sub, &[item], true)?;
-    let key = if sub == "update" { "updated" } else { "installed" };
-    if !said[key].as_array().is_some_and(|a| a.iter().any(|x| x == item)) {
+    // There already, but where no list of apps shows it: npm's folder is not on PATH yet, say (review 24.12.2026).
+    if has(&said["have"], item) {
+        say!("{} is installed already, {from}.", e.name);
+        return Ok(true);
+    }
+    if !has(&said[if sub == "update" { "updated" } else { "installed" }], item) {
         let why = said["failed"][0]["error"].as_str().unwrap_or("see the log above");
         eprintln!("{} was not installed: {why}", e.name);
         return Ok(false);
     }
     say!("{} is installed. Penjing keeps it up to date.", e.name);
     Ok(true)
+}
+
+fn has(list: &Value, item: &str) -> bool {
+    list.as_array().is_some_and(|a| a.iter().any(|x| x == item))
 }
 
 fn from_flathub(e: &Entry, app: &str, yes: bool) -> Result<bool, String> {
@@ -323,9 +332,13 @@ fn from_flathub(e: &Entry, app: &str, yes: bool) -> Result<bool, String> {
     }
     let p = plugin::find("flatpak")?;
     p.usable()?;
-    let said = p.call("restore", &[&format!("{inst}/flathub/{app}")], true)?;
-    let arrived = said["installed"].as_array().is_some_and(|a| !a.is_empty());
-    if !arrived {
+    let item = format!("{inst}/flathub/{app}");
+    let said = p.call("restore", &[&item], true)?;
+    if has(&said["have"], &item) {
+        say!("{} is installed already, as a Flatpak.", e.name);
+        return Ok(true);
+    }
+    if !has(&said["installed"], &item) {
         let why = said["failed"][0]["error"].as_str().unwrap_or("see the log above");
         eprintln!("{} was not installed: {why}", e.name);
         return Ok(false);

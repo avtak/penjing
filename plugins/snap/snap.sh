@@ -13,8 +13,8 @@ s() {   # a JSON string: \ and " escaped, and control characters (tab, newline, 
 }
 join() { local IFS=,; echo "$*"; }
 
-installed() { LANG=C snap list 2>/dev/null | awk 'NR > 1 {print $1, $2}'; }
-pending() { LANG=C snap refresh --list 2>/dev/null | awk 'NR > 1 && $1 != "All" {print $1, $2}'; }
+installed() { LC_ALL=C snap list 2>/dev/null | awk 'NR > 1 {print $1, $2}'; }
+pending() { LC_ALL=C snap refresh --list 2>/dev/null | awk 'NR > 1 && $1 != "All" {print $1, $2}'; }
 
 case "${1:-}" in
   list)
@@ -24,7 +24,7 @@ case "${1:-}" in
     done < <(installed)
     echo "{\"items\":[$(join "${rows[@]}")]}" ;;
   check)
-    LANG=C snap refresh --list >/dev/null 2>&1 || { echo "snap refresh --list failed: is snapd running?" >&2; exit 1; }
+    LC_ALL=C snap refresh --list >/dev/null 2>&1 || { echo "snap refresh --list failed: is snapd running?" >&2; exit 1; }
     declare -A have=()
     while read -r name ver; do have[$name]="$ver"; done < <(installed)
     rows=()
@@ -57,7 +57,7 @@ case "${1:-}" in
     echo "{\"updated\":[$(join "${ok[@]}")],\"failed\":[$(join "${failed[@]}")],\"notes\":[]}" ;;
   snapshot)
     # Apps only: bases, snapd and kernels come by themselves. Classic snaps need --classic again: NAME:classic.
-    list="$(LANG=C snap list)" || { echo "snap list failed: is snapd running?" >&2; exit 1; }
+    list="$(LC_ALL=C snap list)" || { echo "snap list failed: is snapd running?" >&2; exit 1; }
     rows=()
     while read -r name notes; do
       [ -n "$name" ] || continue
@@ -66,11 +66,23 @@ case "${1:-}" in
     done < <(awk 'NR > 1 {print $1, $NF}' <<<"$list")
     echo "{\"items\":[$(join "${rows[@]}")]}" ;;
   restore)
+    # In a pseudo-terminal, as the update: without one snap does not let polkit ask for the password. A terminal also
+    # gets progress lines and colours, which are taken out again.
+    tty="$(cd "$(dirname "$0")/.." && pwd)/with_tty.py"
     # put_in "IDS" ARGS...: installs in one go; what is not there afterwards failed, with snap's own reason.
     put_in() {
       local ids="$1" said why id; shift
-      said="$(LANG=C snap install "$@" 2>&1 1>&2 | tee /dev/stderr)"
+      said="$(LC_ALL=C python3 "$tty" snap install "$@" 2>&1 | sed -E $'s/\x1b\\[[0-9;?]*[A-Za-z]//g' | tr '\r' '\n' | awk 'NF')"
+      grep -E ' installed$|^(error|warning|WARNING): |^ ' <<<"$said" >&2
       why="$(sed -n '/^error: /,$p' <<<"$said" | sed 's/^error: //' | tr -s ' \n' ' ' | sed 's/ $//')"
+      # One snap that cannot be installed stops the others of the same command: then each one alone. Not when it was
+      # the password or snapd itself, which would be asked for again and again.
+      if [ "$ids" != "${ids%% *}" ] && [ -n "$why" ] && ! grep -qi 'access denied\|authenticat\|not authorized\|cancel\|cannot communicate\|unable to contact' <<<"$why"; then
+        for id in $ids; do
+          if snap list "$id" >/dev/null 2>&1; then ok+=("$(s "$id")"); else put_in "$id" "$id"; fi
+        done
+        return
+      fi
       for id in $ids; do
         if snap list "${id%:classic}" >/dev/null 2>&1; then ok+=("$(s "$id")")
         else failed+=("{\"id\":$(s "$id"),\"error\":$(s "${why:-not installed after snap install; see the log}")}"); fi
@@ -85,7 +97,7 @@ case "${1:-}" in
       name="${id%:classic}"
       if [[ ! "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then skipped+=("{\"id\":$(s "$id"),\"reason\":\"not a snap name\"}"); continue; fi
       if snap list "$name" >/dev/null 2>&1; then present+=("$(s "$id")"); continue; fi
-      if ! LANG=C snap info "$name" >/dev/null 2>&1; then skipped+=("{\"id\":$(s "$id"),\"reason\":\"not found in the Snap Store (or snapd is not running)\"}"); continue; fi
+      if ! LC_ALL=C snap info "$name" >/dev/null 2>&1; then skipped+=("{\"id\":$(s "$id"),\"reason\":\"not found in the Snap Store (or snapd is not running)\"}"); continue; fi
       if [ "$name" != "$id" ] && [ $no_link = 1 ]; then
         skipped+=("{\"id\":$(s "$id"),\"reason\":\"a classic snap needs the folder /snap; make it with: sudo ln -s /var/lib/snapd/snap /snap, then restore again\"}"); continue
       fi
@@ -96,6 +108,6 @@ case "${1:-}" in
     done
     [ ${#strict[@]} -eq 0 ] || put_in "${strict[*]}" "${strict[@]}"
     if [ $dry = 1 ]; then echo "{\"install\":[$(join "${install[@]}")],\"have\":[$(join "${present[@]}")],\"skipped\":[$(join "${skipped[@]}")]}"
-    else echo "{\"installed\":[$(join "${ok[@]}")],\"failed\":[$(join "${failed[@]}")],\"notes\":[]}"; fi ;;
+    else echo "{\"installed\":[$(join "${ok[@]}")],\"have\":[$(join "${present[@]}")],\"failed\":[$(join "${failed[@]}")],\"notes\":[]}"; fi ;;
   *) echo "snap plugin: unknown subcommand ${1:-}" >&2; exit 2 ;;
 esac

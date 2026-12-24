@@ -117,6 +117,23 @@ esac"#
     let _ = std::fs::remove_dir_all(&h);
 }
 
+/// A pre-release is never taken back to an older stable version, nor a stable one to its pre-release.
+#[test]
+fn a_version_never_goes_down() {
+    let h = home("down");
+    let code = "import sys; sys.path.insert(0, sys.argv[1]); import common_dev as c\n\
+                t = {'1.1.0': '2026-01-01T00:00:00Z', '1.2.0': '2099-01-01T00:00:00Z', '1.2.1-rc.1': '2026-01-01T00:00:00Z'}\n\
+                assert c.aged_version(t, '1.2.0-beta.4', '1.2.0', 3) is None\n\
+                assert c.aged_version(t, '1.0.0', '1.2.0', 3) == '1.1.0'\n\
+                assert c.aged_version(t, 'strange', '1.2.0', 3) is None\n\
+                assert c.wait_pending({'x': ('1.2.0', '1.2.0-rc.1')}, 0) == {}\n\
+                assert c.wait_pending({'x': ('1.2.0-rc.1', '1.2.0')}, 0) == {'x': ('1.2.0-rc.1', '1.2.0')}\n\
+                assert c.wait_pending({'x': ('1.2.0+build.5', '1.2.0')}, 0) == {'x': ('1.2.0+build.5', '1.2.0')}\n";
+    let (ok, _, err) = run(&h, &format!("python3 -c \"{code}\" {}", plugins().display()), None);
+    assert!(ok, "{err}");
+    let _ = std::fs::remove_dir_all(&h);
+}
+
 #[test]
 fn npm_offers_the_newest_version_old_enough_and_installs_it_with_its_dependencies_waiting() {
     let h = home("npm");

@@ -107,10 +107,15 @@ case "${1:-}" in
       [ $# -gt 0 ] && [[ " $* " != *" $cmd "* ]] && continue
       here "$cmd" || continue
       before="$(ver "$cmd")"
-      # No names: only what the check lists, so nothing updates that was not shown (Claude Code, 08.12.2026).
+      # Only what the check lists, so nothing updates that was not shown (Claude Code, 08.12.2026). One asked for by
+      # name says why not; one whose newest version cannot be read is tried, as its updater may know more.
+      want="$(newest "$cmd")"
       if [ $# -eq 0 ]; then
-        want="$(newest "$cmd")"
         [ -n "$want" ] && [ "$want" != "-" ] && newer "$want" "$before" || continue
+      elif [ "$want" = "-" ]; then
+        failed+=("{\"id\":$(s "$cmd"),\"error\":\"its own updater does not update it here; the source it was installed from does\"}"); continue
+      elif [ -n "$want" ] && [ -n "$before" ] && ! newer "$want" "$before"; then
+        failed+=("{\"id\":$(s "$cmd"),\"error\":\"no update is waiting for it\"}"); continue
       fi
       if "$cmd" "$sub" </dev/null >&2; then
         after="$(ver "$cmd")"

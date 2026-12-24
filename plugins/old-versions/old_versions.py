@@ -52,15 +52,21 @@ def penjing_apps():
     return found
 
 
-def left_version(ident):
-    """The version the user went back from (src/apps/back.rs), "" for none: its copy is no way back."""
-    here = os.environ.get("PENJING_STATE") or os.path.join(HOME, ".local", "state", "penjing", "old-versions")
+def state_dir():
+    """This plugin's folder in Penjing's state folder: Penjing names it, and it is found the same way without."""
+    base = os.environ.get("XDG_STATE_HOME") or ""
+    base = base if os.path.isabs(base) else os.path.join(HOME, ".local", "state")
+    return os.environ.get("PENJING_STATE") or os.path.join(base, "penjing", "old-versions")
+
+
+def left_versions(ident):
+    """The versions the user went back from, one a line (src/apps/back.rs): their copies are no way back."""
     try:
         if ident and "/" not in ident:
-            return open(os.path.join(os.path.dirname(here), "github-release", ident + ".left")).read().strip()
+            return set(open(os.path.join(os.path.dirname(state_dir()), "github-release", ident + ".left")).read().split())
     except (OSError, UnicodeDecodeError):
         pass
-    return ""
+    return set()
 
 
 def seen_key(current):
@@ -81,8 +87,7 @@ def backup_stamp(name):
 
 
 def state_file():
-    d = os.environ.get("PENJING_STATE") or os.path.join(HOME, ".local", "state", "penjing", "old-versions")
-    return os.path.join(d, "seen-running.json")
+    return os.path.join(state_dir(), "seen-running.json")
 
 
 def seen_running(procs, apps):
@@ -127,13 +132,16 @@ def backups(procs, now):
     for current, baks in sorted(by_app.items()):
         baks.sort()  # oldest first
         app = os.path.basename(current)
-        newest_made, newest_path, newest_ver = baks[-1]
-        if len(baks) > 1 and newest_ver == left_version(ours[current]):
-            # The user went back: the newest copy is the version they left, and the one before it the way back.
-            keep.append((newest_path, "the version you went back from"))
-            baks.pop()
-            newest_made, newest_path, newest_ver = baks[-1]
-        keep.append((newest_path, "the newest backup: the way back if the current version fails"))
+        newest_made = baks[-1][0]
+        # The way back `penjing go-back` takes: the newest copy that is not a version the user went back from, nor one
+        # whose version nobody knew ("old"). What is newer than it stays too. With no such copy, the newest stays.
+        left = left_versions(ours[current])
+        ways = [i for i, (_m, _p, v) in enumerate(baks) if v != "old" and v not in left]
+        back = ways[-1] if ways else len(baks) - 1
+        for i, (_m, p, v) in enumerate(baks[back:]):
+            keep.append((p, "the newest backup: the way back if the current version fails" if i == 0 else
+                         "the version you went back from" if v in left else "a newer backup than the way back"))
+        baks = baks[:back + 1]
         if not os.path.isdir(current) or os.path.islink(current):
             keep += [(p, f"no current install at {tilde(current)}") for _m, p, _v in baks[:-1]]
             continue

@@ -55,22 +55,24 @@ def unknown(i, why):
 
 
 def _vkey(v):
-    """A stable version's sort key, or None for a pre-release or a version that is not x.y.z."""
-    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", v or "")
-    return tuple(int(x) for x in m.groups()) if m else None
+    """A version's sort key: x, y, z, and 0 for a pre-release (1.2.0-beta.4 comes before 1.2.0), 1 for a stable one.
+    None for a version that is not x.y.z."""
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?", v or "")
+    return (int(m[1]), int(m[2]), int(m[3]), 0 if m[4] else 1) if m else None
 
 
 def aged_version(times, current, latest, days, now=None):
     """The newest stable version, not above `latest` (the registry's latest tag), newer than `current`, published at
-    least `days` days ago; None when there is none. `times`: {version: ISO time} from the npm registry."""
+    least `days` days ago; None when there is none, or when one of the two cannot be read, as an older version must
+    never pass for an update. `times`: {version: ISO time} from the npm registry."""
     now = now if now is not None else time.time()
     top, have = _vkey(latest), _vkey(current)
-    if top is None:
+    if top is None or not top[3] or (current and have is None):
         return None
     best = None
     for v, t in times.items():
         k = _vkey(v)
-        if k is None or k > top or (have is not None and k <= have):
+        if k is None or not k[3] or k > top or (have is not None and k <= have):
             continue
         try:
             at = datetime.datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()
@@ -83,9 +85,8 @@ def aged_version(times, current, latest, days, now=None):
 
 def ahead(have, latest):
     """The installed version is newer than the registry's latest tag (a beta, or a tag moved back)."""
-    base = _vkey((have or "").split("-")[0].split("+")[0])
-    top = _vkey(latest)
-    return base is not None and top is not None and base > top
+    here, top = _vkey(have), _vkey(latest)
+    return here is not None and top is not None and here > top
 
 
 def npm_times(name):
@@ -186,7 +187,7 @@ def main(name, installed, pending, upgrade, covers=None, snapshot=None, install=
                 return
             notes, stopped = attempt(install, go)
             after = has()
-            print(json.dumps({"installed": [i for i in go if i in after],
+            print(json.dumps({"installed": [i for i in go if i in after], "have": [i for i in ids if i in now],
                               "failed": [{"id": i, "error": stopped or "not installed afterwards; see the log"} for i in go if i not in after],
                               "notes": notes or []}))
         else:

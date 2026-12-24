@@ -20,6 +20,7 @@ TOOL = "pkcon" if shutil.which("pkcon") else "pkgcli"
 PROCEED = b"Proceed with changes? [N/y]"
 # pkgcli, for a name that fits several packages: it wants a number and would wait for one for ever (pkcon_ask.py).
 CHOOSE = b"Please choose the correct package:"
+NONE = b"\x04" if TOOL == "pkcon" else b"0\n"  # "none of them": pkcon asks again after a 0
 MAX_PLAN = 8 * 1024 * 1024  # bytes of pkcon output between two questions that are still read whole
 NOISE = (b"Status:", b"Percentage:", b"Transaction:", b"Package:")
 ESC = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")  # pkgcli's progress bars, colours and cursor (\x1b[?25l)
@@ -239,12 +240,12 @@ def main(argv):
             sys.stdout.buffer.write(pending)
             pending = b""
         if CHOOSE in pending:
-            # pkgcli asks which package a name means: no answer is safe, so 0 ends it (pkcon_ask.py does the same).
+            # It asks which package a name means: no answer is safe, so "none of them" (pkcon_ask.py says how).
             refused = True
             sys.stdout.write("\npenjing: not done: a name fits more than one package. Nothing was removed.\n")
             sys.stdout.flush()
             time.sleep(0.3)
-            os.write(fd, b"0\n")
+            os.write(fd, NONE)
             answered = True
             pending = b""
         sys.stdout.flush()

@@ -131,6 +131,10 @@ fn claude_code_is_listed_and_only_what_is_listed_updates() {
     assert_eq!(plugin(&d, "self-update/self-update.sh", &["update"])["updated"], serde_json::json!(["claude"]));
     assert!(!d.join("agy-ran").exists(), "agy was not listed, so it is not updated");
     assert_eq!(check()["updates"], serde_json::json!([]));
+    // Asked for by name, one that is at its newest is not run either.
+    let v = plugin(&d, "self-update/self-update.sh", &["update", "agy"]);
+    assert_eq!(v["failed"][0]["error"], "no update is waiting for it", "{v}");
+    assert!(!d.join("agy-ran").exists());
     // No answer: said, not taken for up to date.
     stub(&d, "curl", "exit 7");
     assert_eq!(check()["errors"].as_array().unwrap().len(), 2);

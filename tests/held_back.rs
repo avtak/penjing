@@ -149,6 +149,43 @@ esac"#,
     assert!(v["failed"][0]["error"].as_str().unwrap().contains("can't be installed yet"), "{v}");
 }
 
+/// `foo` and `foo-2` both wait, and a version with a "-" of its own; a package for two architectures, one of them on
+/// hold (review 24.12.2026).
+#[test]
+fn apt_names_each_package_exactly() {
+    let l = Lab::new("apt-names");
+    l.stub("dpkg", "[ \"$1\" = --print-architecture ] && echo amd64");
+    l.stub("dpkg-query", "exit 0");
+    l.stub("apt-cache", "exit 0");
+    l.stub("apt-mark", "echo libfoo:i386");
+    l.stub(
+        "apt",
+        r#"[ -e $L/done ] && exit 0
+echo 'foo/x 1.0-rc1-1ubuntu1 amd64 [upgradable from: 0.9]
+foo-2/x 1.0 amd64 [upgradable from: 0.9]
+libfoo/x 2:3 amd64 [upgradable from: 2:2]
+libfoo/x 2:3 i386 [upgradable from: 2:2]'"#,
+    );
+    l.stub(
+        "apt-get",
+        r#"[ "$*" = "-s upgrade --with-new-pkgs" ] && printf 'Inst foo [0.9] (1.0-rc1-1ubuntu1 x [amd64])\nInst foo-2 [0.9] (1.0 x [amd64])\nInst libfoo [2:2] (2:3 x [amd64])\n3 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.\n'"#,
+    );
+    l.stub(
+        "pkcon",
+        r#"echo "$*" >> $L/calls
+case "$*" in
+"-p get-updates") printf 'Results:\nNormal foo-1.0-rc1-1ubuntu1.amd64 (x)\nNormal foo-2-1.0.amd64 (x)\nNormal libfoo-2:3.amd64 (x)\nNormal libfoo-2:3.i386 (x)\n' ;;
+"-p update "*) touch $L/done ;;
+esac"#,
+    );
+    let v = l.run(&["check"]);
+    assert_eq!((ids(&v["updates"]), ids(&v["held"])), (vec!["foo", "foo-2", "libfoo"], vec!["libfoo:i386"]), "{v}");
+    assert_eq!(why(&v, "libfoo:i386").0, "you put it on hold");
+    l.run(&["update"]);
+    let calls = std::fs::read_to_string(l.0.join("calls")).unwrap();
+    assert!(calls.contains("-p update foo;1.0-rc1-1ubuntu1;amd64;x foo-2;1.0;amd64;x libfoo;2:3;amd64;x\n"), "{calls}");
+}
+
 const ZYPPER: &str = r#"shift 2
 table() { echo 'S  | Repository | Name | Current Version | Available Version | Arch'; echo '---+---+---+---+---+---'; }
 row() { echo "$1 | pj         | $2 | 1-1             | 2-1               | noarch"; }

@@ -14,9 +14,11 @@ join() { local IFS=,; echo "$*"; }
 case "${1:-}" in
   list)
     rows=()
+    # A list that cannot be read is an error, not a system with no apps.
+    here="$(flatpak list --app --columns=application,name,version)" || { echo "flatpak could not list what is installed" >&2; exit 1; }
     while IFS=$'\t' read -r id name ver; do
       [ -n "$id" ] && rows+=("{\"id\":$(s "$id"),\"name\":$(s "$name"),\"version\":$(s "$ver")}")
-    done < <(flatpak list --app --columns=application,name,version)
+    done <<<"$here"
     echo "{\"items\":[$(join "${rows[@]}")]}" ;;
   check)
     # Keyed by app and branch: two branches of one runtime (25.08 and 26.08) are installed side by side, and
@@ -118,6 +120,6 @@ case "${1:-}" in
       if has_app "$app"; then ok+=("$(s "$id")"); else failed+=("{\"id\":$(s "$id"),\"error\":\"not installed after flatpak install; see the log\"}"); fi
     done
     if [ $dry = 1 ]; then echo "{\"install\":[$(join "${install[@]}")],\"have\":[$(join "${present[@]}")],\"skipped\":[$(join "${skipped[@]}")]}"
-    else echo "{\"installed\":[$(join "${ok[@]}")],\"failed\":[$(join "${failed[@]}")],\"notes\":[]}"; fi ;;
+    else echo "{\"installed\":[$(join "${ok[@]}")],\"have\":[$(join "${present[@]}")],\"failed\":[$(join "${failed[@]}")],\"notes\":[]}"; fi ;;
   *) echo "flatpak plugin: unknown subcommand ${1:-}" >&2; exit 2 ;;
 esac

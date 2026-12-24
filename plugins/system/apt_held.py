@@ -11,7 +11,7 @@ Usage: apt_held.py [--no-reasons] < {"updates": [...]}
 Prints {"updates": [what installs now], "held": [{"id", "name", "installed", "available", "reason", "next"}]}. `next`
 (optional): what the user can do. When apt cannot simulate, every row stays an update, as before: a missing answer
 here must not hide one."""
-import json, os, re, subprocess, sys
+import functools, json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 ASK_AT_MOST = 20   # a simulation takes about half a second
@@ -27,15 +27,27 @@ def ask(*cmd):
         return None, ""
 
 
+@functools.cache
+def native():
+    """This computer's own architecture ("amd64"), "" when dpkg does not say."""
+    return ask("dpkg", "--print-architecture")[1].strip()
+
+
+def plain(name):
+    """A name as system.sh writes it: libfoo for this computer's own, libfoo:i386 for another architecture's."""
+    base, _, arch = name.partition(":")
+    return name if arch and native() and arch not in (native(), "all", "any") else base
+
+
 def planned(out, word):
-    """The packages in a simulation's "Inst name [old] (new ...)" or "Remv name [old]" lines, without ":arch"."""
-    return [m[1].split(":")[0] for m in re.finditer(rf"^{word} (\S+)", out, re.M)]
+    """The packages in a simulation's "Inst name [old] (new ...)" or "Remv name [old]" lines."""
+    return [plain(m[1]) for m in re.finditer(rf"^{word} (\S+)", out, re.M)]
 
 
 def section(out, heading):
     """The names in the indented lines under a heading."""
     m = re.search(rf"^{re.escape(heading)}.*:\n((?:[ \t]+.*\n?)+)", out, re.M)
-    return {n.split(":")[0] for n in m[1].split()} if m else set()
+    return {plain(n) for n in m[1].split()} if m else set()
 
 
 def wanted(version):
@@ -59,7 +71,7 @@ def reason_from(name, out, holds):
         d = re.search(r"(?:Pre)?Depends: (\S+)(?: (\([^)]*\)))? but (.*)", line)
         if d:
             what, but = d[1].split(":")[0] + wanted(d[2]), d[3]
-            if d[1].split(":")[0] in holds:
+            if plain(d[1]) in holds:
                 return f"it needs {what}, and you put {d[1]} on hold", f"To let that one update: sudo apt-mark unhold {d[1]}"
             have = re.match(r"(\S+) is (?:to be )?installed", but)
             if have:
@@ -99,7 +111,7 @@ def split(rows, reasons=True):
     now = set(planned(plan, "Inst"))
     held = [r for r in rows if r["id"] not in now]
     if held and reasons:
-        holds = {n.split(":")[0] for n in ask("apt-mark", "showhold")[1].split()}
+        holds = {plain(n) for n in ask("apt-mark", "showhold")[1].split()}
         phased = section(plan, "The following upgrades have been deferred due to phasing")
         with ThreadPoolExecutor(4) as pool:
             for r, (reason, nxt) in zip(held, pool.map(lambda r: why(r["id"], holds, phased), held[:ASK_AT_MOST])):

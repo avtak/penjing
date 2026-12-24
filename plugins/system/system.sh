@@ -93,15 +93,19 @@ rpm_updates() {
 # {"updates": what installs now, "held": the rest with the reason} (apt_held.py); --no-reasons is quicker.
 # Line: "curl/noble-updates,noble-security 8.5.0-2ubuntu10.16 amd64 [upgradable from: 8.5.0-2ubuntu10]"
 apt_updates() {
-  local rows=() name rest new have out
+  local rows=() name rest new have out arch native
+  native="$(dpkg --print-architecture 2>/dev/null)"
   # apt's own word on whether it could read its lists: a failure is not "nothing is waiting" (review 20.12.2026).
-  out="$(LANG=C apt list --upgradable 2>/dev/null)" || return 1
+  out="$(LC_ALL=C apt list --upgradable 2>/dev/null)" || return 1
   while read -r name rest; do
     [[ "$name" == */* ]] || continue
-    new="${rest%% *}"
+    read -r new arch _ <<<"$rest"
+    name="${name%%/*}"
+    # The same package for another architecture is one of its own, as dpkg names it: libfoo:i386.
+    case "$arch" in "$native"|all) ;; *) [ -z "$native" ] || name="$name:$arch" ;; esac
     have="$(sed -n 's/.*\[upgradable from: \(.*\)\]$/\1/p' <<<"$rest")"
     [ -n "$have" ] && have="$(s "$have")" || have=null
-    rows+=("{\"id\":$(s "${name%%/*}"),\"name\":$(s "${name%%/*}"),\"installed\":$have,\"available\":$(s "$new")}")
+    rows+=("{\"id\":$(s "$name"),\"name\":$(s "$name"),\"installed\":$have,\"available\":$(s "$new")}")
   done <<<"$out"
   python3 -I "$HERE/apt_held.py" "$@" <<<"{\"updates\":[$(join "${rows[@]}")]}"
 }
@@ -119,24 +123,40 @@ for u in v["updates"] + (v.get("held", []) if sys.argv[1:] else []):
 # several packages: the same version for another processor (VS Code's repository) or as a source package (COPR keeps
 # them), and then PackageKit's command asks which. On 20.12.2026 Penjing's own update waited for ever there.
 update_targets() {
+  local known="" native=""
+  # A Debian name and version cannot be told apart in "foo-2-1.0", so apt says which ones there are.
+  [ "$PM" = apt ] && { known="$(LC_ALL=C apt list --upgradable 2>/dev/null)"; native="$(dpkg --print-architecture 2>/dev/null)"; }
   if [ "$PK" = pkgcli ]; then pk_json list-updates 2>/dev/null
   else
     # "Available    penjing-0.3.9-2.fc45.x86_64 (copr:...)": the id is "name;version;arch;source".
     LC_ALL=C pkcon -p get-updates </dev/null 2>/dev/null | sed -n '/^Results:/,$p' | python3 -c 'import re, sys
+known = {}
+for l in sys.argv[2].splitlines():
+    m = re.match(r"([^/\s]+)/\S* (\S+) (\S+)", l)
+    if m:
+        known[m[1] + "-" + m[2], m[3]] = (m[1], m[2])
 for l in sys.stdin:
     m = re.search(r"(\S+)\.(\w+) \((\S+)\)\s*$", l)
-    for n in sys.argv[1:] if m else ():
-        # The rest after the name must be a version: "foo" is not "foo-tools-1.0".
-        if m[1].startswith(n + "-") and re.match(r"(\d+:)?\d[^-]*(-[^-]+)?$", m[1][len(n) + 1:]):
-            v = m[1][len(n) + 1:]
-            print(n, v, ";".join((n, v, m[2], m[3])), sep="\t")' "$@"
+    if not m:
+        continue
+    if sys.argv[1] == "apt":
+        found = known.get((m[1], m[2]))
+    else:
+        # An RPM has neither a version nor a release with a "-" in it.
+        p = m[1].rsplit("-", 2)
+        found = (p[0], p[1] + "-" + p[2]) if len(p) == 3 else None
+    if found:
+        print(*found, ";".join((*found, m[2], m[3])), sep="\t")' "$PM" "$known"
   fi | python3 -c 'import sys
-ids = {}
+native, ids = sys.argv[1], {}
 for l in sys.stdin:
-    f = l.rstrip("\n").split("\t")
-    ids.setdefault(f[0], []).append(f[2])
-for n in sys.argv[1:]:
-    print("\n".join(ids.get(n, [n])))' "$@"
+    name, _, whole = l.rstrip("\n").split("\t")
+    arch = whole.split(";")[2]
+    if native and arch not in (native, "all", ""):
+        name += ":" + arch   # as apt_updates names it
+    ids.setdefault(name, []).append(whole)
+for n in sys.argv[2:]:
+    print("\n".join(ids.get(n, [n])))' "$native" "$@"
 }
 
 # name<TAB>version of what the user chose and a repo updates. Packages installed from a file are left out:
@@ -145,7 +165,7 @@ user_installed() {
   case "$PM" in
     dnf) "$DNF" -q repoquery --userinstalled --disablerepo='*' --qf $'%{name}\t%{evr}\t%{from_repo}\n' 2>/dev/null \
            | awk -F'\t' '$3 != "@commandline" && $3 != "" {print $1 "\t" $2}' ;;
-    apt) local local_; local_="$(LANG=C apt list --installed 2>/dev/null | awk -F/ '/\[installed,local\]$/ {print $1}')"
+    apt) local local_; local_="$(LC_ALL=C apt list --installed 2>/dev/null | awk -F/ '/\[installed,local\]$/ {print $1}')"
          apt-mark showmanual 2>/dev/null | grep -vxF -f <(printf '%s\n' "$local_") | xargs -r dpkg-query -W -f '${Package}\t${Version}\n' 2>/dev/null ;;
     zypper) local orphans; orphans="$(zypper -n --no-refresh -q packages --orphaned 2>/dev/null | awk -F'|' '$1 ~ /i/ {gsub(/ /,"",$3); print $3}')"
             zypper -n --no-refresh -q se -i -t package 2>/dev/null | awk -F'|' '$1 ~ /i\+/ {gsub(/ /,"",$2); print $2}' \

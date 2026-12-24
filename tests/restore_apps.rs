@@ -69,10 +69,42 @@ fn snaps_go_in_together_and_a_failure_has_snaps_own_reason() {
     snaps(&lab);
     std::fs::create_dir_all(lab.0.join("snap")).unwrap();
     let v = lab.run("snap", &["restore", "one", "helm:classic", "two", "bad", "nowhere"]);
-    assert_eq!(lab.log(), "install --classic helm\ninstall one two bad\n", "one password for the three");
+    assert_eq!(lab.log(), "install --classic helm\ninstall one two bad\ninstall bad\n", "one password for the three");
     assert_eq!(v["installed"], serde_json::json!(["helm:classic", "one", "two"]));
     assert_eq!(v["failed"][0]["id"], "bad");
     assert_eq!(v["failed"][0]["error"], "cannot install \"bad\": no space left on device");
+}
+
+/// snap refuses the whole command for one name: the others go in one by one. Not when it was the password.
+#[test]
+fn one_bad_snap_does_not_stop_the_others() {
+    let lab = Lab::new("snap-batch");
+    snaps(&lab);
+    let refuse = |why: &str| {
+        lab.stub(
+            "snap",
+            &format!(
+                r#"case "$1" in
+  list) grep -qx -- "$2" "$L/there" ;;
+  info) true ;;
+  install) shift; echo "install $*" >> "$L/log"; [ -t 0 ] || echo "no terminal" >> "$L/log"
+    printf '\033[?25l\rprogress 1%%\r'
+    case " $* " in *" bad "*) echo '{why}' >&2; exit 1 ;; esac
+    for n in "$@"; do echo "$n" >> "$L/there"; echo "$n 1.0 installed"; done ;;
+esac"#
+            ),
+        );
+    };
+    refuse("error: cannot install \"bad\": snap not found");
+    let v = lab.run("snap", &["restore", "one", "bad", "two"]);
+    assert_eq!(lab.log(), "install one bad two\ninstall one\ninstall bad\ninstall two\n", "in a terminal of its own");
+    assert_eq!(v["installed"], serde_json::json!(["one", "two"]), "{v}");
+    assert_eq!(v["failed"][0]["error"], "cannot install \"bad\": snap not found", "{v}");
+    std::fs::write(lab.0.join("there"), "").unwrap();
+    std::fs::write(lab.0.join("log"), "").unwrap();
+    refuse("error: access denied (try with sudo)");
+    let v = lab.run("snap", &["restore", "one", "bad"]);
+    assert_eq!((lab.log().as_str(), v["failed"].as_array().unwrap().len()), ("install one bad\n", 2), "asked once");
 }
 
 #[test]
