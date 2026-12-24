@@ -40,7 +40,7 @@ PENJING_BIN=target/release/penjing ui-cui-rs/target/release/penjing-cui
 
 ### The VM round
 
-`test/vm/vmtest.sh ubuntu|debian|fedora|opensuse|arch` boots a fresh cloud image of that distribution, follows
+`test/vm/fetch.sh` downloads the images, once. `test/vm/vmtest.sh ubuntu|ubuntu26|debian|fedora|opensuse|arch` boots a fresh cloud image of that distribution, follows
 the README's install steps as a new user, then runs `test/vm/checks.sh`: updates, cleanup, the root helper, adding
 an app, MCP, German and English, uninstall. It needs qemu and KVM, and never touches your own system. Never run
 `checks.sh` on your own computer: it updates, cleans and uninstalls. On a laptop with a small charger,

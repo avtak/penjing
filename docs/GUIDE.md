@@ -131,7 +131,7 @@ Below the cards:
 ### Add an app
 
 The **+** button takes a link (the app's GitHub page, its download page, the link behind its Download button, or an
-update feed), or a downloaded `.rpm`, `.deb` or AppImage (the folder button chooses one).
+update feed), or a downloaded `.rpm`, `.deb`, AppImage or `.tar.gz` (the folder button chooses one).
 
 ![Add an app](../ui-cui-rs/screenshots/add-light.png)
 
@@ -156,6 +156,11 @@ package or source. The list beside it sorts: **Name**, **Biggest first**, **Most
 first** (installed or updated last). How much and when an app was used comes from GNOME; on other desktops those
 two keep the name order.
 **Look again** (the arrows) reads the list again.
+
+**Suggested by your agent.** An AI agent connected to Penjing can suggest an app by its link. It waits above the list,
+with the link, where its updates would come from, and who publishes it. **See the publisher** opens their page,
+**Install** asks first, and **Dismiss** takes it off the list. Nothing is installed until you decide. Penjing has not
+checked who made it, and says so; for a vendor on its own list it says **Official signed repository**.
 
 **Go back** is there for an app whose last update kept the version before it: an app Penjing unpacks itself, an
 AppImage or a single program (Added with Penjing). It asks first, then puts that version back, with nothing to download.
@@ -380,6 +385,9 @@ The gear in the sidebar, or Ctrl+,. Four tabs.
   every root job asks. Cleaning old kernels, logs, crash dumps or unused packages, and installing or removing
   software, always asks. Changing this switch asks for the password
   once.
+
+- **Updates.** **Wait before installing new versions** holds back new versions of uv tools and of npm, pnpm and Bun
+  packages for some days (3 at first; or Off, 1 or 7): a bad release is usually found and taken back within days.
 
 Another care tool you installed may add its own settings here.
 

@@ -27,6 +27,8 @@ body:
     attributes:
       label: How you installed Penjing
       options:
+        - Fedora COPR
+        - The apt repository
         - The .rpm
         - The .deb
         - The tarball (./install.sh)

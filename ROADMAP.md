@@ -41,6 +41,6 @@ you to install. 0.2 was the first public version; the 0.1 versions before it wer
 
 ## Not verified yet
 
-Known gaps in testing, so you know what is less sure: the root helper's password dialog on desktops other than GNOME (system updates on KDE work), a real
-firmware update, the docker and libvirt paths of the cleanup, the window on HiDPI and under
-a non-admin user.
+Known gaps in testing, so you know what is less sure: the root helper's password dialog on Xfce and
+other desktops (GNOME and KDE Plasma work), a real firmware update, the docker and libvirt paths of the cleanup, the
+window on a real HiDPI screen, a real ARM laptop, and Penjing under a non-admin user.

@@ -20,7 +20,7 @@ asks, and what it never does.
 5. **Checked afterwards.** After an update or a cleanup, Penjing looks again; an exit code alone is not proof.
 6. **Signed sources.** A vendor repository is added only if its signing key matches the fingerprint pinned in
    Penjing (`repos/vendors.toml`), over https. A downloaded app installed as root (an `.rpm` or `.deb`) needs a
-   matching published checksum or a signature the system trusts. One installed into your home folder (an AppImage,
+   matching published checksum or a signature the system trusts, unless you chose that very file yourself. One installed into your home folder (an AppImage,
    an archive) is checked against the vendor's published checksum where there is one, and only by its size where
    the vendor publishes none. The apps in **Get apps** (`repos/catalogue.toml`) come from such a repository, the maker's
    releases as Penjing's own manifests name them, the maker's own package on npm, or Flathub where their maker is verified.
@@ -37,7 +37,7 @@ asks, and what it never does.
 | `~/.config/systemd/user/timers.target.wants/` | a link to the reminder's timer, only while you have reminders on |
 | `~/.config/autostart/app.penjing.Tray.desktop` | starts the top bar icon at login, only while **Start in the top bar at login** is on; removed when it is switched off, when **Quit** is chosen, and by `install.sh --uninstall` for the user who runs it. Removing the .deb, .rpm or AUR package cannot reach each user's home: the entry stays, but its `TryExec` makes the desktop skip it once `penjing-tray` is gone, and you can delete it |
 | `$XDG_RUNTIME_DIR/penjing-tray.lock` | held while the top bar icon runs: one icon per user, and the reminder reads it so as not to repeat the icon's count |
-| apps you added | where their manifest says (`~/Applications`, `~/.local/opt/<app>`, or `~/.local/share/<app>` for apps added before 0.3.7); the previous version is kept beside the new one |
+| apps you added | where their manifest says (`~/Applications`, `~/.local/opt/<app>`, or `~/.local/share/<app>` for apps added before 0.3.7); the previous version is kept beside the new one, that of a single program in `~/.local/state/penjing/github-release` |
 
 ## The root helper (optional)
 
@@ -75,7 +75,7 @@ Preferences > General has a switch, "Tell me when updates are waiting". On, it r
 `~/.local/share/systemd/user` for a home install, `/usr/lib/systemd/user` for a package) starts
 `penjing remind` once a day, mid-morning, or when the laptop is next on. `penjing remind`:
 
-- checks every source that is on, with the same plugins as Check again, **never asks for a password** (a plugin gets
+- checks every source that is on (not firmware), with the same plugins as Check again, **never asks for a password** (a plugin gets
   `PENJING_NO_PROMPT=1` and no stdin; the system plugin then does not refresh PackageKit as root and uses what it
   already knows, and a source that cannot answer keeps its last known count), and **changes nothing**: it installs
   and removes nothing, and the history stays empty (turning the switch on or off is recorded, as the change it is);
@@ -141,7 +141,7 @@ except through the package manager's own plan.
 `penjing mcp` gives agents reading tools and a few change tools; their client asks you before each change. The
 MCP server is the gate: it runs each tool as an agent (`PENJING_CALLER=agent`), and the engine then refuses cleanups
 that cannot be undone or are not ticked by default, firmware, sources you switched off, switching care plugins or
-the system's packages, the password setting, repositories, installs, setup restores, moving files to the Trash,
+the system's packages, the password setting, the waiting period, repositories, installs, setup restores, moving files to the Trash,
 clearing caches, uninstalling an app and putting one back to an older version (those are not offered as tools at all). See [MCP.md](MCP.md).
 
 **Suggesting an app.** An agent may put an app on a list for you, by its link (`suggest_app`); installing it is

@@ -24,7 +24,7 @@ asset = "-x86_64.AppImage"      # the asset whose name ends with this
 pre = "nightly"                 # optional: also count tags with "-nightly."; the newest version wins
 
 [install]
-kind = "appimage"               # appimage | binary | rpm | deb-unpack | tar | flatpak-bundle | updater
+kind = "appimage"               # appimage | binary | rpm | deb | deb-unpack | tar | flatpak-bundle | updater
 path = "~/Applications/T3-Code.AppImage"
 version_file = "~/Applications/T3-Code.version"   # holds the installed tag
 link = "t3code"                 # optional: ~/.local/bin/t3code
@@ -49,6 +49,8 @@ link = "t3code"                 # optional: ~/.local/bin/t3code
 - **old_exec:** names the program had before a vendor renamed it (Antigravity's `antigravity`, now `antigravity-app`). Each becomes a link to `exec` inside the install, so a menu entry or `~/.local/bin` link made for the old name keeps working.
 - **process_match:** `pgrep -f` names; any match counts as open (a helper process).
 - **rpm:** `rpm = "<package name>"`. Downloads, checks the hash, installs through PackageKit (`pkcon install-local`), which asks through polkit.
+- **deb:** `deb = "<package name>"`: the same for a `.deb` on Ubuntu and Debian.
+- **homepage** (at the top, optional): the page "More info" opens; a GitHub source has one by itself.
 - **binary:** a plain executable at `path`; `version_cmd` prints the version (last word counts). The old one is kept in penjing's state folder, for `penjing go-back`. A version with `+` (`0.4.0+local`) is a local build and is never replaced.
 - **flatpak-bundle:** `flatpak = "<app ID>"`. Installs for the user (`--user`); an older system-wide copy is left alone, with the command that removes it.
 - **updater:** `[source] updater = "<command>"`. For a vendor feed penjing cannot read yet. The command must answer `--check` with `installed:` and `newest:` (or `available:`) lines and the words `Update available`, and update when run with no arguments. Without an `installed:` line, `install.version_cmd` (or `version_file`) gives the version, else penjing shows "version unknown".
@@ -59,7 +61,7 @@ No SHA-256 from GitHub means no install.
 
 ## Installing as root
 
-A `.deb` has no signature of its own: as root only with a matched published checksum, or when you chose the file. Penjing offers only the system's own format (`.deb` on apt systems, `.rpm` elsewhere). After any install from a file it checks the package is really there, since `pkcon` can fail silently.
+A `.deb` has no signature of its own: as root only with a matched published checksum, or when you chose the file. Penjing offers only the system's own format (`.deb` on Ubuntu and Debian, `.rpm` on Fedora and openSUSE, neither on Arch). After any install from a file it checks the package is really there, since `pkcon` can fail silently.
 
 An RPM is installed through PackageKit. Signed by a key the system trusts: signature checking stays on. Unsigned (Windscribe's): only when the source published a real checksum (SHA-256 or SHA-512) and the download matched it. A size alone never suffices; penjing then refuses. Every download is https only, also after redirects. An apt-style source's key file must hold exactly one key, the pinned one. A failed install puts the old copy back.
 

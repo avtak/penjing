@@ -56,7 +56,7 @@ fixed within days, and a hijacked package is often found in that time. uv waits 
 (`--min-release-age`) and pnpm (`minimum-release-age`). A package whose newer versions are all too new is offered
 once one is old enough. System packages, Flatpaks, firmware and cargo do not wait.
 Claude Code, agy, Bun and Hermes Agent update themselves; Penjing reads each one's newest version from where its own updater gets
-it, lists it, and runs the updater only for what is listed. Claude Code follows its channel (`autoUpdatesChannel`).
+it, lists it, and runs the updater only for what is listed (or for one you name whose newest version cannot be read). Claude Code follows its channel (`autoUpdatesChannel`).
 One that a package manager installed is left to that source. npm in a root-owned folder is refused, with how
 to move it into your home folder.
 
@@ -138,8 +138,8 @@ kept and the install change places, through the same code as an update (`swap::e
 the app back where it was. An unpacked app's kept folder is named by its version; for one kept file, `ID.kept` in the
 state folder notes the version and the size, and a file that does not fit its note is not offered. `ID.files` lists what
 each install brought, for the kept ones too, so a file you saved comes along both ways. Where nobody noted that (a copy
-kept by 0.3.12 or older) and both have a file of that name, the newer folder is kept for good and named. `ID.left` is
-the version you went back from: `check` marks it `left` and `unsure`. An app that is open is refused, and so is an agent.
+kept by 0.3.12 or older) and both have a file of that name, the newer folder is kept for good and named. `ID.left`
+holds the versions you went back from, one a line: `check` marks them `left` and `unsure`. An app that is open is refused, and so is an agent.
 
 ### Uninstall: the plan
 
@@ -323,7 +323,7 @@ branches you keep only here on purpose, one per line; a check shortened this way
 
 `penjing setup save` records what is installed into `~/.config/penjing/setup.toml` (or a file you name): the system
 packages you chose (dnf, apt, zypper or pacman; not their dependencies), Flatpak apps and their remotes, Snaps, uv,
-pipx, npm, Bun and cargo tools, your own app manifests, the GNOME Shell extensions that are on, and extra
+pipx, npm, pnpm, Bun and cargo tools, your own app manifests, the GNOME Shell extensions that are on, and extra
 repositories (dnf repo files, apt sources and PPAs: their addresses only, never credentials).
 
 On a new laptop, `penjing setup restore FILE --dry-run` shows what would be installed, and what is skipped and why
@@ -357,7 +357,7 @@ Reading never writes there. `penjing history` shows it; so does Preferences > Hi
 ## Update reminders
 
 `penjing remind on` turns on a systemd user timer that runs `penjing remind` once a day. It looks at every source
-and, if updates are waiting, sends one desktop notification (`notify-send`, or the freedesktop API through
+that is on, but not at firmware, and, if updates are waiting, sends one desktop notification (`notify-send`, or the freedesktop API through
 `gdbus`). It installs nothing, never asks for a password, and does not write to the history; the switch itself does.
 
 With reminders on, it also asks GitHub's public API once a day for the latest Penjing release, without a token.
@@ -396,10 +396,11 @@ off. Arguments are checked against each tool's schema. Every change an agent mak
 `penjing mcp` marks every call as an agent's (`PENJING_CALLER=agent`), and the engine refuses those calls what an
 agent can be talked into by what it reads. Cleanup items that cannot be undone or are never ticked by default (the
 Trash, worktrees, unused packages, old kernels). Updating a source the user switched off, or firmware. Switching care
-plugins or the system's own packages. The password setting and the reminder switch.
+plugins or the system's own packages. The password setting, the waiting period and the reminder
+switch.
 
 Not offered at all: repositories, installing tools or apps, restoring a setup, moving files to the Trash, clearing
-a cache, and uninstalling an app. An agent that runs shell commands is not marked and acts as the user. What holds
+a cache, putting an app back to an older version, uninstalling an app, and installing or dismissing a suggestion. An agent that runs shell commands is not marked and acts as the user. What holds
 for every caller: an update, a cleanup, an install or a removal with no terminal to ask on and no `-y` is refused. Details: [MCP.md](MCP.md).
 
 ## Plugins

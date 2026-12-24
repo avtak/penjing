@@ -441,7 +441,7 @@ Penjing is free software under the GPL-3.0-or-later ([LICENSE](LICENSE)). Copyri
 contributors. You may use it, change it and share it; whatever you share, changed or not, stays under the same
 licence, with its source. The name and the logo are not part of the licence: [TRADEMARKS.md](TRADEMARKS.md).
 
-The window is drawn with [CUI](https://github.com/yappologistic/CUI) (MIT), vendored with four small patches in
+The window is drawn with [CUI](https://github.com/yappologistic/CUI) (MIT), vendored with seven small patches in
 `ui-cui-rs/third_party/`. The programs also contain CUI's embedded fonts (Inter and Geist, SIL Open Font License),
 the Lucide icons (ISC), Unicode data, stb (public domain or MIT) and Rust crates (mostly MIT or Apache-2.0); their
 licence texts are in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES), which every download and install includes

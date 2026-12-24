@@ -64,7 +64,8 @@ The link is all it gives: no name, no description. Penjing then:
    password). An app that comes only as a system package (`.rpm`, `.deb`) from anywhere else, which would be
    installed as administrator and may be unsigned, is refused: you can add it yourself with the **+** in Apps. The
    app gets no command in `~/.local/bin` whose name is a command already (`sudo`, `git`, anything on your PATH);
-   a plain program that would be that command itself is refused. Looking at a link starts no program;
+   a plain program that would be that command itself is refused. So is an app that is in Penjing's list already, and one
+   that would get the name of an app Penjing knows by itself (it would take over that app's updates). Looking at a link starts no program;
 4. keeps what it found on a short list (`~/.local/state/penjing/suggestions.json`, readable only by you, at most
    10, each for 14 days). A full list refuses a new one, and a link already waiting is refused, not replaced, so an
    agent can neither push yours out nor change a card while you look at it. An agent may try 20 suggestions a day.
@@ -95,7 +96,7 @@ anything marked that way, so a tool cannot be steered into them:
   kernels, containers with data);
 - updating a source you switched off, or firmware;
 - switching care plugins or the system's own packages off, and switching any source back on;
-- the password setting, and turning update reminders on or off.
+- the password setting, the waiting period for new versions, and turning update reminders on or off.
 
 Not offered at all: adding or removing repositories, installing apps or tools, restoring a setup, moving files to
 the Trash, clearing an app's cache, putting an app back to an older version, uninstalling an app (the engine refuses `uninstall` to an agent; only its dry run, the

@@ -31,7 +31,8 @@ Raise `release_number` in `penjing.spec`, push, and rebuild. A new version needs
 The same files in the same places. Built with Fedora's Rust and GCC instead of in Debian 12, and the licence field also
 names the bundled code. `0.3.5-1.fc45` sorts above `0.3.5-1`, so `dnf upgrade` moves from the one to the other.
 One test is left out of `%check`: `the_proxy_refuses_local_destinations` needs the loopback network, which a build
-chroot has down.
+chroot has down. A second, `a_bad_inrelease_falls_back_to_a_good_release_pair_only`, runs on its own, up to five times:
+gpg's agent often does not answer in a fresh Fedora 44, and a key gpg never made is no fault of the package.
 
 ## Test it
 

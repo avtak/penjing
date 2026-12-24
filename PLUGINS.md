@@ -65,6 +65,7 @@ penjing sets these for every call:
 |---|---|
 | `PENJING_CONTRACT` | `1` |
 | `PENJING_YES` | `1` if the user passed `-y`; the plugin then asks no questions |
+| `PENJING_BIN` | the `penjing` that calls, for a plugin that needs the engine again |
 | `PENJING_STATE` | a folder the plugin may write, `$XDG_STATE_HOME/penjing/<id>` (`~/.local/state/penjing/<id>` by default) |
 | `PENJING_NO_PROMPT` | `1` when `penjing remind` runs the plugin's `check` in the background: it must not ask for a password or a refresh as root, and use what is known; it has no stdin, and its messages are dropped. `0` otherwise |
 
@@ -102,7 +103,7 @@ simulation first, and a name whose install would remove a package is refused, as
 `dpkg-query` per name; one name PackageKit cannot place fails its transaction, so missing ones are tried alone, up
 to 50 and not after a closed password dialog; pkcon runs with `LC_ALL=C`, as its words are translated), `pacman` (the root helper's `install` job: `pacman -S --needed`, no `-y`; always asks), `flatpak`
 (`system/flathub/org.gnome.Calculator`: the installation, remote and app; Flathub is added the usual way if missing,
-other remotes are listed for the user to add), `snap` (`NAME` or `NAME:classic`), `uv`, `pipx`, `npm`, `bun`, `cargo`
+other remotes are listed for the user to add), `snap` (`NAME` or `NAME:classic`), `uv`, `pipx`, `npm`, `pnpm`, `bun`, `cargo`
 (registry names only), and `gnome-extensions` (an installed extension is turned on; another is installed by GNOME
 Shell's own dialog from extensions.gnome.org). Repositories and remotes are recorded with their URL only (no
 `user:password@`, and of a query only `repo`, `arch` and the like; a URL that still holds an `@` is left out) and
@@ -331,7 +332,7 @@ folders (`caches/<ver>`, `wrapper/dists/gradle-<ver>-*`) older than the newest v
 home names (linked folders followed), named by none, not a `gradle` command's or sdkman's version, unused for 30 days,
 never while Gradle runs; `pip cache purge`; `go clean -cache`.
 `plugins/old-versions`: older backups github-release left for apps a manifest installs into `~/.local/opt` or `~/.local/share`
-(`<app>.bak-<version>-<stamp>`; the newest of each app stays; an older one once the current install has run since it,
+(`<app>.bak-<version>-<stamp>`; the copy `go-back` takes stays, and what is newer; an older one once the current install has run since the newest,
 remembered in the state folder, or after 7 days; never without a current install or while one runs from it), and
 Playwright revisions of its own browser names (never a profile folder like `mcp-chrome-*`) that a newer, completely
 installed revision replaced and that no Playwright still names (the store's `.links`, and playwright-core in projects and

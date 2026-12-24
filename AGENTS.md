@@ -10,6 +10,7 @@ root through polkit and changes people's computers, so safety comes before featu
 |---|---|
 | `src/` | the engine, binary `penjing`: commands (`main.rs`), plugin runner (`plugin.rs`), MCP server (`mcp.rs`), history (`history.rs`), adding and updating apps (`apps.rs`, with one file per job in `apps/`), the apps to pick from (`catalogue.rs`), the last check's answer for the window's start (`last_check.rs`), repositories (`repos.rs`) |
 | `plugins/` | one folder per source or care tool: `plugin.toml` plus a program that prints JSON ([PLUGINS.md](PLUGINS.md)) |
+| `src/bin/penjing-tray/` | the optional top bar icon, binary `penjing-tray` |
 | `ui-cui-rs/` | the window, binary `penjing-cui`, a separate crate over the vendored CUI C library; `fake/penjing` is a fake engine ([ui-cui-rs/README.md](ui-cui-rs/README.md)) |
 | `helper/` | the optional root helper `penjing-root` and its polkit actions: one named job per action |
 | `apps/`, `repos/vendors.toml` | app manifests ([APPS.md](APPS.md)) and vendors' signed repositories with pinned key fingerprints |
@@ -18,7 +19,9 @@ root through polkit and changes people's computers, so safety comes before featu
 | `test/vm/` | the VM round: a fresh cloud image per distribution (qemu and KVM) |
 | `test/distros/` | podman containers per distribution, for `penjing check` and the setup round trip |
 | `docs/` | `SAFETY.md` (what Penjing touches), `MCP.md` (agent tools), `DETAILS.md` (how each part works) |
-| `install.sh`, `Makefile`, `tools/` | install, uninstall, tarball, `.deb` and `.rpm` |
+| `data/` | what an install puts beside the programs: the reminder's systemd timer and the AppStream entry |
+| `packaging/` | the stores: `copr/` (`.copr/Makefile` calls it), `apt/`, `aur/`; `.github/workflows/publish.yml` runs them |
+| `install.sh`, `Makefile`, `tools/` | install, uninstall, tarball, `.deb` and `.rpm`; `lint.sh`, the check before every push |
 
 The window never changes anything itself: every action is `penjing <command>` and the engine's JSON comes back.
 
@@ -64,7 +67,7 @@ clean or remove for real. Use a private X server, a throwaway home and the fake 
 action would do:
 
 ```bash
-Xvfb :98 -screen 0 1120x760x24 -nolisten tcp &
+Xvfb :98 -screen 0 1200x800x24 -nolisten tcp &
 sandbox=$(mktemp -d)
 DISPLAY=:98 HOME=$sandbox XDG_CONFIG_HOME=$sandbox/.config CUI_RENDERER=software \
   PENJING_BIN=$PWD/ui-cui-rs/fake/penjing ui-cui-rs/target/release/penjing-cui
@@ -99,9 +102,9 @@ cleans and uninstalls. If you cannot run a VM, say so in the pull request; do no
 
 The engine refuses an agent (`PENJING_CALLER=agent`, which `penjing mcp` sets for every tool) what the window and
 the command line keep for the user. The check is `history::agent()` in `src/history.rs`. It is used in
-`src/main.rs` (switching care plugins or the system's packages, the password setting, firmware and sources that
-are off, repositories, installs, `save-app`, setup restores, the Trash and cleared caches) and `src/care.rs`
-(cleanups that cannot be undone). `src/mcp.rs` decides which tools exist and what their arguments may be, and
+`src/main.rs` (switching care plugins or the system's packages, the password setting, the waiting period, firmware and sources that
+are off, repositories, installs, `save-app`, setup restores, the Trash and cleared caches) `src/apps/commands.rs` (an
+app's first install) and `src/care.rs` (cleanups that cannot be undone). `src/mcp.rs` decides which tools exist and what their arguments may be, and
 refuses permanent cleanup items too. The mark is set by the caller, so the MCP server is the gate: an agent with a
 shell acts as the user. Do not claim in a document that the engine refuses an agent "however it is called". What
 holds for every caller is that a change with no terminal and no `-y` is refused (`care::confirm`). An agent can be
@@ -112,8 +115,8 @@ talked into things by what it reads, so:
 - Never add an MCP tool for repositories, installs, setup restores, the Trash or the password setting.
   `suggest_app` only puts a link on the user's list (`src/suggest.rs`); accepting or dismissing it stays the
   user's. Anything that fetches a link an agent chose goes through the address check (`src/netguard.rs`).
-- A command that changes the system or removes something asks through `care::confirm`: `-y`, or a terminal to ask
-  on, or an error. Never "no terminal means yes".
+- A command that updates, cleans, installs or removes asks first: `-y`, or a terminal to ask on, or nothing happens
+  (`care::confirm`, or `ask::ask` for an install). Never "no terminal means yes". Settings and `repo remove` do not ask.
 - A new change tool is marked as a change (`readOnlyHint: false`), checks its arguments against its schema and
   lands in the history as "agent".
 - Keep `checks_refuse_what_an_agent_may_not_do` in `src/mcp.rs` passing, and extend it when you add a refusal.
