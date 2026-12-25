@@ -121,7 +121,8 @@ def apt_list(name):
 
 
 def apt_plan(name, version):
-    _, out, err = run("apt-get", "-s", "install", "--no-install-recommends", "--", f"{name}={version}")
+    # --allow-downgrades: where apt is set to assume yes, it refuses them otherwise, also in a simulation (-s).
+    _, out, err = run("apt-get", "-s", "--allow-downgrades", "install", "--no-install-recommends", "--", f"{name}={version}")
     return read_apt(out, err)
 
 
