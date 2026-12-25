@@ -8,7 +8,7 @@ order = 10
 # Arch has its own plugin (pacman), and `detect` steps aside there even if PackageKit is installed.
 # pkcon, or pkgcli where a distribution ships only that (Ubuntu 26.04).
 needs = ["pkcon|pkgcli", "awk", "python3"]
-subcommands = ["detect", "list", "check", "update", "remove", "snapshot", "restore"]
+subcommands = ["detect", "list", "check", "update", "remove", "snapshot", "restore", "source-off", "source-on"]
 critical = true
 
 [source]

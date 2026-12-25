@@ -161,6 +161,11 @@ pub enum Confirm {
         name: String,
         note: String,
     },
+    /// A package source that is gone, switched off in the package manager's settings.
+    SourceOff {
+        id: String,
+        name: String,
+    },
     ChargeLimit {
         value: String,
     },

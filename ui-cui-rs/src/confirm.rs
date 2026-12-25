@@ -72,6 +72,10 @@ pub(crate) fn confirmation(ui: &Ui, v: &mut View) {
             Confirm::SetupSource { id, name, note } => {
                 v.job_with_note(format!("Set up {name}"), argv(&["setup-source", id, "-y"]), note.clone());
             }
+            Confirm::SourceOff { id, name } => {
+                let note = "The source is off. What came from it stays installed.".to_string();
+                v.job_with_note(format!("Turn off {name}"), argv(&["repo", "off", id, "-y"]), note);
+            }
             Confirm::ChargeLimit { value } => v.set_value("charge-limit", value),
             Confirm::GoBack { id, name, version } => {
                 let note = format!("{name} is back on {version}.");

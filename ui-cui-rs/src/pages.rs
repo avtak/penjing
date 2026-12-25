@@ -6,6 +6,7 @@ mod battery;
 mod blocks;
 mod checks;
 mod cleanup;
+mod dead_sources;
 mod find;
 mod history;
 mod memory;

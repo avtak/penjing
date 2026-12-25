@@ -323,6 +323,19 @@ pub fn setup_source(p: &PluginRow) -> Words {
     }
 }
 
+/// Switch off a package source that is gone.
+pub fn source_off(name: &str) -> Words {
+    Words {
+        title: "Turn this source off?".into(),
+        happens: format!("Your system stops asking \"{name}\" for updates. What came from it stays installed."),
+        asks: password(false).into(),
+        undo: "You can turn it on again: penjing repo on, with its id, in a terminal.".into(),
+        final_: false,
+        danger: false,
+        action: "Turn off".into(),
+    }
+}
+
 /// The battery charge limit.
 pub fn charge_limit(value: &str, unit: &str, max: f32) -> Words {
     Words {

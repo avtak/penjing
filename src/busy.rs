@@ -8,7 +8,7 @@ fn changes(cmd: &str, first: &str, dry_run: bool) -> bool {
         "suggestions" => first == "accept",
         "get" | "go-back" | "setup-source" => !first.is_empty(),
         "setup" => first == "restore" && !dry_run,
-        "repo" => matches!(first, "add" | "remove"),
+        "repo" => matches!(first, "add" | "remove" | "off" | "on"),
         _ => false,
     }
 }
@@ -43,8 +43,14 @@ mod tests {
 
     #[test]
     fn only_a_change_waits_its_turn() {
-        for (cmd, first) in [("update", ""), ("setup", "restore"), ("repo", "add"), ("repo", "remove"), ("get", "gimp")]
-        {
+        for (cmd, first) in [
+            ("update", ""),
+            ("setup", "restore"),
+            ("repo", "add"),
+            ("repo", "remove"),
+            ("repo", "off"),
+            ("get", "gimp"),
+        ] {
             assert!(changes(cmd, first, false), "{cmd} {first}");
         }
         for (cmd, first) in [("check", ""), ("setup", "save"), ("repo", "list"), ("get", ""), ("go-back", "")] {

@@ -104,6 +104,9 @@ def cmd_check(last=False):
                 {"id": "chrony", "name": "chrony", "installed": "4.6-1", "available": "4.7-1", "reason": "installing it would remove systemd-timesyncd",
                  "next": "Penjing removes nothing for an update. To see that plan and decide: sudo apt full-upgrade"},
             ]
+        if pid == "system" and os.environ.get("PENJING_FAKE_GONE"):   # a deleted COPR project (plugins/system/dead_sources.py)
+            result["sources"] = [{"id": "copr:copr.fedorainfracloud.org:someone:gnome-maps", "name": "Copr repo for gnome-maps owned by someone", "since": int(time.time()),
+                                  "reason": "COPR has no project someone/gnome-maps any more", "packages": ["gnome-maps"], "off": True}]
         plugins.append({"plugin": pid, "name": name, "manual": manual, "result": result})
     out({"plugins": plugins, "checked": int(time.time() - hours * 3600), "old": hours > 20} if last else {"plugins": plugins})
 

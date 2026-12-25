@@ -4,11 +4,13 @@
 //! types cannot be imported; these follow the shapes it prints.
 
 pub(crate) mod apps;
+mod sources;
 mod suggestions;
 
 pub use apps::{AppRow, Apps, Plan};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
+pub use sources::DeadSource;
 pub use suggestions::{Suggestion, Suggestions};
 
 /// A string from a string, a number or a bool; "" from null or anything else.
@@ -142,6 +144,9 @@ pub struct CheckResult {
     /// Items whose newest version could not be looked up (a feed that moved or did not answer): never "up to date".
     #[serde(deserialize_with = "v")]
     pub errors: Vec<CheckError>,
+    /// Package sources that are gone: what came from them gets no updates any more.
+    #[serde(deserialize_with = "v")]
+    pub sources: Vec<DeadSource>,
 }
 
 #[derive(Deserialize, Default, Debug, Clone)]

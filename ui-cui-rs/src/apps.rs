@@ -401,7 +401,7 @@ fn row(ui: &Ui, d: &Data, v: &mut View, r: &AppRow) {
 }
 
 /// Opens the dialog for an app and asks the engine what removing it would do.
-fn begin(v: &mut View, r: &AppRow) {
+pub(crate) fn begin(v: &mut View, r: &AppRow) {
     v.apps.target = Some(Target { id: r.id.clone(), name: r.name.clone() });
     v.apps.open = true;
     v.apps.ticks.clear();

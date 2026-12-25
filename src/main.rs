@@ -19,6 +19,7 @@ mod care;
 mod catalogue;
 mod config;
 mod coverage;
+mod dead_sources;
 mod doctor;
 mod history;
 mod icons;
@@ -78,6 +79,7 @@ Usage:
   penjing repo add ID [-y]            add a vendor's signed repository (key checked against its pinned
                                       fingerprint) and install its app; it then updates with System packages
   penjing repo remove ID              take the repository out again (the app stays)
+  penjing repo off ID | repo on ID    switch any repository of the system off or on again, by its id (dnf)
   penjing coverage [--json]           installs no plugin updates, and Python left on an old version
   penjing coverage --known NAME       NAME is updated by hand: never name it again
   penjing coverage --forget NAME      take NAME off that list again
@@ -309,18 +311,7 @@ fn run(a: Args) -> Result<bool, String> {
             }
             _ => Err("get [--json] | get ID [-y]".into()),
         },
-        "repo" => match (a.rest.first().map(String::as_str), a.rest.get(1)) {
-            (Some("list"), None) => repos::list(a.json),
-            (Some("add"), Some(id)) if a.rest.len() == 2 => {
-                users_own("adding a repository")?;
-                repos::add(id, a.yes)
-            }
-            (Some("remove"), Some(id)) if a.rest.len() == 2 => {
-                users_own("taking a repository out")?;
-                repos::remove(id)
-            }
-            _ => Err("repo list [--json] | repo add ID [-y] | repo remove ID".into()),
-        },
+        "repo" => dead_sources::repo(&a.rest, a.json, a.yes),
         "suggest" => match a.rest.as_slice() {
             [link] => suggest::suggest(link, a.json),
             _ => Err("suggest needs one link: https://... (a GitHub page or a download page)".into()),
@@ -604,6 +595,7 @@ fn print_result(sub: &str, v: &Value) {
         for e in v["errors"].as_array().into_iter().flatten() {
             say!("  {:<52} couldn't check: {}", e["name"].as_str().unwrap_or("?"), e["error"].as_str().unwrap_or("?"));
         }
+        dead_sources::lines(v).iter().for_each(|l| say!("  {l}"));
     };
     let errors = v["errors"].as_array().is_some_and(|e| !e.is_empty());
     if rows.is_empty() {

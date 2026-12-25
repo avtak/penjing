@@ -25,6 +25,7 @@ pub fn updates(ui: &Ui, d: &Data, v: &mut View) {
     for (pi, p) in check.plugins.iter().enumerate() {
         ui.id_scope(pi, |ui| source_card(ui, d, v, p));
     }
+    super::dead_sources::card(ui, d, v);
     up_to_date_card(ui, v.edge, check);
     coverage_card(ui, d, v);
 }

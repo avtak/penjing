@@ -276,6 +276,8 @@ fn deed(names: &Names, plain: &[&str], options: &[(&str, &str)], n: &Notes) -> (
         ["repo", "remove", id, ..] => {
             two("Removed", "remove", &format!("the official repository of {}", app(names, "repo", id)))
         }
+        ["repo", "off", id, ..] => two("Turned off", "turn off", &format!("the source {id}")),
+        ["repo", "on", id, ..] => two("Turned on", "turn on", &format!("the source {id}")),
         ["appdata", "clear", id, ..] => two("Cleared", "clear", &format!("the cache {id}")),
         ["trash", ..] if option("--old").is_some() => {
             let what = option("--old").unwrap_or("");

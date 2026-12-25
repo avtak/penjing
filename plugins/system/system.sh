@@ -362,6 +362,25 @@ no_update() {
   else echo "no update is waiting for it"; fi
 }
 
+# The check's answer with the sources that are gone (dead_sources.py): {"sources": [...]} beside its updates.
+with_dead_sources() {
+  local dead
+  dead="$(timeout 90 python3 -I "$HERE/dead_sources.py" "$PM" 2>/dev/null)" || dead='{"sources":[]}'
+  python3 -c 'import json,sys
+a = json.loads(sys.argv[1])
+try:
+    a["sources"] = json.loads(sys.argv[2]).get("sources", [])
+except ValueError:
+    a["sources"] = []
+print(json.dumps(a))' "$1" "$dead"
+}
+
+# Does dnf know a repository of exactly this id? With --enabled: and is it on?
+known_source() {
+  "$DNF" -q repo list "${2:---all}" --json </dev/null 2>/dev/null \
+    | python3 -c 'import json,sys; sys.exit(sys.argv[1] not in [r["id"] for r in json.load(sys.stdin)])' "$1" 2>/dev/null
+}
+
 reboot_due() {
   case "$PM" in
     dnf) ! "$DNF" -q needs-restarting -r --disablerepo='*' >/dev/null 2>&1 ;;   # exit 1: reboot needed
@@ -385,22 +404,35 @@ case "${1:-}" in
     if [ "${PENJING_NO_PROMPT:-0}" != 1 ]; then
       r="$(pk refresh force 2>&1)" || { echo "$r" >&2; exit 1; }
     fi
-    if [ "$PM" = apt ]; then apt_updates || { echo "apt could not read its package lists (apt list --upgradable)" >&2; exit 1; }; exit 0; fi
+    if [ "$PM" = apt ]; then
+      j="$(apt_updates)" || { echo "apt could not read its package lists (apt list --upgradable)" >&2; exit 1; }
+      with_dead_sources "$j"; exit 0
+    fi
     j="$(rpm_updates)" || exit 1
     # Updates PackageKit leaves out because they cannot be installed yet, with the reason (dnf_held.py, zypper_held.py).
     if [ "$PM" = zypper ] || python3 -c 'import gi' 2>/dev/null; then
       mapfile -t offered < <(python3 -c 'import json,sys; [print(u["id"]) for u in json.loads(sys.argv[1])["updates"]]' "$j")
       held="$(timeout 300 python3 -I "$HERE/${PM}_held.py" "${offered[@]}" 2>/dev/null)" || held='{"held":[]}'
-      python3 -c 'import json,sys
+      j="$(python3 -c 'import json,sys
 a = json.loads(sys.argv[1])
 try:
     a["held"] = json.loads(sys.argv[2]).get("held", [])
 except ValueError:
     a["held"] = []
-print(json.dumps(a))' "$j" "$held"
-    else
-      echo "$j"
-    fi ;;
+print(json.dumps(a))' "$j" "$held")"
+    fi
+    with_dead_sources "$j" ;;
+  source-off|source-on)
+    # One source the user added, switched off or on again in the package manager's own settings, through PackageKit's
+    # password dialog. Nothing is deleted. dnf only: its ids are the ones PackageKit takes (dead_sources.py says "off").
+    [ "$PM" = dnf ] && [ $# -eq 2 ] || { echo "$1: only with dnf, and with one repository id" >&2; exit 1; }
+    on="$1"; id="$2"
+    known_source "$id" || { echo "$1: no repository has the id $id" >&2; exit 1; }
+    out="$(pk "repo-$([ "$on" = source-on ] && echo enable || echo disable)" "$id" 2>&1)"
+    # Never the exit code: what dnf says now decides.
+    if known_source "$id" --enabled; then now=source-on; else now=source-off; fi
+    [ "$now" = "$on" ] || { printf '%s\n' "$out" | grep -v '^Percentage:\|^Status:' >&2; echo "$1: nothing changed (was the password dialog closed?)" >&2; exit 1; }
+    echo "{\"ok\":true}" ;;
   update)
     shift
     # pkcon's exit code cannot be trusted: it returned 0 when PackageKit did not answer, and for a name that

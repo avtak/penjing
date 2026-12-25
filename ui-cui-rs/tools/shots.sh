@@ -323,6 +323,9 @@ clicked updates-log-dark "" 'xdotool mousemove 997 83 click 1; sleep 0.8; xdotoo
 # Updates that can't be installed yet, each with its reason, as on Ubuntu.
 clicked updates-held-light 760x560 'away' CUI_THEME=light PENJING_FAKE_HELD=1
 
+# A package source that is gone, and the question before it is turned off.
+clicked updates-gone-light 760x560 'away; xdotool mousemove 480 400; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do xdotool click 5; done; sleep 0.6' CUI_THEME=light PENJING_FAKE_GONE=1
+
 # The question before a change, at 760x560: Update all, one item, a cleanup with the Trash
 # ticked (for good), a source's Set up over Preferences, the charge limit, and an app going back to its last version.
 clicked confirm-update-light 760x560 'xdotool mousemove 662 82 click 1' CUI_THEME=light
