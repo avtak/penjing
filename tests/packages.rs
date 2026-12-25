@@ -144,3 +144,26 @@ fn an_install_counts_only_when_the_system_has_the_package() {
     assert_eq!(std::fs::read_to_string(d.join("calls")).unwrap(), calls);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn zyppers_nothing_found_is_an_answer_and_its_error_is_an_error() {
+    let d = lab("zypper");
+    let search = |body: &str| {
+        stub(&d, "zypper", body);
+        Command::new("python3")
+            .arg("-I")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/system/packages.py"))
+            .args(["zypper", "search", "sl"])
+            .env("PATH", d.join("bin"))
+            .output()
+            .unwrap()
+    };
+    let v = json(&search(
+        "printf 'S | Name | Summary | Type\\n--+--+--+--\\n  | sl | A train | package\\ni+ | btop-sl | x | package\\n'",
+    ));
+    assert_eq!((v["found"][0]["name"].clone(), v["found"][1]["name"].clone()), ("sl".into(), "btop-sl".into()), "{v}");
+    assert_eq!(json(&search("echo 'No matching items found.'; exit 104"))["found"], serde_json::json!([]));
+    let o = search("echo 'Unknown option --nothing' >&2; exit 2");
+    assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("Unknown option"));
+    let _ = std::fs::remove_dir_all(&d);
+}

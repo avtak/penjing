@@ -110,9 +110,12 @@ def apt_search(words):
 # ---- zypper ------------------------------------------------------------------------------------------------
 
 def zypper_table(*args):
-    """zypper's tables: "i+ | name | ...", the first line the headings."""
-    lines = [[c.strip() for c in ln.split("|")] for ln in said("zypper", "-n", "--no-refresh", "-q", *args, must=False).splitlines()
-             if "|" in ln]
+    """zypper's tables: "i+ | name | ...", the first line the headings. Exit 104 is its "nothing found"."""
+    r = subprocess.run(["zypper", "-n", "--no-refresh", "-q", *args], capture_output=True, text=True, errors="replace",
+                       stdin=subprocess.DEVNULL, timeout=120, env={**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""})
+    if r.returncode not in (0, 104):
+        raise RuntimeError(((r.stderr or r.stdout).strip().splitlines() or ["zypper failed"])[0])
+    lines = [[c.strip() for c in ln.split("|")] for ln in r.stdout.splitlines() if "|" in ln]
     return [dict(zip(lines[0], r)) for r in lines[1:] if len(r) == len(lines[0])] if lines else []
 
 
@@ -125,9 +128,10 @@ def zypper_list():
 
 
 def zypper_search(words):
+    # Several words find what has any of them; fits() keeps what has all.
     have = {n: v for n, v in rows(said("rpm", "-qa", "--qf", "%{name}\\t%{evr}\\n"), 2)}
     return [{"name": r["Name"], "version": None, "source": None, "bytes": None, "summary": r.get("Summary", ""), "have": have.get(r["Name"])}
-            for r in zypper_table("se", "-t", "package", "--search-descriptions", "--match-all", "--", *words)
+            for r in zypper_table("se", "-d", "-t", "package", "--", *words)
             if r.get("Name") and fits(words, r["Name"], r.get("Summary", ""))]
 
 
