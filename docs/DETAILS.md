@@ -32,6 +32,10 @@ new version needs and conflicts with (`zypper_held.py`). All three only read. A 
 names the package and the command that shows the same plan. One removal is part of a normal update: Fedora keeps three
 kernels, so a new one takes the oldest away, never the running one, and the drivers built for it.
 
+**All packages** (`packages.py`): `penjing packages` reads the package manager's own lists as they are, without a refresh. Who
+chose a package is dnf's reason, apt's manual mark or zypper's `i+`. `packages install NAME` installs as a setup restore
+does, and counts only when the system's records have the package afterwards. `penjing uninstall system:NAME` removes any.
+
 **Sources that are gone** (`dead_sources.py`). Each check asks every repository you added for its list, at most once a day,
 as the package manager does; your distribution's own are left out. "Not found" (404 or 410) for three days, or a server
 name that does not exist while others answer, counts as gone. For a COPR project or a PPA, COPR's and Launchpad's own

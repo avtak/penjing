@@ -200,6 +200,19 @@ Penjing 0.3.13 or newer. System packages, Flatpaks, Snaps and apps with their ow
 **Remove** does it, with the live log, and then Penjing checks that the app is really gone and records it in
 History. **Cancel** or Esc changes nothing.
 
+### Packages
+
+![Packages](../ui-cui-rs/screenshots/packages-light.png)
+
+Every package of the system, also those without a launcher (Fedora, Ubuntu, Debian, openSUSE). The list begins with what
+**You installed**; the rest came with your system or because something needs it. **Everything** shows all, and **No source**
+the ones no repository has any more: from a file, or from a source that is off or gone. Nothing updates those.
+
+With words in the search field the list shows every installed package that fits. **Search the sources** then looks in your
+system's repositories. **Install** asks first and goes through the system's password dialog; an install that would remove
+another package is refused. **Uninstall** opens the same preview as in Installed: what goes with it, and why Penjing refuses
+when something else needs it.
+
 ### Get apps
 
 ![Get apps](../ui-cui-rs/screenshots/get-light.png)

@@ -289,6 +289,19 @@ elif run get-vendor penjing get sublime-text -y && { rpm -q sublime-text >/dev/n
   run repo-remove penjing repo remove sublime-text || fail "repo remove" "$(tail -2 ~/checks/repo-remove.log | tr '\n' ';')"
 else fail "get: an app from its maker's repository" "$(tail -4 ~/checks/get-vendor.log | tr '\n' ';')"; fi
 
+# Any package: found in the repositories, installed and removed again, and one that others need refused.
+if [ "$sys" = system ]; then
+  run pkg-search penjing packages search sl
+  grep -q '^sl ' ~/checks/pkg-search.log && pass "packages: the search finds sl" || fail "packages: search" "$(tail -3 ~/checks/pkg-search.log | tr '\n' ';')"
+  run pkg-install penjing packages install sl -y
+  installed_here sl && pass "packages: sl is installed" || fail "packages: install" "$(tail -4 ~/checks/pkg-install.log | tr '\n' ';')"
+  run pkg-list penjing packages
+  grep -q '^sl ' ~/checks/pkg-list.log && [ "$(wc -l < ~/checks/pkg-list.log)" -gt 100 ] && pass "packages: the list ($(wc -l < ~/checks/pkg-list.log))" || fail "packages: list" "$(tail -3 ~/checks/pkg-list.log | tr '\n' ';')"
+  run pkg-remove penjing uninstall system:sl -y
+  installed_here sl && fail "packages: remove" "$(tail -4 ~/checks/pkg-remove.log | tr '\n' ';')" || pass "packages: sl is gone again"
+  penjing uninstall system:bash --dry-run >~/checks/pkg-bash.log 2>&1; grep -q "will not remove it" ~/checks/pkg-bash.log && pass "packages: bash is refused" || fail "packages: bash is refused" "$(tail -3 ~/checks/pkg-bash.log | tr '\n' ';')"
+fi
+
 # A source that is gone (a COPR project that does not exist), said by the check and switched off through PackageKit for real.
 if command -v dnf5 >/dev/null; then
   gone=copr:copr.fedorainfracloud.org:penjing-nobody:nothing

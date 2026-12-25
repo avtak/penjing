@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Apps has a third list, Packages: everything your system is made of.** First what you installed yourself, then everything,
+  and what has no source any more and so gets no updates. Each can be uninstalled with the same preview and the same
+  refusals as an app. **Search the sources** finds what your system's repositories have, with Install. On the command line:
+  `penjing packages`, `packages search TEXT`, `packages install NAME`.
 - **A source that is gone is no longer silent.** When the maker deletes a COPR project or a PPA, or a repository you added has
   said "not found" for three days, Updates says so and names the app that gets no updates any more. **Turn off** takes the
   source out of use (Fedora), and **Uninstall** the app. On the command line: `penjing repo off ID` and `repo on ID`.
