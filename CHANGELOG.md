@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.2
 
 - **System packages can go back to an older version** (Fedora, Ubuntu, Debian), when a source still has one. The clock beside a
   package in Apps > Packages lists them, shows what would go back together, and refuses when something would be removed or
