@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A source that is gone is no longer silent.** When the maker deletes a COPR project or a PPA, or a repository you added has
+  said "not found" for three days, Updates says so and names the app that gets no updates any more. **Turn off** takes the
+  source out of use (Fedora), and **Uninstall** the app. On the command line: `penjing repo off ID` and `repo on ID`.
+
 ## 0.4.1
 
 - **Fedora: a new kernel no longer stops all system updates.** Fedora keeps three kernels, so from the fourth on an

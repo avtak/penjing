@@ -43,7 +43,7 @@ fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "check_updates",
-            description: "What updates are waiting, per source (system packages, Flatpak, Snap, developer tools, apps from GitHub and vendor feeds, firmware), with installed and newest versions. `held`: newer versions that cannot be installed yet, with the reason and what the user can do. `unsure` or `left` on an update: its order is unknown, or the user went back from it, so taking it is theirs to choose.",
+            description: "What updates are waiting, per source (system packages, Flatpak, Snap, developer tools, apps from GitHub and vendor feeds, firmware), with installed and newest versions. `held`: newer versions that cannot be installed yet, with the reason and what the user can do. `unsure` or `left` on an update: its order is unknown, or the user went back from it, so taking it is theirs to choose. `sources`: package sources that are gone, so what came from them gets no updates any more; the user can switch them off on the Updates page.",
             input: no_args,
             read_only: true,
             destructive: false,

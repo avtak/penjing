@@ -85,6 +85,10 @@ Preferences > General has a switch, "Tell me when updates are waiting". On, it r
 - remembers the counts per source, when it looked, and the newest Penjing it saw, in `reminder.json`, and the updates
   it found in `last-check.json`, where the window reads them as it opens.
 
+**A check also asks the repositories you added** whether they still exist, at most once a day each: the address your package
+manager asks, and for a COPR project or a PPA COPR's or Launchpad's own service, which gets the project's name. An address
+with a name, a password or a token in it is left out.
+
 **One network call, only with reminders on, at most once a day:** `GET https://api.github.com/repos/avtak/penjing/releases/latest`
 (https only, no token, the user agent `penjing`), to learn whether a newer Penjing exists. Like any web request it
 shows GitHub your address; it sends nothing else. The answer is used only if it is a release page of this project.

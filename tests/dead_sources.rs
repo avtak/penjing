@@ -161,3 +161,66 @@ fn a_source_is_switched_off_only_when_dnf_says_so_afterwards() {
     assert_eq!(std::fs::read_to_string(d.join("calls")).unwrap().lines().count(), 2);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// The plugin's own functions, with a Python line that prints what is asked.
+fn python(lab: &Path, code: &str, args: &[&str]) -> String {
+    let o = Command::new("python3")
+        .args([
+            "-B",
+            "-c",
+            &format!("import json, sys; sys.path.insert(0, sys.argv[1]); import dead_sources as d\n{code}"),
+        ])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/system"))
+        .args(args)
+        .env("PATH", lab.join("bin"))
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8_lossy(&o.stdout).trim().to_string()
+}
+
+#[test]
+fn copr_and_launchpad_say_themselves_that_a_project_does_not_exist() {
+    let (d, p) = (lab("hosts"), server());
+    let word = |api: &str, url: &str| {
+        let base = format!("http://127.0.0.1:{p}/{api}/x");
+        python(&d, "d.COPR_API = d.PPA_API = sys.argv[2]; print(d.host_has_none(sys.argv[3]))", &[&base, url])
+    };
+    let copr = "https://download.copr.fedorainfracloud.org/results/zeno/scrcpy/fedora-45-x86_64/";
+    let ppa = "https://ppa.launchpadcontent.net/someone/thing/ubuntu";
+    assert_eq!(word("gone", copr), "COPR has no project zeno/scrcpy any more");
+    assert_eq!(word("gone", ppa), "Launchpad has no PPA someone/thing any more");
+    for api in ["ok", "closed", "broken"] {
+        assert_eq!(word(api, copr), "None", "{api}");
+        assert_eq!(word(api, ppa), "None", "{api}");
+    }
+    assert_eq!(word("gone", "https://example.com/repo"), "None");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn apts_sources_are_read_from_both_kinds_of_file() {
+    let d = lab("apt");
+    std::fs::create_dir_all(d.join("sources.list.d")).unwrap();
+    let put = |f: &str, t: &str| std::fs::write(d.join(f), t).unwrap();
+    put(
+        "sources.list",
+        "# deb http://no.example x main\ndeb-src http://src.example x main\ndeb http://archive.ubuntu.com/ubuntu noble main\n",
+    );
+    put(
+        "sources.list.d/a.list",
+        "deb [arch=amd64 signed-by=/k.gpg] https://a.example/apt/ stable main\ndeb https://flat.example/deb ./\n",
+    );
+    put(
+        "sources.list.d/b.sources",
+        "Types: deb deb-src\nURIs: https://b.example\nSuites: one two\nComponents: main\nSigned-By:\n -----BEGIN\n .\n URIs: https://key.example\n\n\
+         Enabled: no\nTypes: deb\nURIs: https://off.example\nSuites: x\n",
+    );
+    let got = python(&d, "d.APT = sys.argv[2]; print(' '.join(s['id'] for s in d.of_apt()))", &[&d.to_string_lossy()]);
+    assert_eq!(
+        got,
+        "http://archive.ubuntu.com/ubuntu/dists/noble https://a.example/apt/dists/stable https://flat.example/deb \
+         https://b.example/dists/one https://b.example/dists/two"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}

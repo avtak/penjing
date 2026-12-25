@@ -30,7 +30,15 @@ hold or locked it, or Ubuntu gives it out step by step. dnf's own service gives 
 would remove a package no longer stops the others. zypper tells its reason only to root, so Penjing looks up what the
 new version needs and conflicts with (`zypper_held.py`). All three only read. A plan that would remove, replace or downgrade a package is refused as a whole, and the message
 names the package and the command that shows the same plan. One removal is part of a normal update: Fedora keeps three
-kernels, so a new one takes the oldest away, never the running one, and the drivers built for it. On Tumbleweed PackageKit always plans the whole system, so one
+kernels, so a new one takes the oldest away, never the running one, and the drivers built for it.
+
+**Sources that are gone** (`dead_sources.py`). Each check asks every repository you added for its list, at most once a day,
+as the package manager does; your distribution's own are left out. "Not found" (404 or 410) for three days, or a server
+name that does not exist while others answer, counts as gone. For a COPR project or a PPA, COPR's and Launchpad's own
+service says at once whether it exists. Any other answer counts for nothing, and one good answer starts the count anew.
+What it saw is in `~/.local/state/penjing/sources.json`. `penjing repo off ID` switches a repository off through
+PackageKit and `penjing repo on ID` on again (dnf); nothing is deleted.
+ On Tumbleweed PackageKit always plans the whole system, so one
 replaced package holds up every update there; `sudo zypper dup` does them. On openSUSE an update that only another
 maker has (Packman) is not listed: the system stays with the maker you have.
 

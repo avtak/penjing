@@ -121,6 +121,14 @@ Both update buttons ask first:
 
 Below the cards:
 
+- **A source is gone** appears when a repository you added does not exist any more: its maker deleted the COPR project
+  or the PPA, or its server has said "not found" for three days. Your system leaves such a source out without a word, so
+  its app would stay on its version for good. The card names the app. **Turn off** takes the source out of use, with the
+  system's password dialog (Fedora; elsewhere your system's own software settings do it); the app stays installed.
+  **Uninstall** is there when the app is on the Apps page. A server that is only slow or down is not named.
+
+  ![A source that is gone](../ui-cui-rs/screenshots/updates-gone-light.png)
+
 - **Up to date** lists the sources with nothing to do.
 - **Not updated by anything** lists tools and apps that no source covers. **Find sources** looks on GitHub for
   where each one comes from; if it finds one, **Add** opens Add an app with that link, and you check that it is the

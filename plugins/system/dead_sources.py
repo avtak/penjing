@@ -8,13 +8,13 @@ the user added for its list of packages, as the package manager does. The distri
 A source is named only when that is certain enough:
 - "not found" (HTTP 404 or 410), or a server name that does not exist while other servers answer. A server that is slow,
   down or wants a password is not gone.
-- For DAYS days, with no good answer in between. COPR can say at once that a project does not exist.
+- For DAYS days, with no good answer in between. COPR and Launchpad can say at once that a project does not exist.
 One that answered is asked again after a day (AGAIN). Nothing is changed, and nothing about this computer is sent.
 
 Usage: dead_sources.py dnf|apt|zypper
 Prints {"sources": [{"id", "name", "url", "since", "reason", "packages": [NAME], "off": bool}]}: `off`, whether Penjing
 can turn it off here (`system.sh source-off ID`). Always exits 0: no answer here must not fail the check."""
-import concurrent.futures, configparser, json, os, re, socket, subprocess, sys, tempfile, time
+import concurrent.futures, glob, json, os, re, socket, subprocess, sys, tempfile, time
 import urllib.error, urllib.request
 import xml.etree.ElementTree as ET
 from urllib.parse import quote, urlsplit
@@ -22,9 +22,12 @@ from urllib.parse import quote, urlsplit
 DAYS = 3
 AGAIN = 20 * 3600
 TIMEOUT = 10
+APT = "/etc/apt"
 OWN_HOSTS = ("ubuntu.com", "debian.org", "opensuse.org")
 COPR = re.compile(r"https://(?:download\.)?copr(?:-be)?\.fedorainfracloud\.org/results/([^/]+)/([^/]+)/")
 COPR_API = "https://copr.fedorainfracloud.org/api_3/project"
+PPA = re.compile(r"https?://ppa\.launchpad(?:content)?\.net/([^/]+)/([^/]+)/([^/]+)")
+PPA_API = "https://api.launchpad.net/1.0"
 
 
 def said(*cmd):
@@ -83,16 +86,36 @@ def of_zypper():
     return out
 
 
+def apt_entries():
+    """(address, suite) of each enabled binary source in apt's files, both ways to write them."""
+    for f in [f"{APT}/sources.list", *sorted(glob.glob(f"{APT}/sources.list.d/*"))]:
+        try:
+            with open(f) as h:
+                text = h.read()
+        except (OSError, ValueError):
+            continue
+        if f.endswith(".list"):
+            for ln in text.splitlines():
+                m = re.match(r"\s*deb\s+(?:\[[^\]]*\]\s*)?(\S+)\s+(\S+)", ln)
+                if m:
+                    yield m[1], m[2]
+        elif f.endswith(".sources"):
+            for block in re.split(r"\n\s*\n", text):
+                # A line that begins with a space goes on with the field before it (a key, mostly).
+                d = {k.lower(): v.split() for k, v in re.findall(r"^([A-Za-z-]+):[ \t]*(.*(?:\n[ \t].*)*)", block, re.M)}
+                if "deb" in d.get("types", []) and d.get("enabled", ["yes"])[:1] != ["no"]:
+                    yield from ((u, s) for u in d.get("uris", []) for s in d.get("suites", []))
+
+
 def of_apt():
     seen = {}
-    for ln in said("apt-get", "indextargets", "--format", "$(BASE_URI)\t$(SITE)\t$(SUITE)").splitlines():
-        base, _, rest = ln.partition("\t")
-        site, _, suite = rest.partition("\t")
-        base = base.rstrip("/")
-        if base:
-            # One list of the two is enough, so both must be missing.
-            seen[base + "/"] = {"id": base, "name": f"{site} {suite}".strip(), "url": site or base,
-                                "ask": [f"{base}/InRelease", f"{base}/Release"], "off": False}
+    for uri, suite in apt_entries():
+        uri = uri.rstrip("/")
+        # "stable/" or "./": a folder of its own, without dists.
+        base = f"{uri}/{suite.strip('/')}".removesuffix("/.") if suite.endswith("/") else f"{uri}/dists/{suite}"
+        # One of the two files is enough, so both must be missing.
+        seen[base] = {"id": base, "name": f"{uri.partition('://')[2]} ({suite})", "url": uri,
+                      "ask": [f"{base}/InRelease", f"{base}/Release"], "off": False}
     return list(seen.values())
 
 
@@ -123,21 +146,17 @@ def ask_source(src):
     return "gone" if "gone" in got else "nowhere"
 
 
-def copr_has_none(url):
-    """COPR's own word that this project does not exist: then there is nothing to wait for."""
-    m = COPR.match(url)
-    if not m:
-        return False
-    try:
-        with urllib.request.urlopen(f"{COPR_API}?ownername={quote(m[1])}&projectname={quote(m[2])}", timeout=TIMEOUT):
-            return False
-    except urllib.error.HTTPError as e:
-        try:
-            return e.code == 404 and "does not exist" in json.load(e).get("error", "")
-        except (ValueError, AttributeError, OSError):
-            return False
-    except (OSError, ValueError):
-        return False
+def host_has_none(url):
+    """What the host of private projects itself says: "COPR has no project x/y any more" when it does not exist, so that
+    there is nothing to wait for. Launchpad answers 403, not 404, for a PPA that is gone, so only this tells it."""
+    copr, ppa = COPR.match(url), PPA.match(url)
+    if copr:
+        what, api = f"COPR has no project {copr[1]}/{copr[2]}", f"{COPR_API}?ownername={quote(copr[1])}&projectname={quote(copr[2])}"
+    elif ppa:
+        what, api = f"Launchpad has no PPA {ppa[1]}/{ppa[2]}", f"{PPA_API}/~{quote(ppa[1])}/+archive/{quote(ppa[3])}/{quote(ppa[2])}"
+    else:
+        return None
+    return f"{what} any more" if ask(api) == "gone" else None
 
 
 def state_file():
@@ -199,16 +218,14 @@ def dead(pm, now):
         if g == "ok":
             state[k] = {"ok": now}
             continue
-        if g == "gone" or (g == "nowhere" and online):
+        none = host_has_none(s["url"]) if s["id"] in got else None
+        if none or g == "gone" or (g == "nowhere" and online):
             since = number(was.get("since")) or now
             state[k] = {"since": min(since, now)}
-            none = copr_has_none(s["url"])
             if none or now - since >= DAYS * 86400:
-                m = COPR.match(s["url"])
                 out.append({"id": s["id"], "name": s["name"], "url": s["url"], "since": int(since), "off": s["off"],
-                            "reason": f"COPR has no project {m[1]}/{m[2]} any more" if none
-                            else "its server says there is nothing at its address" if g == "gone"
-                            else "its server does not exist any more",
+                            "reason": none or ("its server says there is nothing at its address" if g == "gone"
+                                               else "its server does not exist any more"),
                             "packages": packages(pm, s)})
         elif was:
             state[k] = was   # no telling: what was known stays
