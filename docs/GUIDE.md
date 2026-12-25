@@ -175,7 +175,8 @@ AppImage or a single program (Added with Penjing). It asks first, then puts that
 Close the app before. What you saved in the app's folder stays; an older version may not read all of a newer one's
 settings. **Update all** then leaves the version you went back from alone; its own Update button in Updates takes it
 again, and a newer version is offered as always. An AppImage or a single program can go back from its first update with
-Penjing 0.3.13 or newer. System packages, Flatpaks, Snaps and apps with their own updater have no Go back.
+Penjing 0.3.13 or newer. Flatpaks, Snaps and apps with
+their own updater have no Go back; for system packages see Packages below.
 
 ![The question before an app goes back to the version before](../ui-cui-rs/screenshots/confirm-go-back-light.png)
 
@@ -212,6 +213,15 @@ With words in the search field the list shows every installed package that fits.
 system's repositories. **Install** asks first and goes through the system's password dialog; an install that would remove
 another package is refused. **Uninstall** opens the same preview as in Installed: what goes with it, and why Penjing refuses
 when something else needs it.
+
+The **clock** beside a package lists the **older versions** its sources still have (Fedora, Ubuntu, Debian). Fedora and
+Ubuntu keep few: mostly the one the release came with. Some vendors keep many. **Look** shows what would go back together,
+because parts of one program need the same version. Penjing refuses when going back would remove, install or update something
+else, when it would touch a part the system needs, or when more than 25 packages would go. **Go back** then does it, with the
+system's password dialog. An older version can miss security fixes, so take the newer one again when it works for you:
+**Update all** leaves the version you went back from alone until a newer one is out; its own **Update** button takes it.
+
+![What going back would change](../ui-cui-rs/screenshots/older-plan-light.png)
 
 ### Get apps
 

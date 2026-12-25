@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **System packages can go back to an older version** (Fedora, Ubuntu, Debian), when a source still has one. The clock beside a
+  package in Apps > Packages lists them, shows what would go back together, and refuses when something would be removed or
+  a part the system needs would change. "Update all" then leaves the newer version alone until the next one. On the command
+  line: `penjing packages older NAME [VERSION]` and `packages go-back NAME VERSION`.
 - **Apps has a third list, Packages: everything your system is made of.** First what you installed yourself, then everything,
   and what has no source any more and so gets no updates. Each can be uninstalled with the same preview and the same
   refusals as an app. **Search the sources** finds what your system's repositories have, with Install. On the command line:

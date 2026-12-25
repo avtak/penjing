@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The system's packages, for the window's list: what is installed, and what the repositories have. Reads only.
 
-packages.py PM list           {"packages": [{"name", "version", "bytes", "source", "chosen", "orphan", "installed", "summary"}]}
+packages.py PM list           {"older": bool, "packages": [{"name", "version", "bytes", "source", "chosen", "orphan", "installed", "summary"}]}
 packages.py PM search TEXT    {"found": [{"name", "version", "source", "bytes", "summary", "have"}], "more": bool}
 PM: dnf, apt or zypper. "chosen": the user installed it, not something that needs it. "orphan": no source that is on has
 it, so nothing updates it. "source", "bytes" and "installed" (Unix seconds) are null where the package manager does not
@@ -158,7 +158,7 @@ def main(argv):
         got = {"dnf": dnf_list, "apt": apt_list, "zypper": zypper_list}[pm]()
         if not got:
             raise RuntimeError("the package manager named no installed package")
-        return {"packages": once(got)}
+        return {"packages": once(got), "older": pm in ("dnf", "apt")}   # older.py knows those two
     # Never an option, and nothing a package manager reads as a pattern.
     words = [w for w in re.split(r"[^\w.+-]+", argv[3].lower()) if w and not w.startswith("-")]
     if sum(map(len, words)) < 2:

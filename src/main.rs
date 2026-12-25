@@ -101,6 +101,10 @@ Usage:
                                       kept then; without ID: the apps that can (apps Penjing unpacks itself)
   penjing packages [--json]           every installed package of the system, and which have no source
   penjing packages search TEXT        packages in your system's repositories; `packages install NAME` gets one
+  penjing packages older NAME [VERSION]
+                                      its older versions; with one, what going back to it would change
+  penjing packages go-back NAME VERSION [-y]
+                                      put it back; Update all then leaves the newer version alone
   penjing files                       big files, duplicates, and old downloads and screenshots in your home folder
                                       (hidden folders left out)
   penjing trash PATH...               move files to the Trash; they can be restored [-y]

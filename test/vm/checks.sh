@@ -302,6 +302,28 @@ if [ "$sys" = system ]; then
   penjing uninstall system:bash --dry-run >~/checks/pkg-bash.log 2>&1; grep -q "will not remove it" ~/checks/pkg-bash.log && pass "packages: bash is refused" || fail "packages: bash is refused" "$(tail -3 ~/checks/pkg-bash.log | tr '\n' ';')"
 fi
 
+# Back to an older version for real, left alone after that, and taken again: the first package here that can.
+if [ "$sys" = system ] && ! command -v zypper >/dev/null; then
+  old=""
+  for p in ${id:-} nano less wget tmux rsync vim-common vim-minimal jq tree tzdata busybox-static bsdextrautils python3-certifi ca-certificates; do
+    v="$(penjing packages older "$p" 2>/dev/null | awk 'NR == 2 && !/^No/ {print $1}')"
+    [ -n "$v" ] && penjing packages older "$p" "$v" >~/checks/older-plan.log 2>&1 && { old=$p; break; }
+  done
+  if [ -n "$old" ]; then
+    was="$(penjing packages older "$old" | sed -n '1s/.* is on \(.*\)\.$/\1/p')"
+    run older-back penjing packages go-back "$old" "$v" -y
+    now="$(penjing packages older "$old" | sed -n '1s/.* is on \(.*\)\.$/\1/p')"
+    [ "$now" = "$v" ] && pass "older version: $old $was -> $v" || fail "older version" "$old is on $now, wanted $v: $(tail -5 ~/checks/older-back.log | tr '\n' ';')"
+    penjing check -p system --json 2>/dev/null >~/checks/older-check.log
+    python3 -c 'import json,sys; u=[u for u in json.load(open(sys.argv[1]))["plugins"][0]["result"]["updates"] if u["id"]==sys.argv[2]]; sys.exit(not (u and (u[0].get("left") or u[0]["available"]!=sys.argv[3])))' ~/checks/older-check.log "$old" "$was" \
+      && pass "older version: Update all leaves $was alone" || fail "older version: left alone" "$(cat ~/.local/state/penjing/system-left.json 2>&1); $(grep -o "{[^{}]*\"id\": *\"$old\"[^{}]*}" ~/checks/older-check.log)"
+    run older-again penjing update -p system -y "$old"
+    now="$(penjing packages older "$old" | sed -n '1s/.* is on \(.*\)\.$/\1/p')"
+    [ "$now" != "$v" ] && ! grep -q "\"$old\"" ~/.local/state/penjing/system-left.json && pass "older version: $old is taken again ($now)" || fail "older version: taken again" "$now; $(cat ~/.local/state/penjing/system-left.json); $(tail -4 ~/checks/older-again.log | tr '\n' ';')"
+  else note "older version" "not tested: none of the packages tried can go back here ($(tail -1 ~/checks/older-plan.log 2>/dev/null))"; fi
+  penjing packages older glibc >/dev/null 2>&1; penjing packages go-back bash 1.0 -y >~/checks/older-no.log 2>&1 && fail "older version: one that is not there" "it said yes" || pass "older version: one that is not there is refused"
+fi
+
 # A source that is gone (a COPR project that does not exist), said by the check and switched off through PackageKit for real.
 if command -v dnf5 >/dev/null; then
   gone=copr:copr.fedorainfracloud.org:penjing-nobody:nothing

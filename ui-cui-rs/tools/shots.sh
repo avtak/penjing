@@ -330,6 +330,10 @@ clicked updates-gone-light 760x560 'away; xdotool mousemove 480 400; for i in 1 
 clicked packages-light 1120x760 'xdotool mousemove 948 83 click 1; sleep 0.8; away' CUI_THEME=light PENJING_CUI_PAGE=apps
 clicked packages-search-light 1120x760 'xdotool mousemove 948 83 click 1; sleep 0.8; xdotool mousemove 500 150 click 1; sleep 0.3; xdotool type top; sleep 0.5; xdotool mousemove 990 345 click 1; sleep 1.2; away' CUI_THEME=light PENJING_CUI_PAGE=apps
 
+# The older versions of a package, and what going back to one takes along.
+clicked older-light 1120x760 'xdotool mousemove 948 83 click 1; sleep 0.8; xdotool mousemove 954 511 click 1; sleep 1.2; away' CUI_THEME=light PENJING_CUI_PAGE=apps
+clicked older-plan-light 1120x760 'xdotool mousemove 948 83 click 1; sleep 0.8; xdotool mousemove 954 511 click 1; sleep 1.2; xdotool mousemove 772 367 click 1; sleep 1.2; away' CUI_THEME=light PENJING_CUI_PAGE=apps
+
 # The question before a change, at 760x560: Update all, one item, a cleanup with the Trash
 # ticked (for good), a source's Set up over Preferences, the charge limit, and an app going back to its last version.
 clicked confirm-update-light 760x560 'xdotool mousemove 662 82 click 1' CUI_THEME=light

@@ -115,8 +115,8 @@ apt_updates() {
 pending_ids() {
   if [ "$PM" = apt ]; then apt_updates --no-reasons; else rpm_updates; fi | python3 -c 'import json,sys
 v = json.load(sys.stdin)
-for u in v["updates"] + (v.get("held", []) if sys.argv[1:] else []):
-    print(u["id"])' "$@" 2>/dev/null
+for u in v["updates"] + (v.get("held", []) if "held" in sys.argv else []):
+    print(u["id"], *([u["available"] or ""] if "versions" in sys.argv else []), sep="\t")' "$@" 2>/dev/null
 }
 
 # The package ids of the updates with these names, one a line; a name with none stays a name. A name alone can fit
@@ -362,8 +362,9 @@ no_update() {
   else echo "no update is waiting for it"; fi
 }
 
-# The check's answer with the sources that are gone (dead_sources.py): {"sources": [...]} beside its updates.
-with_dead_sources() {
+# The check's answer, finished: with the sources that are gone (dead_sources.py), {"sources": [...]} beside its updates, and
+# a mark on the versions the user went back from (left.py).
+finished() {
   local dead
   dead="$(timeout 90 python3 -I "$HERE/dead_sources.py" "$PM" 2>/dev/null)" || dead='{"sources":[]}'
   python3 -c 'import json,sys
@@ -372,7 +373,7 @@ try:
     a["sources"] = json.loads(sys.argv[2]).get("sources", [])
 except ValueError:
     a["sources"] = []
-print(json.dumps(a))' "$1" "$dead"
+print(json.dumps(a))' "$1" "$dead" | python3 -I "$HERE/left.py" mark
 }
 
 # Does dnf know a repository of exactly this id? With --enabled: and is it on?
@@ -406,7 +407,7 @@ case "${1:-}" in
     fi
     if [ "$PM" = apt ]; then
       j="$(apt_updates)" || { echo "apt could not read its package lists (apt list --upgradable)" >&2; exit 1; }
-      with_dead_sources "$j"; exit 0
+      finished "$j"; exit 0
     fi
     j="$(rpm_updates)" || exit 1
     # Updates PackageKit leaves out because they cannot be installed yet, with the reason (dnf_held.py, zypper_held.py).
@@ -421,9 +422,37 @@ except ValueError:
     a["held"] = []
 print(json.dumps(a))' "$j" "$held")"
     fi
-    with_dead_sources "$j" ;;
+    finished "$j" ;;
   packages) exec python3 -I "$HERE/packages.py" "$PM" list ;;
   search) exec python3 -I "$HERE/packages.py" "$PM" search "${2:-}" ;;
+  older)
+    # Its older versions; with a version, what going back to it would change (a simulation).
+    if [ $# -eq 3 ]; then exec python3 -I "$HERE/older.py" "$PM" plan "$2" "$3"; fi
+    exec python3 -I "$HERE/older.py" "$PM" list "${2:-}" ;;
+  go-older)
+    # Back to an older version, with the packages that must go back together. They are planned anew here, and PackageKit
+    # may put back only those (pkcon_ask.py). What rpm or dpkg says afterwards decides.
+    [ $# -eq 3 ] || { echo "go-older needs a package and a version" >&2; exit 1; }
+    plan="$(python3 -I "$HERE/older.py" "$PM" plan "$2" "$3")" || exit 1
+    mapfile -t rows < <(python3 -c 'import json,sys
+p = json.loads(sys.argv[1])
+if p["refused"]:
+    sys.exit(p["refused"])
+for c in p["changes"]:
+    print(c["name"], ";".join((c["name"].split(":")[0], c["to"], c["arch"], c["source"] if sys.argv[2] == "dnf" else "")), sep="\t")' "$plan" "$PM")
+    [ ${#rows[@]} -gt 0 ] || { echo "go-older: nothing changed" >&2; exit 1; }
+    names=(); ids=()
+    for r in "${rows[@]}"; do IFS=$'\t' read -r n id <<<"$r"; names+=("$n"); ids+=("$id"); done
+    out="$(python3 "$HERE/pkcon_ask.py" --may-downgrade "$(join "${names[@]%%:*}")" install --allow-downgrade "${ids[@]}" </dev/null 2>&1)"
+    printf '%s\n' "$out" | grep -v '^Percentage:\|^Status:' >&2
+    now="$(python3 -I "$HERE/older.py" "$PM" installed "${names[@]}")" || exit 1
+    answer="$(python3 -c 'import json,sys
+p, now = json.loads(sys.argv[1]), json.loads(sys.argv[2])["installed"]
+print(json.dumps({"back": [c for c in p["changes"] if now.get(c["name"]) == c["to"]], "failed": [c["name"] for c in p["changes"] if now.get(c["name"]) != c["to"]]}))' "$plan" "$now")"
+    # Left alone by "Update all" from now on: the ones that really went back.
+    mapfile -t went < <(python3 -c 'import json,sys; [print(c["name"] + "=" + c["from"]) for c in json.loads(sys.argv[1])["back"]]' "$answer")
+    [ ${#went[@]} -eq 0 ] || python3 -I "$HERE/left.py" add "${went[@]}" || echo "go-older: could not note that Update all shall leave them alone" >&2
+    echo "$answer" ;;
   source-off|source-on)
     # One source the user added, switched off or on again in the package manager's own settings, through PackageKit's
     # password dialog. Nothing is deleted. dnf only: its ids are the ones PackageKit takes (dead_sources.py says "off").
@@ -441,9 +470,14 @@ print(json.dumps(a))' "$j" "$held")"
     # does not exist (Ubuntu container, 16.11.2026). So look again afterwards: whatever was asked for and is
     # still waiting failed, and an error line from pkcon fails the run.
     # A list that cannot be read is no list: "nothing waiting" would then pass for success (review 20.12.2026).
-    before_txt="$(pending_ids)" || { echo "system plugin: could not list the waiting updates ($PM)" >&2; exit 1; }
-    before=(); while IFS= read -r n; do [ -n "$n" ] && before+=("$n"); done <<<"$before_txt"
-    if [ $# -gt 0 ]; then want=("$@"); else want=("${before[@]}"); fi
+    before_txt="$(pending_ids versions)" || { echo "system plugin: could not list the waiting updates ($PM)" >&2; exit 1; }
+    before=(); while IFS=$'\t' read -r n _; do [ -n "$n" ] && before+=("$n"); done <<<"$before_txt"
+    if [ $# -gt 0 ]; then want=("$@"); named=1
+    else
+      # All but the versions the user went back from.
+      mapfile -t want < <(python3 -I "$HERE/left.py" names <<<"$before_txt")
+      if [ ${#want[@]} -eq ${#before[@]} ]; then named=0; else named=1; fi
+    fi
     ok=(); failed=(); go=()
     for n in "${want[@]}"; do
       [ -n "$n" ] || continue
@@ -456,7 +490,7 @@ print(json.dumps(a))' "$j" "$held")"
       # Not `pkcon -y`: that also forbids the password dialog (pkcon_ask.py says why).
       # On apt always by name: "everything" there takes in what is held back too, and one update that would remove a
       # package then had the whole plan refused, the security updates with it (22.12.2026).
-      if [ $# -gt 0 ] || [ "$PM" = apt ]; then
+      if [ "$named" = 1 ] || [ "$PM" = apt ]; then
         mapfile -t ids < <(update_targets "${go[@]}")
         out="$(python3 "$HERE/pkcon_ask.py" update "${ids[@]}" </dev/null 2>&1)"; rc=$?
       else out="$(python3 "$HERE/pkcon_ask.py" update </dev/null 2>&1)"; rc=$?; fi
@@ -486,6 +520,12 @@ print(json.dumps(a))' "$j" "$held")"
       failed+=("{\"id\":\"packagekit\",\"error\":$(s "$(grep -i -m1 "$PK_ERROR" <<<"$out")")}")
     fi
     notes=()
+    # Something the user went back from can come along when an update needs its newer version: said, and it is theirs again.
+    if [ ${#go[@]} -gt 0 ]; then
+      while IFS= read -r n; do
+        [ -z "$n" ] || printf '%s\n' "${go[@]}" | grep -qxF -- "$n" || notes+=("$(s "$n is on its newer version again: another update needed it.")")
+      done < <(python3 -I "$HERE/left.py" settle "$PM")
+    fi
     reboot_due && notes+=("$(s "Reboot recommended: the kernel or core libraries were updated.")")
     echo "{\"updated\":[$(join "${ok[@]}")],\"failed\":[$(join "${failed[@]}")],\"notes\":[$(join "${notes[@]}")]}" ;;
   remove)

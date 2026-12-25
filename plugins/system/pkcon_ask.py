@@ -9,6 +9,7 @@ any other [N/y] question (never agree to something unplanned). Exit code: the co
 PackageKit 1.3 and later bring pkgcli, and some distributions ship only that (Ubuntu 26.04, Arch). It prints the same
 plan and asks the same question (both from packagekit-glib2's pk-task-text.c), so it is driven the same way.
 Usage: pkcon_ask.py [--plan] ARGS...   (as for `pkcon -p ARGS...`: refresh, update, install, install-local, remove)
+  --may-downgrade NAME,NAME (first): these may go back to an older version, as the user was shown.
   --plan: answer "n" to everything, to read the plan. Only for something the user asked for already: when PackageKit
   has nothing to add to what was asked, it does not ask, it does it (pk-task.c, pk_task_simulate_ready_cb).
 Exit code: the command's, or 3 when penjing answered "n" to a question (a refused plan, a package choice, an untrusted
@@ -31,7 +32,8 @@ UNTRUSTED = (b"untrusted", b"unsigned", b"not signed")
 # A plan that also removes, obsoletes (replaces and removes) or downgrades packages is refused: apt can remove a
 # conflicting package to install another (chrony would remove systemd-timesyncd; phase 6's review, 17.11.2026).
 # Penjing never removes by surprise. The command runs in English (LC_ALL=C below), so these are its own words.
-# The one exception is an update that takes the oldest kernel away for the new one (oldest_kernels()).
+# Two exceptions: an update that takes the oldest kernel away for the new one (oldest_kernels()), and the packages the
+# user puts back to an older version (only_downgrades()).
 REFUSED = (b"have to be removed", b"have to be obsoleted", b"have to be downgraded")
 ESC = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")  # pkgcli's colours and progress bars
 BAR = re.compile(rb"\[(?:[= ]|\xe2\x96[\x80-\x9f]){10}")  # "[====", or the same in block characters
@@ -89,12 +91,9 @@ HEADER = re.compile(r"The following packages have to be (\w+):")
 PRINTED = re.compile(r"(.+)[-_](?:\d+:)?(\d[^-_:]*-[^-]+)\.(\w+)", re.A)  # "kernel_7.3.8-300.fc45.x86_64", or with a "-"
 
 
-def oldest_kernels(plan):
-    """Whether all this plan removes is the oldest kernel, making room for the new one. Fedora keeps three
-    (installonly_limit), so from the fourth on every kernel update removes one, and refusing that held up all system
-    updates (Fedora, 25.12.2026). True only when the plan is read whole and each package that goes is one the system keeps
-    in several versions, has its newer version among those installed, and is not of the running kernel; or is a driver
-    built for exactly a kernel that goes (akmods: kmod-nvidia-7.3.8-300.fc45.x86_64)."""
+def sections(plan):
+    """The plan's lists, {"removed": [(name, version, arch)], "updated": ...}, or None when a line in one cannot be read: it
+    may hide a package."""
     lists, on = {}, None
     for ln in ESC.sub(b"", plan).decode(errors="replace").replace("\r", "").split("\n"):
         head = HEADER.fullmatch(ln.rstrip())
@@ -105,11 +104,35 @@ def oldest_kernels(plan):
         elif on is not None and ln.strip():
             m = PRINTED.fullmatch(ln.split()[0])
             if not m or ln[0] not in " \t":
-                return False   # a line that cannot be read may hide a package
+                return None
             on.append(m.groups())
-    gone = lists.get("removed", [])
+    return lists
+
+
+def refusals(plan):
+    """How often the words that refuse a plan stand in it."""
+    return sum(plan.count(r) for r in REFUSED)
+
+
+def only_downgrades(plan, may):
+    """Whether all this plan does beside installing is to put packages back that the user was shown (`--may-downgrade`)."""
+    lists = sections(plan)
+    if not may or lists is None or not lists.get("downgraded") or refusals(plan) != 1:
+        return False
+    return all(name in may for name, _, _ in lists["downgraded"]) and not any(
+        name not in may for k in ("installed", "updated") for name, _, _ in lists.get(k, []))
+
+
+def oldest_kernels(plan):
+    """Whether all this plan removes is the oldest kernel, making room for the new one. Fedora keeps three
+    (installonly_limit), so from the fourth on every kernel update removes one, and refusing that held up all system
+    updates (Fedora, 25.12.2026). True only when the plan is read whole and each package that goes is one the system keeps
+    in several versions, has its newer version among those installed, and is not of the running kernel; or is a driver
+    built for exactly a kernel that goes (akmods: kmod-nvidia-7.3.8-300.fc45.x86_64)."""
+    lists = sections(plan)
+    gone = (lists or {}).get("removed", [])
     # Each of the words that refuse a plan stands in it once at most: as the header read above.
-    if not gone or sum(plan.count(r) for r in REFUSED) != 1:
+    if not gone or refusals(plan) != 1:
         return False
     kernels = [(n, v, a) for n, v, a in gone
                if any(n == i and a == k and newer(w, v) for i, w, k in lists.get("installed", []))
@@ -151,6 +174,9 @@ class Lines:
 def main(args):
     plan_only = args[:1] == ["--plan"]
     args = args[1:] if plan_only else args
+    may = set()
+    if args[:1] == ["--may-downgrade"]:
+        may, args = set(args[1].split(",")), args[2:]
     allow_untrusted = "--allow-untrusted" in args
     pid, fd = pty.fork()
     if pid == 0:
@@ -192,7 +218,8 @@ def main(args):
             yes = PROCEED in buf or (allow_untrusted and any(u in low for u in UNTRUSTED))
             if plan_only:
                 yes = False
-            elif PROCEED in buf and refused and not (args[:1] == ["update"] and oldest_kernels(plan)):
+            elif PROCEED in buf and refused and not (
+                    args[:1] == ["update"] and oldest_kernels(plan) or only_downgrades(plan, may)):
                 yes = False
                 sys.stdout.write("\npenjing: not done: this would also remove, replace or downgrade the packages listed above. "
                                  "Do it in your package manager if you want that.\n")

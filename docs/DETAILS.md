@@ -36,6 +36,12 @@ kernels, so a new one takes the oldest away, never the running one, and the driv
 chose a package is dnf's reason, apt's manual mark or zypper's `i+`. `packages install NAME` installs as a setup restore
 does, and counts only when the system's records have the package afterwards. `penjing uninstall system:NAME` removes any.
 
+**Older versions** (`older.py`, `left.py`): the plan is `dnf downgrade --assumeno` or `apt-get -s install NAME=VERSION`, read
+line by line; anything in it but going back refuses it. `go-older` plans anew and hands PackageKit those very packages with
+`--allow-downgrade`; if PackageKit's own plan names another one, `pkcon_ask.py` answers no. What rpm or dpkg says afterwards
+decides. The versions gone back from are in `~/.local/state/penjing/system-left.json`. When another update needs the newer
+version, it comes along, and the update says so. zypper simulates only as root, so openSUSE has no Go back.
+
 **Sources that are gone** (`dead_sources.py`). Each check asks every repository you added for its list, at most once a day,
 as the package manager does; your distribution's own are left out. "Not found" (404 or 410) for three days, or a server
 name that does not exist while others answer, counts as gone. For a COPR project or a PPA, COPR's and Launchpad's own

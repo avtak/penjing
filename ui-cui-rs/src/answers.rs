@@ -30,6 +30,24 @@ pub(crate) fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
         ReadKind::Suggestions => d.suggestions.start(&eng, &["suggestions", "--json"], 30),
         ReadKind::Get => d.get.start(&eng, &["get", "--json"], 60),
         ReadKind::Packages => d.packages.start(&eng, &["packages", "--json"], 120),
+        ReadKind::Older => {
+            let name = v.older.name.clone();
+            if !d.older.busy() && crate::util::safe_arg(&name) {
+                d.older.data = None;
+                d.older.err.clear();
+                d.older.start(&eng, &["packages", "older", &name, "--json"], 120);
+                d.older_for = name;
+            }
+        }
+        ReadKind::BackPlan => {
+            let (name, pick) = (v.older.name.clone(), v.older.pick.clone());
+            if !d.back_plan.busy() && crate::util::safe_arg(&name) && crate::util::safe_arg(&pick) {
+                d.back_plan.data = None;
+                d.back_plan.err.clear();
+                d.back_plan.start(&eng, &["packages", "older", &name, &pick, "--json"], 180);
+                d.back_plan_for = (name, pick);
+            }
+        }
         ReadKind::Found => {
             let text = v.packages.asked.clone();
             if !d.found.busy() && crate::util::safe_arg(&text) {
@@ -195,6 +213,8 @@ fn reads_ended(d: &mut Data, v: &mut View) {
     d.get.take("get");
     d.packages.take("packages");
     d.found.take("packages search");
+    d.older.take("packages older");
+    d.back_plan.take("packages older");
 }
 
 /// The installed version, asked at the start and after every job.

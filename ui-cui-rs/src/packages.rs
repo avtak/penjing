@@ -18,6 +18,9 @@ const FILTERS: [&str; 3] = ["You installed", "Everything", "No source"];
 pub struct Packages {
     #[serde(deserialize_with = "list")]
     pub packages: Vec<Package>,
+    /// Whether a package can go back to an older version here (dnf and apt).
+    #[serde(deserialize_with = "b")]
+    pub older: bool,
 }
 
 #[derive(Deserialize, Default, Debug, Clone)]
@@ -148,14 +151,14 @@ pub fn page(ui: &Ui, d: &Data, v: &mut View) {
     };
     secondary(ui, &what);
     if !rows.is_empty() {
-        installed(ui, d, v, &rows);
+        installed(ui, d, v, &rows, all.older);
     }
     if q.chars().count() >= 2 {
         ui.id_scope(9000, |ui| in_sources(ui, d, v, q));
     }
 }
 
-fn installed(ui: &Ui, d: &Data, v: &mut View, rows: &[&Package]) {
+fn installed(ui: &Ui, d: &Data, v: &mut View, rows: &[&Package], older: bool) {
     panel(ui, v.edge, |ui| {
         for (k, p) in rows.iter().take(v.packages.most).enumerate() {
             ui.id_scope(k, |ui| {
@@ -167,6 +170,9 @@ fn installed(ui: &Ui, d: &Data, v: &mut View, rows: &[&Package]) {
                         ui.badge("No source", Some(icon::TRIANGLE_ALERT), ControlSize::Sm, Tone::Warning);
                     }
                     let b = B::new().sm().variant(Variant::Ghost).disabled(d.job_busy());
+                    if older && ui.icon_button(icon::CLOCK, b.tooltip("Older versions")) && safe_arg(&p.name) {
+                        crate::older::begin(v, &p.name);
+                    }
                     if ui.button("Uninstall", b) && safe_arg(&p.name) {
                         crate::apps::ask_uninstall(v, format!("system:{}", p.name), p.name.clone());
                     }

@@ -274,6 +274,7 @@ fn frame_inner(ui: &Ui, app: &mut App) {
     preferences(ui, d, v);
     add::dialog(ui, d, v);
     apps::dialog(ui, d, v);
+    crate::older::dialog(ui, d, v);
     welcome::dialog(ui, d, v);
     confirmation(ui, v); // last, so it is on top of Preferences and Add an app
     v.find.done();

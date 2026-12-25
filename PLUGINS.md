@@ -54,6 +54,7 @@ stdout carries exactly one JSON object. Progress and tool output go to stderr, a
 | `snapshot` | package plugins, optional: `{"items": [ID], "manager", "sources": [{"name", "url", "kind", "detail"}]}`. What the user chose (not dependencies), as IDs `restore` can install again. Leave out what cannot be fetched again by name (a package from a file, a tool from git or a path). `manager` (dnf, apt, zypper, pacman): restored only where the same one runs. `sources`: extra repositories or remotes, URLs only, never credentials |
 | `restore --dry-run ID...` | `{"install": [ID], "have": [ID], "skipped": [{"id", "reason"}], "manager"}`: each ID in exactly one list. `have`: installed already. Installs nothing; may refresh package lists |
 | `packages`, `search TEXT` | the system plugin: every installed package, and what the repositories have (`packages.py` says the fields). Reads only |
+| `older NAME [VERSION]`, `go-older NAME VERSION` | the system plugin (dnf, apt): the older versions the sources have, or what going back to one would change (`older.py`), and doing it: `{"back": [...], "failed": [NAME]}` |
 | `source-off ID`, `source-on ID` | the system plugin (dnf): switch one repository off or on; `{"ok": true}` only when dnf says so afterwards |
 | `restore ID...` | Installs the IDs: `{"installed": [ID], "have": [ID], "failed": [{"id", "error"}], "notes": [text]}` (`have`, optional: installed already). Check each one afterwards; penjing checks again with a dry run, and an ID not in `have` then failed, whatever the plugin said |
 

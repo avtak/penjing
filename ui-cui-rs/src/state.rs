@@ -229,6 +229,11 @@ pub struct Data {
     /// Every installed package, and what a search in the repositories found (`penjing packages`).
     pub packages: Slot<crate::packages::Packages>,
     pub found: Slot<crate::packages::Found>,
+    /// The older versions of one package, and what going back to one of them would change; and which they are for.
+    pub older: Slot<crate::older::Older>,
+    pub older_for: String,
+    pub back_plan: Slot<crate::older::BackPlan>,
+    pub back_plan_for: (String, String),
     /// The words that search was for.
     pub found_for: String,
     pub(crate) version_task: Option<Task>,
@@ -283,6 +288,10 @@ impl Data {
             packages: Slot::new(),
             found: Slot::new(),
             found_for: String::new(),
+            older: Slot::new(),
+            older_for: String::new(),
+            back_plan: Slot::new(),
+            back_plan_for: Default::default(),
             version_task: Some(eng.run(&["--version"], false, None)),
             version: String::new(),
             version_now: String::new(),
@@ -348,6 +357,8 @@ impl Data {
                 self.get.busy(),
                 self.packages.busy(),
                 self.found.busy(),
+                self.older.busy(),
+                self.back_plan.busy(),
             ]
             .into_iter()
             .any(|b| b)
@@ -379,6 +390,9 @@ pub enum ReadKind {
     Packages,
     /// The search in the repositories, for the words in the Packages search field.
     Found,
+    /// For the package, and the version, in the older-versions dialog.
+    Older,
+    BackPlan,
 }
 
 /// What drawing asks for; done after the frame's widgets, when nothing is borrowed.
@@ -481,6 +495,7 @@ pub struct View {
     pub apps: apps::AppsView,
     pub get: crate::get::GetView,
     pub packages: crate::packages::PackagesView,
+    pub older: crate::older::OlderView,
     pub storage: storage::StorageView,
     /// The rows opened on every page, by key.
     pub folds: rows::Folds,
@@ -543,6 +558,7 @@ impl View {
             apps: apps::AppsView::new(),
             get: crate::get::GetView::new(),
             packages: crate::packages::PackagesView::new(),
+            older: Default::default(),
             storage: storage::StorageView::default(),
             folds: rows::Folds::default(),
             dark_hint: None,
@@ -560,7 +576,7 @@ impl View {
 
     /// A dialog is open: the page under it takes no shortcut and the title area does not move the window.
     pub fn modal_open(&self) -> bool {
-        self.prefs_open || self.confirm_open || self.welcome_open || self.add.open || self.apps.open
+        self.prefs_open || self.confirm_open || self.welcome_open || self.add.open || self.apps.open || self.older.open
     }
 
     /// Asks before a change, in the one shape (ask.rs). Nothing runs until the user presses the button.
