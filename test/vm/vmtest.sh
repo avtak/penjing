@@ -75,6 +75,12 @@ echo "[$distro] booting; waiting for cloud-init (packages) ..."
 for _ in $(seq 180); do ssh_vm test -e /var/tmp/penjing-ready 2>/dev/null && break; sleep 10; done
 ssh_vm test -e /var/tmp/penjing-ready || { echo "[$distro] the VM did not get ready in 30 min" >&2; exit 1; }
 
+# Some of GitHub's machines answer "127.0.0.2" for api.github.com, an address of their own that a VM cannot reach (six jobs
+# on 25.12.2026). The VM then asks a public name server for that one name.
+ssh_vm 'getent ahosts api.github.com | grep -q "^127\." || exit 0
+ip="$(curl -s -m 15 -H "accept: application/dns-json" "https://1.1.1.1/dns-query?name=api.github.com&type=A" | grep -oE "\"data\": *\"[0-9.]+\"" | grep -oE "[0-9.]+" | head -1)"
+[ -n "$ip" ] && echo "$ip api.github.com" | sudo tee -a /etc/hosts >/dev/null && echo "api.github.com led to this machine itself: now $ip"' || true
+
 echo "[$distro] the README's steps: build dependencies, Rust, make install"
 git -C "$repo" archive --prefix=penjing-src/ HEAD | ssh_vm tar -x -C '~'
 # The tree as it is now (uncommitted changes included), over the committed one.

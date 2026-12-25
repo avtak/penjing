@@ -8,6 +8,12 @@ mkdir -p ~/checks
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1: $2"; }
 note() { echo "NOTE $1: $2"; }
+# A check that needs GitHub's API. Where its name leads to the machine itself, as on some of GitHub's own, that is not a fault
+# of penjing, which refuses such an address: noted, not failed.
+fail_api() {
+  if getent ahosts api.github.com | head -1 | grep -q '^127\.'; then note "$1" "not tested: api.github.com leads to this machine itself here"
+  else fail "$1" "$2"; fi
+}
 run() { # name command...: runs it, keeps its output
   local n=$1; shift
   "$@" >"$HOME/checks/$n.log" 2>&1
@@ -111,7 +117,7 @@ if grep -q '"toml"' ~/checks/add-draft.log && ! grep -q '"error"' ~/checks/add-d
   if run add-write penjing add https://github.com/BurntSushi/ripgrep --write; then pass "add: saved and installed"
   elif grep -q "FILL IN" ~/checks/add-write.log; then note "add: saved" "the draft asks for its FILL IN lines first (an archive)"
   else fail "add: saved and installed" "$(tail -2 ~/checks/add-write.log | tr '\n' ';')"; fi
-else fail "add: draft" "$(head -c 300 ~/checks/add-draft.log)"; fi
+else fail_api "add: draft" "$(head -c 300 ~/checks/add-draft.log)"; fi
 
 # Agent suggestions: an agent puts an app on the list, may not install it; the user does, as it was shown.
 # stdout is the JSON; progress ("Looking inside the archive ...") goes to stderr, kept apart.
@@ -131,7 +137,7 @@ elif grep -q "archive that Penjing cannot set up\|FILL IN" ~/checks/suggest.err;
 elif grep -q "GitHub refused for now" ~/checks/suggest.err; then
   # An agent's suggestion is looked up without a login, and GitHub's machines share an address: not a fault of penjing.
   note "suggest" "not tested: GitHub's hourly limit for this address is used up"
-else fail "suggest" "$(tail -2 ~/checks/suggest.err | tr '\n' ';')"; fi
+else fail_api "suggest" "$(tail -2 ~/checks/suggest.err | tr '\n' ';')"; fi
 
 # A network fault of the machine looks like a fault of add and suggest: say where GitHub's name led.
 grep -qs "could not read https://api.github.com" ~/checks/add*.log ~/checks/suggest.err && note "api.github.com leads to" "$(getent ahosts api.github.com | awk '{print $1}' | sort -u | head -4 | tr '\n' ' '); $(grep -v '^#' /etc/resolv.conf | tr '\n' ' ')"
@@ -279,7 +285,7 @@ if run get-flathub penjing get flatseal -y && flatpak info com.github.tchx84.Fla
 else fail "get: an app from Flathub" "$(tail -3 ~/checks/get-flathub.log | tr '\n' ';')"; fi
 # An app of Penjing's own list, from its maker's releases (a first install), and one whose maker has only a script.
 if run get-known penjing get t3code -y && [ -x ~/Applications/T3-Code.AppImage ]; then pass "get: an app from its maker's releases"
-else fail "get: an app from its maker's releases" "$(tail -3 ~/checks/get-known.log | tr '\n' ';')"; fi
+else fail_api "get: an app from its maker's releases" "$(tail -3 ~/checks/get-known.log | tr '\n' ';')"; fi
 penjing get hermes -y >~/checks/get-page.log 2>&1 && fail "get: a script is never run" "it said it installed hermes" || pass "get: a tool with only an installer script is not installed, its page is named"
 if command -v pacman >/dev/null; then note "get: from a maker's repository" "there is none for pacman"
 elif run get-vendor penjing get sublime-text -y && { rpm -q sublime-text >/dev/null 2>&1 || dpkg-query -W sublime-text >/dev/null 2>&1; }; then
