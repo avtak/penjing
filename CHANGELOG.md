@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.3
 
 - **Projects shows the git state of each project:** its branch, commits to push, how far it is behind, and what is not
   committed. The list can be narrowed to those. **Fetch** asks one project's server what is new, **Fetch all** every

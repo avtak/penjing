@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.3" date="2026-12-25" type="stable">
+      <description>
+        <p>Projects shows the git state of each project: what to push, how far it is behind, and what is not committed. Fetch asks the server what is new, and one button opens the project in your editor.</p>
+      </description>
+    </release>
     <release version="0.4.2" date="2026-12-25" type="stable">
       <description>
         <p>Every package of your system in one list: search, install, uninstall, and go back to an older version. And Penjing says when a package source is gone and its app gets no updates any more.</p>
