@@ -167,7 +167,8 @@ shell commands. Connect agents through `penjing mcp` and leave those prompts on.
 
 - delete your own files outright (they go to the Trash);
 - remove a package as a side effect of an update or install through PackageKit (a plan that would remove,
-  replace or downgrade packages is refused). On Arch there is no such plan to ask for, so Penjing reads pacman's
+  replace or downgrade packages is refused; only a kernel update may take the oldest kernel away, as Fedora keeps
+  three, and never the running one). On Arch there is no such plan to ask for, so Penjing reads pacman's
   own plan first, from a private copy of the package lists, and refuses an upgrade that would replace an installed
   package (pacman would swap them without asking); the helper checks it again as root before it upgrades. A
   conflict is not swapped either: pacman stops, because nothing answers its question under `--noconfirm`;

@@ -29,7 +29,8 @@ hold or locked it, or Ubuntu gives it out step by step. dnf's own service gives 
 `apt-get -s`, a simulation, says what installs now (`apt_held.py`), and Update all names just those, so one update that
 would remove a package no longer stops the others. zypper tells its reason only to root, so Penjing looks up what the
 new version needs and conflicts with (`zypper_held.py`). All three only read. A plan that would remove, replace or downgrade a package is refused as a whole, and the message
-names the package and the command that shows the same plan. On Tumbleweed PackageKit always plans the whole system, so one
+names the package and the command that shows the same plan. One removal is part of a normal update: Fedora keeps three
+kernels, so a new one takes the oldest away, never the running one, and the drivers built for it. On Tumbleweed PackageKit always plans the whole system, so one
 replaced package holds up every update there; `sudo zypper dup` does them. On openSUSE an update that only another
 maker has (Packman) is not listed: the system stays with the maker you have.
 

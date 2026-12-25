@@ -341,8 +341,12 @@ PY
 refused_plan() {
   local gone how
   # "The following packages have to be obsoleted:", then an indented line for each: "name-version" or "name_version".
-  gone="$(tr -d '\r' | awk '/have to be (removed|obsoleted|downgraded)/ {on=1; next} on && /^[ \t]/ {print $1; next} {on=0}' \
-    | sed -E 's/[-_][0-9][^-]*(-[^-]*)?$//' | awk '!seen[$0]++ && ++n <= 3 {printf "%s%s", (n > 1 ? ", " : ""), $0} END {if (n > 3) printf " and more"}')"
+  # What is installed in a new version too (the oldest kernel) comes last: it is not why the plan was refused.
+  gone="$(tr -d '\r' | awk '/have to be (removed|obsoleted|downgraded)/ {on="-"; next} /have to be installed/ {on="+"; next}
+      on && /^[ \t]/ {print on $1; next} {on=""}' | sed -E 's/[-_][0-9][^-]*(-[^-]*)?$//' \
+    | awk '/^\+/ {new[substr($0, 2)]; next} {p = substr($0, 2); if (!seen[p]++) gone[++n] = p}
+      END {for (late = 0; late < 2; late++) for (i = 1; i <= n; i++) if ((gone[i] in new) == late && ++k <= 3) printf "%s%s", (k > 1 ? ", " : ""), gone[i]
+        if (n > 3) printf " and more"}')"
   [ -n "$gone" ] || { echo "not done: PackageKit's plan would have changed other packages too, or asked something; see the log"; return; }
   case "$PM" in
     dnf) how="sudo dnf upgrade" ;;

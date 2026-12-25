@@ -31,6 +31,7 @@ UNTRUSTED = (b"untrusted", b"unsigned", b"not signed")
 # A plan that also removes, obsoletes (replaces and removes) or downgrades packages is refused: apt can remove a
 # conflicting package to install another (chrony would remove systemd-timesyncd; phase 6's review, 17.11.2026).
 # Penjing never removes by surprise. The command runs in English (LC_ALL=C below), so these are its own words.
+# The one exception is an update that takes the oldest kernel away for the new one (oldest_kernels()).
 REFUSED = (b"have to be removed", b"have to be obsoleted", b"have to be downgraded")
 ESC = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")  # pkgcli's colours and progress bars
 BAR = re.compile(rb"\[(?:[= ]|\xe2\x96[\x80-\x9f]){10}")  # "[====", or the same in block characters
@@ -84,6 +85,40 @@ def choice(text, names):
     return fit[0][0].encode() + b"\n" if len(fit) == 1 else NONE
 
 
+HEADER = re.compile(r"The following packages have to be (\w+):")
+PRINTED = re.compile(r"(.+)[-_](?:\d+:)?(\d[^-_:]*-[^-]+)\.(\w+)", re.A)  # "kernel_7.3.8-300.fc45.x86_64", or with a "-"
+
+
+def oldest_kernels(plan):
+    """Whether all this plan removes is the oldest kernel, making room for the new one. Fedora keeps three
+    (installonly_limit), so from the fourth on every kernel update removes one, and refusing that held up all system
+    updates (Fedora, 25.12.2026). True only when the plan is read whole and each package that goes is one the system keeps
+    in several versions, has its newer version among those installed, and is not of the running kernel; or is a driver
+    built for exactly a kernel that goes (akmods: kmod-nvidia-7.3.8-300.fc45.x86_64)."""
+    lists, on = {}, None
+    for ln in ESC.sub(b"", plan).decode(errors="replace").replace("\r", "").split("\n"):
+        head = HEADER.fullmatch(ln.rstrip())
+        if head:
+            on = lists.setdefault(head.group(1), [])
+        elif ln.startswith("Proceed with changes?"):
+            on = None
+        elif on is not None and ln.strip():
+            m = PRINTED.fullmatch(ln.split()[0])
+            if not m or ln[0] not in " \t":
+                return False   # a line that cannot be read may hide a package
+            on.append(m.groups())
+    gone = lists.get("removed", [])
+    # Each of the words that refuse a plan stands in it once at most: as the header read above.
+    if not gone or sum(plan.count(r) for r in REFUSED) != 1:
+        return False
+    kernels = [(n, v, a) for n, v, a in gone
+               if any(n == i and a == k and newer(w, v) for i, w, k in lists.get("installed", []))
+               and "installonlypkg(" in said("rpm", "-q", "--provides", "--", f"{n}-{v}.{a}")
+               and not os.uname().release.startswith(f"{v}.{a}")]
+    built_for = tuple(f"-{v}.{a}" for _, v, a in kernels)
+    return bool(kernels) and all(p in kernels or (p[0].startswith("kmod-") and p[0].endswith(built_for)) for p in gone)
+
+
 class Lines:
     """What goes to the log: pkcon's output as it is; pkgcli's without its bars, which it redraws in place."""
 
@@ -132,6 +167,7 @@ def main(args):
     log = Lines(TOOL == "pkcon")
     buf = b""
     listed = b""   # since the last question: the packages pkgcli lets one choose from
+    plan = b""     # since the last question, whole: what oldest_kernels() reads
     tail = b""     # the last bytes, so a header split across two reads is still seen
     refused = False
     declined = False   # a question was answered "n" (not in --plan): the caller must see that nothing was done
@@ -145,6 +181,7 @@ def main(args):
         log.feed(data)
         buf = (buf + data)[-400:]
         listed = (listed + data)[-200000:]   # VS Code's repository holds hundreds of versions
+        plan += data
         # Remembered once seen: a long plan cannot push the header out of a window. The whole read is searched
         # first; only then is a short tail kept, for a header split across two reads (review, 15.12.2026).
         seen = tail + data
@@ -155,7 +192,7 @@ def main(args):
             yes = PROCEED in buf or (allow_untrusted and any(u in low for u in UNTRUSTED))
             if plan_only:
                 yes = False
-            elif PROCEED in buf and refused:
+            elif PROCEED in buf and refused and not (args[:1] == ["update"] and oldest_kernels(plan)):
                 yes = False
                 sys.stdout.write("\npenjing: not done: this would also remove, replace or downgrade the packages listed above. "
                                  "Do it in your package manager if you want that.\n")
@@ -165,7 +202,7 @@ def main(args):
                     sys.stdout.write("\npenjing: not done: PackageKit asked a question Penjing does not answer yes to.\n")
             time.sleep(PAUSE)
             os.write(fd, b"y\n" if yes else b"n\n")
-            buf = listed = b""
+            buf = listed = plan = b""
         elif CHOOSE in buf:
             # Not for a plan: with nothing to add to the choice, PackageKit would go on and install.
             number = NONE if plan_only else choice(ESC.sub(b"", listed).decode(errors="replace").replace("\r", ""), args[1:])
@@ -174,7 +211,7 @@ def main(args):
                 sys.stdout.write("penjing: not done: the name above fits more than one package.\n")
             time.sleep(PAUSE)
             os.write(fd, number)
-            buf = listed = b""
+            buf = listed = plan = b""
     log.feed(b"", end=True)
     _, status = os.waitpid(pid, 0)
     code = os.waitstatus_to_exitcode(status)

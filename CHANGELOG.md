@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fedora: a new kernel no longer stops all system updates.** Fedora keeps three kernels, so from the fourth on an
+  update removes the oldest. Penjing took that for a surprise and refused the whole plan. It now agrees when nothing but
+  the oldest kernel goes, never the running one, and the new one is installed in the same step.
 - AI agents (MCP): a tool that only reads answers with its result alone. Progress lines came behind it, hundreds of them
   for app data. The tools now also say why an update waits, which version an app can go back to, and that the waiting
   period is the user's.
