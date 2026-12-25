@@ -289,6 +289,30 @@ elif run get-vendor penjing get sublime-text -y && { rpm -q sublime-text >/dev/n
   run repo-remove penjing repo remove sublime-text || fail "repo remove" "$(tail -2 ~/checks/repo-remove.log | tr '\n' ';')"
 else fail "get: an app from its maker's repository" "$(tail -4 ~/checks/get-vendor.log | tr '\n' ';')"; fi
 
+# A source that is gone (a COPR project that does not exist), said by the check and switched off through PackageKit for real.
+if command -v dnf5 >/dev/null; then
+  gone=copr:copr.fedorainfracloud.org:penjing-nobody:nothing
+  printf '[%s]\nname=Gone\nbaseurl=https://download.copr.fedorainfracloud.org/results/penjing-nobody/nothing/fedora-$releasever-$basearch/\nenabled=1\ngpgcheck=1\nskip_if_unavailable=1\n' "$gone" | sudo tee /etc/yum.repos.d/gone.repo >/dev/null
+  run gone-check penjing check -p system
+  grep -q "A source is gone: Gone: COPR has no project penjing-nobody/nothing any more" ~/checks/gone-check.log && pass "gone source: the check names it" || fail "gone source: the check names it" "$(tail -4 ~/checks/gone-check.log | tr '\n' ';')"
+  run gone-off penjing repo off "$gone"
+  dnf -q repo list --enabled </dev/null 2>/dev/null | grep -q "$gone" && fail "gone source: switched off" "$(tail -4 ~/checks/gone-off.log | tr '\n' ';')" || pass "gone source: switched off"
+  run gone-again penjing check -p system
+  grep -q "A source is gone" ~/checks/gone-again.log && fail "gone source: quiet once it is off" "$(tail -4 ~/checks/gone-again.log | tr '\n' ';')" || pass "gone source: quiet once it is off"
+  sudo rm -f /etc/yum.repos.d/gone.repo
+
+  # A kernel update that takes the oldest kernel away. Two are kept here, so an old one beside the running one is enough.
+  new="$(dnf -q list --showduplicates kernel-core </dev/null 2>/dev/null | awk '$1 ~ /^kernel-core\./ {print $2}' | sort -uV)"
+  oldest="$(head -1 <<<"$new")"; newest="$(tail -1 <<<"$new")"; running="$(uname -r)"; running="${running%.*}"
+  if [ "$oldest" != "$running" ] && [ "$newest" != "$running" ] && [ "$oldest" != "$newest" ]; then
+    sudo mkdir -p /etc/dnf/libdnf5.conf.d; printf '[main]\ninstallonly_limit=2\n' | sudo tee /etc/dnf/libdnf5.conf.d/90-two.conf >/dev/null
+    run kernel-old sudo dnf -y -q install "kernel-core-$oldest" "kernel-modules-core-$oldest"
+    run kernel-update penjing update -p system -y kernel-core
+    have="$(rpm -q --qf '%{version}-%{release}\n' kernel-core | sort -V | tr '\n' ' ')"
+    [ "$have" = "$running $newest " ] && pass "kernel update: the oldest goes ($oldest), the running one stays" || fail "kernel update" "have: $have, wanted: $running $newest; $(tail -4 ~/checks/kernel-update.log | tr '\n' ';')"
+  else note "kernel update" "not tested: running $running, offered $(tr '\n' ' ' <<<"$new")"; fi
+fi
+
 # Penjing's own update, as the window's button does it, from the real COPR repository: it also holds source packages, so
 # the name alone fits two, and 0.3.8 waited for ever there. The version before the newest is installed first. (The penjing
 # that runs the update is this checkout's, in the home folder.)
