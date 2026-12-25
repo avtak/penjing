@@ -8,6 +8,7 @@ fn changes(cmd: &str, first: &str, dry_run: bool) -> bool {
         "suggestions" => first == "accept",
         "get" | "go-back" | "setup-source" => !first.is_empty(),
         "setup" => first == "restore" && !dry_run,
+        "packages" => first == "install",
         "repo" => matches!(first, "add" | "remove" | "off" | "on"),
         _ => false,
     }
@@ -49,6 +50,7 @@ mod tests {
             ("repo", "add"),
             ("repo", "remove"),
             ("repo", "off"),
+            ("packages", "install"),
             ("get", "gimp"),
         ] {
             assert!(changes(cmd, first, false), "{cmd} {first}");

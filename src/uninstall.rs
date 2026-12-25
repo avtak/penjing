@@ -655,10 +655,8 @@ fn find(id: &str) -> Result<(App, Vec<App>), String> {
         return Err(format!("not an app id: {id:?}"));
     }
     let all = installed::all();
-    let app = all
-        .iter()
-        .find(|a| a.id == id)
-        .cloned()
+    let app = (all.iter().find(|a| a.id == id).cloned())
+        .or_else(|| crate::packages::as_app(id))
         .ok_or_else(|| format!("No app {id:?} in the list (see: penjing apps)"))?;
     Ok((app, all))
 }

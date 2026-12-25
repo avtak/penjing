@@ -276,6 +276,7 @@ fn deed(names: &Names, plain: &[&str], options: &[(&str, &str)], n: &Notes) -> (
         ["repo", "remove", id, ..] => {
             two("Removed", "remove", &format!("the official repository of {}", app(names, "repo", id)))
         }
+        ["packages", "install", name, ..] => two("Installed", "install", name),
         ["repo", "off", id, ..] => two("Turned off", "turn off", &format!("the source {id}")),
         ["repo", "on", id, ..] => two("Turned on", "turn on", &format!("the source {id}")),
         ["appdata", "clear", id, ..] => two("Cleared", "clear", &format!("the cache {id}")),

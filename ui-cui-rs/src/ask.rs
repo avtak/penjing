@@ -275,6 +275,20 @@ pub fn get(name: &str, by: &str, way: &str) -> Words {
     }
 }
 
+/// Install a package from the system's own repositories (`penjing packages install NAME -y`).
+pub fn get_package(name: &str, source: Option<&str>) -> Words {
+    let from = source.map_or_else(|| "your system's repositories".to_string(), |s| format!("your system's source {s}"));
+    Words {
+        title: format!("Install {name}?"),
+        happens: format!("Penjing installs {name} from {from}, with what it needs. Nothing is removed for it."),
+        asks: password(false).into(),
+        undo: "You can uninstall it later, here in Packages.".into(),
+        final_: false,
+        danger: false,
+        action: "Install".into(),
+    }
+}
+
 /// Install an app an agent suggested (`penjing suggestions accept ID -y`). Names the source and the publisher
 /// again, as the engine read them: never words of the agent's.
 pub fn suggested(name: &str, source: &str, owner: &str, installed: bool, repo: bool) -> Words {

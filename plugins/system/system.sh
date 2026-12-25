@@ -422,6 +422,8 @@ except ValueError:
 print(json.dumps(a))' "$j" "$held")"
     fi
     with_dead_sources "$j" ;;
+  packages) exec python3 -I "$HERE/packages.py" "$PM" list ;;
+  search) exec python3 -I "$HERE/packages.py" "$PM" search "${2:-}" ;;
   source-off|source-on)
     # One source the user added, switched off or on again in the package manager's own settings, through PackageKit's
     # password dialog. Nothing is deleted. dnf only: its ids are the ones PackageKit takes (dead_sources.py says "off").

@@ -24,6 +24,7 @@ mod frame;
 mod get;
 mod look;
 mod model;
+mod packages;
 mod pages;
 mod past;
 mod prefs;

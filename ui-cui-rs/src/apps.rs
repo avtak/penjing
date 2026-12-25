@@ -225,22 +225,29 @@ pub fn page(ui: &Ui, d: &Data, v: &mut View) {
     ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
         let sub = match &d.apps.data {
             _ if v.apps.tab == 1 => "Pick an app, and Penjing installs it from its maker.".into(),
+            _ if v.apps.tab == 2 => "Everything your system is made of, not only the apps.".into(),
             Some(a) => format!("{} apps with a launcher.", a.apps.len()),
             None => "The apps you have, and Uninstall.".into(),
         };
         title_block(ui, "Apps", &sub);
-        ui.segmented("apps-tab", &["Installed", "Get apps"], None, &mut v.apps.tab, false);
-        if ui.icon_button(icon::REFRESH_CW, B::new().tooltip("Look again").loading(d.apps.busy() || d.get.busy())) {
-            if v.apps.tab == 1 {
-                v.read(ReadKind::Get);
+        ui.segmented("apps-tab", &["Installed", "Get apps", "Packages"], None, &mut v.apps.tab, false);
+        if ui.icon_button(
+            icon::REFRESH_CW,
+            B::new().tooltip("Look again").loading(d.apps.busy() || d.get.busy() || d.packages.busy()),
+        ) {
+            match v.apps.tab {
+                1 => v.read(ReadKind::Get),
+                2 => v.read(ReadKind::Packages),
+                _ => {}
             }
             v.read(ReadKind::Apps);
             v.read(ReadKind::Suggestions);
         }
     });
-    if v.apps.tab == 1 {
-        crate::get::page(ui, d, v);
-        return;
+    match v.apps.tab {
+        1 => return crate::get::page(ui, d, v),
+        2 => return crate::packages::page(ui, d, v),
+        _ => {}
     }
     // The list is a small local file: look again every 20 seconds while Apps is open.
     if ui.time() - v.apps.suggestions_at > 20.0 && !d.suggestions.busy() {
@@ -402,7 +409,12 @@ fn row(ui: &Ui, d: &Data, v: &mut View, r: &AppRow) {
 
 /// Opens the dialog for an app and asks the engine what removing it would do.
 pub(crate) fn begin(v: &mut View, r: &AppRow) {
-    v.apps.target = Some(Target { id: r.id.clone(), name: r.name.clone() });
+    ask_uninstall(v, r.id.clone(), r.name.clone());
+}
+
+/// Opens the uninstall dialog for an id the engine knows: an app of the list, or `system:NAME`, any package.
+pub(crate) fn ask_uninstall(v: &mut View, id: String, name: String) {
+    v.apps.target = Some(Target { id, name });
     v.apps.open = true;
     v.apps.ticks.clear();
     v.apps.ticks_for.clear();

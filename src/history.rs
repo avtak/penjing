@@ -172,6 +172,7 @@ pub fn changes(cmd: &str, rest: &[String], dry_run: bool, known: bool, write: bo
         "update" | "set" | "stop" | "trash" | "enable" | "disable" | "setup-source" | "save-app" => true,
         "clean" | "uninstall" => !dry_run,
         "get" | "go-back" => first.is_some(),
+        "packages" => first == Some("install"),
         "repo" => matches!(first, Some("add" | "remove" | "off" | "on")),
         "appdata" => first == Some("clear"),
         "setup" => first == Some("save") || (first == Some("restore") && !dry_run),

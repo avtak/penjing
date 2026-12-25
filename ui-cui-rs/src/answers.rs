@@ -29,6 +29,16 @@ pub(crate) fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
         ReadKind::Apps => d.apps.start(&eng, &["apps", "--json"], 120),
         ReadKind::Suggestions => d.suggestions.start(&eng, &["suggestions", "--json"], 30),
         ReadKind::Get => d.get.start(&eng, &["get", "--json"], 60),
+        ReadKind::Packages => d.packages.start(&eng, &["packages", "--json"], 120),
+        ReadKind::Found => {
+            let text = v.packages.asked.clone();
+            if !d.found.busy() && crate::util::safe_arg(&text) {
+                d.found.data = None;
+                d.found.err.clear();
+                d.found.start(&eng, &["packages", "search", &text, "--json"], 120);
+                d.found_for = text;
+            }
+        }
         ReadKind::Projects => d.projects.start(&eng, &["projects", "--json"], 180),
         ReadKind::Plan => {
             // The plan of the app in the dialog; one for another app is dropped.
@@ -183,6 +193,8 @@ fn reads_ended(d: &mut Data, v: &mut View) {
     d.plan.take("uninstall");
     d.suggestions.take("suggestions");
     d.get.take("get");
+    d.packages.take("packages");
+    d.found.take("packages search");
 }
 
 /// The installed version, asked at the start and after every job.
@@ -252,6 +264,12 @@ fn job_ended(ui: &Ui, d: &mut Data, v: &mut View) {
         }
         if d.get.data.is_some() {
             start_read(d, v, ReadKind::Get);
+        }
+        if d.packages.data.is_some() {
+            start_read(d, v, ReadKind::Packages);
+        }
+        if d.found.data.is_some() {
+            start_read(d, v, ReadKind::Found);
         }
         start_read(d, v, ReadKind::Suggestions); // one installed leaves the list
     }

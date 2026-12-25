@@ -28,6 +28,7 @@ mod installed;
 mod last_check;
 mod mcp;
 mod netguard;
+mod packages;
 mod paths;
 mod plugin;
 mod remind;
@@ -98,6 +99,8 @@ Usage:
                                       you keep ticked to the Trash, and check that it is gone
   penjing go-back [ID] [-y]           put an app back to the version it had before its last update, from the copy
                                       kept then; without ID: the apps that can (apps Penjing unpacks itself)
+  penjing packages [--json]           every installed package of the system, and which have no source
+  penjing packages search TEXT        packages in your system's repositories; `packages install NAME` gets one
   penjing files                       big files, duplicates, and old downloads and screenshots in your home folder
                                       (hidden folders left out)
   penjing trash PATH...               move files to the Trash; they can be restored [-y]
@@ -312,6 +315,7 @@ fn run(a: Args) -> Result<bool, String> {
             _ => Err("get [--json] | get ID [-y]".into()),
         },
         "repo" => dead_sources::repo(&a.rest, a.json, a.yes),
+        "packages" => packages::run(&a.rest, a.json, a.yes),
         "suggest" => match a.rest.as_slice() {
             [link] => suggest::suggest(link, a.json),
             _ => Err("suggest needs one link: https://... (a GitHub page or a download page)".into()),

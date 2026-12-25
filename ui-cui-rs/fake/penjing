@@ -452,6 +452,29 @@ def cmd_repo_list():
 
 
 # Get apps: the real list (repos/catalogue.toml), as a Fedora PC with the root helper and Flatpak would show it.
+def cmd_packages(rest):
+    def p(name, version, mb, source, summary, chosen=True, orphan=False):
+        return {"name": name, "version": version, "bytes": int(mb * MB), "source": source, "summary": summary, "chosen": chosen, "orphan": orphan}
+    here = [p("btop", "1.4.7-2.fc45", 1.6, "fedora", "Modern and colorful command line resource monitor"),
+            p("ffmpeg", "9.0.2-4.fc45", 2.1, "rpmfusion-free-updates", "A complete solution to record, convert and stream audio and video"),
+            p("gh", "2.104.0-1.fc45", 48, "updates", "GitHub's official command line tool"),
+            p("ghostscript", "10.06.0-2.fc45", 0.6, "fedora", "Interpreter for PostScript and PDF", chosen=False),
+            p("libreoffice-writer", "1:26.8.4.1-1.fc45", 61, "updates", "LibreOffice Writer"),
+            p("scrcpy", "5.1-1.fc45", 1, "copr:copr.fedorainfracloud.org:someone:scrcpy", "Display and control your Android device", orphan=True),
+            p("vlc", "1:3.0.23-3.fc45", 112, "fedora", "The cross-platform open-source multimedia framework, player and server")]
+    here += [p(f"perl-Module-{k}", "1.0-1.fc45", 0.1, "fedora", "A part of Perl", chosen=False) for k in range(100, 1900)]
+    if rest[:1] == ["install"]:
+        err(f"-> Installing {rest[1]}. (fake: nothing installed)", delay=0.6)
+        print(f"{rest[1]} is installed.")
+    elif rest[:1] == ["search"]:
+        time.sleep(0.3)
+        found = [p("htop", "3.4.1-3.fc45", 0.2, "fedora", "Interactive process viewer"), p("btop", "1.4.7-2.fc45", 0.6, "fedora", "Modern and colorful command line resource monitor"),
+                 p("iotop-c", "1.30-2.fc45", 0.1, "fedora", "Simple top-like I/O monitor"), p("nvtop", "3.2.0-2.fc45", 0.1, "updates", "GPU process monitoring for AMD, Intel and NVIDIA")]
+        out({"found": [f | {"have": f["version"] if f["name"] == "btop" else None} for f in found], "more": False})
+    else:
+        out({"packages": here})
+
+
 def cmd_get(rest):
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "repos", "catalogue.toml"), "rb") as f:
         apps = tomllib.load(f)["app"]
@@ -960,6 +983,8 @@ def main():
         print("-> T3 Code: back on 0.1.9.")
     elif cmd == "uninstall":
         cmd_uninstall(rest)
+    elif cmd == "packages":
+        cmd_packages([a for a in rest if not a.startswith("-")])
     elif cmd == "get":
         cmd_get([x for x in rest if not x.startswith("-")])
     elif cmd == "suggestions":

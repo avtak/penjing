@@ -179,6 +179,10 @@ pub enum Confirm {
         name: String,
         version: String,
     },
+    /// A package found in the system's repositories.
+    GetPackage {
+        name: String,
+    },
     /// An app of the list in Get apps.
     Get {
         id: String,
@@ -222,6 +226,11 @@ pub struct Data {
     pub suggestions: Slot<model::Suggestions>,
     /// The apps to pick from (`penjing get --json`), read when Get apps is opened.
     pub get: Slot<crate::get::Catalogue>,
+    /// Every installed package, and what a search in the repositories found (`penjing packages`).
+    pub packages: Slot<crate::packages::Packages>,
+    pub found: Slot<crate::packages::Found>,
+    /// The words that search was for.
+    pub found_for: String,
     pub(crate) version_task: Option<Task>,
     /// The engine's version when this window opened.
     pub version: String,
@@ -271,6 +280,9 @@ impl Data {
             plan_for: String::new(),
             suggestions: Slot::new(),
             get: Slot::new(),
+            packages: Slot::new(),
+            found: Slot::new(),
+            found_for: String::new(),
             version_task: Some(eng.run(&["--version"], false, None)),
             version: String::new(),
             version_now: String::new(),
@@ -334,6 +346,8 @@ impl Data {
                 self.plan.busy(),
                 self.suggestions.busy(),
                 self.get.busy(),
+                self.packages.busy(),
+                self.found.busy(),
             ]
             .into_iter()
             .any(|b| b)
@@ -362,6 +376,9 @@ pub enum ReadKind {
     Plan,
     Suggestions,
     Get,
+    Packages,
+    /// The search in the repositories, for the words in the Packages search field.
+    Found,
 }
 
 /// What drawing asks for; done after the frame's widgets, when nothing is borrowed.
@@ -463,6 +480,7 @@ pub struct View {
     pub add: add::AddView,
     pub apps: apps::AppsView,
     pub get: crate::get::GetView,
+    pub packages: crate::packages::PackagesView,
     pub storage: storage::StorageView,
     /// The rows opened on every page, by key.
     pub folds: rows::Folds,
@@ -524,6 +542,7 @@ impl View {
             add: add::AddView::new(),
             apps: apps::AppsView::new(),
             get: crate::get::GetView::new(),
+            packages: crate::packages::PackagesView::new(),
             storage: storage::StorageView::default(),
             folds: rows::Folds::default(),
             dark_hint: None,

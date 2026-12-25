@@ -85,6 +85,10 @@ pub(crate) fn confirmation(ui: &Ui, v: &mut View) {
                 let note = format!("{name} is installed. It updates with the rest.");
                 v.job_with_note(format!("Install {name}"), argv(&["get", id, "-y"]), note);
             }
+            Confirm::GetPackage { name } => {
+                let note = format!("{name} is installed. It updates with System packages.");
+                v.job_with_note(format!("Install {name}"), argv(&["packages", "install", name, "-y"]), note);
+            }
             Confirm::Suggested { id, name } => {
                 v.job_with_note(
                     format!("Install {name}"),

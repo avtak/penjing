@@ -33,7 +33,7 @@ fn n<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
     Ok(on(d)?.unwrap_or(0.0))
 }
 
-fn on<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+pub(crate) fn on<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
     Ok(match Value::deserialize(d)? {
         Value::Number(n) => n.as_f64().filter(|f| f.is_finite()),
         Value::String(s) => s.trim().parse().ok().filter(|f: &f64| f.is_finite()),
