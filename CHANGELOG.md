@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
 
 - **Fedora: a new kernel no longer stops all system updates.** Fedora keeps three kernels, so from the fourth on an
   update removes the oldest. Penjing took that for a surprise and refused the whole plan. It now agrees when nothing but
