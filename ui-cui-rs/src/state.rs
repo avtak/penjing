@@ -116,6 +116,8 @@ pub enum Act {
     Remind,
     /// Take an agent's suggestion off the list.
     Dismiss,
+    /// Ask the servers of one project, or of all, what is new.
+    Fetch,
 }
 
 pub struct Action {
@@ -219,6 +221,8 @@ pub struct Data {
     /// The installed apps, and the plan for the one in the uninstall dialog.
     pub apps: Slot<model::Apps>,
     pub projects: Slot<model::Projects>,
+    /// The git state of each project, read with them and after a Fetch.
+    pub git: Slot<model::GitStates>,
     pub plan: Slot<model::Plan>,
     /// The app that plan was asked for: its error is not another app's.
     pub plan_for: String,
@@ -281,6 +285,7 @@ impl Data {
             helper: Slot::new(),
             apps: Slot::new(),
             projects: Slot::new(),
+            git: Slot::new(),
             plan: Slot::new(),
             plan_for: String::new(),
             suggestions: Slot::new(),
@@ -353,6 +358,7 @@ impl Data {
                 self.helper.busy(),
                 self.apps.busy(),
                 self.plan.busy(),
+                self.git.busy(),
                 self.suggestions.busy(),
                 self.get.busy(),
                 self.packages.busy(),
@@ -383,6 +389,7 @@ pub enum ReadKind {
     Look,
     Apps,
     Projects,
+    Git,
     /// The dry run for the app in the uninstall dialog.
     Plan,
     Suggestions,
@@ -414,6 +421,11 @@ pub enum Cmd {
         flag: bool,
     },
     OpenFolder(String),
+    /// A project's folder in an editor or a git app (open_in.rs).
+    OpenIn {
+        app: &'static str,
+        folder: String,
+    },
     /// A picture, document, sound or video in its own app (storage.rs offers it only for those).
     OpenFile(String),
     /// An app's page in the software centre, else its homepage.
@@ -450,6 +462,8 @@ pub struct View {
     pub files_sort: usize,
     /// Projects: the search, and which shared environments are opened to show who uses them.
     pub projects_search: cui::TextBuf,
+    /// Which projects are shown: all, or by what git says of them (pages/git.rs).
+    pub projects_filter: usize,
     pub startup_on: Vec<bool>,
     pub power_idx: usize,
     pub charge: f32,
@@ -524,6 +538,7 @@ impl View {
             files_search: cui::TextBuf::new(200),
             files_sort: look::load_sort("files_sort").min(storage::FILE_SORTS.len() - 1),
             projects_search: cui::TextBuf::new(200),
+            projects_filter: 0,
             startup_on: vec![],
             power_idx: 0,
             charge: 80.0,

@@ -326,6 +326,8 @@ clicked updates-held-light 760x560 'away' CUI_THEME=light PENJING_FAKE_HELD=1
 # A package source that is gone, and the question before it is turned off.
 clicked updates-gone-light 760x560 'away; xdotool mousemove 480 400; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do xdotool click 5; done; sleep 0.6' CUI_THEME=light PENJING_FAKE_GONE=1
 
+# A project opened: its git state and the ways to open it.
+clicked projects-git-light 1120x760 'xdotool mousemove 560 294 click 1; sleep 0.8; away' CUI_THEME=light PENJING_CUI_PAGE=projects "PENJING_CUI_OPEN_IN=VS Code"
 # Every package of the system, and a search in its sources.
 clicked packages-light 1120x760 'xdotool mousemove 948 83 click 1; sleep 0.8; away' CUI_THEME=light PENJING_CUI_PAGE=apps
 clicked packages-search-light 1120x760 'xdotool mousemove 948 83 click 1; sleep 0.8; xdotool mousemove 500 150 click 1; sleep 0.3; xdotool type top; sleep 0.5; xdotool mousemove 990 345 click 1; sleep 1.2; away' CUI_THEME=light PENJING_CUI_PAGE=apps

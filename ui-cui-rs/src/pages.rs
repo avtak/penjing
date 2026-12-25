@@ -8,6 +8,7 @@ mod checks;
 mod cleanup;
 mod dead_sources;
 mod find;
+mod git;
 mod history;
 mod memory;
 mod projects;

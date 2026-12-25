@@ -85,6 +85,10 @@ Preferences > General has a switch, "Tell me when updates are waiting". On, it r
 - remembers the counts per source, when it looked, and the newest Penjing it saw, in `reminder.json`, and the updates
   it found in `last-check.json`, where the window reads them as it opens.
 
+**Fetch, on the Projects page, runs `git fetch`** in a project, when you press it: over https or ssh, with your own keys and
+saved logins, never with a question. It is refused where the repository's own settings name a program for git to start, and
+its hooks do not run. Penjing never commits, pulls or pushes. Agents have no tool for it.
+
 **A check also asks the repositories you added** whether they still exist, at most once a day each: the address your package
 manager asks, and for a COPR project or a PPA COPR's or Launchpad's own service, which gets the project's name. An address
 with a name, a password or a token in it is left out.

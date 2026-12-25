@@ -360,7 +360,7 @@ link, mount or `.git`. An unreadable package list means nothing is offered. Cach
 unticked, all to the Trash; `clean` checks every rule again. Folders whose app cannot be proven gone appear only as one
 information row, when they add up to over 100 MB.
 
-`plugins/projects` answers `map`: the git repositories under home (depth 4, 20 s budget) and the environments each
+`plugins/projects` answers `repos` (the git state of each project) and `fetch [PATH...]` (asks their servers, over https and ssh only, and never for a repository whose own settings name a program: `repos.py`), and `map`: the git repositories under home (depth 4, 20 s budget) and the environments each
 uses (a venv and the Python it was built on, `.python-version`, `.nvmrc`, `.tool-versions`, `rust-toolchain`,
 `environment.yml`, compose images, Gradle), and back the other way: each shared Python, Node, Rust toolchain or Conda
 environment with the projects, Jupyter kernels, `~/.local/bin` scripts and user services that name it, whether it is the

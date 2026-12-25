@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Projects shows the git state of each project:** its branch, commits to push, how far it is behind, and what is not
+  committed. The list can be narrowed to those. **Fetch** asks one project's server what is new, **Fetch all** every
+  server; no file, branch or commit of yours changes. **Open in** hands the folder to your editor or git app, and **On
+  GitHub** opens its page. Penjing never commits, pulls or pushes. On the command line: `penjing projects git` and
+  `projects fetch`.
+
 ## 0.4.2
 
 - **System packages can go back to an older version** (Fedora, Ubuntu, Debian), when a source still has one. The clock beside a

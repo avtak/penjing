@@ -6,7 +6,12 @@
          "packages", "env"}]}], "environments": [{"id", "kind", "label", "path", "bytes", "modified", "used_by",
          "users", "default", "comes_back"}]}
 
-It reads files only (pyvenv.cfg, .nvmrc, rust-toolchain, environment.yml, compose files, kernel.json, shebang lines,
+  repos           {"repos": [{"path", "branch", "upstream", "ahead", "behind", "changed", "new", "conflicts", "remote", "host",
+                   "web", "fetched", "error"}]}: the git state of each (repos.py)
+  fetch [PATH...] {"fetched": [PATH], "failed": [{"path", "error"}]}: asks the servers what is new; all with a server
+                   without a PATH. Changes no file, branch or commit of the user's
+
+`map` reads files only (pyvenv.cfg, .nvmrc, rust-toolchain, environment.yml, compose files, kernel.json, shebang lines,
 systemd units) and never runs, changes or deletes project code. The only programs it starts are `git` (newest commit,
 remotes) and `du` under nice (sizes). Progress goes to stderr; a walk of the folders stops after WALK_SECONDS.
 
@@ -19,6 +24,7 @@ import glob, json, os, re, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from care_common import run, emit, git  # noqa: E402
+import repos  # noqa: E402  (beside this file)
 
 HOME = os.path.realpath(os.environ.get("PENJING_PROJECTS_ROOT", os.path.expanduser("~")))
 DEPTH = 4
@@ -485,6 +491,16 @@ if __name__ == "__main__":
     sub = sys.argv[1] if len(sys.argv) > 1 else ""
     if sub == "map":
         map_all()
+    elif sub == "repos":
+        emit(repos.look_all(find_projects(time.time() + WALK_SECONDS)))
+    elif sub == "fetch":
+        known = find_projects(time.time() + WALK_SECONDS)
+        asked = [real(p) for p in sys.argv[2:]]
+        strange = [p for p in asked if p not in known]
+        if strange:
+            print(f"projects plugin: not a project of yours: {strange[0]}", file=sys.stderr)
+            sys.exit(2)
+        emit(repos.fetch_all(asked or [p for p in known if git(p, "remote", timeout=10).stdout.strip()]))
     else:
         print(f"projects plugin: unknown subcommand {sub}", file=sys.stderr)
         sys.exit(2)

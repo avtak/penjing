@@ -765,6 +765,19 @@ def battery_result():
 
 def cmd_projects(rest):
     H = HOME
+    words = [r for r in rest if not r.startswith("-")]
+    if words[:1] == ["fetch"]:
+        err("-> Asking the servers. (fake: nothing asked)", delay=0.8)
+        ST["fetched"] = True
+        print("Asked its server." if len(words) == 2 else "Asked the servers of 2 projects.")
+        return
+    if words[:1] == ["git"]:
+        def g(name, branch, ahead, behind, changed, new, remote="origin"):
+            return {"path": f"{H}/projects/{name}", "branch": branch, "upstream": f"origin/{branch}" if remote else None, "ahead": ahead, "behind": behind, "changed": changed, "new": new,
+                    "conflicts": 0, "remote": remote, "host": "GitHub" if remote else None, "web": f"https://github.com/someone/{name}" if remote else None,
+                    "fetched": NOW if ST.get("fetched") else NOW - 3 * 86400, "error": None}
+        out({"repos": [g("web", "main", 2, 4 if ST.get("fetched") else 1, 3, 1), g("ml", "main", None, None, 0, 5, remote=None), g("app", "fix-login", 0, 0, 0, 0)]})
+        return
     out({"seconds": 1.4, "projects": [
         {"path": f"{H}/projects/web", "name": "web", "modified": NOW - 2 * 86400, "remote": True, "envs": [
             {"kind": "node", "label": "Node 20 (.nvmrc)", "path": None, "bytes": None, "packages": None, "env": "node-20.18.0"},

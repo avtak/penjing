@@ -4,10 +4,12 @@
 //! types cannot be imported; these follow the shapes it prints.
 
 pub(crate) mod apps;
+mod git;
 mod sources;
 mod suggestions;
 
 pub use apps::{AppRow, Apps, Plan};
+pub use git::{GitState, GitStates};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 pub use sources::DeadSource;

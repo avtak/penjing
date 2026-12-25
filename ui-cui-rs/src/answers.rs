@@ -57,7 +57,11 @@ pub(crate) fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
                 d.found_for = text;
             }
         }
-        ReadKind::Projects => d.projects.start(&eng, &["projects", "--json"], 180),
+        ReadKind::Projects => {
+            d.projects.start(&eng, &["projects", "--json"], 180);
+            d.git.start(&eng, &["projects", "git", "--json"], 180);
+        }
+        ReadKind::Git => d.git.start(&eng, &["projects", "git", "--json"], 180),
         ReadKind::Plan => {
             // The plan of the app in the dialog; one for another app is dropped.
             if let Some(t) = &v.apps.target
@@ -208,6 +212,7 @@ fn reads_ended(d: &mut Data, v: &mut View) {
     }
     d.apps.take("apps");
     d.projects.take("projects");
+    d.git.take("projects git");
     d.plan.take("uninstall");
     d.suggestions.take("suggestions");
     d.get.take("get");
@@ -375,6 +380,10 @@ fn act_ended(ui: &Ui, d: &mut Data, v: &mut View, a: &Action) {
             ui.toast(&msg, None, tone);
             start_read(d, v, ReadKind::Suggestions);
         }
+        Act::Fetch => {
+            ui.toast(&msg, None, tone);
+            start_read(d, v, ReadKind::Git);
+        }
     }
 }
 
@@ -401,6 +410,7 @@ pub(crate) fn exec(ui: &Ui, app: &mut App) {
             Cmd::Read(k) => start_read(d, v, k),
             Cmd::Toast(s, tone) => ui.toast(&s, None, tone),
             Cmd::OpenFolder(p) => desktop::show_in_folder(&p),
+            Cmd::OpenIn { app, folder } => crate::open_in::open(app, &folder),
             Cmd::OpenFile(p) => desktop::open_file(&p),
             Cmd::MoreInfo { appstream, homepage } => desktop::more_info(appstream, homepage),
             Cmd::AddLookup(link) => add::lookup(d, v, &link),

@@ -289,6 +289,15 @@ elif run get-vendor penjing get sublime-text -y && { rpm -q sublime-text >/dev/n
   run repo-remove penjing repo remove sublime-text || fail "repo remove" "$(tail -2 ~/checks/repo-remove.log | tr '\n' ';')"
 else fail "get: an app from its maker's repository" "$(tail -4 ~/checks/get-vendor.log | tr '\n' ';')"; fi
 
+# The git state of a project, and a real fetch from GitHub: only what the server has moves.
+rm -rf ~/gitview && git clone -q --depth 3 https://github.com/octocat/Hello-World.git ~/gitview 2>~/checks/git-clone.log && {
+  git -C ~/gitview -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m mine; echo x > ~/gitview/new-file
+  run git-state penjing projects git
+  grep -E "gitview +master +1 commit to push, 1 new file" ~/checks/git-state.log >/dev/null && pass "projects: the git state" || fail "projects: the git state" "$(grep gitview ~/checks/git-state.log)"
+  h="$(git -C ~/gitview rev-parse HEAD)"; git -C ~/gitview update-ref -d refs/remotes/origin/test 2>/dev/null
+  run git-fetch penjing projects fetch ~/gitview && [ "$(git -C ~/gitview rev-parse HEAD)" = "$h" ] && [ -f ~/gitview/.git/FETCH_HEAD ] && pass "projects: fetch" || fail "projects: fetch" "$(tail -3 ~/checks/git-fetch.log | tr '\n' ';')"
+  rm -rf ~/gitview; }
+
 # Any package: found in the repositories, installed and removed again, and one that others need refused.
 if [ "$sys" = system ]; then
   run pkg-search penjing packages search sl

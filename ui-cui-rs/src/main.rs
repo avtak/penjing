@@ -25,6 +25,7 @@ mod get;
 mod look;
 mod model;
 mod older;
+mod open_in;
 mod packages;
 mod pages;
 mod past;

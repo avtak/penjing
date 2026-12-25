@@ -6,7 +6,7 @@ use plugin::Plugin;
 use serde_json::{Value, json};
 use std::io::{IsTerminal, Write};
 
-fn active(sub: &str, only: Option<&str>) -> Result<Vec<Plugin>, String> {
+pub fn active(sub: &str, only: Option<&str>) -> Result<Vec<Plugin>, String> {
     if let Some(id) = only {
         let p = plugin::find(id)?;
         return if p.answers(sub) { Ok(vec![p]) } else { Err(format!("{id} does not answer `{sub}`")) };
@@ -18,7 +18,7 @@ fn active(sub: &str, only: Option<&str>) -> Result<Vec<Plugin>, String> {
         .collect())
 }
 
-fn out(s: String) {
+pub fn out(s: String) {
     // Goes on quietly when the reader went away: a cleanup runs to its end and its history line.
     let _ = writeln!(std::io::stdout().lock(), "{s}");
 }
@@ -750,35 +750,6 @@ pub fn appdata(as_json: bool) -> Result<bool, String> {
         }
     }
     out("\nOnly caches can be cleared, and they go to the Trash. Settings and data go when the app is removed.".into());
-    Ok(true)
-}
-
-/// `penjing projects`: the projects plugin's read-only map. "No link found" is not "unused".
-pub fn projects(as_json: bool) -> Result<bool, String> {
-    let Some(p) = active("map", None)?.into_iter().next() else { return Err("No plugin maps projects here.".into()) };
-    let v = p.call("map", &[], false)?;
-    if as_json {
-        out(v.to_string());
-        return Ok(true);
-    }
-    let empty = vec![];
-    let projects = v["projects"].as_array().unwrap_or(&empty);
-    out(format!("{} projects, looked at in {} s:", projects.len(), v["seconds"]));
-    for pr in projects {
-        out(format!("\n  \x1b[1m{}\x1b[0m  {}", pr["name"].as_str().unwrap_or(""), pr["path"].as_str().unwrap_or("")));
-        for e in pr["envs"].as_array().into_iter().flatten() {
-            let size = e["bytes"].as_u64().map(|b| format!("  {}", human(b))).unwrap_or_default();
-            out(format!("    {}{size}", e["label"].as_str().unwrap_or("")));
-        }
-    }
-    out("\nEnvironments:".into());
-    for e in v["environments"].as_array().unwrap_or(&empty) {
-        let by = e["used_by"].as_array().map_or(0, Vec::len) + e["users"].as_array().map_or(0, Vec::len);
-        let who = if by == 0 { "no link found".to_string() } else { format!("{by} user(s)") };
-        let def = if e["default"] == json!(true) { ", the default" } else { "" };
-        out(format!("  {:<36} {who}{def}", e["label"].as_str().unwrap_or("")));
-    }
-    out("\n\"No link found\" is not \"unused\": Penjing reads project files, not what runs.".into());
     Ok(true)
 }
 

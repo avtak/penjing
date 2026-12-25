@@ -309,8 +309,21 @@ own services. **In use** (green) means something names it; **Default** (blue) is
 default; **No link found** (yellow) means no file names it, which is not the same as unused: a script may still pick
 it when it runs. Each says the one command that brings it back. **Projects** lists each project, newest change first,
 with its languages and size; **Only here** means it has no copy on a server such as GitHub. Open a project for its
-environments and its folder. Penjing only reads files here;
-nothing is changed or offered for deletion.
+environments and its folder. Nothing here is changed or offered for deletion.
+
+**What git says of each.** The row shows the branch, and as labels the two things that matter most: a conflict, only on this
+computer, commits **to push**, files **not committed**, or commits **behind** its server. The box beside the search narrows
+the list to one of these. Open a project for the whole sentence and its buttons:
+
+![A project's git state](../ui-cui-rs/screenshots/projects-git-light.png)
+
+- **Fetch** asks its server what is new (`git fetch`). No file, branch or commit of yours changes, and Penjing never
+  commits, pulls or pushes. "Behind" is as git last heard, so fetch first when it matters. **Fetch all** asks for every
+  project that has a server.
+- A server that wants a login only a terminal can give, and a repository whose own settings start a program, are named in
+  the message: run `git fetch` there yourself.
+- **Open in** is there for VS Code, VSCodium, Cursor, Zed, GitKraken, Sublime Merge, gitg and Git Cola, when installed.
+  **On GitHub** (or GitLab, Codeberg, Bitbucket) opens the project's page.
 
 ## Memory
 

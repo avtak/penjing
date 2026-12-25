@@ -31,6 +31,7 @@ mod netguard;
 mod packages;
 mod paths;
 mod plugin;
+mod projects;
 mod remind;
 mod removed;
 mod repos;
@@ -101,18 +102,17 @@ Usage:
                                       kept then; without ID: the apps that can (apps Penjing unpacks itself)
   penjing packages [--json]           every installed package of the system, and which have no source
   penjing packages search TEXT        packages in your system's repositories; `packages install NAME` gets one
-  penjing packages older NAME [VERSION]
-                                      its older versions; with one, what going back to it would change
-  penjing packages go-back NAME VERSION [-y]
-                                      put it back; Update all then leaves the newer version alone
+  penjing packages older NAME [VER]   its older versions; with one, what going back to it would change
+  penjing packages go-back NAME VER   put it back [-y]; Update all then leaves the newer version alone
   penjing files                       big files, duplicates, and old downloads and screenshots in your home folder
                                       (hidden folders left out)
   penjing trash PATH...               move files to the Trash; they can be restored [-y]
   penjing trash --old screenshots     the same for all screenshots (or downloads) older than 30 days [-y]
   penjing appdata [--json]            what hidden folders (app data, caches) hold, per app
   penjing appdata clear ID            move one cache folder to the Trash, e.g. .cache/pip [-y]
-  penjing projects [--json]           your projects and the environments they use (Python, Node, Rust,
-                                      Conda, images), and what uses each environment; reads only
+  penjing projects [--json]           your projects and the environments they use, and what uses each; reads only
+  penjing projects git [--json]       their git state: what to push, how far behind, what is not committed
+  penjing projects fetch [PATH...]    ask their servers what is new; changes no file, branch or commit of yours
   penjing clean --dry-run [--json]    what can be cleaned, and how much
   penjing clean [-y] [ITEM...]        clean all but the Trash, or the items named (trash empties it for good)
   penjing setup save [FILE]           record what is installed (packages, Flatpaks, Snaps, developer tools,
@@ -427,7 +427,7 @@ fn run(a: Args) -> Result<bool, String> {
             }
             _ => Err("appdata takes nothing, or clear and one cache: penjing appdata clear .cache/pip".into()),
         },
-        "projects" => care::projects(a.json),
+        "projects" => projects::run(&a.rest, a.json),
         "clean" => care::clean(a.plugin.as_deref(), &a.rest, a.dry_run, a.yes, a.json),
         "setup" => match a.rest.first().map(String::as_str) {
             Some("save") if a.rest.len() <= 2 => setup::save(a.rest.get(1).map(String::as_str)),

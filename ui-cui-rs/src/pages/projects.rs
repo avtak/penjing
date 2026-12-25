@@ -6,6 +6,7 @@ use crate::pages::blocks::{
     card_title, command_line, muted, panel, refresh, row_text, size_text, skeletons, title_block,
 };
 use crate::pages::find::search_field;
+use crate::pages::git;
 use crate::rows::{fold, inside, legend, letters, split_bar, tile};
 use crate::util::{ago, base_name, clip_middle, clip_words, found, home_dir, human, tilde};
 use crate::{Cmd, Data, ReadKind, View};
@@ -31,7 +32,7 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
         title_block(
             ui,
             "Projects",
-            "Your projects and the environments they use, both ways. Penjing only reads files here.",
+            "Your projects, their git state and the environments they use. Penjing never commits, pulls or pushes.",
         );
         if refresh(ui, "Look again", d.projects.busy(), false) {
             v.read(ReadKind::Projects);
@@ -45,13 +46,19 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
         }
         return;
     };
-    search_field(ui, v.find, "projects", &mut v.projects_search, "Search projects and environments");
+    ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
+        ui.column(L::new().w(FILL), |ui| {
+            search_field(ui, v.find, "projects", &mut v.projects_search, "Search projects and environments");
+        });
+        ui.select("projects-filter", &git::FILTERS, &mut v.projects_filter, Some(170.0));
+    });
     let q = v.projects_search.text();
     let mut projs: Vec<&Project> = pm
         .projects
         .iter()
         .filter(|p| {
             found(&q, &[&p.name, &p.path, &p.envs.iter().map(|e| e.label.as_str()).collect::<Vec<_>>().join(" ")])
+                && git::fits(v.projects_filter, git::state(d, &p.path))
         })
         .collect();
     let biggest = projs.iter().map(|p| bytes_of(p)).fold(1.0, f64::max);
@@ -59,7 +66,7 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
     let all = v.folds.is_open("projects:all") || !q.trim().is_empty();
     let shown = if all { projs.len() } else { projs.len().min(PROJECTS_SHOWN) };
     panel(ui, edge, |ui| {
-        ui.column(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(8.0), |ui| {
+        ui.row(L::new().w(FILL).pad_x(20.0).pad_top(18.0).pad_bottom(8.0).gap(12.0).align(Align::Start), |ui| {
             let local = pm.projects.iter().filter(|p| !p.remote).count();
             let only = if local > 0 {
                 format!(" {local} {} only on this computer.", if local == 1 { "exists" } else { "exist" })
@@ -71,13 +78,16 @@ pub fn projects(ui: &Ui, d: &Data, v: &mut View) {
                 "Projects",
                 &format!("{} git repositories in your home folder, newest change first.{only}", pm.projects.len()),
             );
+            git::fetch_all(ui, d, v);
         });
         if projs.is_empty() {
-            ui.column(L::new().pad(20.0), |ui| ui.text("Nothing matches.", T::new().color(color::TEXT_SECONDARY)));
+            let none =
+                if d.git.data.is_none() && v.projects_filter > 0 { "Asking git ..." } else { "Nothing matches." };
+            ui.column(L::new().pad(20.0), |ui| ui.text(none, T::new().color(color::TEXT_SECONDARY)));
         }
         ui.column(L::new().w(FILL).pad_x(8.0).gap(2.0), |ui| {
             for p in &projs[..shown] {
-                project(ui, v, p, biggest);
+                project(ui, d, v, p, biggest);
             }
         });
         if shown < projs.len() {
@@ -106,7 +116,7 @@ fn bytes_of(p: &Project) -> f64 {
 }
 
 /// One project: its name and languages, and opened, its parts.
-fn project(ui: &Ui, v: &mut View, p: &Project, biggest: f64) {
+fn project(ui: &Ui, d: &Data, v: &mut View, p: &Project, biggest: f64) {
     // Its languages, each once: "Python, Node".
     let mut langs: Vec<(&str, &str, Color)> = vec![];
     for e in &p.envs {
@@ -118,6 +128,10 @@ fn project(ui: &Ui, v: &mut View, p: &Project, biggest: f64) {
     let mut sub = p.modified.map(|m| format!("Changed {}", ago(m))).unwrap_or_default();
     if !langs.is_empty() {
         sub = format!("{sub}  ·  {}", langs.iter().map(|l| l.1).collect::<Vec<_>>().join(", "));
+    }
+    let state = git::state(d, &p.path);
+    if let Some(b) = state.and_then(|g| g.branch.as_ref()) {
+        sub = format!("{}  ·  {sub}", clip_middle(b, 24));
     }
     let bytes = bytes_of(p);
     let key = format!("project:{}", p.path);
@@ -132,8 +146,10 @@ fn project(ui: &Ui, v: &mut View, p: &Project, biggest: f64) {
             None => tile(ui, icon::FOLDER, crate::rows::SLATE, 38.0),
         },
         |ui| {
-            if !p.remote {
-                ui.badge("Only here", None, ControlSize::Sm, Tone::Warning);
+            match state {
+                Some(g) => git::badges(ui, g),
+                None if !p.remote => ui.badge("Only here", None, ControlSize::Sm, Tone::Warning),
+                None => {}
             }
             ui.column(L::new().w(px(96.0)).gap(6.0).align(Align::End), |ui| {
                 if bytes > 0.0 {
@@ -150,11 +166,12 @@ fn project(ui: &Ui, v: &mut View, p: &Project, biggest: f64) {
         },
     );
     if open {
-        inside(ui, &key, |ui| project_parts(ui, v, p, &key, bytes));
+        inside(ui, &key, |ui| project_parts(ui, d, v, p, &key, bytes));
     }
 }
 
-fn project_parts(ui: &Ui, v: &mut View, p: &Project, key: &str, bytes: f64) {
+fn project_parts(ui: &Ui, d: &Data, v: &mut View, p: &Project, key: &str, bytes: f64) {
+    git::inside(ui, d, v, &p.path);
     let sized: Vec<(&str, f64, Color)> = p
         .envs
         .iter()
@@ -173,7 +190,7 @@ fn project_parts(ui: &Ui, v: &mut View, p: &Project, key: &str, bytes: f64) {
             legend(ui, &sized);
         });
     }
-    if !p.remote {
+    if !p.remote && d.git.data.is_none() {
         muted(ui, "Only on this computer: it has no copy on a server such as GitHub.", 12.5);
     }
     if p.envs.is_empty() {
