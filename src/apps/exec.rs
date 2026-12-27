@@ -157,6 +157,36 @@ pub(super) fn sh(prog: &str, args: &[&str]) -> Result<(), String> {
     st.success().then_some(()).ok_or_else(|| format!("{prog} {} exited with {st}", args.join(" ")))
 }
 
+/// `sh`, and the last line the program wrote on stdout. Its stdout still reaches the user as it comes; its stderr stays
+/// theirs, so progress bars keep their terminal.
+pub(super) fn sh_last_line(prog: &str, args: &[&str]) -> Result<(std::process::ExitStatus, String), String> {
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex, PoisonError, mpsc};
+    let mut child = cmd(prog).args(args).stdout(Stdio::piped()).spawn().map_err(|e| format!("{prog}: {e}"))?;
+    let tail = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let (ended, end) = mpsc::channel::<()>();
+    if let Some(mut out) = child.stdout.take() {
+        let tail = tail.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0; 4096];
+            while let Ok(n @ 1..) = out.read(&mut buf) {
+                let _ = std::io::stderr().write_all(&buf[..n]);
+                let mut t = tail.lock().unwrap_or_else(PoisonError::into_inner);
+                t.extend_from_slice(&buf[..n]);
+                let extra = t.len().saturating_sub(4096);
+                t.drain(..extra);
+            }
+            drop(ended);
+        });
+    }
+    let st = child.wait().map_err(|e| format!("{prog}: {e}"))?;
+    // The rest of what it wrote. Not for ever: something it left running may keep the pipe open.
+    let _ = end.recv_timeout(std::time::Duration::from_secs(2));
+    let t = tail.lock().unwrap_or_else(PoisonError::into_inner);
+    let text = String::from_utf8_lossy(&t);
+    Ok((st, text.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default().to_string()))
+}
+
 /// `pkcon ARGS...` for an install that may need the password, through plugins/system/pkcon_ask.py: no -y
 /// (which forbids the password dialog), its "Proceed?" answered in a pseudo-terminal. KDE VM, 17.11.2026.
 pub(crate) fn pkcon_ask(args: &[&str]) -> Result<std::process::ExitStatus, String> {

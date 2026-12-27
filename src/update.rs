@@ -27,16 +27,20 @@ pub fn run(a: &Args) -> Result<bool, String> {
             break;
         }
     }
-    let Ran { failed, notes } = ran;
+    let Ran { failed, waiting, notes } = ran;
     if !a.no_summary {
         eprintln!("\n\x1b[1m== Done\x1b[0m");
     }
     for n in &notes {
         say!("-> {n}");
     }
+    // Not a failure: nothing broke, and it is offered again. The window reads these lines (ui-cui-rs/src/answers.rs).
+    for (name, why) in &waiting {
+        say!("Waits: {name}: {why}");
+    }
     if failed.is_empty() {
         if !a.no_summary {
-            say!("All steps OK.");
+            say!("{}", if waiting.is_empty() { "All steps OK." } else { "Everything else is OK." });
         }
         Ok(true)
     } else {
@@ -49,7 +53,23 @@ pub fn run(a: &Args) -> Result<bool, String> {
 #[derive(Default)]
 struct Ran {
     failed: Vec<String>,
+    /// What could not be updated now, by its name, and why: open, or its updater said "later".
+    waiting: Vec<(String, String)>,
     notes: Vec<String>,
+}
+
+impl Ran {
+    fn waits(&mut self, plugin: &str, id: &str, name: &str, why: &str) {
+        history::note(format!("{plugin}: {id} waits: {why}"));
+        self.waiting.push((name.to_string(), why.to_string()));
+    }
+}
+
+/// The name the check gave this id, else the id.
+fn name_of(checked: &Value, id: &str) -> String {
+    let rows = checked["updates"].as_array().into_iter().flatten();
+    let name = rows.filter(|r| r["id"] == id).find_map(|r| r["name"].as_str());
+    name.filter(|n| !n.is_empty()).unwrap_or(id).to_string()
 }
 
 /// Updates one source: asks what is new, leaves open apps alone, asks the user, installs. False: a critical source
@@ -70,13 +90,15 @@ fn update_source(a: &Args, p: &plugin::Plugin, ran: &mut Ran) -> Result<bool, St
         return Ok(true);
     }
     // Ask what is new first, so an app that is open can be left alone.
+    let mut checked = Value::Null;
     let want: Vec<String> = if !a.rest.is_empty() {
         a.rest.clone()
     } else if p.answers("check") {
         match p.call("check", &[], a.yes) {
             Ok(v) => {
                 print_result("check", &v);
-                ids(&v["updates"])
+                checked = v;
+                ids(&checked["updates"])
             }
             Err(e) => {
                 eprintln!("!! {}: check failed: {e}", p.id);
@@ -98,7 +120,9 @@ fn update_source(a: &Args, p: &plugin::Plugin, ran: &mut Ran) -> Result<bool, St
     if p.answers("running") {
         go.retain(|id| match p.call("running", &[id.as_str()], a.yes) {
             Ok(v) if v["running"] == json!(true) => {
-                say!("-> {id} is open, skipped. Close it and run: penjing update -p {} {id}", p.id);
+                let name = name_of(&checked, id);
+                say!("-> {name} is open, skipped. Close it and run: penjing update -p {} {id}", p.id);
+                ran.waits(&p.id, id, &name, "it is open. Close it, then update it again.");
                 false
             }
             _ => true,
@@ -140,10 +164,10 @@ fn update_source(a: &Args, p: &plugin::Plugin, ran: &mut Ran) -> Result<bool, St
 /// One source's answer: what it updated, what failed, and what the user must read.
 fn report_update(p: &plugin::Plugin, v: &Value, go: &[String], ran: &mut Ran) {
     let up: Vec<&str> = v["updated"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    let failed_here = v["failed"].as_array().is_some_and(|f| !f.is_empty());
+    let none_done = ["failed", "waiting"].iter().any(|k| v[k].as_array().is_some_and(|f| !f.is_empty()));
     if !up.is_empty() {
         history::note(format!("{}: updated {}", p.id, up.join(", ")));
-    } else if !failed_here {
+    } else if !none_done {
         // Some plugins do not list what they updated (flatpak, uv): what was asked for, then.
         history::note(format!(
             "{}: asked to update {}",
@@ -156,6 +180,10 @@ fn report_update(p: &plugin::Plugin, v: &Value, go: &[String], ran: &mut Ran) {
         eprintln!("!! {id}: {}", f["error"].as_str().unwrap_or(""));
         history::note(format!("{}: {id} failed: {}", p.id, f["error"].as_str().unwrap_or("")));
         ran.failed.push(format!("{}:{id}", p.id));
+    }
+    for w in v["waiting"].as_array().into_iter().flatten() {
+        let id = w["id"].as_str().unwrap_or("?");
+        ran.waits(&p.id, id, w["name"].as_str().unwrap_or(id), w["reason"].as_str().unwrap_or("not now"));
     }
     // Each note shows in its plugin's section. One that asks the user to act
     // (reboot, restart an app) is repeated at the end, where it is not missed.

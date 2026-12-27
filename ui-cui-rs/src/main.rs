@@ -37,6 +37,7 @@ mod status;
 mod storage;
 mod tray;
 mod util;
+mod waits;
 mod welcome;
 
 use answers::start_read;

@@ -57,7 +57,7 @@ pub(crate) fn confirmation(ui: &Ui, v: &mut View) {
                 args.extend(ids.iter().cloned());
                 v.job("Cleanup", args, None);
             }
-            Confirm::UpdateAll => v.job("Update all", argv(&["update", "-y", "--no-summary"]), None),
+            Confirm::UpdateAll => v.job(crate::waits::ALL, argv(&["update", "-y", "--no-summary"]), None),
             Confirm::UpdateOne { plugin, id, name } => {
                 v.job(name.clone(), argv(&["update", "-p", plugin, "-y", "--no-summary", id]), None);
             }

@@ -34,6 +34,8 @@ struct Notes<'a> {
     cleaned: Vec<(&'a str, &'a str)>,
     /// The plugin, the item ("" for the whole plugin) and why.
     failed: Vec<(&'a str, &'a str, &'a str)>,
+    /// Left for later, not a failure: the plugin, the app and what it waits for.
+    waits: Vec<(&'a str, &'a str, &'a str)>,
     /// Sentences of penjing itself ("Freed about 1.9 GB.").
     said: Vec<&'a str>,
     /// Any other line, as it is.
@@ -60,6 +62,8 @@ fn sort_notes(notes: &[String]) -> Notes<'_> {
             n.failed.push((plugin, "", why));
         } else if let Some((id, why)) = rest.split_once(" failed: ").filter(|(id, _)| !id.contains(' ')) {
             n.failed.push((plugin, id, why));
+        } else if let Some((id, why)) = rest.split_once(" waits: ").filter(|(id, _)| !id.contains(' ')) {
+            n.waits.push((plugin, id, why));
         } else {
             n.other.push(line);
         }
@@ -211,6 +215,14 @@ fn updated_brief(names: &Names, n: &Notes) -> String {
     if !all.is_empty() && !asked.is_empty() {
         out.push(format!("Also ran the updater for {}", list(&asked, 3)));
     }
+    let waits = unique(n.waits.iter().map(|(p, id, _)| app(names, p, id)));
+    match n.waits.as_slice() {
+        [] => {}
+        [(_, _, why)] if title.is_empty() => out.push((*why).to_string()),
+        _ if title.is_empty() => out.push(list(&waits, 3)),
+        [_] => out.push(format!("{} waits", waits[0])),
+        _ => out.push(format!("{} wait", list(&waits, 3))),
+    }
     out.join(". ")
 }
 
@@ -237,7 +249,13 @@ fn deed(names: &Names, plain: &[&str], options: &[(&str, &str)], n: &Notes) -> (
                 (ids, p) => list(&ids.iter().map(|i| app(names, p, i)).collect::<Vec<_>>(), 3),
             };
             let did = updated_title(names, n);
-            (if did.is_empty() { "Nothing had to be updated".into() } else { did }, format!("update {what}"))
+            let did = match n.waits.as_slice() {
+                _ if !did.is_empty() => did,
+                [] => "Nothing had to be updated".into(),
+                [(p, id, _)] => format!("{} waits", app(names, p, id)),
+                more => format!("{} wait", count(more.len(), "app")),
+            };
+            (did, format!("update {what}"))
         }
         ["clean", ids @ ..] => {
             let done = if n.cleaned.is_empty() {
@@ -354,6 +372,9 @@ fn inside(names: &Names, n: &Notes) -> Vec<(String, String)> {
             id => item(id).map_or_else(|| app(names, p, id), |i| capital(&i)),
         };
         out.push((format!("{what} did not work"), (*why).to_string()));
+    }
+    for (p, id, why) in &n.waits {
+        out.push((format!("{} waits", app(names, p, id)), capital(why)));
     }
     for s in &n.said {
         out.push(("Penjing".into(), capital(s)));
@@ -512,6 +533,13 @@ mod tests {
         assert_eq!((t.title.as_str(), t.brief.as_str()), ("Updated Penjing", ""), "nothing said twice");
         let t = told("update -y", "done", &["github-release: updated t3code", "uv: asked to update ruff"], None);
         assert_eq!((t.title.as_str(), t.brief.as_str()), ("Updated T3 Code", "Also ran the updater for ruff"));
+        // One that waits is no failure (DeepSeek Harness, too little free memory, 27.12.2026).
+        let wait = "github-release: t3code waits: it is open. Close it, then update it again.";
+        let t = told("update -y", "done", &["uv: updated ruff", wait], None);
+        assert_eq!((t.title.as_str(), t.brief.as_str(), t.end), ("Updated ruff", "T3 Code waits", End::Done));
+        let t = told("update -y", "done", &[wait], None);
+        assert_eq!((t.title.as_str(), t.end), ("T3 Code waits", End::Done));
+        assert_eq!(t.brief, "it is open. Close it, then update it again.");
     }
 
     #[test]

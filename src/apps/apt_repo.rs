@@ -123,7 +123,11 @@ impl Work {
         if !(pair && self.signed(&[&sig, &release]).unwrap_or(false)) {
             return Err("InRelease is not signed by the pinned key. Stopping.".into());
         }
-        // Once a run for each repository: the check and the update both read it, and two apps may share it.
+        // Once a run for each repository: the check and the update both read it, and two apps may share it. The update
+        // is a process of its own, so plugin.rs says whether a check went before it.
+        if std::env::var_os("PENJING_CHECKED").is_some() {
+            return Ok(());
+        }
         static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
         let mut told = TOLD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !told.iter().any(|d| d == dist) {

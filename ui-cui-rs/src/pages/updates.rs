@@ -62,9 +62,10 @@ fn header(ui: &Ui, d: &Data, v: &mut View) {
             icon::REFRESH_CW,
             B::new().tooltip("Check again").shortcut("Ctrl R").loading(d.check.busy()).disabled(d.job_busy()),
         ) {
+            v.waits.clear(); // what held them may be over
             v.read(ReadKind::Check);
         }
-        let all = d.job_label() == Some("Update all");
+        let all = d.job_label() == Some(crate::waits::ALL);
         let label = if n > 0 { format!("Update all ({n})###all") } else { "Update all###all".into() };
         let b = B::new()
             .variant(Variant::Primary)
@@ -204,6 +205,8 @@ fn update_row(ui: &Ui, d: &Data, v: &mut View, plugin: &str, u: &Update) {
         _ if u.name.is_empty() => &u.id,
         _ => &u.name,
     };
+    let why = v.waits.why(name, &u.id).or_else(|| v.waits.why(&u.name, &u.id)).map(str::to_string);
+    let why = why.as_deref();
     ui.row(L::new().w(FILL).pad_x(20.0).pad_y(12.0).gap(16.0).align(Align::Center), |ui| {
         crate::apps::icon_or(
             ui,
@@ -223,13 +226,18 @@ fn update_row(ui: &Ui, d: &Data, v: &mut View, plugin: &str, u: &Update) {
                     ui.badge("Order unknown", Some(icon::TRIANGLE_ALERT), ControlSize::Sm, Tone::Neutral);
                 }
             });
+            if let Some(why) = why {
+                let why: String = why.chars().take(1).flat_map(char::to_uppercase).chain(why.chars().skip(1)).collect();
+                ui.text(&format!("Not updated yet. {why}"), T::new().size(12.5).color(color::TEXT_MUTED));
+            }
         });
         if (u.appstream.is_some() || u.homepage.is_some())
             && ui.icon_button(icon::INFO, B::new().sm().variant(Variant::Ghost).tooltip("More info"))
         {
             v.q.push(Cmd::MoreInfo { appstream: u.appstream.clone(), homepage: u.homepage.clone() });
         }
-        if ui.button("Update", B::new().sm().disabled(d.job_busy())) {
+        let label = if why.is_some() { "Try again" } else { "Update" };
+        if ui.button(label, B::new().sm().disabled(d.job_busy())) {
             if safe_arg(plugin) && safe_arg(&u.id) {
                 let what = Confirm::UpdateOne { plugin: plugin.to_string(), id: u.id.clone(), name: name.clone() };
                 v.ask(what, ask::update_one(plugin, name));

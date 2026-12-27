@@ -2,7 +2,7 @@
 
 use super::check::{check_one, may_update, sure};
 use super::exec::state_dir;
-use super::install::update_one;
+use super::install::{Stopped, update_one};
 use super::manifest::{Manifest, catalogue, covers, manifests};
 use super::presence::{installed, running, updater_check, updater_version};
 use serde_json::json;
@@ -53,7 +53,7 @@ pub fn main(args: &[String]) -> i32 {
                 eprintln!("github-release: cannot make {}: {e}", state.display());
                 return 1;
             }
-            let (mut done, mut failed, mut notes) = (vec![], vec![], vec![]);
+            let (mut done, mut failed, mut waiting, mut notes) = (vec![], vec![], vec![], vec![]);
             let agent = crate::history::agent();
             let todo: Vec<&Manifest> = if ids.is_empty() {
                 let mut go = vec![];
@@ -90,13 +90,14 @@ pub fn main(args: &[String]) -> i32 {
                         done.push(m.id.clone());
                         notes.push(n);
                     }
-                    Err(e) => failed.push(json!({"id": m.id, "error": e})),
+                    Err(Stopped::Later(why)) => waiting.push(json!({"id": m.id, "name": m.name, "reason": why})),
+                    Err(Stopped::Failed(e)) => failed.push(json!({"id": m.id, "error": e})),
                 }
             }
             for i in ids.iter().filter(|i| pick(i).is_none()) {
                 failed.push(json!({"id": i, "error": "no manifest with this id"}));
             }
-            json!({"updated": done, "failed": failed, "notes": notes})
+            json!({"updated": done, "failed": failed, "waiting": waiting, "notes": notes})
         }
         _ => {
             eprintln!("github-release: unknown subcommand {sub}");

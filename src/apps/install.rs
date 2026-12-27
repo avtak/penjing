@@ -2,7 +2,7 @@
 
 use super::back::{forget_if_gone, note_kept, old_file, taken_again};
 use super::download::{fetch, rpm_trust};
-use super::exec::{cmd, home, pkcon_ask, run_text, sh, sh_quiet, state_dir};
+use super::exec::{cmd, home, pkcon_ask, run_text, sh, sh_last_line, sh_quiet, state_dir};
 use super::manifest::{Manifest, expand};
 use super::menu::{has_window, own_icon, place_launcher, place_link};
 use super::presence::{installed, updater_check};
@@ -63,10 +63,10 @@ fn arrived(tag: &str, before: Option<&str>, now: Option<&str>) -> bool {
 }
 
 /// Installs the newest release of one app, by the way its manifest names. Returns the sentence for the user.
-pub(super) fn update_one(m: &Manifest, state: &Path) -> Result<String, String> {
+pub(super) fn update_one(m: &Manifest, state: &Path) -> Result<String, Stopped> {
     forget_if_gone(m, state);
     let said = match m.install.kind.as_str() {
-        "updater" => run_updater(m),
+        "updater" => return run_updater(m).inspect(|_| taken_again(m, state)),
         "appimage" => install_appimage(m, state),
         "binary" => install_binary(m, state),
         "deb-unpack" => unpack_deb(m, state),
@@ -139,19 +139,50 @@ fn copy_desktop_files(stage: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Why an app was not updated.
+pub(super) enum Stopped {
+    /// Not now: its updater changed nothing and says what it waits for (not enough free memory, say).
+    Later(String),
+    Failed(String),
+}
+
+impl From<String> for Stopped {
+    fn from(why: String) -> Stopped {
+        Stopped::Failed(why)
+    }
+}
+
+/// sysexits.h's EX_TEMPFAIL, "try again later" (APPS.md). DeepSeek Harness's updater found too little free memory to
+/// build, and all of "Update all" was called failed (27.12.2026).
+const TRY_LATER: i32 = 75;
+
 /// The app's own updater.
-fn run_updater(m: &Manifest) -> Result<String, String> {
+fn run_updater(m: &Manifest) -> Result<String, Stopped> {
     let mut p = m.source.updater.as_deref().unwrap_or("").split_whitespace();
-    let prog = p.next().ok_or("no source.updater")?;
-    sh(prog, &p.collect::<Vec<_>>())?;
+    let prog = p.next().ok_or("no source.updater".to_string())?;
+    let args: Vec<&str> = p.collect();
+    let (st, last) = sh_last_line(prog, &args)?;
+    if st.code() == Some(TRY_LATER) {
+        return Err(Stopped::Later(reason(&m.name, &last)));
+    }
+    if !st.success() {
+        return Err(Stopped::Failed(format!("{prog} {} exited with {st}", args.join(" "))));
+    }
     // Its own word on whether that worked. One that cannot answer now is not called a failure.
     if let Ok((_, want, true)) = updater_check(m.source.updater.as_deref().unwrap_or("")) {
-        return Err(format!(
+        return Err(Stopped::Failed(format!(
             "{prog} ran, but still says {} is waiting; see the log above.",
             want.as_deref().unwrap_or("an update")
-        ));
+        )));
     }
     Ok(format!("{}: updated by {prog}.", m.name))
+}
+
+/// The updater's last line as a reason: without its marks and the app's name, which the user sees beside it.
+fn reason(name: &str, line: &str) -> String {
+    let line = line.trim_start_matches(['!', '-', '>', ' ']);
+    let line = line.strip_prefix(name).and_then(|l| l.strip_prefix(": ")).unwrap_or(line);
+    if line.is_empty() { "its updater says: not now".into() } else { line.chars().take(300).collect() }
 }
 
 /// One file, kept beside the old one; it gets its command and its menu entry.

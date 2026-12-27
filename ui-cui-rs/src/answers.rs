@@ -249,7 +249,9 @@ fn job_ended(ui: &Ui, d: &mut Data, v: &mut View) {
         let note = d.job_note.take();
         d.own_update &= ok; // a failed one: the toast and the log say so, and the window stays
         d.version_task = Some(d.eng.run(&["--version"], false, None));
-        log_line(v, ui, if ok { LogLevel::Info } else { LogLevel::Error }, if ok { "=== done" } else { "=== failed" });
+        let waits = v.waits.after(&label, &String::from_utf8_lossy(&t.stdout()));
+        let end = if ok { "=== done" } else { "=== failed" };
+        log_line(v, ui, if ok { LogLevel::Info } else { LogLevel::Error }, format!("{end} {waits}").trim_end());
         // A cleanup ends with what it freed, measured on the disk ("-> Freed about 1.2 GB."): that is the toast.
         let freed = (label == "Cleanup")
             .then(|| {
@@ -268,6 +270,10 @@ fn job_ended(ui: &Ui, d: &mut Data, v: &mut View) {
                 None,
                 if ok { Tone::Success } else { Tone::Danger },
             );
+        } else if ok && !waits.is_empty() {
+            // Nothing broke: its row says what it waits for.
+            let rest = if label == crate::waits::ALL { "Everything else is updated. " } else { "" };
+            ui.toast(&format!("{rest}{waits}"), None, Tone::Neutral);
         } else if ok {
             ui.toast(&format!("{label}: done"), None, Tone::Success);
         } else {

@@ -242,3 +242,43 @@ fn an_archive_app_is_drafted_and_installed_in_a_folder_of_its_own() {
     assert_eq!(std::fs::read_link(h.0.join(".local/bin/tool")).unwrap(), h.0.join(".local/opt/tool/tool"));
     assert_eq!(h.read(".local/share/tool/data.db"), "the program's own data");
 }
+
+/// An app's own updater that cannot do it now (exit 75) breaks nothing: the update ends well, says what waits and why,
+/// and the history keeps it (DeepSeek Harness, too little free memory, 27.12.2026).
+#[test]
+fn an_updater_can_say_later() {
+    let h = Home::new("later");
+    h.write(
+        ".config/penjing/apps/dsh.toml",
+        "id = \"dsh\"\nname = \"Deep Tool\"\n[source]\nupdater = \"dsh-update\"\n[install]\nkind = \"updater\"\n",
+        false,
+    );
+    let script = |end: &str| {
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --check ] && {{ echo 'installed: 1'; echo 'newest: 2'; echo 'Update available'; exit 0; }}\necho 'looking'\n{end}\n"
+        )
+    };
+    h.write("bin/dsh-update", &script("echo '!! Deep Tool: building needs 7 GB: close some apps.'; exit 75"), true);
+    let v = h.plugin("", &["update", "dsh"]);
+    assert_eq!(
+        v["waiting"],
+        json!([{"id": "dsh", "name": "Deep Tool", "reason": "building needs 7 GB: close some apps."}])
+    );
+    assert_eq!((&v["updated"], &v["failed"]), (&json!([]), &json!([])));
+    let all = ["update", "-p", "github-release", "-y"];
+    let (ok, out, err) = h.penjing("", &all);
+    assert!(ok, "{out}{err}");
+    assert!(out.contains("Waits: Deep Tool: building needs 7 GB: close some apps."), "{out}");
+    assert!(out.contains("Everything else is OK.") && !out.contains("Failed"), "{out}");
+    let (_, past, _) = h.penjing("", &["history", "--json"]);
+    let past: Value = serde_json::from_str(&past).unwrap();
+    assert_eq!(past["history"][0]["result"], "done");
+    assert_eq!(
+        past["history"][0]["notes"],
+        json!(["github-release: dsh waits: building needs 7 GB: close some apps."])
+    );
+    // Any other end is still a failure.
+    h.write("bin/dsh-update", &script("exit 1"), true);
+    let (ok, out, _) = h.penjing("", &all);
+    assert!(!ok && out.contains("Failed: github-release:dsh"), "{out}");
+}

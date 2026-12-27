@@ -201,7 +201,16 @@ impl Plugin {
         let quiet = QUIET.load(std::sync::atomic::Ordering::Relaxed);
         let state = crate::paths::state_home().map(|s| s.join("penjing").join(&self.id)).ok_or("HOME is not set")?;
         let _ = std::fs::create_dir_all(&state);
+        // What the check already told the user is not said again by the update after it.
+        static CHECKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        let mut checked = CHECKED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let again = checked.contains(&self.id).then_some(("PENJING_CHECKED", "1"));
+        if sub == "check" {
+            checked.push(self.id.clone());
+        }
+        drop(checked);
         let out = Command::new(&self.exec)
+            .envs(again)
             .arg(sub)
             .args(args)
             // Plugins read the tools' output (dnf, apt, flatpak, systemctl ...) by its English words. LC_ALL wins over

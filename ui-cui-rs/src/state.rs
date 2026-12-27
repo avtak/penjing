@@ -441,6 +441,8 @@ pub enum Cmd {
 pub struct View {
     pub page: Page,
     pub q: Vec<Cmd>,
+    /// What the last updates left for later, and why.
+    pub waits: crate::waits::Waits,
     pub edge: Color,
     pub bonsai: Option<Texture>,
     /// Close this window and open the version that is installed now.
@@ -525,6 +527,7 @@ impl View {
         View {
             page: Page::Updates,
             q: vec![],
+            waits: crate::waits::Waits::default(),
             edge: cui::rgba(0xffffff, 0.85),
             bonsai: None,
             clean_tick: vec![],

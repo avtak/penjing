@@ -73,6 +73,8 @@ UPDATES = {
 }
 if os.environ.get("PENJING_FAKE_OWN"):  # Penjing's own update, from its package repository
     UPDATES["system"].append({"id": "penjing", "name": "penjing", "installed": "0.1.0-2.fc45", "available": "0.2.0-2.fc45"})
+if os.environ.get("PENJING_FAKE_WAITS"):  # an app whose own updater says "later" (APPS.md, exit 75)
+    UPDATES["github-release"] = [{"id": "zed-nightly", "name": "Zed Nightly", "installed": "1f3a9c0 (2026-12-20)", "available": "8d02b71 (2026-12-27)"}]
 SOURCES = [
     ("system", "System packages", False), ("flatpak", "Flatpak apps", False), ("uv", "uv tools", False),
     ("npm", "npm global packages", False), ("cargo", "Rust tools (cargo install)", False),
@@ -529,12 +531,16 @@ def cmd_update(args):
             if not ids or u["id"] in ids:
                 targets.append((pid, u))
     err("==> Checking every source", delay=0.3)
+    waits = [u for pid, u in targets if pid == "github-release"]
+    targets = [t for t in targets if t[0] != "github-release"]
     for pid, u in targets:
         err(f"[{pid}] Downloading {u['name']} {u['available']} ...", delay=0.3)
         err(f"[{pid}] Installing {u['name']} {u['installed']} -> {u['available']}", delay=0.3)
         ST["updated"].append(f"{pid}:{u['id']}")
     save_state(ST)
     print(f"Updated {len(targets)} items. (fake: nothing installed)")
+    for u in waits:
+        print(f"Waits: {u['name']}: building needs about 7 GB of free memory, and 6.4 GB are free. Close some apps, then update again.")
 
 
 REPO_ANYDESK = {
