@@ -275,6 +275,8 @@ Open a row for the whole explanation. Search finds a row by any word in it; the 
   settings and data, only when Penjing can prove the app is gone (its uninstall, or the package manager's removal log),
   nothing installed has that name, and nothing touched the folder for 90 days. Caches are ticked; settings and data
   are unticked, so you look first. Everything goes to the Trash.
+- **Temporary** rows are what developer tools (Node.js, pnpm, Cargo and a few more) left in the temporary folder. On Fedora
+  and Arch that folder is held in memory, so cleaning it gives memory back to your programs. They start unticked.
 - A cache that a tool prunes itself (uv, pnpm, npm) shows "up to" its size: the tool decides how much goes.
 - A state is coloured too: green when settled ("Session archived", "Job finished"), yellow when something may still
   use it ("Session open", "Job stopped").
