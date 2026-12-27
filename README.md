@@ -255,7 +255,7 @@ Everything in the window is also a command (`penjing --help`), and AI agents can
   (through PackageKit, or pacman on Arch), Flathub and the other Flatpak remotes you use, the Snap Store (through
   snapd), PyPI (uv, pipx), the npm registry (npm, pnpm and Bun packages), crates.io (cargo tools), the Linux Vendor
   Firmware Service (LVFS, through fwupd), GitHub and the download pages or feeds of apps you add with **+**, the
-  vendors' own update feeds and tool updaters (Claude Code, Bun, Antigravity, Hermes Agent), the vendors whose
+  vendors' own update feeds and tool updaters (Claude Code, Bun, Antigravity, Hermes Agent, Codex, Flutter, rustup, Deno, Ollama), the vendors whose
   repositories you add, and a link your AI agent suggests (public web addresses only). **Find sources** (`penjing scan`)
   sends the names of programs installed from a file to GitHub's search, with your `gh` login if you have one, and only
   when you ask. One more call exists, and only if you turn on **update reminders**: once a day it asks GitHub's public

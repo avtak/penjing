@@ -74,9 +74,12 @@ fixed within days, and a hijacked package is often found in that time. uv waits 
 (`--exclude-newer`, which uv keeps in the tool's receipt; Off clears what Penjing set there), and so do npm
 (`--min-release-age`) and pnpm (`minimum-release-age`). A package whose newer versions are all too new is offered
 once one is old enough. System packages, Flatpaks, firmware and cargo do not wait.
-Claude Code, agy, Bun and Hermes Agent update themselves; Penjing reads each one's newest version from where its own updater gets
+Claude Code, agy, Bun, Hermes Agent, Codex, Flutter, Rust (rustup) and Deno update themselves; Penjing reads each one's newest version from where its own updater gets
 it, lists it, and runs the updater only for what is listed (or for one you name whose newest version cannot be read). Claude Code follows its channel (`autoUpdatesChannel`).
-One that a package manager installed is left to that source. npm in a root-owned folder is refused, with how
+Flutter follows its channel (stable or beta), and is left alone when its version is no release, because `flutter upgrade`
+drops commits made in it. Deno is updated on its stable channel only. For rustup, its own `check` says what waits, for
+every toolchain. Ollama has no updater on Linux: Penjing says when a newer one is out and shows the command of its
+installer, which needs root. One that a package manager installed is left to that source. npm in a root-owned folder is refused, with how
 to move it into your home folder.
 
 ### Not updated by anything

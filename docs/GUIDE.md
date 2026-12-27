@@ -118,6 +118,11 @@ Both update buttons ask first:
 - Firmware has its own **Update** button on its card ("Update all skips this. Use Update below."), because a firmware
   update can need a restart. Update all never installs firmware, and its question says so.
 - A source that failed shows the reason, and the other sources still work.
+- **An app that cannot update now waits.** It is open, or its own updater needs something first, such as more free memory.
+  Its row says what to do and has **Try again**. The other updates are done, and nothing counts as failed.
+
+  ![An app that waits, with the reason and Try again](../ui-cui-rs/screenshots/updates-waits-light.png)
+
 
 Below the cards:
 

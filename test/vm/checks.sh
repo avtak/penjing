@@ -304,6 +304,48 @@ rm -rf ~/gitview && git clone -q --depth 3 https://github.com/octocat/Hello-Worl
   run git-fetch penjing projects fetch ~/gitview && [ "$(git -C ~/gitview rev-parse HEAD)" = "$h" ] && [ -f ~/gitview/.git/FETCH_HEAD ] && pass "projects: fetch" || fail "projects: fetch" "$(tail -3 ~/checks/git-fetch.log | tr '\n' ';')"
   rm -rf ~/gitview; }
 
+# Tools that update themselves, each in an older version first, then updated by its own updater. rustup is here where the
+# image's own Rust is too old: its stable toolchain is put back to an older one (a renamed 1.100.0).
+self_update() { # name version-command: penjing offers it, updates it, and offers it no more
+  local n=$1 was; was="$($2 2>/dev/null | head -1)"
+  run "self-$n-check" penjing check -p self-update
+  grep -q "\[$n\]" ~/checks/"self-$n-check.log" || { fail "self-update: $n is offered" "$was; $(tail -3 ~/checks/"self-$n-check.log" | tr '\n' ';')"; return; }
+  run "self-$n" penjing update -p self-update -y "$n" && [ "$($2 2>/dev/null | head -1)" != "$was" ] \
+    && ! penjing check -p self-update 2>/dev/null | grep -q "\[$n\]" && pass "self-update: $n ($was -> $($2 2>/dev/null | head -1))" \
+    || fail "self-update: $n" "$was; $(tail -4 ~/checks/"self-$n.log" | tr '\n' ';')"
+}
+arch="$(uname -m)"
+if curl -fsSL -m 180 -o /tmp/deno.zip "https://github.com/denoland/deno/releases/download/v2.9.5/deno-$arch-unknown-linux-gnu.zip" \
+  && mkdir -p ~/.deno/bin && python3 -c 'import sys, zipfile; zipfile.ZipFile("/tmp/deno.zip").extract("deno", sys.argv[1])' ~/.deno/bin && chmod +x ~/.deno/bin/deno; then
+  self_update deno "$HOME/.deno/bin/deno --version"; rm -f /tmp/deno.zip; rm -rf ~/.deno
+else note "self-update: deno" "its older version could not be downloaded"; fi
+if curl -fsSL -m 60 -o /tmp/codex.sh https://chatgpt.com/codex/install.sh && CODEX_NON_INTERACTIVE=1 sh /tmp/codex.sh --release 0.179.0 >~/checks/codex-install.log 2>&1; then
+  self_update codex "$HOME/.local/bin/codex --version"; rm -rf ~/.codex ~/.local/bin/codex
+else note "self-update: codex" "its older version could not be installed: $(tail -2 ~/checks/codex-install.log 2>/dev/null | tr '\n' ';')"; fi
+rm -f /tmp/codex.sh
+if command -v rustup >/dev/null; then
+  if { rustup toolchain uninstall stable; rustup toolchain install --profile minimal --no-self-update 1.100.0; } >~/checks/rust-old.log 2>&1 \
+    && mv ~/.rustup/toolchains/1.100.0-"$arch"-unknown-linux-gnu ~/.rustup/toolchains/stable-"$arch"-unknown-linux-gnu; then
+    self_update rustup "rustc +stable --version"
+  else note "self-update: rustup" "no older toolchain: $(tail -2 ~/checks/rust-old.log | tr '\n' ';')"; fi
+fi
+
+# An app whose own updater says "later" (exit 75): it waits, and the update as a whole is no failure.
+mkdir -p ~/.local/bin ~/.config/penjing/apps
+printf '#!/bin/sh\n[ "$1" = --check ] && { echo "installed: 1"; echo "newest: 2"; echo "Update available"; exit 0; }\necho "building needs 99 GB of free memory."\nexit 75\n' > ~/.local/bin/later-update
+chmod +x ~/.local/bin/later-update
+printf 'id = "later"\nname = "Later"\n[source]\nupdater = "later-update"\n[install]\nkind = "updater"\n' > ~/.config/penjing/apps/later.toml
+run waits penjing update -p github-release -y later && grep -q '^Waits: Later: building needs 99 GB' ~/checks/waits.log && ! grep -q '^!!\|^Failed' ~/checks/waits.log \
+  && pass "an app that cannot update now waits" || fail "an app that cannot update now waits" "$(tail -3 ~/checks/waits.log | tr '\n' ';')"
+rm -f ~/.local/bin/later-update ~/.config/penjing/apps/later.toml
+
+# What a tool left in the temporary folder: offered unticked, cleaned when named, and a folder of another name stays.
+mkdir -p /tmp/node-compile-cache/v1 /tmp/my-own-work
+head -c 30000000 /dev/zero > /tmp/node-compile-cache/v1/x; head -c 30000000 /dev/zero > /tmp/my-own-work/x
+run temp penjing clean -y temp-node && [ ! -e /tmp/node-compile-cache ] && [ -f /tmp/my-own-work/x ] && grep -q 'Freed about' ~/checks/temp.log \
+  && pass "cleanup: temporary files" || fail "cleanup: temporary files" "$(tail -3 ~/checks/temp.log | tr '\n' ';')"
+rm -rf /tmp/my-own-work
+
 # Any package: found in the repositories, installed and removed again, and one that others need refused.
 if [ "$sys" = system ]; then
   run pkg-search penjing packages search sl

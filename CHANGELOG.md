@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **An app that cannot update now waits, instead of making the whole update fail.** Its own updater says why (too little
+  free memory, say), or the app is open. The row in Updates shows the reason and **Try again**, and History says what waits.
+- **Cleanup finds what developer tools left in the temporary folder:** Node.js, tsx, Jest, Metro, pnpm, Go and Cargo. On
+  Fedora, Arch and others that folder is held in memory. Only known names, never one in use, and never ticked for you.
+- **More tools that update themselves:** Codex, Flutter, Rust (rustup) and Deno. For Ollama, whose installer needs root,
+  Penjing says when a newer version is out and shows the command.
+- A repository whose signature needs a second look is named once in an update, not twice.
+
 ## 0.4.3
 
 - **Projects shows the git state of each project:** its branch, commits to push, how far it is behind, and what is not

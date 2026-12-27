@@ -115,6 +115,10 @@ fn app(names: &Names, plugin: &str, id: &str) -> String {
         ("self-update", "agy") => "Antigravity CLI",
         ("self-update", "bun") => "Bun",
         ("self-update", "hermes") => "Hermes",
+        ("self-update", "codex") => "Codex",
+        ("self-update", "flutter") => "Flutter",
+        ("self-update", "rustup") => "Rust",
+        ("self-update", "deno") => "Deno",
         (_, "penjing") => "Penjing",
         _ => "",
     };
