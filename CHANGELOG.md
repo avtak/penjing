@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.4
 
 - **An app that cannot update now waits, instead of making the whole update fail.** Its own updater says why (too little
   free memory, say), or the app is open. The row in Updates shows the reason and **Try again**, and History says what waits.
