@@ -215,9 +215,10 @@ jobs:
           cp packaging/apt/index.html site/
       # A release page only offers a video as a download; from here it plays in the browser. A new tour: its release
       # and checksum here, and the README's link stays the same.
+      # Before this release's page is deleted, the video moves to a newer one.
       - name: The tour video
         env:
-          TOUR: v0.3.14/penjing-0.3.14-tour.mp4
+          TOUR: v0.4.4/penjing-tour.mp4
           SHA256: 4875d9cb74c608399b4acb5c0e391c3fbbaa17c1366b31b7aadc8eac989d0791
         run: |
           curl -fsSL --retry 5 --retry-all-errors -o site/tour.mp4 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TOUR"
