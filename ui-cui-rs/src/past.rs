@@ -159,6 +159,7 @@ fn item(id: &str) -> Option<String> {
         "old-kernels" => "old kernels",
         "trash" => "the Trash",
         "uv-cache" => "uv cache",
+        _ if id.starts_with("temp-") => "temporary files",
         _ => "",
     };
     if !known.is_empty() {

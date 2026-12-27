@@ -230,7 +230,7 @@ disabled = ["fwupd"]
 
 ## Care plugins
 
-`kind = "care"`: settings, cleanup and checks, not updates (`plugins/power`, `plugins/battery`, `plugins/passwords`, `plugins/update-wait`, `plugins/system-clean`, `plugins/startup`, `plugins/memory`, `plugins/files`, `plugins/app-data`, `plugins/worktrees`, `plugins/downloads`, `plugins/flatpak-leftovers`, `plugins/containers`, `plugins/vm-disks`, `plugins/build-output`, `plugins/tool-caches`, `plugins/old-versions`, `plugins/agent-leftovers`, `plugins/app-leftovers`, `plugins/menu-entries`, `plugins/health`, `plugins/backup-check`, `plugins/projects`).
+`kind = "care"`: settings, cleanup and checks, not updates (`plugins/power`, `plugins/battery`, `plugins/passwords`, `plugins/update-wait`, `plugins/system-clean`, `plugins/startup`, `plugins/memory`, `plugins/files`, `plugins/app-data`, `plugins/worktrees`, `plugins/downloads`, `plugins/flatpak-leftovers`, `plugins/containers`, `plugins/vm-disks`, `plugins/build-output`, `plugins/tool-caches`, `plugins/temp-files`, `plugins/old-versions`, `plugins/agent-leftovers`, `plugins/app-leftovers`, `plugins/menu-entries`, `plugins/health`, `plugins/backup-check`, `plugins/projects`).
 
 A care plugin's `status` may add `"warnings": [{"title", "detail"}]` (things the person should know about these
 settings: the battery plugin names other tools that set the charge limit), and a setting may carry `"locked": "why"`
@@ -334,6 +334,10 @@ unticked, `npm cache clean --force`, which empties the whole cache, never while 
 folders (`caches/<ver>`, `wrapper/dists/gradle-<ver>-*`) older than the newest version a `gradle-wrapper.properties` under
 home names (linked folders followed), named by none, not a `gradle` command's or sdkman's version, unused for 30 days,
 never while Gradle runs; `pip cache purge`; `go clean -cache`.
+`plugins/temp-files`: what known programs left in `$TMPDIR` or `/tmp` (`node-compile-cache`, `v8-compile-cache-UID`, `tsx-UID`,
+`jest_UID`, `metro-cache`, `.pnpm-store`, `go-build*`, `cargo-install*`), one unticked item per program over 10 MB, permanent.
+Only a real folder of this user with no mount inside and no process that works in it or has a file of it open; pnpm's, Go's
+and Cargo's also only while that tool does not run and after an hour without a change. Anything else there is not shown.
 `plugins/old-versions`: older backups github-release left for apps a manifest installs into `~/.local/opt` or `~/.local/share`
 (`<app>.bak-<version>-<stamp>`; the copy `go-back` takes stays, and what is newer; an older one once the current install has run since the newest,
 remembered in the state folder, or after 7 days; never without a current install or while one runs from it), and

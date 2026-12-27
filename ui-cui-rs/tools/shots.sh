@@ -219,6 +219,17 @@ get_shots() {
         SIZE=640x560 shot "get-640-$theme" 4 CUI_THEME=$theme PENJING_CUI_PAGE=apps PENJING_CUI_GET=1
     done
 }
+# Updates after Update all, with one app that waits. PENJING_SHOTS_ONLY=waits: just those.
+waits_shots() {
+    local theme
+    for theme in light dark; do
+        clicked "updates-waits-$theme" "" 'xdotool mousemove 1035 70 click 1; sleep 0.8; xdotool mousemove 710 508 click 1; sleep 6; away' CUI_THEME=$theme PENJING_FAKE_WAITS=1
+    done
+}
+if [ "${PENJING_SHOTS_ONLY:-}" = waits ]; then
+    waits_shots
+    exit 0
+fi
 if [ "${PENJING_SHOTS_ONLY:-}" = get ]; then
     get_shots
     exit 0

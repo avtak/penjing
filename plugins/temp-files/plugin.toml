@@ -1,0 +1,9 @@
+contract = 1
+id = "temp-files"
+name = "Temporary files"
+kind = "care"
+exec = "temp_files.py"
+order = 128
+# Caches and build folders known programs left in the temporary folder, each named in temp_files.py; nothing else there.
+needs = ["python3", "du"]
+subcommands = ["clean --dry-run", "clean"]

@@ -511,11 +511,12 @@ fn remember_pruned(ids: &[String]) {
     let _ = std::fs::write(f, Value::Object(m).to_string());
 }
 
-/// Free space on the disks a cleanup touches (home, `/`, `/var`, each disk once) and what the Trash holds, in bytes.
+/// Free space on the disks a cleanup touches (home, `/`, `/var` and the temporary folder, each disk once) and what the Trash holds, in bytes.
 /// `sync -f` first, so a copy-on-write disk (btrfs) counts what was freed now and not at its next commit.
 fn space() -> (u64, u64) {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
-    let places = [home.as_str(), "/", "/var"];
+    let temp = std::env::temp_dir().to_string_lossy().into_owned();
+    let places = [home.as_str(), "/", "/var", &temp];
     let _ = std::process::Command::new("sync").arg("-f").args(places).stderr(std::process::Stdio::null()).status();
     let free = std::process::Command::new("df")
         .args(["-P", "-B1"])

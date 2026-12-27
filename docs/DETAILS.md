@@ -268,6 +268,10 @@ to", because the tool decides how much goes; after a prune they are left unticke
 little does not come back ticked each time. Unticked: Gradle versions no project's wrapper names, `pip cache purge`,
 `npm cache clean --force`, `go clean -cache` (npm, pip and Go have no prune, so these empty the whole cache).
 
+Temporary files: what Node.js, tsx, Jest, Metro, pnpm, Go and Cargo left in `/tmp`. Fedora, Arch and others hold that
+folder in memory, so it takes memory from your programs until the next start. Penjing knows these by name; anything else
+there it leaves alone and does not list. Unticked, and never while a program uses them.
+
 After each clean Penjing says how much space it freed, measured on the disk, and how much went to the Trash.
 
 What updaters leave: older app backups and replaced Playwright browsers (to the Trash), and uv Pythons nothing uses.
