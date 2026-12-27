@@ -89,7 +89,8 @@ latest() {
 # or `stable` by autoUpdatesChannel in its settings). Bun, Codex, Ollama: GitHub's latest release, which their updaters
 # install. Deno: the file `deno upgrade` reads. rustup: its own `check`; its toolchains are the user's wherever rustup
 # itself came from. Flutter: Google's list of releases, for the channel it is on; "-" on another channel, and for a
-# version that is no release, as `flutter upgrade` would drop the commits someone made in it.
+# version that is no release, or a folder that has moved on since Flutter wrote its note, as `flutter upgrade` would drop
+# the commits someone made in it.
 newest() {
   case "$1:$(readlink -f "$(command -v "$1")")" in
     rustup:*|ollama:/usr/local/*) ;;
@@ -127,7 +128,9 @@ elif re.search(r"Update channel: (?!stable)", t) or "Already up to date" in t:
       elif rust_waits >/dev/null; then rust_waits | sed -E 's/^.* -> //' | rust_short
       elif [ -z "$RUST_SAID" ]; then echo "-"   # only toolchains that stay as they are
       else ver rustup; fi ;;
-    flutter) curl -fsS -m 30 --max-filesize 20000000 https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json 2>/dev/null |
+    flutter)
+      [ "$(git -C "$(dirname "$(flutter_note)")" rev-parse HEAD 2>/dev/null)" = "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["frameworkRevision"])' "$(flutter_note)" 2>/dev/null)" ] || { echo "-"; return; }
+      curl -fsS -m 30 --max-filesize 20000000 https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json 2>/dev/null |
       python3 -c 'import json, sys
 note, all_ = json.load(open(sys.argv[1])), json.load(sys.stdin)
 channel, have = note.get("channel"), note["frameworkVersion"]
@@ -143,10 +146,10 @@ v = str(json.load(sys.stdin)[0]["version"])
 print(v if re.fullmatch(r"[0-9]+(\.[0-9]+)*", v) else "")' 2>/dev/null ;;
   esac
 }
-# Is $1 newer than $2 (dotted numbers)?
 # Only told, never run: its own installer needs root.
 by_hand() { [ "$1" = ollama ]; }
 OLLAMA_HOW="To update it, run its installer in a terminal: curl -fsSL https://ollama.com/install.sh | sh"
+# Is $1 newer than $2 (dotted numbers)?
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$1" ]; }
 
 case "${1:-}" in

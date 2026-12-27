@@ -141,8 +141,13 @@ fn flutter_follows_its_channel_and_keeps_someones_commits() {
         release("3.50.0-0.1.pre", "beta", "b0")]});
     d.write("flutter.json", &all.to_string());
     let note = |v: &str, c: &str| {
-        d.write("sdk/bin/cache/flutter.version.json", &json!({"frameworkVersion": v, "channel": c}).to_string());
+        d.write(
+            "sdk/bin/cache/flutter.version.json",
+            &json!({"frameworkVersion": v, "channel": c, "frameworkRevision": "s1"}).to_string(),
+        );
     };
+    d.stub("bin/git", "cat ~/head");
+    d.write("head", "s1\n");
     d.stub(
         "sdk/bin/flutter",
         "[ \"$*\" = upgrade ] && touch ~/ran && sed -i s/3.47.7/3.50.4/ ~/sdk/bin/cache/flutter.version.json",
@@ -155,7 +160,14 @@ fn flutter_follows_its_channel_and_keeps_someones_commits() {
     assert_eq!(d.waits(), pair("3.47.7", "3.50.4"));
     assert_eq!(d.ask(&["update"])["updated"], json!(["flutter"]));
     assert!(d.ran() && d.waits().is_none());
-    // `flutter upgrade` resets to the release: a version that is none has commits of its own.
+    // `flutter upgrade` resets to the release. A commit made since Flutter wrote its note, and a version that is no
+    // release: both have work of the user's.
+    note("3.47.7", "stable");
+    d.write("head", "mine\n");
+    assert_eq!(d.waits(), None, "a commit of the user's");
+    d.ask(&["update"]);
+    assert!(!d.ran());
+    d.write("head", "s1\n");
     for (v, c) in [("3.47.8-0.0.pre-2", "stable"), ("3.47.7", "main"), ("3.47.7", "[user-branch]")] {
         note(v, c);
         assert_eq!(d.waits(), None, "{v} on {c}");
