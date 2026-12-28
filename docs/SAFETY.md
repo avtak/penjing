@@ -24,6 +24,7 @@ asks, and what it never does.
    an archive) is checked against the vendor's published checksum where there is one, and only by its size where
    the vendor publishes none. The apps in **Get apps** (`repos/catalogue.toml`) come from such a repository, the maker's
    releases as Penjing's own manifests name them, the maker's own package on npm, or Flathub where their maker is verified.
+   Any other app from Flathub needs its link from you: Penjing shows first whether its maker is verified and what it may use.
    Penjing runs no installer script from the internet; the list is inside Penjing and is checked again before a release.
 7. **A record.** Every change is a line in `~/.local/state/penjing/history.jsonl` (`penjing history`).
 
@@ -187,7 +188,7 @@ shell commands. Connect agents through `penjing mcp` and leave those prompts on.
   defines, signature checks, the pager and any network fetch;
 - add a repository that is not signed with a pinned key, or install a download whose published checksum does not match;
 - send anything anywhere: no telemetry, no account. It talks only to the sources it updates from, the pages and feeds of an app you add,
-  GitHub's public API when you look for an app's source, the link an agent suggests (public addresses only), and, only with update
+  GitHub's public API when you look for an app's source, Flathub's when you add an app from there (it gets the app's ID), the link an agent suggests (public addresses only), and, only with update
   reminders on, once a day to ask GitHub for its own latest release.
 
 Found a way around any of this? Please report it privately (see the repository's security policy) rather than in

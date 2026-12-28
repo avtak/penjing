@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Add an app takes a link to Flathub.** Before anything is installed, Penjing shows who makes the app, whether Flathub has
+  verified them, and what the app may use on your computer. The app then updates with your other Flatpak apps.
+- A GitHub page whose releases have nothing for your computer leads to the app's page on Flathub, when its README names it.
+- A release with only a Flatpak file is called that. Before, Penjing said it had "no Linux file for this computer".
+
 ## 0.4.4
 
 - **An app that cannot update now waits, instead of making the whole update fail.** Its own updater says why (too little

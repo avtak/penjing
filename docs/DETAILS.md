@@ -106,6 +106,14 @@ A vendor with an official signed repository (`repos/vendors.toml`) gives a repos
 it (`penjing repo add`): the vendor's key is checked against the fingerprint pinned there, and the app then updates
 with System packages.
 
+An app's page on Flathub (`https://flathub.org/apps/ID`, a `.flatpakref` link, or `github.com/flathub/ID`) gives what
+Flathub's public API says about it: the maker, the verified mark, version, licence, size, and its sandbox permissions in
+words. `--write` asks, then installs it (`flatpak install`) into the installation that has Flathub already. An add-on, a
+runtime, an app marked as ended, and one not built for this processor are refused. For a GitHub project that Penjing cannot
+install from, it looks in the README for links to Flathub. One link is shown, with a note when the Flathub entry does not
+name that project (also by its older name); of two to four, the first whose entry names it. A GitHub link itself never
+installs from Flathub: `--write` then only names the command with the Flathub page.
+
 ### The last check
 
 Each full `penjing check` keeps its answer in `~/.local/state/penjing/last-check.json`. `penjing check --last --json`

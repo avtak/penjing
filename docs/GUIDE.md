@@ -143,8 +143,8 @@ Below the cards:
 
 ### Add an app
 
-The **+** button takes a link (the app's GitHub page, its download page, the link behind its Download button, or an
-update feed), or a downloaded `.rpm`, `.deb`, AppImage or `.tar.gz` (the folder button chooses one).
+The **+** button takes a link (the app's GitHub page, its page on Flathub, its download page, the link behind its
+Download button, or an update feed), or a downloaded `.rpm`, `.deb`, AppImage or `.tar.gz` (the folder button chooses one).
 
 ![Add an app](../ui-cui-rs/screenshots/add-light.png)
 
@@ -158,6 +158,16 @@ the repository and its signing key, and offers to add that repository instead: *
 checks the key against a fingerprint it already has, and asks first. The system's password dialog asks.
 
 ![A vendor's repository](../ui-cui-rs/screenshots/add-repo-light.png)
+
+For an app on [Flathub](https://flathub.org), Penjing shows who makes it, whether Flathub has **verified** them, how much
+it downloads, and what the app may use on your computer: your files, the internet, the camera. Nothing is installed until
+you press **Install**. It then updates with your other Flatpak apps. A GitHub page works too, when its releases have
+nothing for your computer and its README names the app on Flathub.
+
+![An app on Flathub](../ui-cui-rs/screenshots/add-flathub-light.png)
+
+**Not verified** means that Flathub has not checked who publishes the app there. Many good apps are not verified (VLC, for
+one), so it is no alarm, but look at the app's page first. Penjing does not install an app that Flathub marks as ended.
 
 ## Apps
 

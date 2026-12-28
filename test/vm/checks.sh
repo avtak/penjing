@@ -283,6 +283,14 @@ run get-list penjing get && pass "get: the list ($(grep -c '^  ' ~/checks/get-li
 PENJING_CALLER=agent penjing get flatseal -y >/dev/null 2>&1 && fail "get: refused to an agent" "an agent installed it" || pass "get: refused to an agent"
 if run get-flathub penjing get flatseal -y && flatpak info com.github.tchx84.Flatseal >/dev/null 2>&1; then pass "get: an app from Flathub"
 else fail "get: an app from Flathub" "$(tail -3 ~/checks/get-flathub.log | tr '\n' ';')"; fi
+# Any app by the link of its Flathub page: shown first, installed only with a yes (177 KB, on Flatseal's runtime).
+sweep=https://flathub.org/apps/io.github.giantpinkrobots.flatsweep
+if run add-flathub-look penjing add $sweep && grep -q '^Verified:  yes' ~/checks/add-flathub-look.log \
+  && ! flatpak info io.github.giantpinkrobots.flatsweep >/dev/null 2>&1; then pass "add: a Flathub page is shown, nothing installed"
+else fail "add: a Flathub page is shown, nothing installed" "$(tail -3 ~/checks/add-flathub-look.log | tr '\n' ';')"; fi
+if run add-flathub penjing add $sweep --write -y && flatpak info io.github.giantpinkrobots.flatsweep >/dev/null 2>&1; then
+  pass "add: an app from its Flathub page"
+else fail "add: an app from its Flathub page" "$(tail -3 ~/checks/add-flathub.log | tr '\n' ';')"; fi
 # An app of Penjing's own list, from its maker's releases (a first install), and one whose maker has only a script.
 if run get-known penjing get t3code -y && [ -x ~/Applications/T3-Code.AppImage ]; then pass "get: an app from its maker's releases"
 else fail_api "get: an app from its maker's releases" "$(tail -3 ~/checks/get-known.log | tr '\n' ';')"; fi

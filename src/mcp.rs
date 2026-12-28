@@ -181,7 +181,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "suggest_app",
-            description: "Suggest an app to the user, by its link: its GitHub page or its download page (https, a public web address). Penjing looks at the link itself, works out where the app's updates would come from, and shows it in Penjing's Apps as suggested by you, with the link and who publishes it. The user decides there whether to install it. This tool installs nothing. Give only the link: the user sees what Penjing found, not your description.",
+            description: "Suggest an app to the user, by its link: its GitHub page or its download page (https, a public web address). Penjing looks at the link itself, works out where the app's updates would come from, and shows it in Penjing's Apps as suggested by you, with the link and who publishes it. The user decides there whether to install it. This tool installs nothing. It refuses a flathub.org link: give that link to the user, who adds it with the + on Penjing's Updates page. Give only the link: the user sees what Penjing found, not your description.",
             input: || json!({"type": "object", "properties": {"link": {"type": "string", "description": "https://github.com/owner/app, or the app's download page"}}, "required": ["link"], "additionalProperties": false}),
             read_only: false,
             destructive: false,

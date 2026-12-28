@@ -249,7 +249,7 @@ pub fn suggest(link: &str, as_json: bool) -> Result<bool, String> {
     let link = link.trim();
     let host = netguard::https_host(link)?;
     if flathub::id_in_link(link).is_some() {
-        return Err("That app comes from Flathub. Penjing does not take that from an agent: give the user the link, and they add it with the + in Penjing's Updates, where they see who makes it and what it may use.".into());
+        return Err("That app comes from Flathub. Penjing does not take that from an agent: give the user the link, and they add it with the + on Penjing's Updates page, where they see who makes it and what it may use.".into());
     }
     netguard::resolve(&host)?;
     // A damaged list is the user's to see first, not something to look past (it is not written here).

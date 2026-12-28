@@ -71,7 +71,9 @@ Usage:
                                       A vendor with an official signed repository (repos/vendors.toml)
                                       gives a repository draft instead (a link by its address, a downloaded
                                       .rpm or .deb by its package name); --write adds it (penjing repo add),
-                                      --file-only drafts the file's manifest instead
+                                      --file-only drafts the file's manifest instead.
+                                      An app's page on Flathub shows its maker, the verified mark and what
+                                      it may use; --write asks, then installs it
   penjing suggest LINK [--json]       put an app on the suggestions list for the user to look at (what an
                                       agent uses: https links to public addresses only; installs nothing)
   penjing suggestions [--json]        the apps suggested and waiting, with where their updates come from

@@ -51,7 +51,8 @@ Changing (marked as changes, so the client asks you before each call):
 
 For an app that is in **Get apps** (`app_catalogue`), an agent only names it: you press Install there. An agent that
 finds another app online can suggest it with `suggest_app` and its link: a GitHub page or a download page.
-The link is all it gives: no name, no description. Penjing then:
+The link is all it gives: no name, no description. A link to Flathub is refused: you add such an app yourself with the **+**,
+where you see its maker and what it may use. Penjing then:
 
 1. accepts only `https://` with a public web address, in plain ASCII: no `localhost`, no number address, no port,
    no user name, no names such as `.local`, `.lan` or `.internal`, and the name must not lead to a local address;
