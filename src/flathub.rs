@@ -1,4 +1,11 @@
 //! Apps from Flathub: which Flatpak installation here has it, and installing one.
+//! - `offer`: an app there as the user sees it before anything is installed.
+//! - `access`: what it may use outside its sandbox, in words.
+
+mod access;
+mod offer;
+
+pub(crate) use offer::{Offer, for_github, id_in_link, look};
 
 use crate::plugin;
 use serde_json::Value;
@@ -31,13 +38,24 @@ fn remotes(inst: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The app is here as a Flatpak, for everyone or for this user, from whatever source.
+fn is_installed(app: &str) -> bool {
+    Command::new("flatpak")
+        .args(["info", app])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 pub(crate) fn has(list: &Value, item: &str) -> bool {
     list.as_array().is_some_and(|a| a.iter().any(|x| x == item))
 }
 
-pub(crate) fn install(name: &str, by: &str, app: &str, yes: bool) -> Result<bool, String> {
+pub(crate) fn install(name: &str, by: &str, app: &str, verified: bool, yes: bool) -> Result<bool, String> {
     let inst = installation(remotes)?;
-    eprintln!("{name} by {by}: {app} from Flathub, where its maker is verified.");
+    let sure = if verified { "where its maker is verified" } else { "which has not checked who publishes it there" };
+    eprintln!("{name} by {by}: {app} from Flathub, {sure}.");
     if !yes && !crate::ask::ask(&format!("Install {name}?")) {
         say!("Nothing changed. Run again with -y to install it without asking.");
         return Ok(false);

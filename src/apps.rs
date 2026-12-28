@@ -47,6 +47,7 @@ pub use commands::main;
 pub use draft::{Draft, add, save};
 pub(crate) use exec::{cmd, guard_network, home, pkcon_ask, private_dir, run_text};
 pub use github::{Found, find_source};
+pub(crate) use github::{github_repo, readme, renamed_to};
 pub use manifest::{catalogue, manifest_path, user_manifests};
 pub use own::{Origin, homepage, origin, own, recorded};
 pub use version::version_in_url;

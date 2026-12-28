@@ -343,9 +343,8 @@ fn add_github(repo: &str, want: Option<(&str, &str)>) -> Result<String, String> 
     let tag = rel["tag_name"].as_str().unwrap_or("");
     let names: Vec<String> =
         rel["assets"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str().map(String::from)).collect();
-    let (asset, kind) = pick_asset(&names, want.map(|w| w.0), want.map(|w| w.1)).ok_or_else(|| {
-        format!("{repo} {tag}: no Linux file for this computer ({}) among {names:?}", std::env::consts::ARCH)
-    })?;
+    let (asset, kind) =
+        pick_asset(&names, want.map(|w| w.0), want.map(|w| w.1)).ok_or_else(|| nothing_for_here(repo, tag, &names))?;
     let has_digest =
         rel["assets"].as_array().into_iter().flatten().any(|a| a["name"] == json!(asset) && a["digest"].is_string());
     let repo_name = repo.rsplit('/').next().unwrap_or(repo);
@@ -395,6 +394,16 @@ fn add_github(repo: &str, want: Option<(&str, &str)>) -> Result<String, String> 
         None => {}
     }
     Ok(t)
+}
+
+/// Why no file of a release is taken. A .flatpak file is one for this computer, but alone it brings no updates.
+fn nothing_for_here(repo: &str, tag: &str, names: &[String]) -> String {
+    if let Some(f) = names.iter().find(|n| n.ends_with(".flatpak")) {
+        return format!(
+            "{repo} {tag} has only a Flatpak file ({f}), which would get no updates. If the app is on Flathub, paste the link of its page there."
+        );
+    }
+    format!("{repo} {tag}: no Linux file for this computer ({}) among {names:?}", std::env::consts::ARCH)
 }
 
 const FILL_FROM: &str = "from = \"FILL IN: the folder inside the archive\"";

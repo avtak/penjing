@@ -17,7 +17,7 @@
 //! as administrator and may be unsigned, is the user's to add with the + in Apps. A command link the app would get
 //! in `~/.local/bin` is left out when that name is a command already (`sudo`, `git`, anything on PATH).
 
-use crate::{apps, care, history, netguard, repos};
+use crate::{apps, care, flathub, history, netguard, repos};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::io::Write;
@@ -238,7 +238,7 @@ fn format_char(c: char) -> bool {
 }
 
 /// Text from a page or a release, as it may be shown: one line, no control or formatting characters, not too long.
-fn clean(s: &str, max: usize) -> String {
+pub(crate) fn clean(s: &str, max: usize) -> String {
     let one: String = s.chars().filter(|c| !format_char(*c)).map(|c| if c.is_control() { ' ' } else { c }).collect();
     let one = one.split_whitespace().collect::<Vec<_>>().join(" ");
     if one.chars().count() > max { format!("{}...", one.chars().take(max).collect::<String>()) } else { one }
@@ -248,6 +248,9 @@ fn clean(s: &str, max: usize) -> String {
 pub fn suggest(link: &str, as_json: bool) -> Result<bool, String> {
     let link = link.trim();
     let host = netguard::https_host(link)?;
+    if flathub::id_in_link(link).is_some() {
+        return Err("That app comes from Flathub. Penjing does not take that from an agent: give the user the link, and they add it with the + in Penjing's Updates, where they see who makes it and what it may use.".into());
+    }
     netguard::resolve(&host)?;
     // A damaged list is the user's to see first, not something to look past (it is not written here).
     let waiting = load()?;

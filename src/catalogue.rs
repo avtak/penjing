@@ -257,7 +257,7 @@ pub fn install(id: &str, yes: bool) -> Result<bool, String> {
     }
     match way(&e, &here).map_err(|why| format!("{} cannot be installed here: {why}", e.name))? {
         Way::Repository { vendor } => repos::add(&vendor, yes),
-        Way::Flathub { app } => flathub::install(&e.name, &e.by, &app, yes),
+        Way::Flathub { app } => flathub::install(&e.name, &e.by, &app, true, yes),
         Way::Known { id } => by_plugin(&e, "github-release", "update", &id, "its maker's releases", yes),
         Way::Npm { package } => by_plugin(&e, "npm", "restore", &package, "its maker's package on npm", yes),
         Way::Page => Err(format!(

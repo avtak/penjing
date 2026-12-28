@@ -1,6 +1,6 @@
 //! `penjing add LINK|FILE`: what a link or a downloaded file leads to, shown first; `--write` saves or adds it.
 
-use crate::{Args, apps, repos, users_own};
+use crate::{Args, apps, flathub, repos, users_own};
 use serde_json::{Value, json};
 
 pub(crate) fn add(a: &Args) -> Result<bool, String> {
@@ -8,6 +8,12 @@ pub(crate) fn add(a: &Args) -> Result<bool, String> {
     let write = a.rest.iter().any(|x| x == "--write") || a.yes;
     if write {
         users_own("adding an app or a repository")?;
+    }
+    if let Some(id) = flathub::id_in_link(link) {
+        return match flathub::look(&id) {
+            Ok(o) => from_flathub(a, &o, write),
+            Err(e) => not_found(a, &e),
+        };
     }
     let file_only = a.rest.iter().any(|x| x == "--file-only");
     // A vendor with an official signed repository: that first, not a manifest. A link is matched by its address, a
@@ -53,12 +59,11 @@ pub(crate) fn add(a: &Args) -> Result<bool, String> {
                 Some(n) => format!("{n} {e}"),
                 None => e,
             };
-            if a.json {
-                say!("{}", json!({ "error": e }));
-            } else {
-                eprintln!("penjing: {e}");
+            // An app that is only on Flathub, behind its GitHub page.
+            if !from_file && let Some(o) = flathub::for_github(link) {
+                return from_github_to_flathub(a, &o, write);
             }
-            return Ok(false);
+            return not_found(a, &e);
         }
     };
     if a.json {
@@ -93,6 +98,36 @@ pub(crate) fn add(a: &Args) -> Result<bool, String> {
             Ok(false)
         }
     }
+}
+
+fn not_found(a: &Args, why: &str) -> Result<bool, String> {
+    if a.json {
+        say!("{}", json!({ "error": why }));
+    } else {
+        eprintln!("penjing: {why}");
+    }
+    Ok(false)
+}
+
+/// An app's Flathub page: shown, and with --write installed after a yes.
+fn from_flathub(a: &Args, o: &flathub::Offer, write: bool) -> Result<bool, String> {
+    if a.json && !write {
+        say!("{}", o.json());
+        return Ok(true);
+    }
+    o.print();
+    if !write {
+        eprintln!("{}", o.next_step());
+        return Ok(true);
+    }
+    o.install(a.yes)
+}
+
+/// The link was a GitHub project, and the app would come from another place. So this only shows it: installing takes
+/// the link of its Flathub page, also with --write.
+fn from_github_to_flathub(a: &Args, o: &flathub::Offer, write: bool) -> Result<bool, String> {
+    from_flathub(a, o, false)?;
+    Ok(!write)
 }
 
 fn add_repo(

@@ -207,9 +207,25 @@ pub(super) fn starts_with_name(file: &str, name: &str) -> bool {
         && f[name.len() + 1].is_ascii_digit()
 }
 
-pub(super) fn github_repo(link: &str) -> Option<String> {
+/// "owner/name" of a GitHub link.
+pub(crate) fn github_repo(link: &str) -> Option<String> {
     let rest = link.trim_end_matches('/').split("github.com/").nth(1)?;
     let mut p = rest.split('/');
     let (o, r) = (p.next()?, p.next()?);
     (!o.is_empty() && !r.is_empty()).then(|| format!("{o}/{}", r.trim_end_matches(".git")))
+}
+
+/// A project's README, as text.
+pub(crate) fn readme(repo: &str) -> Option<String> {
+    use base64::Engine;
+    let v: Value = serde_json::from_str(&gh_api(&format!("https://api.github.com/repos/{repo}/readme"))?).ok()?;
+    let packed: String = v["content"].as_str()?.split_whitespace().collect();
+    let bytes = base64::engine::general_purpose::STANDARD.decode(packed).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The project GitHub leads this name to: its own, or the new one after it moved.
+pub(crate) fn renamed_to(repo: &str) -> Option<String> {
+    let (url, _) = super::sources::follow(&format!("https://github.com/{repo}")).ok()?;
+    github_repo(&url)
 }
