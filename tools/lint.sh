@@ -36,7 +36,7 @@ else
 fi
 # A Rust file has at most 800 lines before its tests. The ones that were longer when the rule came (20.12.2026) are
 # named with their length: they may shrink, never grow. Delete a line here once its file is under 800.
-declare -A long=( [ui-cui-rs/src/cui/mod.rs]=1550 [src/uninstall.rs]=1103 [ui-cui-rs/src/model.rs]=1068 [src/repos.rs]=994
+declare -A long=( [ui-cui-rs/src/cui/mod.rs]=1550 [src/uninstall.rs]=1103 [ui-cui-rs/src/model.rs]=938 [src/repos.rs]=994
   [src/bin/penjing-tray/dbus.rs]=810 )
 while read -r f; do
   n="$(awk '/^#\[cfg\(test\)\]/{exit} {n++} END{print n}' "$f")"

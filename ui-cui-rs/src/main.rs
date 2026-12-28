@@ -11,6 +11,7 @@
 #![cfg_attr(not(test), warn(clippy::too_many_lines, clippy::unwrap_used))]
 
 mod add;
+mod added;
 mod answers;
 mod apps;
 mod ask;

@@ -2,12 +2,13 @@
 //! `add_dialog`: the engine does the finding (`penjing add LINK --json`) and the saving (`penjing save-app`, the
 //! manifest, maybe edited, on stdin); this only shows it.
 
+use crate::added::{Added, RepoDraft, fingerprint_groups};
 use crate::cui::{
     Align, B, Color, ControlSize, FILL, Font, InputOpts, L, SpinnerStyle, T, TextBuf, Tone, Ui, Variant, color, icon,
     px,
 };
 use crate::engine::Task;
-use crate::model::{self, Added, RepoDraft};
+use crate::model;
 use crate::util::safe_arg;
 use crate::{Act, Cmd, Confirm, Data, ReadKind, View, argv, ask};
 
@@ -276,7 +277,7 @@ fn repo_card(ui: &Ui, r: &RepoDraft, edge: Color) {
         }
         field(ui, "Repository", &addr, false);
         field(ui, "Signing key", &r.key_url, false);
-        let fprs: Vec<String> = r.fingerprints.iter().map(|f| model::fingerprint_groups(f)).collect();
+        let fprs: Vec<String> = r.fingerprints.iter().map(|f| fingerprint_groups(f)).collect();
         field(ui, if fprs.len() > 1 { "Fingerprints" } else { "Fingerprint" }, &fprs.join("\n"), true);
         let pkg = match &r.version {
             Some(v) => format!("{} (installed: {v})", r.package),
