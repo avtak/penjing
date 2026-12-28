@@ -149,8 +149,13 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
     ui.dialog("Add an app", &mut open, None, 640.0, |ui| {
         let a = &mut v.add;
         let mut look = false;
-        ui.text("Paste a link: the app's GitHub page, its download page, the link behind its Download button, or its update feed. Or choose a downloaded .rpm, .deb, .AppImage or .tar.gz file.",
+        // The card of an app on Flathub needs the room: what it answers is not explained or looked up again.
+        let answered =
+            a.found.as_ref().is_some_and(|f| f.flathub.is_some()) && a.link.text().trim() == a.found_link;
+        if !answered {
+        ui.text("Paste a link: the app's GitHub page, its page on Flathub, its download page, the link behind its Download button, or its update feed. Or choose a downloaded .rpm, .deb, .AppImage or .tar.gz file.",
             T::new().color(color::TEXT_SECONDARY));
+        }
         ui.row(L::new().w(FILL).gap(8.0).align(Align::End), |ui| {
             ui.column(L::new().w(FILL), |ui| {
                 let o = InputOpts { label: Some("Link or file"), placeholder: Some("https://github.com/owner/app"), icon: Some(icon::LINK),
@@ -165,19 +170,22 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
                 a.choosing = Some(crate::desktop::choose_file("Choose the downloaded file", "Apps (.rpm, .deb, .AppImage, .tar.gz)", &globs, parent));
             }
         });
-        ui.row(L::new().w(FILL).gap(12.0).align(Align::Center).justify(crate::cui::Justify::End), |ui| {
-            if a.busy() {
-                ui.spinner(16.0, SpinnerStyle::Arc, Some(color::ACCENT));
-            }
-            if ui.button("Look it up", B::new().variant(Variant::Primary).disabled(a.busy() || a.link.text().trim().is_empty())) {
-                look = true;
-            }
-        });
+        if !answered {
+            ui.row(L::new().w(FILL).gap(12.0).align(Align::Center).justify(crate::cui::Justify::End), |ui| {
+                if a.busy() {
+                    ui.spinner(16.0, SpinnerStyle::Arc, Some(color::ACCENT));
+                }
+                if ui.button("Look it up", B::new().variant(Variant::Primary).disabled(a.busy() || a.link.text().trim().is_empty())) {
+                    look = true;
+                }
+            });
+        }
         if !a.notes.is_empty() {
             ui.text(&a.notes, T::new().size(13.0));
         }
         let mut save = false;
         let mut add_repo = false;
+        let mut install = None;
         if let Some((r, f)) = a.found.as_ref().and_then(|f| f.repo.as_ref().map(|r| (r, f))) {
             repo_card(ui, r, edge);
             let busy = d.job_busy();
@@ -196,6 +204,11 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
                         }
                     }
                 });
+            }
+        } else if let Some(app) = a.found.as_ref().and_then(|f| f.flathub.as_ref()) {
+            crate::flathub::card(ui, app, edge, !a.notes.is_empty(), &mut v.q);
+            if crate::flathub::buttons(ui, app, d.job_busy()) {
+                install = Some(app.clone());
             }
         } else if let Some(f) = &a.found {
             ui.text("This is what Penjing will save. You can change any line before you save.", T::new().size(12.5).color(color::TEXT_SECONDARY));
@@ -222,6 +235,9 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
         }
         if add_repo {
             add_repo_job(v);
+        }
+        if let Some(app) = install {
+            crate::flathub::ask_install(v, &app);
         }
     });
     v.add.open = open && v.add.open; // Save may have closed it

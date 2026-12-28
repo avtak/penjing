@@ -35,7 +35,7 @@ pub(super) fn words(permissions: &Value) -> Vec<String> {
     }
     // "fallback-x11" is only for a system without Wayland.
     if sockets.contains(&"x11") && !sockets.contains(&"fallback-x11") {
-        out.push("The older window system (X11), where an app can see what you type in others".into());
+        out.push("What you type in other apps (it uses the old window system, X11)".into());
     }
     out
 }

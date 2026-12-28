@@ -1,5 +1,5 @@
-//! What the engine found behind a link or a file (`penjing add LINK --json`): a drafted manifest, or a vendor's
-//! repository.
+//! What the engine found behind a link or a file (`penjing add LINK --json`): a drafted manifest, a vendor's
+//! repository, or an app on Flathub.
 
 use crate::model::{b, err, os, s, vs};
 use serde::Deserialize;
@@ -22,6 +22,8 @@ pub struct Added {
     pub file: Option<String>,
     /// A vendor's official signed repository, in place of a manifest (`toml` is then empty).
     pub repo: Option<RepoDraft>,
+    /// An app on Flathub, in place of a manifest too.
+    pub flathub: Option<crate::flathub::FlathubApp>,
 }
 
 /// `penjing add LINK --json` for a vendor in repos/vendors.toml: its repository on this system.

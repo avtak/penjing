@@ -158,6 +158,11 @@ pub enum Confirm {
         id: String,
         name: String,
     },
+    /// An app on Flathub, from its link in Add an app.
+    Flathub {
+        page: String,
+        name: String,
+    },
     SetupSource {
         id: String,
         name: String,

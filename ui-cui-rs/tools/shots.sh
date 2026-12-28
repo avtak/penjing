@@ -296,6 +296,9 @@ shot "add-light" 3 CUI_THEME=light PENJING_CUI_ADD=https://github.com/zellij-org
 shot "add-dark" 3 CUI_THEME=dark PENJING_CUI_ADD=https://github.com/zellij-org/zellij
 shot "add-repo-light" 3 CUI_THEME=light PENJING_CUI_ADD=https://anydesk.com/en/downloads/linux
 shot "add-repo-dark" 3 CUI_THEME=dark PENJING_CUI_ADD=https://anydesk.com/en/downloads/linux
+shot "add-flathub-light" 3 CUI_THEME=light PENJING_CUI_ADD=https://github.com/Riff-Developers/riff
+SIZE=760x560 shot "add-flathub-760-light" 4 CUI_THEME=light PENJING_CUI_ADD=https://github.com/Riff-Developers/riff
+shot "add-flathub-unverified-dark" 3 CUI_THEME=dark PENJING_CUI_ADD=https://flathub.org/apps/org.videolan.VLC
 shot "add-repo-file-light" 3 CUI_THEME=light PENJING_CUI_ADD=/home/user/Downloads/anydesk_8.1.0-1_x86_64.rpm
 shot "add-repo-file-dark" 3 CUI_THEME=dark PENJING_CUI_ADD=/home/user/Downloads/anydesk_8.1.0-1_x86_64.rpm
 fi

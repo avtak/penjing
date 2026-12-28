@@ -275,6 +275,20 @@ pub fn get(name: &str, by: &str, way: &str) -> Words {
     }
 }
 
+/// Install an app from its Flathub page (`penjing add LINK --write -y`).
+pub fn flathub(name: &str, verified: bool) -> Words {
+    let who = if verified { "" } else { " Flathub has not checked who publishes it there." };
+    Words {
+        title: format!("Install {name}?"),
+        happens: format!("Penjing installs {name} from Flathub.{who} It updates with Flatpak apps."),
+        asks: password(false).into(),
+        undo: "You can uninstall it later in Apps.".into(),
+        final_: false,
+        danger: false,
+        action: "Install".into(),
+    }
+}
+
 /// Install a package from the system's own repositories (`penjing packages install NAME -y`).
 pub fn get_package(name: &str, source: Option<&str>) -> Words {
     let from = source.map_or_else(|| "your system's repositories".to_string(), |s| format!("your system's source {s}"));

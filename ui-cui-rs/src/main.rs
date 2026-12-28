@@ -21,6 +21,7 @@ mod confirm;
 mod cui;
 mod desktop;
 mod engine;
+mod flathub;
 mod frame;
 mod get;
 mod look;

@@ -69,6 +69,11 @@ pub(crate) fn confirmation(ui: &Ui, v: &mut View) {
                 let note = format!("{name}'s official repository is added. It now updates with System packages.");
                 v.job_with_note(format!("Add {name}"), argv(&["repo", "add", id, "-y"]), note);
             }
+            Confirm::Flathub { page, name } => {
+                v.add.open = false;
+                let note = format!("{name} is installed. It updates with Flatpak apps.");
+                v.job_with_note(format!("Install {name}"), argv(&["add", page, "--write", "-y"]), note);
+            }
             Confirm::SetupSource { id, name, note } => {
                 v.job_with_note(format!("Set up {name}"), argv(&["setup-source", id, "-y"]), note.clone());
             }

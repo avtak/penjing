@@ -575,6 +575,9 @@ def cmd_add(args):
                  "in Penjing, adds it as /etc/yum.repos.d/penjing-anydesk.repo, and installs anydesk from it. After that, "
                  "AnyDesk updates with System packages."]})
         return
+    if "flathub.org/apps/" in link or "Riff-Developers/riff" in link:
+        cmd_add_flathub(link, "--write" in args)
+        return
     if "github.com/" not in link and not link.startswith("/"):
         out({"error": f"No releases found at {link or 'that link'}: paste the app's GitHub page or its update feed."})
         return
@@ -585,6 +588,29 @@ def cmd_add(args):
     out({"toml": toml, "id": name, "installed": name in ("zellij",), "file": link if link.startswith("/") else None,
          "path": f"{HOME}/.config/penjing/apps/{name}.toml",
          "notes": [f"Releases come from GitHub: {repo} (newest 0.43.1).", "The asset for this laptop: x86_64, musl."]})
+
+
+def cmd_add_flathub(link, write):
+    riff = "riff" in link.lower()
+    app = {"id": "dev.diegovsky.Riff", "name": "Riff", "about": "Stream Spotify without distraction", "by": "Diego Augusto",
+           "verified": "diegovsky.dev", "open_source": True, "license": "MIT", "version": "26.12", "size": 29710333,
+           "runtime": "GNOME Application Platform version 51",
+           "access": ["The internet and your local network", "Sound and the microphone"]} if riff else {
+           "id": "org.videolan.VLC", "name": "VLC", "about": "VLC media player, the open-source multimedia player",
+           "by": "VideoLAN et al.", "verified": None, "open_source": True, "license": "GPL-2.0+", "version": "3.0.24",
+           "size": 58064423, "runtime": "KDE Application Platform version 5.15-25.08",
+           "access": ["All your files, and most of the system's", "These folders: ~/.config/kdeglobals (only reading)",
+                      "Your keyring, where apps save passwords", "All devices, such as the camera and USB",
+                      "The internet and your local network", "Sound and the microphone",
+                      "What you type in other apps (it uses the old window system, X11)"]}
+    if write:
+        err(f"Installing {app['id']} from Flathub ... (fake: nothing installed)", delay=0.4)
+        print(f"{app['name']} is installed. It updates with Flatpak apps.")
+        return
+    app |= {"page": f"https://flathub.org/apps/{app['id']}", "installed": False, "blocked": None}
+    notes = ["Riff-Developers/riff publishes nothing on GitHub that Penjing can install here. Its README names this app on "
+             "Flathub."] if "github.com/" in link else []
+    out({"id": app["id"], "installed": False, "notes": notes, "flathub": app})
 
 
 def cmd_save_app(args):

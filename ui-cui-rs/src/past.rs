@@ -332,7 +332,7 @@ fn deed(names: &Names, plain: &[&str], options: &[(&str, &str)], n: &Notes) -> (
         ["setup", "save", ..] => two("Saved", "save", "a setup snapshot"),
         ["setup", "restore", ..] => two("Restored", "restore", "a saved setup"),
         ["remind", v, ..] => (format!("Turned update reminders {v}"), format!("turn update reminders {v}")),
-        ["save-app" | "add", ..] => two("Added", "add", "an app that Penjing keeps up to date"),
+        ["save-app" | "add", rest @ ..] => added(rest.first().copied().unwrap_or("")),
         ["coverage", ..] => match (option("--known"), option("--forget")) {
             (Some(k), _) => (format!("Marked {k} as updated by hand"), format!("mark {k} as updated by hand")),
             (_, Some(k)) => two("Took", "take", &format!("{k} off the by-hand list")),
@@ -342,6 +342,16 @@ fn deed(names: &Names, plain: &[&str], options: &[(&str, &str)], n: &Notes) -> (
         ["suggestions", "accept", ..] => two("Added", "add", &suggested()),
         ["suggestions", "dismiss", ..] => two("Dismissed", "dismiss", &suggested()),
         other => two("Ran", "run", &format!("penjing {}", other.join(" "))),
+    }
+}
+
+/// Add an app: from its Flathub page it was installed at once, anything else was saved to be kept up to date.
+fn added(link: &str) -> (String, String) {
+    match link.strip_prefix("https://flathub.org/apps/") {
+        Some(id) => (format!("Installed {id} from Flathub"), format!("install {id} from Flathub")),
+        None => {
+            ("Added an app that Penjing keeps up to date".into(), "add an app that Penjing keeps up to date".into())
+        }
     }
 }
 
@@ -644,5 +654,11 @@ mod tests {
         assert_eq!(day("1798000000", today), "Some time ago", "the engine could not say the date");
         assert_eq!(clock("2026-12-21 22:07:55 +0100"), "22:07");
         assert_eq!(clock("t"), "");
+    }
+
+    #[test]
+    fn an_app_from_flathub_is_named() {
+        assert_eq!(added("https://flathub.org/apps/dev.diegovsky.Riff").0, "Installed dev.diegovsky.Riff from Flathub");
+        assert_eq!(added("").1, "add an app that Penjing keeps up to date");
     }
 }
