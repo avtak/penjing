@@ -6,13 +6,11 @@
 //! known app), and each looks afterwards whether the app arrived.
 
 use crate::installed::App;
-use crate::{plugin, repos};
+use crate::{flathub, plugin, repos};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::process::{Command, Stdio};
 
 const CATALOGUE: &str = include_str!("../repos/catalogue.toml");
-const FLATHUB: &str = "https://dl.flathub.org/";
 
 #[derive(Deserialize)]
 struct Catalogue {
@@ -249,31 +247,6 @@ pub fn list(as_json: bool) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Which Flatpak installation has Flathub already: the system's, else the user's (where `restore` adds it if it is
-/// missing, with no password). A remote that only calls itself flathub is refused.
-fn installation(remotes: impl Fn(&str) -> String) -> Result<&'static str, String> {
-    for inst in ["system", "user"] {
-        let text = remotes(inst);
-        if let Some(url) = text.lines().find_map(|l| l.strip_prefix("flathub\t")) {
-            if url.trim().starts_with(FLATHUB) {
-                return Ok(inst);
-            }
-            return Err(format!("the Flatpak source \"flathub\" here leads to {}, not to Flathub", url.trim()));
-        }
-    }
-    Ok("user")
-}
-
-fn remotes(inst: &str) -> String {
-    Command::new("flatpak")
-        .args(["remotes", &format!("--{inst}"), "--columns=name,url"])
-        .env("LC_ALL", "C.UTF-8")
-        .stderr(Stdio::null())
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default()
-}
-
 /// `penjing get ID [-y]`: Ok(false) when the user said no or it did not arrive.
 pub fn install(id: &str, yes: bool) -> Result<bool, String> {
     let e = entries()?.into_iter().find(|e| e.id == id).ok_or_else(|| format!("no app \"{id}\" (see: penjing get)"))?;
@@ -284,7 +257,7 @@ pub fn install(id: &str, yes: bool) -> Result<bool, String> {
     }
     match way(&e, &here).map_err(|why| format!("{} cannot be installed here: {why}", e.name))? {
         Way::Repository { vendor } => repos::add(&vendor, yes),
-        Way::Flathub { app } => from_flathub(&e, &app, yes),
+        Way::Flathub { app } => flathub::install(&e.name, &e.by, &app, yes),
         Way::Known { id } => by_plugin(&e, "github-release", "update", &id, "its maker's releases", yes),
         Way::Npm { package } => by_plugin(&e, "npm", "restore", &package, "its maker's package on npm", yes),
         Way::Page => Err(format!(
@@ -306,45 +279,16 @@ fn by_plugin(e: &Entry, plugin_id: &str, sub: &str, item: &str, from: &str, yes:
     p.usable()?;
     let said = p.call(sub, &[item], true)?;
     // There already, but where no list of apps shows it: npm's folder is not on PATH yet, say (review 24.12.2026).
-    if has(&said["have"], item) {
+    if flathub::has(&said["have"], item) {
         say!("{} is installed already, {from}.", e.name);
         return Ok(true);
     }
-    if !has(&said[if sub == "update" { "updated" } else { "installed" }], item) {
+    if !flathub::has(&said[if sub == "update" { "updated" } else { "installed" }], item) {
         let why = said["failed"][0]["error"].as_str().unwrap_or("see the log above");
         eprintln!("{} was not installed: {why}", e.name);
         return Ok(false);
     }
     say!("{} is installed. Penjing keeps it up to date.", e.name);
-    Ok(true)
-}
-
-fn has(list: &Value, item: &str) -> bool {
-    list.as_array().is_some_and(|a| a.iter().any(|x| x == item))
-}
-
-fn from_flathub(e: &Entry, app: &str, yes: bool) -> Result<bool, String> {
-    let inst = installation(remotes)?;
-    eprintln!("{} by {}: {app} from Flathub, where its maker is verified.", e.name, e.by);
-    if !yes && !crate::ask::ask(&format!("Install {}?", e.name)) {
-        say!("Nothing changed. Run again with -y to install it without asking.");
-        return Ok(false);
-    }
-    let p = plugin::find("flatpak")?;
-    p.usable()?;
-    let item = format!("{inst}/flathub/{app}");
-    let said = p.call("restore", &[&item], true)?;
-    if has(&said["have"], &item) {
-        say!("{} is installed already, as a Flatpak.", e.name);
-        return Ok(true);
-    }
-    if !has(&said["installed"], &item) {
-        let why = said["failed"][0]["error"].as_str().unwrap_or("see the log above");
-        eprintln!("{} was not installed: {why}", e.name);
-        return Ok(false);
-    }
-    crate::history::note(format!("installed {app} from Flathub"));
-    say!("{} is installed. It updates with Flatpak apps.", e.name);
     Ok(true)
 }
 
@@ -467,18 +411,5 @@ mod tests {
         let r = row(&gimp, &here("dnf", true, true, "x86_64"), &[app("GIMP", "snap", "gimp")], |_| None);
         assert_eq!(r["installed"], json!("as a Snap"));
         assert_eq!((&r["available"], &r["way"]), (&json!(true), &json!("flathub")));
-    }
-
-    #[test]
-    fn only_the_real_flathub_is_used() {
-        let with = |system: &'static str, user: &'static str| {
-            installation(move |i| if i == "system" { system.into() } else { user.into() })
-        };
-        let real = "fedora\toci+https://registry.fedoraproject.org\nflathub\thttps://dl.flathub.org/repo/\n";
-        assert_eq!(with(real, ""), Ok("system"));
-        assert_eq!(with("", real), Ok("user"));
-        assert_eq!(with("", ""), Ok("user"), "restore adds it there");
-        assert!(with("flathub\thttps://dl.flathub.org.example.com/repo/\n", real).is_err());
-        assert!(with("flathub\thttps://example.com/repo/\n", "").unwrap_err().contains("example.com"));
     }
 }
