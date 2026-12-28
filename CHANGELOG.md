@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.5
 
 - **Add an app takes a link to Flathub.** Before anything is installed, Penjing shows who makes the app, whether Flathub has
   verified them, and what the app may use on your computer. The app then updates with your other Flatpak apps.

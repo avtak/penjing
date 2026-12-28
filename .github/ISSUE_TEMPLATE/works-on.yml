@@ -41,7 +41,7 @@ body:
     attributes:
       label: Penjing's version
       description: "`penjing --version`"
-      placeholder: "0.4.4"
+      placeholder: "0.4.5"
     validations:
       required: true
   - type: checkboxes

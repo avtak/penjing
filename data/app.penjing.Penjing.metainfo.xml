@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.5" date="2026-12-28" type="stable">
+      <description>
+        <p>Add an app takes a link to Flathub: Penjing shows who makes the app, whether Flathub has verified them and what the app may use, and installs it when you say so. A GitHub page whose app is only on Flathub leads there.</p>
+      </description>
+    </release>
     <release version="0.4.4" date="2026-12-27" type="stable">
       <description>
         <p>An app that cannot update now waits with its reason and a Try again button, instead of making the whole update fail. Cleanup finds what developer tools left in the temporary folder, and Codex, Flutter, Rust and Deno are kept up to date too.</p>
