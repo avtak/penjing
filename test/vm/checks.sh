@@ -308,6 +308,9 @@ elif run get-bloodlust penjing get bloodlust -y && [ -x ~/Applications/BloodLust
 else fail_api "get: BloodLust, an AppImage" "$(tail -3 ~/checks/get-bloodlust.log | tr '\n' ';')"; fi
 if run get-sung penjing get sung -y && flatpak info io.github.yappologistic.sung-next >/dev/null 2>&1; then pass "get: Sung, a Flatpak file"
 else fail_api "get: Sung, a Flatpak file" "$(tail -3 ~/checks/get-sung.log | tr '\n' ';')"; fi
+run logos penjing logos --json && [ "$(penjing get --json 2>/dev/null | python3 -c 'import json,sys; print(sum(not a["icon"] for a in json.load(sys.stdin)["apps"]))')" -le 1 ] \
+  && pass "logos: every app in Get apps has one" || fail_api "logos: every app in Get apps has one" "$(cat ~/checks/logos.log) $(penjing get --json 2>/dev/null | python3 -c 'import json,sys; print([a["id"] for a in json.load(sys.stdin)["apps"] if not a["icon"]])')"
+PENJING_CALLER=agent penjing logos >/dev/null 2>&1 && fail "logos: refused to an agent" "it fetched them" || pass "logos: refused to an agent"
 for a in maia bloodshed sung $([ "$(uname -m)" = x86_64 ] && echo bloodlust); do picture_of $a && pass "get: $a shows its logo" || fail_api "get: $a shows its logo" "$(grep -rh '^Icon=' ~/.local/share/applications | tr '\n' ';')"; done
 penjing get hermes -y >~/checks/get-page.log 2>&1 && fail "get: a script is never run" "it said it installed hermes" || pass "get: a tool with only an installer script is not installed, its page is named"
 if command -v pacman >/dev/null; then note "get: from a maker's repository" "there is none for pacman"

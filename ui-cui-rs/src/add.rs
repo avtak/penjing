@@ -206,12 +206,17 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
                 });
             }
         } else if let Some(app) = a.found.as_ref().and_then(|f| f.flathub.as_ref()) {
-            crate::flathub::card(ui, app, edge, !a.notes.is_empty(), &mut v.q);
+            let logo = a.found.as_ref().and_then(|f| f.icon.as_deref());
+            let picture = |ui: &Ui| crate::apps::icon_or(ui, &mut v.apps, logo, 34.0, icon::PACKAGE);
+            crate::flathub::card(ui, app, edge, !a.notes.is_empty(), picture, &mut v.q);
             if crate::flathub::buttons(ui, app, d.job_busy()) {
                 install = Some(app.clone());
             }
         } else if let Some(f) = &a.found {
-            ui.text("This is what Penjing will save. You can change any line before you save.", T::new().size(12.5).color(color::TEXT_SECONDARY));
+            ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+                crate::apps::icon_or(ui, &mut v.apps, f.icon.as_deref(), 34.0, icon::PACKAGE);
+                ui.text("This is what Penjing will save. You can change any line before you save.", T::new().size(12.5).color(color::TEXT_SECONDARY));
+            });
             ui.textarea("add-toml", &mut a.manifest, InputOpts { height: 230.0, disabled: saving, ..Default::default() });
             let label = if f.file.is_some() {
                 "Save and install this file"

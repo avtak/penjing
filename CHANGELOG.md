@@ -2,9 +2,13 @@
 
 ## Unreleased
 
-- **Apps that Penjing installs show their own logo** in the menu, in Apps and in Get apps. Sung, Maia, BloodLust and others had
-  a plain picture, because theirs lies deeper in the archive, or inside the AppImage. The dock knows their windows too. An app
-  that is installed already gets its logo with the next update of any app from GitHub.
+- **Every app shows its own logo.** Penjing now finds it in each kind of package: in an archive, inside an AppImage, and, when a
+  download brings none (Telegram, Neovide), in the app's project on GitHub. The dock knows the app's windows too. An app that is
+  installed already gets its logo with the next update of any app from GitHub.
+- **Get apps and Add an app show the logo before you install.** Penjing carries none of them: it fetches each once from its maker's
+  page on GitHub or from Flathub.
+- An AppImage file you add yourself, and a plain program with a window, get a menu entry.
+- Obsidian, Joplin and others whose files do not name a processor can be added from GitHub on a PC.
 - An app you added by its link is known in Get apps as the same app.
 
 ## 0.4.6

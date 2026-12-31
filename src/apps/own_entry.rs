@@ -5,6 +5,7 @@
 //! got the desktop's plain one (Daniel, 31.12.2026).
 
 use super::exec::private_dir;
+use super::logo;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -55,8 +56,13 @@ fn unpack_entry(app: &Path, id: &str, state: &Path, icons: &Path) -> Option<OwnE
         .find(|n| n.ends_with(".desktop"))
         .and_then(|n| std::fs::read_to_string(file(&n)?).ok());
     let window = entry.as_deref().and_then(|t| main_value(t, "StartupWMClass")).filter(|w| one_line(w));
+    // A few have no .DirIcon; the picture their entry names lies at the top too.
+    let named = || {
+        let name = entry.as_deref().and_then(|t| main_value(t, "Icon")).filter(|n| plain_name(n))?;
+        file(&format!("{name}.png")).or_else(|| file(&format!("{name}.svg")))
+    };
     Some(OwnEntry {
-        icon: file(".DirIcon").and_then(|p| keep_picture(&p, id, icons)),
+        icon: file(".DirIcon").or_else(named).and_then(|p| logo::keep(&std::fs::read(p).ok()?, id, icons)),
         window: window.map(String::from),
     })
 }
@@ -84,38 +90,18 @@ fn take_out(app: &Path, stage: &Path, what: &str) {
         .status();
 }
 
-/// Puts a PNG or SVG under `icons` (`~/.local/share/icons`) where the desktop looks for the name `penjing-ID`.
-fn keep_picture(from: &Path, id: &str, icons: &Path) -> Option<PathBuf> {
-    if std::fs::metadata(from).ok()?.len() > 4 << 20 {
-        return None;
-    }
-    let bytes = std::fs::read(from).ok()?;
-    let (size, ext) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        let width = u32::from_be_bytes(bytes.get(16..20)?.try_into().ok()?);
-        ([512, 256, 128, 64].iter().find(|s| width >= **s).map_or("48x48".into(), |s| format!("{s}x{s}")), "png")
-    } else if String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).contains("<svg") {
-        ("scalable".to_string(), "svg")
-    } else {
-        return None;
-    };
-    let name = format!("penjing-{id}");
-    let dir = icons.join("hicolor").join(size).join("apps");
-    std::fs::create_dir_all(&dir).ok()?;
-    std::fs::write(dir.join(format!("{name}.{ext}")), bytes).ok()?;
-    Some(PathBuf::from(name))
-}
-
 /// PNG sizes, the best for a menu first. The window's own list cannot draw an SVG without a converter.
-const SIZES: [&str; 7] = ["256x256", "128x128", "512x512", "192x192", "96x96", "64x64", "48x48"];
+const SIZES: [&str; 8] = ["256x256", "128x128", "512x512", "1024x1024", "192x192", "96x96", "64x64", "48x48"];
 
 /// The entry in the unpacked folder `dir` that starts `program`. None: it brings none.
 pub(super) fn own_entry(dir: &Path, program: &Path) -> Option<OwnEntry> {
     let started = program.file_name()?.to_str()?;
-    let mut files: Vec<PathBuf> = [dir.join("share/applications"), dir.to_path_buf()]
-        .iter()
-        .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "desktop") && inside(dir, p))
-        .collect();
+    let mut files: Vec<PathBuf> =
+        [dir.join("share/applications"), dir.join("usr/share/applications"), dir.to_path_buf()]
+            .iter()
+            .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "desktop") && inside(dir, p))
+            .collect();
     files.sort();
     files.iter().find_map(|f| {
         let text = std::fs::read_to_string(f).ok()?;
@@ -143,20 +129,34 @@ fn one_line(s: &str) -> bool {
     s.len() <= 200 && !s.contains(|c: char| c.is_control() || c == '\\')
 }
 
+fn plain_name(name: &str) -> bool {
+    !name.contains('/') && !name.starts_with('.') && one_line(name)
+}
+
 /// The icon `name` in the archive's own folders: only a plain name, and only a file inside the app's folder.
 fn picture(dir: &Path, name: &str) -> Option<PathBuf> {
-    if name.contains('/') || name.starts_with('.') || !one_line(name) {
+    // Some name the place where a package would put it (/usr/share/dbeaver-ce/dbeaver.png): then its file name.
+    let name = match name.strip_prefix('/') {
+        Some(_) => Path::new(name).file_stem()?.to_str()?,
+        None => name,
+    };
+    if !plain_name(name) {
         return None;
     }
-    let theme = dir.join("share/icons/hicolor");
-    let png = SIZES.iter().map(|s| theme.join(s).join("apps").join(format!("{name}.png")));
-    let other = [
-        theme.join("scalable/apps").join(format!("{name}.svg")),
-        dir.join("share/pixmaps").join(format!("{name}.png")),
-        dir.join(format!("{name}.png")),
-        dir.join(format!("{name}.svg")),
-    ];
-    png.chain(other).find(|p| p.is_file() && inside(dir, p))
+    let of = |share: PathBuf| {
+        let theme = share.join("icons/hicolor");
+        let png = SIZES.iter().map(|s| theme.join(s).join("apps").join(format!("{name}.png"))).collect::<Vec<_>>();
+        let other = [
+            theme.join("scalable/apps").join(format!("{name}.svg")),
+            share.join("pixmaps").join(format!("{name}.png")),
+            share.join("pixmaps").join(format!("{name}.svg")),
+        ];
+        png.into_iter().chain(other)
+    };
+    of(dir.join("share"))
+        .chain(of(dir.join("usr/share")))
+        .chain([dir.join(format!("{name}.png")), dir.join(format!("{name}.svg"))])
+        .find(|p| p.is_file() && inside(dir, p))
 }
 
 /// Not a link that leads out of the app's folder.
@@ -234,13 +234,12 @@ esac
         assert!(icons.join("hicolor/256x256/apps/penjing-bloodlust.png").is_file());
         assert_eq!(std::fs::read_dir(&state).unwrap().count(), 0, "nothing is left behind");
         // Something else than a picture is not kept.
-        std::fs::write(d.0.join("no"), "#!/bin/sh").unwrap();
-        assert!(keep_picture(&d.0.join("no"), "x", &icons).is_none());
+        assert!(logo::keep(b"#!/bin/sh", "x", &icons).is_none());
     }
 
     #[test]
     fn a_picture_outside_the_apps_folder_is_not_taken() {
-        for icon in ["/etc/passwd", "../../x", ".hidden", "a\\nExec=evil"] {
+        for icon in ["/etc/passwd", "/", "../../x", ".hidden", "a\\nExec=evil"] {
             let d = app("bad", &SUNG.replacen("Icon=io.x.Sung", &format!("Icon={icon}"), 1));
             assert!(own_entry(&d.0, &d.0.join("bin/sung-next")).unwrap().icon.is_none(), "{icon}");
         }

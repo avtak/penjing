@@ -455,6 +455,22 @@ def cmd_repo_list():
     out({"vendors": vendors})
 
 
+def logo_of(app):
+    """The picture Get apps shows once `logos` ran: a maker's own from PENJING_FAKE_LOGOS (a folder the real engine filled) or
+    Flatpak's list on this computer, else a drawn one."""
+    for f in (os.path.join(os.environ.get("PENJING_FAKE_LOGOS") or "/nowhere", app["id"] + ".png"),
+              f"/var/lib/flatpak/appstream/flathub/x86_64/active/icons/64x64/{app.get('flatpak')}.png"):
+        if os.path.isfile(f):
+            return f
+    path = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "penjing-fake", f"logo-{app['id']}.png")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if not os.path.isfile(path):
+        h = zlib.crc32(app["id"].encode())
+        with open(path, "wb") as f:
+            f.write(png((60 + h % 120, 60 + (h >> 8) % 120, 60 + (h >> 16) % 120)))
+    return path
+
+
 # Get apps: the real list (repos/catalogue.toml), as a Fedora PC with the root helper and Flatpak would show it.
 def cmd_packages(rest):
     def p(name, version, mb, source, summary, chosen=True, orphan=False):
@@ -505,13 +521,13 @@ def cmd_get(rest):
     rows = []
     for a in apps:
         row = {k: a.get(k) for k in ("id", "name", "category", "about", "by", "page")}
-        row.update(open_source=a.get("open_source", False), installed=here.get(a["id"]), icon=None, available=True,
+        row.update(open_source=a.get("open_source", False), installed=here.get(a["id"]), icon=logo_of(a) if ST.get("logos") else None, available=True,
                    way="repository" if a.get("vendor") else "releases" if a.get("known") else "npm" if a.get("npm")
                    else "flathub" if a.get("flatpak") else "page")
         if a["id"] in ("signal", "spotify"):
             row.update(available=False, why=f"{a['name']} publishes an official repository for apt only, not for dnf")
         rows.append(row)
-    out({"apps": rows})
+    out({"apps": rows, "logos_missing": 0 if ST.get("logos") else len(rows)})
 
 
 def cmd_update(args):
@@ -585,7 +601,7 @@ def cmd_add(args):
     repo = "/".join(link.rstrip("/").split("/")[-2:])
     toml = (f'id = "{name}"\nname = "{name.title()}"\n\n[source]\nkind = "github-release"\nrepo = "{repo}"\n'
             f'asset = "{name}-x86_64-unknown-linux-musl.tar.gz"\n\n[install]\nkind = "tarball"\nbin = "{name}"\n')
-    out({"toml": toml, "id": name, "installed": name in ("zellij",), "file": link if link.startswith("/") else None,
+    out({"toml": toml, "id": name, "icon": logo_of({"id": name}), "installed": name in ("zellij",), "file": link if link.startswith("/") else None,
          "path": f"{HOME}/.config/penjing/apps/{name}.toml",
          "notes": [f"Releases come from GitHub: {repo} (newest 0.43.1).", "The asset for this laptop: x86_64, musl."]})
 
@@ -610,7 +626,7 @@ def cmd_add_flathub(link, write):
     app |= {"page": f"https://flathub.org/apps/{app['id']}", "installed": False, "blocked": None}
     notes = ["Riff-Developers/riff publishes nothing on GitHub that Penjing can install here. Its README names this app on "
              "Flathub."] if "github.com/" in link else []
-    out({"id": app["id"], "installed": False, "notes": notes, "flathub": app})
+    out({"id": app["id"], "installed": False, "notes": notes, "icon": logo_of({"id": app["name"], "flatpak": app["id"]}), "flathub": app})
 
 
 def cmd_save_app(args):
@@ -1044,6 +1060,10 @@ def main():
         cmd_packages([a for a in rest if not a.startswith("-")])
     elif cmd == "get":
         cmd_get([x for x in rest if not x.startswith("-")])
+    elif cmd == "logos":
+        ST["logos"] = True
+        save_state(ST)
+        out({"fetched": 29})
     elif cmd == "suggestions":
         cmd_suggestions(rest)
     elif cmd == "suggest" and rest:

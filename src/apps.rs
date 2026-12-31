@@ -18,6 +18,7 @@
 //! - `menu`: an app's command in ~/.local/bin and its entry in the app menu.
 //! - `draft`: `penjing add`: from a link or a file to a manifest the user looks at and saves.
 //! - `archive`: looking into an archive, without unpacking it, to draft its manifest.
+//! - `logo`: the best picture for an app where no menu entry names one: in its folder, or in its project on GitHub.
 //! - `own_entry`: what an app says about itself for the menu: its picture and what its windows are called.
 //! - `own`: what other parts of penjing ask about its apps: what it installed, where an app comes from, what a snapshot holds.
 //! - `commands`: the plugin's subcommands (PLUGINS.md): list, check, running, update.
@@ -33,6 +34,7 @@ mod draft;
 mod exec;
 mod github;
 mod install;
+mod logo;
 mod manifest;
 mod menu;
 mod own;
@@ -50,6 +52,7 @@ pub use draft::{Draft, add, save};
 pub(crate) use exec::{cmd, guard_network, home, pkcon_ask, private_dir, run_text};
 pub use github::{Found, find_source};
 pub(crate) use github::{github_repo, readme, renamed_to};
+pub(crate) use logo::{fetch_picture, project_logo, square_kind};
 pub use manifest::{catalogue, manifest_path, user_manifests};
-pub use own::{Origin, homepage, origin, own, recorded, same_project};
+pub use own::{Origin, homepage, origin, own, project_of, recorded, same_project};
 pub use version::version_in_url;

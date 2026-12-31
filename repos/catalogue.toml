@@ -12,6 +12,9 @@
 # packages: names of the same app as a system package, so one that is installed already says so. commands: the same
 # for a tool with no launcher, by the commands it puts on PATH.
 # pc_only: Flathub, or the maker's releases, have it for PCs (x86_64) only. open_source: under a free licence, as its maker says.
+# logo: its maker's own picture, for a list where the app is not installed: a file of its project on GitHub, or its
+# organisation's picture there. Penjing carries no logo, it fetches this one once. An app from Flathub needs none: Flathub
+# has it.
 # Which apps people look for: partly after the list in https://github.com/ChrisTitusTech/winutil (MIT). The sources and
 # the words are Penjing's own.
 
@@ -45,6 +48,7 @@ category = "Browsers"
 about = "The browser by Google"
 by = "Google"
 page = "https://www.google.com/chrome/"
+logo = "https://github.com/GoogleChrome.png?size=256"
 vendor = "google-chrome"
 packages = ["google-chrome-stable"]
 
@@ -55,6 +59,7 @@ category = "Browsers"
 about = "The browser by Microsoft"
 by = "Microsoft"
 page = "https://www.microsoft.com/edge"
+logo = "https://github.com/MicrosoftEdge.png?size=256"
 vendor = "microsoft-edge"
 packages = ["microsoft-edge-stable"]
 
@@ -127,6 +132,7 @@ category = "Browsers"
 about = "A browser you can arrange to your liking"
 by = "Vivaldi Technologies"
 page = "https://vivaldi.com"
+logo = "https://github.com/vivaldi.png?size=256"
 vendor = "vivaldi"
 packages = ["vivaldi-stable"]
 
@@ -137,6 +143,7 @@ category = "AI assistants and agents"
 about = "ChatGPT and Codex in one app; a preview for Linux"
 by = "OpenAI"
 page = "https://learn.chatgpt.com/docs/linux/linux-app"
+logo = "https://github.com/openai.png?size=256"
 vendor = "chatgpt"
 packages = ["chatgpt"]
 
@@ -147,6 +154,7 @@ category = "AI assistants and agents"
 about = "Claude in a window of its own, with your files and tools"
 by = "Anthropic"
 page = "https://claude.com/download"
+logo = "https://github.com/anthropics.png?size=256"
 known = "claude-desktop"
 packages = ["claude-desktop"]
 commands = ["claude-desktop"]
@@ -158,6 +166,7 @@ category = "AI assistants and agents"
 about = "Claude as a coding agent in your terminal"
 by = "Anthropic"
 page = "https://code.claude.com"
+logo = "https://github.com/anthropics.png?size=256"
 vendor = "claude-code"
 packages = ["claude-code"]
 commands = ["claude"]
@@ -169,6 +178,7 @@ category = "AI assistants and agents"
 about = "OpenAI's coding agent in your terminal"
 by = "OpenAI"
 page = "https://github.com/openai/codex"
+logo = "https://github.com/openai.png?size=256"
 open_source = true
 npm = "@openai/codex"
 commands = ["codex"]
@@ -180,6 +190,7 @@ category = "AI assistants and agents"
 about = "GitHub Copilot as an agent in your terminal"
 by = "GitHub"
 page = "https://github.com/github/copilot-cli"
+logo = "https://github.com/github.png?size=256"
 npm = "@github/copilot"
 commands = ["copilot"]
 
@@ -190,6 +201,7 @@ category = "AI assistants and agents"
 about = "Qwen's coding agent in your terminal"
 by = "Qwen, Alibaba"
 page = "https://github.com/QwenLM/qwen-code"
+logo = "https://raw.githubusercontent.com/QwenLM/qwen-code/HEAD/packages/desktop/src-tauri/icons/128x128.png"
 open_source = true
 npm = "@qwen-code/qwen-code"
 commands = ["qwen"]
@@ -201,6 +213,7 @@ category = "AI assistants and agents"
 about = "DeepSeek's agent, in a page in your browser; a preview"
 by = "DeepSeek"
 page = "https://github.com/deepseek-ai/deepseek-harness"
+logo = "https://github.com/deepseek-ai.png?size=256"
 open_source = true
 npm = "@deepseek-ai/dsh"
 commands = ["dsh"]
@@ -212,6 +225,7 @@ category = "AI assistants and agents"
 about = "Google's code editor built around agents"
 by = "Google"
 page = "https://antigravity.google"
+logo = "https://github.com/google-antigravity.png?size=256"
 known = "antigravity"
 commands = ["antigravity-app", "antigravity"]
 
@@ -222,6 +236,7 @@ category = "AI assistants and agents"
 about = "Google Antigravity's agent in your terminal"
 by = "Google"
 page = "https://antigravity.google"
+logo = "https://github.com/google-antigravity.png?size=256"
 script = true
 commands = ["agy"]
 
@@ -232,6 +247,7 @@ category = "AI assistants and agents"
 about = "An agent that remembers and learns your tasks"
 by = "Nous Research"
 page = "https://hermes-agent.nousresearch.com"
+logo = "https://raw.githubusercontent.com/NousResearch/hermes-agent/HEAD/apps/bootstrap-installer/src-tauri/icons/128x128.png"
 open_source = true
 script = true
 commands = ["hermes"]
@@ -243,6 +259,7 @@ category = "AI assistants and agents"
 about = "A code editor with agents built in"
 by = "Anysphere"
 page = "https://cursor.com"
+logo = "https://github.com/cursor.png?size=256"
 vendor = "cursor"
 packages = ["cursor"]
 commands = ["cursor"]
@@ -254,6 +271,7 @@ category = "AI assistants and agents"
 about = "Z.ai's app for coding with agents"
 by = "Z.ai"
 page = "https://zcode.z.ai"
+logo = "https://github.com/zai-org.png?size=256"
 known = "zcode"
 
 [[app]]
@@ -263,6 +281,7 @@ category = "AI assistants and agents"
 about = "A coding agent in a window of its own"
 by = "Anomaly"
 page = "https://opencode.ai"
+logo = "https://raw.githubusercontent.com/anomalyco/opencode/HEAD/packages/desktop/apps/web/pwa/icons/icon-192.png"
 open_source = true
 known = "opencode"
 packages = ["opencode"]
@@ -274,6 +293,7 @@ category = "AI assistants and agents"
 about = "One window for your coding agents"
 by = "Ping.gg"
 page = "https://t3.codes"
+logo = "https://raw.githubusercontent.com/pingdotgg/t3code/HEAD/apps/web/public/icon-192x192.png"
 open_source = true
 known = "t3code"
 commands = ["t3code"]
@@ -329,6 +349,7 @@ category = "Chat and mail"
 about = "Private messages and calls"
 by = "Signal"
 page = "https://signal.org"
+logo = "https://raw.githubusercontent.com/signalapp/Signal-Desktop/HEAD/build/icons/png/256x256.png"
 open_source = true
 vendor = "signal"
 packages = ["signal-desktop"]
@@ -636,6 +657,7 @@ category = "Pictures, music and video"
 about = "Music and podcasts"
 by = "Spotify"
 page = "https://www.spotify.com"
+logo = "https://github.com/spotify.png?size=256"
 vendor = "spotify"
 packages = ["spotify-client"]
 
@@ -677,6 +699,7 @@ category = "Pictures, music and video"
 about = "Plays your own music, YouTube Music, Navidrome and Jellyfin, with lyrics"
 by = "yappologistic"
 page = "https://github.com/yappologistic/Sung"
+logo = "https://raw.githubusercontent.com/yappologistic/Sung/HEAD/packaging/io.github.yappologistic.sung-next-256.png"
 open_source = true
 known = "sung"
 commands = ["sung-next"]
@@ -807,6 +830,7 @@ category = "Files and sharing"
 about = "Use another computer from far away"
 by = "AnyDesk"
 page = "https://anydesk.com"
+logo = "https://github.com/anydesk.png?size=256"
 vendor = "anydesk"
 packages = ["anydesk"]
 
@@ -817,6 +841,7 @@ category = "Files and sharing"
 about = "Connects your own devices in a private network"
 by = "Tailscale"
 page = "https://tailscale.com"
+logo = "https://github.com/tailscale.png?size=256"
 vendor = "tailscale"
 packages = ["tailscale"]
 
@@ -827,6 +852,7 @@ category = "Files and sharing"
 about = "A fast file manager for the keyboard, with previews, git and a terminal"
 by = "yappologistic"
 page = "https://github.com/yappologistic/Maia"
+logo = "https://raw.githubusercontent.com/yappologistic/Maia/HEAD/assets/maia.png"
 open_source = true
 known = "maia-app"
 packages = ["maia"]
@@ -839,6 +865,7 @@ category = "Files and sharing"
 about = "A download manager: many connections, queues, and it goes on where it stopped"
 by = "yappologistic"
 page = "https://github.com/yappologistic/BloodLust"
+logo = "https://raw.githubusercontent.com/yappologistic/BloodLust/HEAD/assets/icon/256.png"
 open_source = true
 known = "bloodlust"
 pc_only = true
@@ -940,6 +967,7 @@ category = "Developer tools"
 about = "Code editor by Microsoft"
 by = "Microsoft"
 page = "https://code.visualstudio.com"
+logo = "https://raw.githubusercontent.com/microsoft/vscode/HEAD/src/vs/workbench/browser/media/code-icon.svg"
 vendor = "vscode"
 packages = ["code"]
 
@@ -961,6 +989,7 @@ category = "Developer tools"
 about = "A very fast text editor, paid"
 by = "Sublime HQ"
 page = "https://www.sublimetext.com"
+logo = "https://github.com/sublimehq.png?size=256"
 vendor = "sublime-text"
 packages = ["sublime-text"]
 
@@ -982,6 +1011,7 @@ category = "Developer tools"
 about = "Runs containers; for the command line"
 by = "Docker"
 page = "https://docs.docker.com/engine/"
+logo = "https://github.com/docker.png?size=256"
 open_source = true
 vendor = "docker"
 packages = ["docker-ce"]
@@ -1058,6 +1088,7 @@ category = "Developer tools"
 about = "GitHub in your terminal: pull requests, issues, actions"
 by = "GitHub"
 page = "https://cli.github.com"
+logo = "https://github.com/cli.png?size=256"
 open_source = true
 vendor = "github-cli"
 packages = ["gh"]
@@ -1273,6 +1304,7 @@ category = "System tools"
 about = "A launcher: apps, files, sums, clipboard history and windows with one key"
 by = "yappologistic"
 page = "https://github.com/yappologistic/Bloodshed"
+logo = "https://raw.githubusercontent.com/yappologistic/Bloodshed/HEAD/packaging/icon/bloodshed.png"
 open_source = true
 known = "bloodshed"
 packages = ["bloodshed"]

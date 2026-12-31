@@ -161,6 +161,15 @@ and Flatpak keep. Nothing is downloaded.
 The window draws PNG and JPEG, not SVG. An SVG is used only when `rsvg-convert` (or GdkPixbuf through python3) can
 make a PNG of it, into `~/.cache/penjing/icons/`. With neither, or no icon, the window draws a plain one.
 
+An app Penjing installs brings its icon along: from the menu entry in its archive, from the AppImage (`.DirIcon`), from the best
+picture in its folder, else from its project on GitHub (`src/apps/logo.rs`: a square PNG or SVG named like the app, `icon` or
+`logo`, never a screenshot or a word mark; for an organisation without one, its picture there, and never a person's). It is kept
+as `penjing-ID` in `~/.local/share/icons`, and uninstall takes it.
+
+An app that is not here yet has a picture in Get apps and Add an app as well. `penjing logos` fetches those that are missing,
+each once, from the address in `repos/catalogue.toml` or from Flathub, into `~/.cache/penjing/logos/`. The window runs it when
+you open Get apps. One that was not found is asked for again after a month.
+
 ### Going back to the version before
 
 `penjing go-back` lists the apps that can, and `penjing go-back ID` does it (`src/apps/back.rs`). The copy an update

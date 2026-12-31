@@ -6,7 +6,7 @@
 //! known app), and each looks afterwards whether the app arrived.
 
 use crate::installed::App;
-use crate::{flathub, plugin, repos};
+use crate::{flathub, logos, plugin, repos};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -27,6 +27,8 @@ struct Entry {
     /// Who makes and publishes it.
     by: String,
     page: String,
+    /// Its maker's own picture, where Flathub has none.
+    logo: Option<String>,
     #[serde(default)]
     open_source: bool,
     /// An id of vendors.toml.
@@ -220,12 +222,52 @@ fn row(e: &Entry, here: &Here, apps: &[App], icon: impl Fn(&str) -> Option<std::
     v
 }
 
-/// `penjing get [--json]`
-pub fn list(as_json: bool) -> Result<bool, String> {
+/// The name an app's picture is kept under, and its link.
+fn logo_of(e: &Entry) -> Option<(String, String)> {
+    match (&e.logo, &e.flatpak) {
+        (Some(l), _) => Some((e.id.clone(), l.clone())),
+        (None, Some(id)) => Some((id.clone(), logos::flathub_link(id))),
+        _ => None,
+    }
+}
+
+/// The list, each app with the picture this computer has of it: its own icon, Flathub's, or one fetched before.
+fn rows() -> Result<Vec<(Entry, Value)>, String> {
     let (here, apps) = (Here::look(), crate::installed::all());
     let roots = crate::icons::Roots::system();
     let icon = |id: &str| crate::icons::resolve(&roots, id, None);
-    let mut rows: Vec<Value> = entries()?.iter().map(|e| row(e, &here, &apps, icon)).collect();
+    let mut out: Vec<(Entry, Value)> =
+        entries()?.into_iter().map(|e| (e.clone(), row(&e, &here, &apps, icon))).collect();
+    for (e, r) in out.iter_mut().filter(|(_, r)| r["icon"].is_null()) {
+        r["icon"] = json!(logo_of(e).and_then(|(key, _)| logos::cached(&roots, &key)));
+    }
+    Ok(out)
+}
+
+/// The pictures (key, link) to fetch: of the apps that show none.
+fn to_fetch(rows: &[(Entry, Value)]) -> Vec<(String, String)> {
+    let without = rows.iter().filter(|(_, r)| r["icon"].is_null());
+    without.filter_map(|(e, _)| logo_of(e)).filter(|(key, _)| logos::missing(key)).collect()
+}
+
+/// `penjing logos`: fetches the pictures of the apps in the list that this computer has none of.
+pub fn fetch_logos(as_json: bool) -> Result<bool, String> {
+    let wanted = to_fetch(&rows()?);
+    let came = logos::fetch_all(&wanted);
+    if as_json {
+        say!("{}", json!({ "fetched": came }));
+    } else {
+        say!("{came} of {} missing logos fetched from their makers.", wanted.len());
+    }
+    Ok(true)
+}
+
+/// `penjing get [--json]`
+pub fn list(as_json: bool) -> Result<bool, String> {
+    let all = rows()?;
+    // How many pictures `penjing logos` would fetch, for the window to ask.
+    let missing = to_fetch(&all).len();
+    let mut rows: Vec<Value> = all.into_iter().map(|(_, r)| r).collect();
     if crate::history::agent() {
         // Where the pictures lie is for the window; to an agent it is only length.
         for r in rows.iter_mut().filter_map(Value::as_object_mut) {
@@ -233,7 +275,7 @@ pub fn list(as_json: bool) -> Result<bool, String> {
         }
     }
     if as_json {
-        say!("{}", json!({ "apps": rows }));
+        say!("{}", json!({ "apps": rows, "logos_missing": missing }));
         return Ok(true);
     }
     let mut category = "";
@@ -356,6 +398,12 @@ mod tests {
                 let v = vendors.iter().find(|x| x.id == *v).unwrap_or_else(|| panic!("{v} is not in vendors.toml"));
                 assert!(e.packages.contains(&v.package), "{}: an installed {} must be seen", e.id, v.package);
             }
+            let own = ["https://raw.githubusercontent.com/", "https://github.com/"];
+            assert!(
+                e.logo.as_ref().map_or(e.flatpak.is_some(), |l| own.iter().any(|h| l.starts_with(h))),
+                "{}: a logo",
+                e.id
+            );
             if let Some(f) = &e.flatpak {
                 let ok =
                     f.split('.').count() >= 3 && f.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));

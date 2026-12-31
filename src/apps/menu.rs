@@ -2,6 +2,7 @@
 
 use super::exec::{home, sh_quiet};
 use super::manifest::Manifest;
+use super::own_entry::OwnEntry;
 use super::presence::window_name;
 use std::path::{Path, PathBuf};
 
@@ -58,39 +59,6 @@ pub(super) fn has_window(program: &Path) -> bool {
     let small = std::fs::metadata(program).is_ok_and(|m| m.is_file() && m.len() < 512 << 20);
     let bytes = if small { std::fs::read(program).unwrap_or_default() } else { vec![] };
     WINDOW_LIBS.iter().any(|lib| bytes.windows(lib.len()).any(|w| w == *lib))
-}
-
-/// A picture for the menu from the app's own folder: named like the program or the app, or icon/logo (png or svg,
-/// at most two folders deep). None: the desktop's generic program icon.
-pub(super) fn own_icon(dir: &Path, names: &[&str]) -> Option<PathBuf> {
-    let wanted = |p: &Path| {
-        let ext = p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
-        let stem = p.file_stem().and_then(|s| s.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
-        matches!(ext.as_deref(), Some("png" | "svg"))
-            && (names.iter().any(|n| !n.is_empty() && stem == n.to_ascii_lowercase())
-                || matches!(stem.as_str(), "icon" | "logo"))
-    };
-    let mut level = vec![dir.to_path_buf()];
-    for _ in 0..3 {
-        let mut next = vec![];
-        for d in level {
-            let mut entries: Vec<PathBuf> =
-                std::fs::read_dir(&d).into_iter().flatten().flatten().map(|e| e.path()).collect();
-            entries.sort();
-            for p in entries {
-                if p.is_symlink() {
-                    continue;
-                }
-                if p.is_dir() {
-                    next.push(p);
-                } else if wanted(&p) {
-                    return Some(p);
-                }
-            }
-        }
-        level = next;
-    }
-    None
 }
 
 /// A desktop entry's text for a program penjing unpacked. Each value stays on one line, as the format needs.
@@ -177,18 +145,17 @@ pub(super) fn has_plain_picture(id: &str) -> bool {
 /// `~/.local/share/applications/penjing-ID.desktop`. Not when another menu entry already starts it (the user's own,
 /// or one the app's own install made). Uninstall finds the entry by its Exec (it points into `own`) and removes it.
 ///
-/// `window`: what the app's own entry calls its windows; without one, an Electron app's own name for them.
+/// `look` finds the picture and the windows' name (an Electron app's come from its own files); it may ask GitHub, so
+/// only for an entry that is really made.
 pub(super) fn place_launcher(
     m: &Manifest,
     program: &Path,
     own: &Path,
     workdir: &Path,
-    icon: Option<&Path>,
-    window: Option<String>,
+    look: impl FnOnce() -> OwnEntry,
 ) -> String {
     let apps = home().join(".local/share/applications");
     let ours = entry_file(&m.id);
-    let window = window.or_else(|| window_name(program));
     let mut others: Vec<(PathBuf, String)> = std::fs::read_dir(&apps)
         .into_iter()
         .flatten()
@@ -203,9 +170,11 @@ pub(super) fn place_launcher(
         if ours.is_file() && std::fs::remove_file(&ours).is_ok() {
             let _ = sh_quiet("update-desktop-database", &["-q", &apps.to_string_lossy()]);
         }
-        return window.map(|w| window_note(&m.name, &others, &w)).unwrap_or_default();
+        return window_name(program).map(|w| window_note(&m.name, &others, &w)).unwrap_or_default();
     }
-    let text = launcher_text(&m.name, program, workdir, icon, window.as_deref());
+    let look = look();
+    let window = look.window.or_else(|| window_name(program));
+    let text = launcher_text(&m.name, program, workdir, look.icon.as_deref(), window.as_deref());
     if std::fs::read_to_string(&ours).is_ok_and(|t| t == text) {
         return String::new();
     }
@@ -230,11 +199,6 @@ mod tests {
         assert!(super::has_window(&t.join("game")));
         assert!(!super::has_window(&t.join("rg")));
         assert!(!super::has_window(&t.join("missing")));
-        // The icon: named like the app, found two folders down; a picture with another name is not taken.
-        std::fs::write(t.join("assets/ui/overview.png"), b"x").unwrap();
-        assert_eq!(super::own_icon(&t, &["game"]), None);
-        std::fs::write(t.join("assets/ui/Game.png"), b"x").unwrap();
-        assert_eq!(super::own_icon(&t, &["game", ""]), Some(t.join("assets/ui/Game.png")));
         // The entry: Exec quoted the spec's way, so uninstall's reader gets the program back.
         let text = super::launcher_text(
             "Laeticia's\nCorner",

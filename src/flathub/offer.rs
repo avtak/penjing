@@ -201,7 +201,7 @@ impl Offer {
     }
 
     pub(crate) fn json(&self) -> Value {
-        json!({"id": self.id, "installed": self.installed, "notes": self.notes,
+        json!({"id": self.id, "installed": self.installed, "notes": self.notes, "icon": crate::logos::of_flathub(&self.id),
                "flathub": {"id": self.id, "name": self.name, "about": self.about, "by": self.by, "verified": self.verified,
                            "open_source": self.open_source, "license": self.license, "version": self.version,
                            "size": self.size, "runtime": self.runtime, "access": self.access, "page": self.page(),

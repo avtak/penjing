@@ -22,6 +22,9 @@ pub struct Added {
     pub file: Option<String>,
     /// A vendor's official signed repository, in place of a manifest (`toml` is then empty).
     pub repo: Option<RepoDraft>,
+    /// Its logo, as a file the window can draw.
+    #[serde(deserialize_with = "os")]
+    pub icon: Option<String>,
     /// An app on Flathub, in place of a manifest too.
     pub flathub: Option<crate::flathub::FlathubApp>,
 }

@@ -3,9 +3,10 @@
 use super::back::{forget_if_gone, note_kept, old_file, taken_again};
 use super::download::{fetch, rpm_trust};
 use super::exec::{cmd, home, pkcon_ask, run_text, sh, sh_last_line, sh_quiet, state_dir};
+use super::logo;
 use super::manifest::{Manifest, expand};
-use super::menu::{has_plain_picture, has_window, own_icon, place_launcher, place_link};
-use super::own_entry::{of_appimage, own_entry};
+use super::menu::{has_plain_picture, has_window, place_launcher, place_link};
+use super::own_entry::{OwnEntry, of_appimage, own_entry};
 use super::presence::{installed, updater_check};
 use super::sources::{Hash, Release, newest};
 use super::swap::{file_or_free, keep_old_names, swap_in};
@@ -211,14 +212,7 @@ fn install_appimage(m: &Manifest, state: &Path) -> Result<String, String> {
     } else {
         String::new()
     };
-    // An AppImage is an app with a window: it goes in the app menu, with a picture of its name beside it if any.
-    let icon = dest
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .and_then(|s| ["png", "svg"].iter().map(|e| dest.with_file_name(format!("{s}.{e}"))).find(|p| p.is_file()));
-    let own = crate::paths::data_home().and_then(|d| of_appimage(&dest, &m.id, state, &d.join("icons")));
-    let (inside, window) = own.map_or((None, None), |o| (o.icon, o.window));
-    let menu = place_launcher(m, &dest, &dest, dest.parent().unwrap_or(&dest), icon.or(inside).as_deref(), window);
+    let menu = menu_entry(m, &dest, state);
     Ok(format!("{}: now on {}.{kept}{linked}{menu}", m.name, r.tag))
 }
 
@@ -246,7 +240,8 @@ fn install_binary(m: &Manifest, state: &Path) -> Result<String, String> {
     let _ = std::fs::remove_file(&part);
     write_version(m, &r.tag)?;
     let kept = if had { format!(" The previous one is kept as {}.", old.display()) } else { String::new() };
-    Ok(format!("{}: now on {}.{kept}", m.name, r.tag))
+    let menu = menu_entry(m, &dest, state);
+    Ok(format!("{}: now on {}.{kept}{menu}", m.name, r.tag))
 }
 
 /// A .deb's files without its package: for an app that comes only as a .deb, on Fedora.
@@ -279,26 +274,62 @@ fn unpack_deb(m: &Manifest, state: &Path) -> Result<String, String> {
     Ok(format!("{}: now on {}.{kept}{linked}", m.name, r.tag))
 }
 
-/// The menu entry of an app from an archive: a program with a window gets one, a command-line tool only its command.
-/// A .deb brings its own.
-pub(super) fn menu_entry(m: &Manifest, dest: &Path) -> String {
-    match &m.install.exec {
-        Some(x) if m.install.kind == "tar" && has_window(&dest.join(x)) => {
-            let own = own_entry(dest, &dest.join(x));
-            let (theirs, window) = own.map_or((None, None), |o| (o.icon, o.window));
-            let icon = theirs.or_else(|| own_icon(dest, &[m.id.as_str(), x.as_str(), m.name.as_str()]));
-            place_launcher(m, &dest.join(x), dest, dest, icon.as_deref(), window)
-        }
-        _ => String::new(),
+/// The menu entry of an app from an archive, an AppImage or a plain program: one with a window gets it, a command-line
+/// tool only its command. A .deb brings its own.
+pub(super) fn menu_entry(m: &Manifest, dest: &Path, state: &Path) -> String {
+    let (program, folder) = match (m.install.kind.as_str(), &m.install.exec) {
+        ("tar", Some(x)) if has_window(&dest.join(x)) => (dest.join(x), dest),
+        ("appimage", _) => (dest.to_path_buf(), dest.parent().unwrap_or(dest)),
+        ("binary", _) if has_window(dest) => (dest.to_path_buf(), dest.parent().unwrap_or(dest)),
+        _ => return String::new(),
+    };
+    place_launcher(m, &program, dest, folder, || look(m, dest, &program, state))
+}
+
+/// The app's picture and the name of its windows: what it says itself, else a picture in its folder (beside an AppImage,
+/// the user's own comes first), else its project's logo on GitHub.
+fn look(m: &Manifest, dest: &Path, program: &Path, state: &Path) -> OwnEntry {
+    let icons = crate::paths::data_home().map(|d| d.join("icons"));
+    let icons = icons.as_deref();
+    let exec = program.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    let names = [m.id.as_str(), m.name.as_str(), exec];
+    let own = match m.install.kind.as_str() {
+        "tar" => own_entry(dest, program),
+        "appimage" => icons.and_then(|i| of_appimage(dest, &m.id, state, i)),
+        _ => None,
+    };
+    let (theirs, window) = own.map_or((None, None), |o| (o.icon, o.window));
+    let in_place = match m.install.kind.as_str() {
+        "tar" => theirs.or_else(|| logo::in_folder(dest, &names)),
+        "appimage" => ["png", "svg"].iter().map(|e| dest.with_extension(e)).find(|p| p.is_file()).or(theirs),
+        _ => None,
+    };
+    OwnEntry { icon: in_place.or_else(|| of_project(m, &names, state, icons?)), window }
+}
+
+/// The project's logo, fetched once. Without one, GitHub is asked again only after a month.
+fn of_project(m: &Manifest, names: &[&str], state: &Path, icons: &Path) -> Option<PathBuf> {
+    if let Some(name) = logo::kept(&m.id, icons) {
+        return Some(name);
     }
+    let none = state.join(format!("{}.no-logo", m.id));
+    let month = std::time::Duration::from_secs(30 * 86_400);
+    if none.metadata().and_then(|x| x.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|d| d < month)) {
+        return None;
+    }
+    let found = logo::of_project(m.source.github.as_deref()?, names, state).and_then(|b| logo::keep(&b, &m.id, icons));
+    if found.is_none() {
+        let _ = std::fs::write(&none, "");
+    }
+    found
 }
 
 /// Penjing's own menu entries with the desktop's plain picture, made before it found the app's (until 0.4.6): made again.
 /// An entry the user removed or replaced stays as it is.
-pub(super) fn mend_menu_entries(ms: &[Manifest]) {
-    for m in ms.iter().filter(|m| m.install.kind == "tar") {
-        if let Some(dest) = m.install.path.as_deref().map(expand).filter(|d| d.is_dir() && has_plain_picture(&m.id)) {
-            menu_entry(m, &dest);
+pub(super) fn mend_menu_entries(ms: &[Manifest], state: &Path) {
+    for m in ms {
+        if let Some(dest) = m.install.path.as_deref().map(expand).filter(|d| d.exists() && has_plain_picture(&m.id)) {
+            menu_entry(m, &dest, state);
         }
     }
 }
@@ -315,7 +346,7 @@ fn unpack_tar(m: &Manifest, state: &Path) -> Result<String, String> {
     write_version(m, &r.tag)?; // the new install is in place: a failing link below must not hide that
     let kept = kept + &keep_old_names(&m.install, &dest);
     let linked = link_program(m, &dest)?;
-    let menu = menu_entry(m, &dest);
+    let menu = menu_entry(m, &dest, state);
     let _ = std::fs::remove_dir_all(&stage);
     let _ = std::fs::remove_file(&file);
     Ok(format!("{}: now on {}.{kept}{linked}{menu}", m.name, r.tag))
@@ -465,7 +496,8 @@ pub(super) fn install_file(m: &Manifest, f: &Path) -> Result<(), String> {
                 Some(l) => place_link(&home().join(".local/bin"), l, &dest, &dest)?,
                 None => String::new(),
             };
-            eprintln!("It is at {}.{linked}", dest.display());
+            let menu = menu_entry(m, &dest, &state_dir());
+            eprintln!("It is at {}.{linked}{menu}", dest.display());
             Ok(())
         }
         k => Err(format!("Penjing cannot install a {k} from a file")),

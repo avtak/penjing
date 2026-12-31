@@ -28,6 +28,7 @@ mod icons;
 mod info;
 mod installed;
 mod last_check;
+mod logos;
 mod mcp;
 mod netguard;
 mod packages;
@@ -82,6 +83,7 @@ Usage:
   penjing get [--json]                apps to pick from, each published by its own maker: in a signed
                                       repository, or on Flathub, verified there
   penjing get ID [-y]                 install one of them
+  penjing logos [--json]              fetch the pictures of the apps in that list, each once from its maker
   penjing repo list [--json]          the vendors penjing knows, and which are added here
   penjing repo add ID [-y]            add a vendor's signed repository (key checked against its pinned
                                       fingerprint) and install its app; it then updates with System packages
@@ -323,6 +325,10 @@ fn run(a: Args) -> Result<bool, String> {
             }
             _ => Err("get [--json] | get ID [-y]".into()),
         },
+        "logos" => {
+            users_own("fetching logos")?;
+            catalogue::fetch_logos(a.json)
+        }
         "repo" => dead_sources::repo(&a.rest, a.json, a.yes),
         "packages" => packages::run(&a.rest, a.json, a.yes),
         "suggest" => match a.rest.as_slice() {

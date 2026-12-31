@@ -43,7 +43,8 @@ pub(super) fn kind_of(file: &str) -> &'static str {
 }
 
 /// The processor names files use: (Rust's name, the words in file names).
-const ARCHES: [(&str, &[&str]); 2] = [("x86_64", &["x86_64", "amd64", "x64"]), ("aarch64", &["aarch64", "arm64"])];
+const ARCHES: [(&str, &[&str]); 2] =
+    [("x86_64", &["x86_64", "amd64", "x64", "x86.64"]), ("aarch64", &["aarch64", "arm64"])];
 
 /// The file says it is for another kind of processor than `arch`.
 fn other_arch(file: &str, arch: &str) -> bool {
@@ -88,13 +89,21 @@ pub(super) fn pick_asset(names: &[String], name: Option<&str>, ext: Option<&str>
 
 fn pick_for(arch: &str, names: &[String], name: Option<&str>, ext: Option<&str>) -> Option<(String, &'static str)> {
     let words = ARCHES.iter().find(|(a, _)| *a == arch)?.1;
+    // "Obsidian-1.16.2.AppImage" beside "Obsidian-1.16.2-arm64.AppImage": a Linux package that names no processor is the
+    // PC's (Joplin and others leave it out too).
+    let for_pc = |l: &str| {
+        let other = ["arm", "aarch", "i386", "i686", "ia32", "riscv", "ppc", "s390"];
+        arch == "x86_64"
+            && [".appimage", ".deb", ".rpm"].iter().any(|e| l.ends_with(e))
+            && !l.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| other.iter().any(|o| w.starts_with(o)))
+    };
     let arch_ok = |n: &str| {
         let l = n.to_lowercase();
         let other_os = [
             "darwin", "apple", "macos", "windows", "win64", "win32", "freebsd", "android", ".exe", ".dmg", ".msi",
             ".pkg",
         ];
-        words.iter().any(|w| l.contains(w))
+        (words.iter().any(|w| l.contains(w)) || for_pc(&l))
             && !other_arch(&l, arch)
             && !l.contains("armv7")
             && !other_os.iter().any(|o| l.contains(o))
@@ -105,6 +114,8 @@ fn pick_for(arch: &str, names: &[String], name: Option<&str>, ext: Option<&str>)
             .any(|x| n.ends_with(x))
     };
     let mut c: Vec<&String> = names.iter().filter(|n| arch_ok(n) && !skip(n)).collect();
+    // One that names this processor comes before one that names none.
+    c.sort_by_key(|n| !words.iter().any(|w| n.to_lowercase().contains(w)));
     if let Some(nm) = name {
         c.retain(|n| starts_with_name(&n.to_lowercase(), &nm.to_lowercase()));
     }
@@ -192,6 +203,21 @@ mod tests {
         } else {
             assert_eq!(pick_for("x86_64", &w, None, None).unwrap().0, "windscribe_2.25.8_amd64_fedora.rpm");
         }
+        // Obsidian, Joplin and DB Browser on a PC (31.12.2026); on ARM only the file that says so.
+        let list = |n: &[&str]| n.iter().map(std::string::ToString::to_string).collect::<Vec<_>>();
+        let o = list(&[
+            "Obsidian-1.16.2-arm64.AppImage",
+            "Obsidian-1.16.2.apk",
+            "Obsidian-1.16.2.AppImage",
+            "obsidian_1.16.2_amd64.deb",
+        ]);
+        assert_eq!(pick_for("x86_64", &o, None, None).unwrap().0, "Obsidian-1.16.2.AppImage");
+        assert_eq!(pick_for("aarch64", &o, None, None).unwrap().0, "Obsidian-1.16.2-arm64.AppImage");
+        let j = list(&["Joplin-3.7.27-arm64.DMG", "Joplin-3.7.27.AppImage", "Joplin-3.7.27.AppImage.sha512"]);
+        assert_eq!(pick_for("x86_64", &j, None, None).unwrap().0, "Joplin-3.7.27.AppImage");
+        assert_eq!(pick_for("aarch64", &j, None, None), None, "it does not say it is for ARM");
+        let d = list(&["DB.Browser-v3.13.1-win64.msi", "DB.Browser-v3.13.1-x86.64-v2.AppImage", "x-armhf.AppImage"]);
+        assert_eq!(pick_for("x86_64", &d, None, None).unwrap().0, "DB.Browser-v3.13.1-x86.64-v2.AppImage");
         let mac: Vec<String> =
             ["uv-x86_64-apple-darwin.tar.gz", "uv-x86_64-pc-windows-msvc.zip", "uv-x86_64-unknown-linux-gnu.tar.gz"]
                 .iter()

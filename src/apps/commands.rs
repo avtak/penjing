@@ -72,7 +72,7 @@ pub fn main(args: &[String]) -> i32 {
             } else {
                 ids.iter().filter_map(|i| pick(i)).collect()
             };
-            mend_menu_entries(&ms);
+            mend_menu_entries(&ms, &state);
             for m in todo {
                 if running(m) {
                     failed.push(json!({"id": m.id, "error": format!("{} is open. Close it first.", m.name)}));

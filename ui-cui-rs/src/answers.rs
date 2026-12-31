@@ -29,6 +29,7 @@ pub(crate) fn start_read(d: &mut Data, v: &mut View, k: ReadKind) {
         ReadKind::Apps => d.apps.start(&eng, &["apps", "--json"], 120),
         ReadKind::Suggestions => d.suggestions.start(&eng, &["suggestions", "--json"], 30),
         ReadKind::Get => d.get.start(&eng, &["get", "--json"], 60),
+        ReadKind::Logos => d.logos.start(&eng, &["logos", "--json"], 180),
         ReadKind::Packages => d.packages.start(&eng, &["packages", "--json"], 120),
         ReadKind::Older => {
             let name = v.older.name.clone();
@@ -215,7 +216,17 @@ fn reads_ended(d: &mut Data, v: &mut View) {
     d.git.take("projects git");
     d.plan.take("uninstall");
     d.suggestions.take("suggestions");
-    d.get.take("get");
+    // Pictures that are missing are fetched while the list shows already; once in a window's life, also when some fail.
+    if d.get.take("get")
+        && d.logos.data.is_none()
+        && d.logos.err.is_empty()
+        && d.get.data.as_ref().is_some_and(|c| c.logos_missing > 0)
+    {
+        start_read(d, v, ReadKind::Logos);
+    }
+    if d.logos.take("logos") && d.logos.data.as_ref().is_some_and(|l| l.fetched > 0) {
+        start_read(d, v, ReadKind::Get);
+    }
     d.packages.take("packages");
     d.found.take("packages search");
     d.older.take("packages older");

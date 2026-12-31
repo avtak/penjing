@@ -14,6 +14,15 @@ use serde::Deserialize;
 pub struct Catalogue {
     #[serde(deserialize_with = "list")]
     pub apps: Vec<Entry>,
+    /// Pictures `penjing logos` would fetch.
+    pub logos_missing: u32,
+}
+
+/// `penjing logos --json`
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(default)]
+pub struct Logos {
+    pub fetched: u32,
 }
 
 #[derive(Deserialize, Default, Debug, Clone)]

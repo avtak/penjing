@@ -97,6 +97,11 @@ pub fn same_project() -> Vec<(String, String)> {
         .collect()
 }
 
+/// The GitHub project ("owner/name") a manifest's updates come from.
+pub fn project_of(toml: &str) -> Option<String> {
+    Manifest::read(toml).ok()?.source.github
+}
+
 /// What a drafted manifest says about where an app comes from, for a suggestion the user judges (suggest.rs).
 pub struct Origin {
     pub name: String,

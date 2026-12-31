@@ -73,10 +73,11 @@ impl FlathubApp {
     }
 }
 
-pub fn card(ui: &Ui, a: &FlathubApp, edge: Color, notes: bool, q: &mut Vec<Cmd>) {
+/// `picture` draws the app's logo.
+pub fn card(ui: &Ui, a: &FlathubApp, edge: Color, notes: bool, picture: impl FnOnce(&Ui), q: &mut Vec<Cmd>) {
     crate::pages::inset(ui, edge, L::new().w(FILL).pad(18.0).gap(10.0), |ui| {
         ui.row(L::new().w(FILL).gap(10.0).align(Align::Center), |ui| {
-            ui.icon(icon::PACKAGE, 18.0, color::ACCENT);
+            picture(ui);
             ui.text(&visible(&a.name), T::new().font(Font::MEDIUM).size(17.0));
             ui.spacer();
             if a.verified.is_some() {
@@ -97,7 +98,7 @@ pub fn card(ui: &Ui, a: &FlathubApp, edge: Color, notes: bool, q: &mut Vec<Cmd>)
         let can = if can.is_empty() { "Nothing outside its sandbox".into() } else { can.join("\n") };
         // As tall as its lines, less in a short window: the button below stays in sight.
         let lines: usize = can.lines().map(|l| 1 + l.chars().count() / 68).sum();
-        let room = ui.viewport().1 - if notes { 444.0 } else { 384.0 };
+        let room = ui.viewport().1 - if notes { 460.0 } else { 400.0 };
         let fade = Some(ui.token_color(crate::cui::Token::SurfaceRaised));
         ui.scroll_fade("add-flathub", px((lines as f32 * 19.0 + 120.0).min(room).max(110.0)), 10.0, fade, |ui| {
             ui.text(&visible(&a.about), T::new().size(13.0).color(color::TEXT_SECONDARY));

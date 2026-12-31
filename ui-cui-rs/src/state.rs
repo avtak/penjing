@@ -235,6 +235,7 @@ pub struct Data {
     pub suggestions: Slot<model::Suggestions>,
     /// The apps to pick from (`penjing get --json`), read when Get apps is opened.
     pub get: Slot<crate::get::Catalogue>,
+    pub logos: Slot<crate::get::Logos>,
     /// Every installed package, and what a search in the repositories found (`penjing packages`).
     pub packages: Slot<crate::packages::Packages>,
     pub found: Slot<crate::packages::Found>,
@@ -295,6 +296,7 @@ impl Data {
             plan_for: String::new(),
             suggestions: Slot::new(),
             get: Slot::new(),
+            logos: Slot::new(),
             packages: Slot::new(),
             found: Slot::new(),
             found_for: String::new(),
@@ -399,6 +401,8 @@ pub enum ReadKind {
     Plan,
     Suggestions,
     Get,
+    /// The pictures Get apps has none of, fetched once.
+    Logos,
     Packages,
     /// The search in the repositories, for the words in the Packages search field.
     Found,

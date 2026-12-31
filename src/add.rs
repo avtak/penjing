@@ -1,6 +1,6 @@
 //! `penjing add LINK|FILE`: what a link or a downloaded file leads to, shown first; `--write` saves or adds it.
 
-use crate::{Args, apps, flathub, repos, users_own};
+use crate::{Args, apps, flathub, logos, repos, users_own};
 use serde_json::{Value, json};
 
 pub(crate) fn add(a: &Args) -> Result<bool, String> {
@@ -68,9 +68,10 @@ pub(crate) fn add(a: &Args) -> Result<bool, String> {
     };
     if a.json {
         let path = apps::manifest_path(&d.id);
+        let icon = apps::project_of(&d.toml).and_then(|p| logos::of_project(&p, &d.id));
         say!(
             "{}",
-            json!({"toml": d.toml, "id": d.id, "notes": d.notes, "installed": d.installed, "file": d.file, "path": path})
+            json!({"toml": d.toml, "id": d.id, "notes": d.notes, "installed": d.installed, "file": d.file, "path": path, "icon": icon})
         );
         return Ok(true);
     }

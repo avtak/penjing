@@ -190,7 +190,7 @@ fn folder_back(m: &Manifest, k: &Kept, dest: &Path, state: &Path) -> Result<Stri
     let brought = list_of_kept(state, &k.path);
     let said = exchange(m, &k.path, dest, &stage, brought, ("The newer install", "the older one"));
     let _ = std::fs::remove_dir_all(&stage);
-    Ok(said? + &keep_old_names(&m.install, dest) + &menu_entry(m, dest))
+    Ok(said? + &keep_old_names(&m.install, dest) + &menu_entry(m, dest, state))
 }
 
 /// Two files change places. When a step fails, the app is where it was.
