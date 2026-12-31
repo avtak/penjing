@@ -321,6 +321,12 @@ somewhere else, an issue saying how it went helps.
 screen reader support yet, and the interface is in English only. The battery charge limit needs a laptop whose
 kernel driver offers one.
 
+## How it is made
+
+Penjing is made with a lot of help from AI tools, which wrote much of the code. I decide what it does, use it every day on my own
+laptop, and answer for its bugs. Every version passes about 500 automatic tests and is tried on seven Linux systems before it is
+released ([Tested on](#tested-on)). What it may never do to your computer is written down in [docs/SAFETY.md](docs/SAFETY.md).
+
 ## Uninstall
 
 **Remove the root helper first**, if you installed it: `sudo /usr/share/penjing/helper/install.sh --remove` (from the
