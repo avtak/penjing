@@ -5,7 +5,36 @@ use super::exec::state_dir;
 use super::install::{Stopped, mend_menu_entries, update_one};
 use super::manifest::{Manifest, catalogue, covers, manifests};
 use super::presence::{installed, running, updater_check, updater_version};
-use serde_json::json;
+use serde_json::{Value, json};
+
+/// What is new for each app. An app that has no logo in the menu gets its own on the way.
+fn check(ms: &[Manifest]) -> Value {
+    let mut rows = vec![];
+    let mut errors = vec![];
+    let mut answered = vec![];
+    for m in ms {
+        let found = check_one(m);
+        if found.is_ok() {
+            answered.push(m);
+        }
+        match found {
+            Ok(Some(r)) => rows.push(r),
+            Ok(None) => {}
+            Err(e) => {
+                eprintln!("github-release: {}: {e}", m.id);
+                errors.push(json!({"id": m.id, "name": m.name, "error": e}));
+            }
+        }
+    }
+    // Only the user's own check, and only apps whose project just answered: offline, "it has no logo" would be kept.
+    let quiet = std::env::var("PENJING_NO_PROMPT").is_ok_and(|v| v == "1");
+    let state = state_dir();
+    if !quiet && !crate::history::agent() && std::fs::create_dir_all(&state).is_ok() {
+        mend_menu_entries(answered, &state);
+    }
+    // A feed that cannot be read is said, never shown as up to date (Claude Desktop, 12.2026).
+    json!({"updates": rows, "errors": errors})
+}
 
 /// Entry point: prints one JSON object, as every plugin does. Returns the exit code.
 pub fn main(args: &[String]) -> i32 {
@@ -30,33 +59,7 @@ pub fn main(args: &[String]) -> i32 {
             };
             json!({"id": m.id, "name": m.name, "version": v, "covers": covers(m)})
         }).collect::<Vec<_>>()}),
-        "check" => {
-            let mut rows = vec![];
-            let mut errors = vec![];
-            let mut answered = vec![];
-            for m in &ms {
-                let found = check_one(m);
-                if found.is_ok() {
-                    answered.push(m);
-                }
-                match found {
-                    Ok(Some(r)) => rows.push(r),
-                    Ok(None) => {}
-                    Err(e) => {
-                        eprintln!("github-release: {}: {e}", m.id);
-                        errors.push(json!({"id": m.id, "name": m.name, "error": e}));
-                    }
-                }
-            }
-            // Only the user's own check, and only apps whose project just answered: offline, "it has no logo" would be kept.
-            let quiet = std::env::var("PENJING_NO_PROMPT").is_ok_and(|v| v == "1");
-            let state = state_dir();
-            if !quiet && !crate::history::agent() && std::fs::create_dir_all(&state).is_ok() {
-                mend_menu_entries(answered, &state);
-            }
-            // A feed that cannot be read is said, never shown as up to date (Claude Desktop, 12.2026).
-            json!({"updates": rows, "errors": errors})
-        }
+        "check" => check(&ms),
         "running" => json!({"running": ids.first().and_then(|i| pick(i)).is_some_and(running)}),
         "update" => {
             let state = state_dir();
