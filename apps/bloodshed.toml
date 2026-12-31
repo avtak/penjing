@@ -1,0 +1,20 @@
+id = "bloodshed"
+name = "Bloodshed"
+homepage = "https://github.com/yappologistic/Bloodshed"
+process = ["bloodshed"]
+
+[source]
+github = "yappologistic/Bloodshed"
+asset = "bloodshed-{version}-linux-x86_64.tar.gz"
+
+[install]
+kind = "tar"
+path = "~/.local/opt/bloodshed"
+version_file = "~/.local/opt/bloodshed.version"
+from = "bloodshed-{version}-linux-x86_64"
+exec = "bin/bloodshed"
+link = "bloodshed"
+
+[aarch64]
+asset = "bloodshed-{version}-linux-arm64.tar.gz"
+from = "bloodshed-{version}-linux-arm64"

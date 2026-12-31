@@ -6,12 +6,12 @@
 #   npm = "@openai/codex"  the maker's own package on npm, under the maker's name (a command-line tool).
 #   flatpak = "org.x.App"  Flathub, where the app has the "verified" mark: Flathub checked that its maker publishes it.
 #   script = true          the maker installs it only with a script of its own: Penjing shows its page and runs nothing.
-# No unofficial clients. Popular apps that others package on Flathub (VLC, Steam, Spotify there) are not here.
+# Not here: popular apps that others package on Flathub (VLC, Steam, Spotify there).
 # tools/catalogue.py asks Flathub again whether every app still has its mark: run it before a release.
 #
 # packages: names of the same app as a system package, so one that is installed already says so. commands: the same
 # for a tool with no launcher, by the commands it puts on PATH.
-# pc_only: Flathub has it for PCs (x86_64) only. open_source: under a free licence, as its maker says.
+# pc_only: Flathub, or the maker's releases, have it for PCs (x86_64) only. open_source: under a free licence, as its maker says.
 # Which apps people look for: partly after the list in https://github.com/ChrisTitusTech/winutil (MIT). The sources and
 # the words are Penjing's own.
 
@@ -671,6 +671,17 @@ open_source = true
 flatpak = "org.jellyfin.JellyfinDesktop"
 
 [[app]]
+id = "sung"
+name = "Sung"
+category = "Pictures, music and video"
+about = "Plays your own music, YouTube Music, Navidrome and Jellyfin, with lyrics"
+by = "yappologistic"
+page = "https://github.com/yappologistic/Sung"
+open_source = true
+known = "sung"
+commands = ["sung-next"]
+
+[[app]]
 id = "bitwarden"
 name = "Bitwarden"
 category = "Passwords and backup"
@@ -808,6 +819,30 @@ by = "Tailscale"
 page = "https://tailscale.com"
 vendor = "tailscale"
 packages = ["tailscale"]
+
+[[app]]
+id = "maia"
+name = "Maia"
+category = "Files and sharing"
+about = "A fast file manager for the keyboard, with previews, git and a terminal"
+by = "yappologistic"
+page = "https://github.com/yappologistic/Maia"
+open_source = true
+known = "maia-app"
+packages = ["maia"]
+commands = ["maia"]
+
+[[app]]
+id = "bloodlust"
+name = "BloodLust"
+category = "Files and sharing"
+about = "A download manager: many connections, queues, and it goes on where it stopped"
+by = "yappologistic"
+page = "https://github.com/yappologistic/BloodLust"
+open_source = true
+known = "bloodlust"
+pc_only = true
+packages = ["bloodlust"]
 
 [[app]]
 id = "heroic"
@@ -1230,3 +1265,14 @@ page = "https://deskflow.org"
 open_source = true
 flatpak = "org.deskflow.deskflow"
 packages = ["deskflow"]
+
+[[app]]
+id = "bloodshed"
+name = "Bloodshed"
+category = "System tools"
+about = "A launcher: apps, files, sums, clipboard history and windows with one key"
+by = "yappologistic"
+page = "https://github.com/yappologistic/Bloodshed"
+open_source = true
+known = "bloodshed"
+packages = ["bloodshed"]

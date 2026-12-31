@@ -1,0 +1,22 @@
+# Maia for someone who gets it from Get apps: with its icon in the menu. apps/maia.toml is the plain program in
+# ~/.local/bin, for those who have it that way already; no "link" here, or the two would share that one name.
+id = "maia-app"
+name = "Maia"
+homepage = "https://github.com/yappologistic/Maia"
+process = ["maia"]
+process_ignore = ["--portal"]   # the Open/Save dialog helper runs all session; it is not a window
+
+[source]
+github = "yappologistic/Maia"
+asset = "maia-{version}-linux-x86_64.tar.gz"
+
+[install]
+kind = "tar"
+path = "~/.local/opt/maia"
+version_file = "~/.local/opt/maia.version"
+from = "maia-{version}-linux-x86_64"
+exec = "bin/maia"
+
+[aarch64]
+asset = "maia-{version}-linux-aarch64.tar.gz"
+from = "maia-{version}-linux-aarch64"

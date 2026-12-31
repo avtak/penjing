@@ -1,0 +1,16 @@
+# The Flatpak file of its release: it brings ffmpeg, yt-dlp and the rest, which the archive expects from the system.
+id = "sung"
+name = "Sung"
+homepage = "https://github.com/yappologistic/Sung"
+process = ["sung-next"]
+
+[source]
+github = "yappologistic/Sung"
+asset = "sung-next-{version}-linux-x86_64.flatpak"
+
+[install]
+kind = "flatpak-bundle"
+flatpak = "io.github.yappologistic.sung-next"
+
+[aarch64]
+asset = "sung-next-{version}-linux-aarch64.flatpak"

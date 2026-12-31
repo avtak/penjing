@@ -344,8 +344,8 @@ mod tests {
     fn no_app_penjing_knows_names_a_pc_file_on_arm() {
         for f in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("apps")).unwrap().flatten() {
             let m = Manifest::read_on(&std::fs::read_to_string(f.path()).unwrap(), "aarch64").unwrap();
-            if m.id == "spotifast" {
-                continue; // its Flatpak comes for the PC only, so on ARM there is no install to update
+            if ["spotifast", "bloodlust"].contains(&m.id.as_str()) {
+                continue; // they come for the PC only, so on ARM there is no install to update
             }
             let s = &m.source;
             for v in [&s.asset, &s.feed, &s.file, &s.url, &s.arch, &m.install.from].into_iter().flatten() {

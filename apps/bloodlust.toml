@@ -1,0 +1,16 @@
+# The AppImage, not the archive: the archive is the portable one, which keeps the downloads' list and the settings in its
+# own folder, and an update puts a new folder in its place (seen 31.12.2026). There is no AppImage for ARM.
+id = "bloodlust"
+name = "BloodLust"
+homepage = "https://github.com/yappologistic/BloodLust"
+process = ["bloodlust"]
+
+[source]
+github = "yappologistic/BloodLust"
+asset = "BloodLust_{version}_amd64.AppImage"
+
+[install]
+kind = "appimage"
+path = "~/Applications/BloodLust.AppImage"
+version_file = "~/Applications/BloodLust.version"
+link = "bloodlust"

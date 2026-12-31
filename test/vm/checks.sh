@@ -294,6 +294,18 @@ else fail "add: an app from its Flathub page" "$(tail -3 ~/checks/add-flathub.lo
 # An app of Penjing's own list, from its maker's releases (a first install), and one whose maker has only a script.
 if run get-known penjing get t3code -y && [ -x ~/Applications/T3-Code.AppImage ]; then pass "get: an app from its maker's releases"
 else fail_api "get: an app from its maker's releases" "$(tail -3 ~/checks/get-known.log | tr '\n' ';')"; fi
+# Known apps that come as an archive, an AppImage (none for ARM) and a Flatpak file, each with its entry in the menu.
+in_menu() { grep -rlqs "^Exec=.*$1" ~/.local/share/applications; }
+if run get-maia penjing get maia -y && ~/.local/opt/maia/bin/maia -V >/dev/null 2>&1 && in_menu maia; then pass "get: Maia, an archive"
+else fail_api "get: Maia, an archive" "$(tail -3 ~/checks/get-maia.log | tr '\n' ';') $(~/.local/opt/maia/bin/maia -V 2>&1 | head -1)"; fi
+if run get-bloodshed penjing get bloodshed -y && [ -x ~/.local/opt/bloodshed/bin/bloodshed ] && in_menu bloodshed; then pass "get: Bloodshed, an archive"
+else fail_api "get: Bloodshed, an archive" "$(tail -3 ~/checks/get-bloodshed.log | tr '\n' ';')"; fi
+if [ "$(uname -m)" != x86_64 ]; then
+  penjing get bloodlust -y >~/checks/get-bloodlust.log 2>&1 && fail "get: BloodLust is for PCs only" "it was installed" || pass "get: BloodLust is for PCs only"
+elif run get-bloodlust penjing get bloodlust -y && [ -x ~/Applications/BloodLust.AppImage ] && in_menu BloodLust; then pass "get: BloodLust, an AppImage"
+else fail_api "get: BloodLust, an AppImage" "$(tail -3 ~/checks/get-bloodlust.log | tr '\n' ';')"; fi
+if run get-sung penjing get sung -y && flatpak info io.github.yappologistic.sung-next >/dev/null 2>&1; then pass "get: Sung, a Flatpak file"
+else fail_api "get: Sung, a Flatpak file" "$(tail -3 ~/checks/get-sung.log | tr '\n' ';')"; fi
 penjing get hermes -y >~/checks/get-page.log 2>&1 && fail "get: a script is never run" "it said it installed hermes" || pass "get: a tool with only an installer script is not installed, its page is named"
 if command -v pacman >/dev/null; then note "get: from a maker's repository" "there is none for pacman"
 elif run get-vendor penjing get sublime-text -y && { rpm -q sublime-text >/dev/null 2>&1 || dpkg-query -W sublime-text >/dev/null 2>&1; }; then

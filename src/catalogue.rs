@@ -43,7 +43,7 @@ struct Entry {
     /// Commands it puts on PATH: one of them there means it is installed (a tool has no launcher).
     #[serde(default)]
     commands: Vec<String>,
-    /// Flathub has it for x86_64 only.
+    /// Flathub, or the maker's releases, have it for x86_64 only.
     #[serde(default)]
     pc_only: bool,
     /// The same app as a system package, under any name.
@@ -137,6 +137,7 @@ fn way(e: &Entry, here: &Here) -> Result<Way, String> {
     });
     let known = e.known.as_ref().map(|id| match here.known_not_here.iter().find(|(k, _)| k == id) {
         Some((_, why)) => Err(why.clone()),
+        None if e.pc_only && here.arch != "x86_64" => Err("its maker publishes it for PCs (x86_64) only".into()),
         None => Ok(Way::Known { id: id.clone() }),
     });
     let npm = e.npm.as_ref().map(|p| {
