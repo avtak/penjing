@@ -706,7 +706,6 @@ mod tests {
                 row("Spotify", "spotify-client", "system"),
                 row("lpf spotify-client", "lpf-spotify-client", "system"),
             ],
-            ..Default::default()
         };
         let label = lpf_label(&apps, "system:lpf-spotify-client").unwrap();
         assert_eq!(label, "only the builder of Spotify, it brings its updates");
