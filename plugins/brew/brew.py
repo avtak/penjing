@@ -17,9 +17,15 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9+._@-]*$")
 UNITS = {"B": 1, "KB": 1024, "MB": 1024**2, "GB": 1024**3, "TB": 1024**4}
 
 
+def ours(brew):
+    """Another user's Homebrew can be run but not used: brew writes locks even to list (a test machine, 31.12.2026)."""
+    top = os.path.dirname(os.path.dirname(brew))
+    return all(os.access(p, os.W_OK) for p in (os.path.join(top, d) for d in ("bin", "Cellar", "var/homebrew/locks")) if os.path.exists(p))
+
+
 def find_brew():
     for p in (shutil.which("brew"), *map(os.path.expanduser, PLACES)):
-        if p and os.access(p, os.X_OK):
+        if p and os.access(p, os.X_OK) and ours(p):
             return p
     return None
 

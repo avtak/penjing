@@ -97,6 +97,23 @@ fn updates_wait_and_a_pinned_one_says_why() {
     assert!(v["errors"][0]["error"].as_str().unwrap().contains("could not be fetched"), "{v}");
 }
 
+/// On a machine with several users Homebrew is one user's: the others can run it, but its locks refuse them.
+#[test]
+fn another_users_homebrew_is_not_a_source_here() {
+    if own_brew() {
+        return;
+    }
+    let h = Home::new("theirs");
+    let locks = h.0.join(".linuxbrew/var/homebrew/locks");
+    std::fs::create_dir_all(&locks).unwrap();
+    assert_eq!(h.brew(&["detect"]), json!({"present": true}));
+    std::fs::set_permissions(&locks, std::fs::Permissions::from_mode(0o555)).unwrap();
+    // An administrator writes everywhere.
+    if std::fs::write(locks.join("try"), "").is_err() {
+        assert_eq!(h.brew(&["detect"]), json!({"present": false}));
+    }
+}
+
 #[test]
 fn an_update_is_looked_for_afterwards() {
     if own_brew() {
