@@ -40,8 +40,9 @@ def faults(app):
 
 def no_logo(app):
     """A logo's address that gives no picture any more: the project moved its file."""
+    link = app.get("logo") or f"https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/{app['flatpak']}.png"
     try:
-        with urllib.request.urlopen(app["logo"], timeout=20) as r:
+        with urllib.request.urlopen(link, timeout=20) as r:
             head = r.read(4096)
     except (OSError, ValueError) as e:
         return [f"{app['id']}: its logo cannot be fetched: {e}"]
@@ -52,7 +53,7 @@ def main():
     with open(os.path.join(ROOT, "repos", "catalogue.toml"), "rb") as f:
         everything = tomllib.load(f)["app"]
     apps = [a for a in everything if "flatpak" in a]
-    logos = [a for a in everything if "logo" in a]
+    logos = [a for a in everything if "logo" in a or "flatpak" in a]
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         bad = [line for lines in pool.map(faults, apps) for line in lines]
         bad += [line for lines in pool.map(no_logo, logos) for line in lines]

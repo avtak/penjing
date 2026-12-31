@@ -321,6 +321,13 @@ elif run get-vendor penjing get sublime-text -y && { rpm -q sublime-text >/dev/n
   run repo-remove penjing repo remove sublime-text || fail "repo remove" "$(tail -2 ~/checks/repo-remove.log | tr '\n' ';')"
 else fail "get: an app from its maker's repository" "$(tail -4 ~/checks/get-vendor.log | tr '\n' ';')"; fi
 
+# An app's lock from when this machine had another name, dead: named in Health, and moved to the Trash with the profile kept.
+L=~/.var/app/org.example.Locked/config/locked; mkdir -p $L && echo mine > $L/prefs
+ln -sfn old-name.lan-5 $L/SingletonLock; ln -sfn 1 $L/SingletonCookie; ln -sfn /tmp/org.chromium.Chromium.gone/SingletonSocket $L/SingletonSocket
+penjing checks -p health --json 2>/dev/null | grep -q 'old-name.lan' && pass "locks: Health names the app that cannot start" || fail "locks: Health names the app that cannot start" "it does not"
+run app-lock penjing clean -y "lock:.var/app/org.example.Locked/config/locked" && [ ! -L $L/SingletonLock ] && [ "$(cat $L/prefs)" = mine ] && pass "locks: the dead lock is moved away" \
+  || fail "locks: the dead lock is moved away" "$(tail -3 ~/checks/app-lock.log | tr '\n' ';')"
+
 # Homebrew for real: one program made old by its folder's name, then checked, updated and its old version cleaned.
 if [ "$(uname -m)" = x86_64 ] && command -v git >/dev/null && ! command -v pacman >/dev/null; then
   H=/home/linuxbrew/.linuxbrew

@@ -349,6 +349,9 @@ venvs under home; without `.links` nothing goes), both to the Trash; and, untick
 `plugins/startup` lists what starts at login: XDG autostart apps (`app:<file>.desktop`; a system entry is switched off
 by a user copy with `Hidden=true`, which switching on deletes) and the user's own systemd user units with an `[Install]`
 section (`job:<unit>`, `systemctl --user enable|disable --now`). GNOME's own parts (`NoDisplay=true`) are left out.
+`plugins/app-locks` offers dead locks of Chrome-based apps from when the computer had another name (`plugins/common_locks.py`, which the
+health check uses too).
+
 `plugins/menu-entries` offers broken and duplicate app-menu entries in the user's own folders (`~/.local/share/applications`,
 `~/.config/autostart`) and dead links in `~/.local/bin`; system folders are only read. A broken entry (its Exec or TryExec
 program missing, or a Flatpak app not installed) is ticked and says when it hides a system entry of the same name. A

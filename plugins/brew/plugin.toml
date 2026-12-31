@@ -5,7 +5,7 @@ kind = "packages"
 exec = "brew.py"
 order = 45
 needs = ["python3"]
-subcommands = ["detect", "list", "check", "update", "clean", "snapshot", "restore"]
+subcommands = ["detect", "list", "check", "update", "clean --dry-run", "clean", "snapshot", "restore"]
 
 [source]
 tool = "brew"

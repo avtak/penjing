@@ -1,0 +1,9 @@
+contract = 1
+id = "app-locks"
+name = "App locks"
+kind = "care"
+exec = "app_locks.py"
+order = 137
+# Locks of Chrome-based apps from when this computer had another name: with one, the app closes at once. To the Trash.
+needs = ["python3", "gio", "findmnt"]
+subcommands = ["clean --dry-run", "clean"]

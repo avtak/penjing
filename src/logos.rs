@@ -88,17 +88,18 @@ pub fn fetch_all(wanted: &[(String, String)]) -> usize {
 }
 
 /// The logo of an app on Flathub: from the list Flatpak keeps here, else Flathub's own picture.
-pub fn of_flathub(id: &str) -> Option<PathBuf> {
+/// `link`: the picture its page there shows.
+pub fn of_flathub(id: &str, link: Option<&str>) -> Option<PathBuf> {
     let roots = Roots::system();
     resolve(&roots, id, None).or_else(|| {
         if missing(id) {
-            fetch(id, &flathub_link(id));
+            fetch(id, &link.map_or_else(|| flathub_link(id), String::from));
         }
         cached(&roots, id)
     })
 }
 
-/// The same address for every app and every processor: the picture is the same.
+/// The same address for nearly every app and for every processor (Kate has none there: tools/catalogue.py looks).
 pub fn flathub_link(id: &str) -> String {
     format!("https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/{id}.png")
 }

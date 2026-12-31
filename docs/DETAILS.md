@@ -249,6 +249,10 @@ Leftovers of removed apps: their cache, settings and data, only when Penjing can
 uninstall, or the package manager's removal log), nothing installed has that name, and nothing touched the folder
 for 90 days. Caches are ticked; settings and data are not. Everything goes to the Trash.
 
+App locks: Chrome and the apps built on it (Spotify, Discord, VS Code) keep a lock in their profile that names the computer. When
+the app was closed hard and the computer has another name now, the lock looks like another computer's, and some apps close at once
+without a word. Offered only when the name in it is not this computer's, nothing answers at its socket, and the home folder is
+not on a network drive. The three links go to the Trash; nothing else in the profile is touched (`plugins/common_locks.py`).
 Menu entries: an entry whose program is gone (it can hide the system's own), two entries that start the same app,
 and dead links in `~/.local/bin`.
 

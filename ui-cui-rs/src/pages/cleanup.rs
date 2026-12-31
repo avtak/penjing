@@ -257,6 +257,7 @@ fn clean_sign(ui: &Ui, d: &Data, apps: &mut crate::apps::AppsView, it: &CleanIte
             "vm-disks" => (icon::SERVER, SLATE),
             "agent-leftovers" => (icon::SPARKLES, VIOLET),
             "menu-entries" => (icon::LINK, SLATE),
+            "app-locks" => (icon::LOCK, AMBER),
             "uv" | "tool-caches" | "temp-files" => (icon::CODE, AMBER),
             "flatpak" | "flatpak-leftovers" => (icon::LAYERS, BLUE),
             "downloads" => (icon::DOWNLOAD, BLUE),

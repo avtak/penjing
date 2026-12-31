@@ -11,6 +11,8 @@
   page on GitHub or from Flathub.
 - An AppImage file you add yourself, and a plain program with a window, get a menu entry.
 - Obsidian, Joplin and others whose files do not name a processor can be added from GitHub on a PC.
+- **An app that closes at once and says nothing:** Health names it when an old lock is the reason (Spotify, Chrome and others built on it,
+  after the computer got another name), and Cleanup moves the lock to the Trash. Your login and settings stay.
 - An app you added by its link is known in Get apps as the same app.
 
 ## 0.4.6

@@ -967,7 +967,7 @@ category = "Developer tools"
 about = "Code editor by Microsoft"
 by = "Microsoft"
 page = "https://code.visualstudio.com"
-logo = "https://raw.githubusercontent.com/microsoft/vscode/HEAD/src/vs/workbench/browser/media/code-icon.svg"
+logo = "https://github.com/microsoft/vscode-docs/raw/HEAD/images/logo-stable.png"
 vendor = "vscode"
 packages = ["code"]
 
@@ -1133,6 +1133,7 @@ category = "Developer tools"
 about = "A text editor for code, with many languages"
 by = "KDE"
 page = "https://kate-editor.org"
+logo = "https://raw.githubusercontent.com/KDE/kate/HEAD/apps/kate/icons/unix/128-apps-kate.png"
 open_source = true
 flatpak = "org.kde.kate"
 packages = ["kate"]

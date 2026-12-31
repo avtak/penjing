@@ -13,10 +13,14 @@ status   {"group", "description", "checks": [{"id", "name", "state": ok|warn|bad
   the laptop then used more power than the charger gives. Left out without a battery or without UPower.
 - boot: when it started, how long start-up took (systemd-analyze), the slowest units (blame).
 - fs-errors: filesystem and disk errors in this boot's kernel log.
+- app-locks: apps that an old lock keeps from starting (common_locks.py). Left out when there is none.
 Thresholds keep harmless things quiet: a battery at 80% or more, a drive under 80% of its rated writes, a start-up
 under a minute are fine."""
 import glob, json, os, re, shlex, subprocess, sys
 from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from common_locks import dead_locks  # noqa: E402
 
 WEAR_WARN = 80        # % of rated writes used (NVMe percent_used)
 BATTERY_WARN = 80     # % of design capacity
@@ -426,8 +430,21 @@ def fs_errors():
     return check("fs-errors", "Filesystem errors", "bad", f"{lines}. Back up what matters before anything else.")
 
 
+# ---- apps that cannot start --------------------------------------------------------------------------------
+
+def app_locks():
+    """Only when there is one: nobody needs to read that no app is blocked."""
+    locks = dead_locks()
+    if not locks:
+        return []
+    names = listing([x["app"] for x in locks])
+    return [check("app-locks", "Apps that cannot start", "warn",
+                  f"{names}: an old lock from when this computer was called {locks[0]['computer']} makes the app close at once. "
+                  "Cleanup moves it to the Trash; your login and settings stay.")]
+
+
 def status():
-    checks = [services(), *disks(), *battery(), *charger(), boot(), fs_errors()]
+    checks = [services(), *disks(), *battery(), *charger(), boot(), fs_errors(), *app_locks()]
     return {"group": "Health", "description": "A few read-only checks. Nothing here changes the system.", "checks": checks}
 
 

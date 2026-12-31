@@ -50,3 +50,14 @@ fn every_plugin_escapes_control_characters() {
         }
     }
 }
+
+/// The engine asks a plugin for what can go only when it names both. Homebrew's named one, and nothing of it was ever
+/// offered, though the plugin itself answered (the test machines, 31.12.2026).
+#[test]
+fn a_plugin_that_cleans_also_says_what_first() {
+    for d in std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins")).unwrap().flatten() {
+        let Ok(text) = std::fs::read_to_string(d.path().join("plugin.toml")) else { continue };
+        let Some(line) = text.lines().find(|l| l.starts_with("subcommands")) else { continue };
+        assert_eq!(line.contains("\"clean\""), line.contains("\"clean --dry-run\""), "{}: {line}", d.path().display());
+    }
+}

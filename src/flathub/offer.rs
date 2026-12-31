@@ -27,6 +27,8 @@ pub(crate) struct Offer {
     blocked: Option<String>,
     installed: bool,
     pub notes: Vec<String>,
+    /// The address of its picture.
+    picture: Option<String>,
     /// The GitHub projects its Flathub entry names ("owner/name").
     projects: Vec<String>,
 }
@@ -139,6 +141,7 @@ fn read(id: &str, app: &Value, summary: &Value, check: &Value) -> Result<Offer, 
         access: access::words(&meta["permissions"]).iter().map(|w| clean(w, 300)).collect(),
         blocked,
         installed: false,
+        picture: app["icon"].as_str().map(String::from),
         notes,
         projects,
     })
@@ -201,7 +204,7 @@ impl Offer {
     }
 
     pub(crate) fn json(&self) -> Value {
-        json!({"id": self.id, "installed": self.installed, "notes": self.notes, "icon": crate::logos::of_flathub(&self.id),
+        json!({"id": self.id, "installed": self.installed, "notes": self.notes, "icon": crate::logos::of_flathub(&self.id, self.picture.as_deref()),
                "flathub": {"id": self.id, "name": self.name, "about": self.about, "by": self.by, "verified": self.verified,
                            "open_source": self.open_source, "license": self.license, "version": self.version,
                            "size": self.size, "runtime": self.runtime, "access": self.access, "page": self.page(),
