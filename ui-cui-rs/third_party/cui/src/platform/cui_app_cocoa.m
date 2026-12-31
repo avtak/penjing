@@ -19,6 +19,17 @@
 @property (nonatomic, strong) NSOpenGLContext *gl;
 @property (nonatomic, assign) cui_app *app;
 @property (nonatomic, assign) cui_cursor cursor;
+/* AppKit keeps the size and place a zoomed window returns to to itself: noted while normal */
+@property (nonatomic, assign) NSRect normal;      /* content rectangle, screen coordinates */
+@property (nonatomic, assign) BOOL holdNormal;    /* zooming: the frames on the way are not normal */
+@property (nonatomic, assign) BOOL wasZoomed;     /* the state before a miniaturize or a fullscreen */
+/* AppKit animates into and out of fullscreen and ignores requests meanwhile */
+@property (nonatomic, assign) BOOL animating;
+@property (nonatomic, assign) BOOL wantsFull;     /* where the animation goes, or where to go after it */
+@property (nonatomic, assign) int failures;       /* times in a row AppKit did not carry out a fullscreen change */
+- (void)noteNormal;
+- (BOOL)zoomed;
+- (BOOL)isFull;
 @end
 
 static void *cui__mac_libgl;
@@ -78,6 +89,12 @@ static cui_key cui__mac_key(NSEvent *e) {
     case ',': return CUI_KEY_COMMA;
     case '.': return CUI_KEY_PERIOD;
     case '/': return CUI_KEY_SLASH;
+    case '[': return CUI_KEY_LEFT_BRACKET;
+    case ']': return CUI_KEY_RIGHT_BRACKET;
+    case ';': return CUI_KEY_SEMICOLON;
+    case '\'': return CUI_KEY_APOSTROPHE;
+    case '\\': return CUI_KEY_BACKSLASH;
+    case '`': return CUI_KEY_GRAVE;
     default: return CUI_KEY_NONE;
     }
 }
@@ -199,30 +216,106 @@ static cui_key cui__mac_key(NSEvent *e) {
 - (NSUInteger)characterIndexForPoint:(NSPoint)p { (void)p; return NSNotFound; }
 @end
 
-/* An empty application-defined event, posted to end a wait in nextEventMatchingMask:
- * that has no event of its own to return (a quit from the Dock or by Apple event). */
+/** An empty application-defined event, posted to end a wait in nextEventMatchingMask:
+ * that has no event of its own to return: a quit from the Dock or by Apple event, or
+ * cui_app_wake from another thread (postEvent:atStart: may be called from any thread). */
 static void cui__mac_wake(void) {
     NSEvent *wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
                                       timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];
     [NSApp postEvent:wake atStart:NO];
 }
 
+/** Supply an autorelease pool on worker threads that do not use AppKit. */
+void cui__plat_wake(cui_app *app) {
+    (void)app;
+    @autoreleasepool { cui__mac_wake(); }
+}
+
 @implementation CUIPlat
-- (BOOL)windowShouldClose:(NSWindow *)w { (void)w; self.app->running = false; return NO; }
+/** Let the app handle the close request while it still owns the window. */
+- (BOOL)windowShouldClose:(NSWindow *)w { (void)w; cui__app_request_close(self.app); return NO; }
 /* Quit from the menu, Cmd-Q, the Dock or AppleScript ends cui_app_run (or makes cui_app_frame
- * return false) the way closing the window does, so the code after it runs. AppKit's default
- * would call exit() from inside the event loop. SDL2 and GLFW answer the same way. */
+ * return false) the way closing the window does, so the code after it runs; an app that
+ * intercepts close requests gets it as one. AppKit's default would call exit() from inside
+ * the event loop. SDL2 and GLFW answer the same way. */
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     (void)sender;
-    self.app->running = false;
+    cui__app_request_close(self.app);
     cui__mac_wake();
     return NSTerminateCancel;
 }
+/* AppKit answers YES to isZoomed for every window that is not resizable. */
+- (BOOL)zoomed { return !self.app->desc.fixed_size && self.window.isZoomed; }
+- (void)noteNormal {
+    if (self.animating || (self.window.styleMask & NSWindowStyleMaskFullScreen)) return;
+    if (self.holdNormal) {
+        if (self.zoomed) self.holdNormal = NO;
+        return;
+    }
+    if (!self.zoomed && !self.window.isMiniaturized) self.normal = [self.window contentRectForFrameRect:self.window.frame];
+}
+- (BOOL)windowShouldZoom:(NSWindow *)w toFrame:(NSRect)frame {
+    (void)frame;
+    if (!w.isZoomed) {
+        self.normal = [w contentRectForFrameRect:w.frame];
+        self.holdNormal = YES;
+    }
+    return YES;
+}
+- (void)windowDidMove:(NSNotification *)n { (void)n; [self noteNormal]; }
+- (void)windowWillMiniaturize:(NSNotification *)n { (void)n; self.wasZoomed = self.zoomed; }
 - (void)windowDidResize:(NSNotification *)n {
     (void)n;
+    [self noteNormal];
     if (self.gl) [self.gl update];
     cui_request_redraw(self.app->ui);
     if (self.window.inLiveResize) cui__app_live_frame(self.app);
+}
+/* The green button, the menu bar and Mission Control enter and leave fullscreen as well as
+ * cui__plat_set_fullscreen, so the state follows these notifications. */
+- (void)windowWillEnterFullScreen:(NSNotification *)n {
+    (void)n;
+    self.wasZoomed = self.zoomed;
+    self.animating = YES;
+    self.wantsFull = YES;
+}
+- (void)windowWillExitFullScreen:(NSNotification *)n { (void)n; self.animating = YES; self.wantsFull = NO; }
+- (void)windowDidEnterFullScreen:(NSNotification *)n { (void)n; [self fullscreenSettled]; }
+- (void)windowDidExitFullScreen:(NSNotification *)n { (void)n; [self fullscreenSettled]; }
+- (void)windowDidFailToEnterFullScreen:(NSWindow *)w { (void)w; [self fullscreenFailed]; }
+- (void)windowDidFailToExitFullScreen:(NSWindow *)w { (void)w; [self fullscreenFailed]; }
+- (BOOL)isFull { return (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0; }
+/* AppKit refuses while the display still shows another animation, such as a window that was closed on
+ * its way out of fullscreen. Ask again for about five seconds, then stay as the window is. */
+- (void)fullscreenFailed {
+    if (self.failures++ >= 20) {
+        self.wantsFull = self.isFull;
+        [self fullscreenSettled];
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 4), dispatch_get_main_queue(), ^{
+        if (!self.window) return;
+        if (self.wantsFull == self.isFull) { [self fullscreenSettled]; return; }   /* asked to turn round meanwhile */
+        self.animating = NO;   /* the notification sets it again, if AppKit starts */
+        [self.window toggleFullScreen:nil];
+    });
+}
+- (void)fullscreenSettled {
+    self.animating = NO;
+    self.failures = 0;
+    BOOL full = self.isFull;
+    if (!full && !self.wantsFull && self.app->desc.fixed_size) {   /* as cui__plat_set_fullscreen found it */
+        self.window.styleMask &= ~NSWindowStyleMaskResizable;
+        self.window.collectionBehavior &= ~NSWindowCollectionBehaviorFullScreenPrimary;
+    }
+    [self noteNormal];
+    cui_request_redraw(self.app->ui);
+    cui__mac_wake();
+    if (full != self.wantsFull)   /* asked to turn round during the animation: once AppKit is done with it */
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.window && !self.animating && self.wantsFull != self.isFull)
+                [self.window toggleFullScreen:nil];
+        });
 }
 - (void)windowDidChangeBackingProperties:(NSNotification *)n { (void)n; if (self.gl) [self.gl update]; cui_request_redraw(self.app->ui); }
 - (void)windowDidBecomeKey:(NSNotification *)n { (void)n; cui_input_focus(self.app->ui, true); }
@@ -296,6 +389,9 @@ static void cui__mac_menu(void) {
     [NSApp setWindowsMenu:winMenu];
 }
 
+/* Placements count y down from the top of the main screen, AppKit up from its bottom. */
+static CGFloat cui__mac_main_top(void) { return NSScreen.screens.count ? NSScreen.screens[0].frame.size.height : 0; }
+
 bool cui__plat_init(cui_app *app) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -320,7 +416,17 @@ bool cui__plat_init(cui_app *app) {
         if (@available(macOS 10.14, *)) {
             w.appearance = [NSAppearance appearanceNamed:app->desc.theme == CUI_THEME_DARK ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
         }
-        [w center];
+        const cui_window_placement *pl = app->desc.placement;
+        BOOL placed = NO;
+        if (pl && pl->has_position) {
+            NSRect content = NSMakeRect(pl->x, cui__mac_main_top() - pl->y - app->desc.height, app->desc.width, app->desc.height);
+            NSRect outer = [w frameRectForContentRect:content];
+            NSRect caption = NSMakeRect(outer.origin.x, NSMaxY(content), outer.size.width, NSMaxY(outer) - NSMaxY(content));
+            for (NSScreen *screen in NSScreen.screens)
+                if (NSIntersectsRect(screen.visibleFrame, caption)) placed = YES;
+            if (placed) [w setFrame:outer display:NO];
+        }
+        if (!placed) [w center];
         CUIView *v = [[CUIView alloc] initWithFrame:frame];
         v.app = app;
         v.wantsBestResolutionOpenGLSurface = YES;
@@ -329,6 +435,7 @@ bool cui__plat_init(cui_app *app) {
         [w makeFirstResponder:v];
         p.window = w;
         p.view = v;
+        p.normal = [w contentRectForFrameRect:w.frame];
         app->plat = (__bridge_retained void *)p;
         cui_platform_iface pi;
         memset(&pi, 0, sizeof pi);
@@ -346,6 +453,9 @@ void cui__plat_show(cui_app *app) {
     CUIPlat *p = cui__p(app);
     [p.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
+    const cui_window_placement *pl = app->desc.placement;
+    if (pl && pl->state == CUI_WINDOW_MAXIMIZED && !p.window.isZoomed) [p.window zoom:nil];
+    if (app->desc.fullscreen) cui__plat_set_fullscreen(app, true);
 }
 
 void cui__plat_shutdown(cui_app *app) {
@@ -434,6 +544,7 @@ void cui__plat_set_size(cui_app *app, int w, int h) {
 }
 
 void *cui__plat_native(cui_app *app) { return (__bridge void *)cui__p(app).window; }
+void *cui__plat_native_display(cui_app *app) { (void)app; return NULL; }
 
 void cui__plat_wait(cui_app *app, double timeout) {
     @autoreleasepool {
@@ -451,6 +562,54 @@ void cui__plat_wait(cui_app *app, double timeout) {
     }
 }
 
+void cui__plat_minimize(cui_app *app) { [cui__p(app).window miniaturize:nil]; }
+
+void cui__plat_restore(cui_app *app) {
+    NSWindow *w = cui__p(app).window;
+    if (w.isMiniaturized) [w deminiaturize:nil];
+    else if (cui__p(app).zoomed) [w zoom:nil];
+}
+
+void cui__plat_set_fullscreen(cui_app *app, bool on) {
+    CUIPlat *p = cui__p(app);
+    if (p.animating) { p.wantsFull = on; return; }   /* fullscreenSettled goes there */
+    if (on && app->desc.fixed_size) {   /* AppKit makes only a resizable window fullscreen; undone when it is back */
+        p.window.styleMask |= NSWindowStyleMaskResizable;
+        p.window.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
+    }
+    p.wantsFull = on;
+    [p.window toggleFullScreen:nil];
+}
+
+bool cui__plat_is_fullscreen(cui_app *app) {
+    CUIPlat *p = cui__p(app);
+    return p.animating ? p.wantsFull : p.isFull;
+}
+
+cui_window_state cui__plat_window_state(cui_app *app) {
+    NSWindow *w = cui__p(app).window;
+    return w.isMiniaturized ? CUI_WINDOW_MINIMIZED : cui__p(app).zoomed ? CUI_WINDOW_MAXIMIZED : CUI_WINDOW_NORMAL;
+}
+
+void cui__plat_set_position(cui_app *app, int x, int y) {
+    NSWindow *w = cui__p(app).window;
+    NSRect content = [w contentRectForFrameRect:w.frame];
+    content.origin = NSMakePoint(x, cui__mac_main_top() - y - content.size.height);
+    [w setFrameOrigin:[w frameRectForContentRect:content].origin];
+}
+
+void cui__plat_placement(cui_app *app, cui_window_placement *out) {
+    CUIPlat *p = cui__p(app);
+    NSRect r = p.normal;
+    bool maximized = p.window.isMiniaturized || cui__plat_is_fullscreen(app) ? p.wasZoomed : p.zoomed;
+    out->state = maximized ? CUI_WINDOW_MAXIMIZED : CUI_WINDOW_NORMAL;
+    out->x = (int)lround(r.origin.x);
+    out->y = (int)lround(cui__mac_main_top() - NSMaxY(r));
+    out->width = (int)lround(r.size.width);
+    out->height = (int)lround(r.size.height);
+    out->has_position = true;
+}
+
 #pragma clang diagnostic pop
 
 bool cui__plat_present_part(cui_app *app, const void *bgra, int w, int h, int stride, int x, int y, int pw, int ph) {
@@ -466,3 +625,10 @@ double cui__plat_refresh_hz(cui_app *app) {
 }
 
 void cui__plat_gl_release(cui_app *app) { (void)app; }   /* not used: these keep OpenGL */
+
+void cui__plat_maximize(cui_app *app) {
+    CUIPlat *p = cui__p(app);
+    if (!p || !p.window) return;
+    if (!p.window.isZoomed)
+        [p.window zoom:nil];
+}

@@ -170,7 +170,10 @@ bool cui_kanban_card_begin(cui_ctx *ui, int card_id) {
     if (!b) { cui__open(ui, cui__node_new(ui, 0)); cui_push_id_int(ui, card_id); return false; }
     cui__kb_state *st = b->st;
     cui_id kid = cui__hash(&card_id, sizeof card_id, b->id ^ 0xCA2Du);
+    /* a press may start a drag, so the card reports its click on release even with click-on-press */
+    cui_push_click_on_press(ui, false);
     cui_interact r = cui__interact(ui, kid, CUI_IF_FOCUSABLE);
+    cui_pop_click_on_press(ui);
     cui_rect kr = cui__prev_rect(ui, kid);   /* the layout slot, without the shift */
     bool dragged = st->drag_card == card_id;
     cui__kb_card_state *cs = cui_state(ui, kid ^ 0x51u, sizeof *cs);
@@ -338,7 +341,7 @@ bool cui_kanban_end(cui_ctx *ui, cui_kanban_move *move) {
 /* Week calendar                                                            */
 /* ------------------------------------------------------------------------ */
 
-typedef struct { int drag; int mode; float grab; bool moved; float press_x, press_y; } cui__week_state;   /* mode 1 move, 2 resize */
+typedef struct { int drag, last_count; int mode; float grab; bool moved, read_only; float press_x, press_y; } cui__week_state;   /* mode 1 move, 2 resize; read_only as it was at the press */
 
 typedef struct { float h0, h1, hh, gutter, dw; int today; float now; cui_color line, faint, label, now_c; } cui__week_paint;
 
@@ -378,6 +381,7 @@ static void cui__paint_event_bar(cui_ctx *ui, cui_node *n, void *data) {
 static int cui__week_calendar_ex_body(cui_ctx *ui, const char *id_str, cui_date week_start, cui_cal_event *ev, int count, const cui_week_opts *o);
 
 /* left to right in any interface: see cui__keep_ltr */
+/** Draw a week calendar whose events remain activatable in read-only mode. */
 int cui_week_calendar_ex(cui_ctx *ui, const char *id_str, cui_date week_start, cui_cal_event *ev, int count, const cui_week_opts *o) {
     int first = ui->node_count;
     int r = cui__week_calendar_ex_body(ui, id_str, week_start, ev, count, o);
@@ -410,12 +414,18 @@ static int cui__week_calendar_ex_body(cui_ctx *ui, const char *id_str, cui_date 
     localtime_r(&tn, &lt);
 #endif
     float now = lt.tm_hour + lt.tm_min / 60.0f;
+    /* When the list shrinks, the old index can now point to another event. */
+    if (st->drag > 0 && (count < st->last_count || cui_is_disabled(ui) || st->read_only != o->read_only)) st->drag = 0;
+    st->last_count = count;
     /* drag in progress */
-    if (st->drag > 0 && st->drag <= count && !o->read_only) {
+    if (st->drag > 0) {
         cui_cal_event *e = &ev[st->drag - 1];
+        /* Motion and release can arrive before the same frame: measure up to the release,
+         * not motion after it */
+        float px = ui->mdown[0] ? ui->mx : ui->release_x, py = ui->mdown[0] ? ui->my : ui->release_y;
+        if (fabsf(px - st->press_x) + fabsf(py - st->press_y) > 4) st->moved = true;
         if (ui->mdown[0]) {
-            if (fabsf(ui->mx - st->press_x) + fabsf(ui->my - st->press_y) > 4) st->moved = true;
-            if (st->moved && gr.w > 0) {
+            if (st->moved && gr.w > 0 && !o->read_only) {
                 float gy = ui->my - gr.y;
                 if (st->mode == 1) {
                     float dur = e->end - e->start;
@@ -430,7 +440,7 @@ static int cui__week_calendar_ex_body(cui_ctx *ui, const char *id_str, cui_date 
                 }
             }
             ui->active = id;
-            cui__set_cursor(ui, st->mode == 2 ? CUI_CURSOR_RESIZE_NS : CUI_CURSOR_MOVE);
+            if (!o->read_only) cui__set_cursor(ui, st->mode == 2 ? CUI_CURSOR_RESIZE_NS : CUI_CURSOR_MOVE);
         } else {
             if (!st->moved) clicked = st->drag - 1;
             st->drag = 0;
@@ -439,9 +449,11 @@ static int cui__week_calendar_ex_body(cui_ctx *ui, const char *id_str, cui_date 
     int outer = cui__node_new(ui, id);
     cui_node *on = &ui->nodes[outer];
     on->w = CUI_FILL;
-    on->radius = CUI_CORNERS(ui->theme.radius_panel);
-    on->border = 1; on->border_color = CUI_C(ui, BORDER);
-    on->bg = CUI_C(ui, SURFACE);
+    if (!o->plain) {   /* plain: the app draws what is behind the week */
+        on->radius = CUI_CORNERS(ui->theme.radius_panel);
+        on->border = 1; on->border_color = CUI_C(ui, BORDER);
+        on->bg = CUI_C(ui, SURFACE);
+    }
     on->flags |= CUI_NF_CLIP;
     cui__open(ui, outer);
     /* narrower than seven readable days, the week scrolls sideways */
@@ -532,6 +544,7 @@ static int cui__week_calendar_ex_body(cui_ctx *ui, const char *id_str, cui_date 
         if (e->day < 0 || e->day > 6 || e->end <= h0 || e->start >= h1) continue;
         cui_id eid = cui__hash(&k, sizeof k, id ^ 0xE7u);
         cui_interact r = cui__interact(ui, eid, CUI_IF_DRAG | CUI_IF_FOCUSABLE);
+        if (r.keyboard_activate) clicked = k;
         if (r.focus_visible && !o->read_only) {
             /* Up and Down move the event 15 minutes, Left and Right a day; Shift changes its end */
             float dur = e->end - e->start;
@@ -543,13 +556,13 @@ static int cui__week_calendar_ex_body(cui_ctx *ui, const char *id_str, cui_date 
                 ui->kpressed[CUI_KEY_DOWN] = ui->kpressed[CUI_KEY_UP] = 0;
             }
             if (dday) { e->day = CUI_CLAMP(e->day + dday, 0, 6); ui->kpressed[CUI_KEY_RIGHT] = ui->kpressed[CUI_KEY_LEFT] = 0; }
-            if (r.keyboard_activate) clicked = k;
         }
         cui_rect er = cui__prev_rect(ui, eid);
         if (r.hovered && ui->mpressed[0] && st->drag == 0) {
-            st->drag = k + 1; st->moved = false; st->press_x = ui->mx; st->press_y = ui->my;
-            st->mode = (!o->read_only && ui->my > er.y + er.h - 7) ? 2 : 1;
-            st->grab = ui->my - er.y;
+            /* the press event's position: the pointer may have moved on before this frame */
+            st->drag = k + 1; st->moved = false; st->read_only = o->read_only; st->press_x = ui->press_x; st->press_y = ui->press_y;
+            st->mode = (!o->read_only && st->press_y > er.y + er.h - 7) ? 2 : 1;
+            st->grab = st->press_y - er.y;
         }
         float lane_w = (dw - 6) / ncol[k], x;
         bool cascade = !lanes[k] && ncol[k] > 1;
@@ -627,7 +640,7 @@ static int cui__week_calendar_ex_body(cui_ctx *ui, const char *id_str, cui_date 
 /* Gantt                                                                    */
 /* ------------------------------------------------------------------------ */
 
-typedef struct { int drag; int mode; int grab_day; int orig_start, orig_end; float press_x; bool moved; } cui__gantt_state;   /* mode 1 move, 2 left, 3 right */
+typedef struct { int drag, last_count; int mode; int grab_day; int orig_start, orig_end; float press_x; bool moved, read_only; } cui__gantt_state;   /* mode 1 move, 2 left, 3 right; read_only as it was at the press */
 
 typedef struct {
     cui_gantt_task *tasks;
@@ -766,6 +779,7 @@ static void cui__paint_gantt_bar(cui_ctx *ui, cui_node *n, void *data) {
 static int cui__gantt_ex_body(cui_ctx *ui, const char *id_str, cui_gantt_task *tasks, int count, cui_date origin, int days, const cui_gantt_opts *o);
 
 /* left to right in any interface: see cui__keep_ltr */
+/** Draw the Gantt schedule and report task activation even in read-only mode. */
 int cui_gantt_ex(cui_ctx *ui, const char *id_str, cui_gantt_task *tasks, int count, cui_date origin, int days, const cui_gantt_opts *o) {
     int first = ui->node_count;
     int r = cui__gantt_ex_body(ui, id_str, tasks, count, origin, days, o);
@@ -785,7 +799,10 @@ static int cui__gantt_ex_body(cui_ctx *ui, const char *id_str, cui_gantt_task *t
     cui__gantt_state *st = cui_state(ui, id, sizeof *st);
     int clicked = -1;
     cui_rect br = cui__prev_rect(ui, body_id);
-    if (st->drag > 0 && st->drag <= count) {
+    /* When the list shrinks, the old index can now point to another task. */
+    if (st->drag > 0 && (count < st->last_count || cui_is_disabled(ui) || st->read_only != o->read_only)) st->drag = 0;
+    st->last_count = count;
+    if (st->drag > 0) {
         cui_gantt_task *t = &tasks[st->drag - 1];
         if (ui->mdown[0]) {
             if (fabsf(ui->mx - st->press_x) > 3) st->moved = true;
@@ -810,9 +827,11 @@ static int cui__gantt_ex_body(cui_ctx *ui, const char *id_str, cui_gantt_task *t
     int outer = cui__node_new(ui, id);
     cui_node *on = &ui->nodes[outer];
     on->dir = CUI_ROW; on->w = CUI_FILL; on->align = CUI_ALIGN_STRETCH;
-    on->radius = CUI_CORNERS(ui->theme.radius_panel);
-    on->border = 1; on->border_color = CUI_C(ui, BORDER);
-    on->bg = CUI_C(ui, SURFACE);
+    if (!o->plain) {   /* plain: the app draws what is behind the chart */
+        on->radius = CUI_CORNERS(ui->theme.radius_panel);
+        on->border = 1; on->border_color = CUI_C(ui, BORDER);
+        on->bg = CUI_C(ui, SURFACE);
+    }
     on->flags |= CUI_NF_CLIP;
     cui__open(ui, outer);
     /* task list */
@@ -932,6 +951,7 @@ static int cui__gantt_ex_body(cui_ctx *ui, const char *id_str, cui_gantt_task *t
         cui_gantt_task *t = &tasks[k];
         cui_id tid = cui__hash(&k, sizeof k, id ^ 0x6A7u);
         cui_interact r = cui__interact(ui, tid, CUI_IF_DRAG | CUI_IF_FOCUSABLE);
+        if (r.keyboard_activate) clicked = k;
         if (r.focus_visible && !o->read_only) {
             /* arrows move the task a day; with Shift they change its length */
             int dd = cui_key_pressed(ui, CUI_KEY_RIGHT) ? 1 : cui_key_pressed(ui, CUI_KEY_LEFT) ? -1 : 0;
@@ -941,12 +961,11 @@ static int cui__gantt_ex_body(cui_ctx *ui, const char *id_str, cui_gantt_task *t
                 else { t->start = CUI_CLAMP(t->start + dd, 0, days - len); t->end = t->start + len; }
                 ui->kpressed[CUI_KEY_RIGHT] = ui->kpressed[CUI_KEY_LEFT] = 0;
             }
-            if (r.keyboard_activate) clicked = k;
         }
         cui_rect tr = cui__prev_rect(ui, tid);
         bool near_l = r.hovered && ui->mx < tr.x + 7 && !t->milestone, near_r = r.hovered && ui->mx > tr.x + tr.w - 7 && !t->milestone;
         if (r.hovered && ui->mpressed[0] && st->drag == 0) {
-            st->drag = k + 1; st->moved = false; st->press_x = ui->mx;
+            st->drag = k + 1; st->moved = false; st->read_only = o->read_only; st->press_x = ui->mx;
             st->orig_start = t->start; st->orig_end = t->end;
             st->mode = near_l ? 2 : near_r ? 3 : 1;
         }
@@ -969,7 +988,7 @@ static int cui__gantt_ex_body(cui_ctx *ui, const char *id_str, cui_gantt_task *t
         float fx = cui__fs(ui, ui->theme.text_xs);
         if (t->milestone) {
             cui_date md = cui_date_from_days(base + t->start);
-            bp->label = cui__frame_printf(ui, "%s%s%s %d", t->name ? t->name : "", t->name && *t->name ? " \xc2\xb7 " : "", cui__month_short(ui, md.month - 1), md.day);
+            bp->label = cui__frame_printf(ui, "%s%s%s", t->name ? t->name : "", t->name && *t->name ? " \xc2\xb7 " : "", cui__date_md(ui, md.month - 1, md.day));
         } else if (state != CUI_GANTT_PLANNED) {
             /* the percentage at the end, when the name leaves room for it */
             const char *pct = cui__frame_printf(ui, "%.0f%%", (double)(cui__clampf(bp->progress, 0, 1) * 100));

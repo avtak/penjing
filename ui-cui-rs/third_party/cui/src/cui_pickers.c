@@ -78,7 +78,7 @@ static bool cui__check_item(cui_ctx *ui, const char *label, const char *icon, bo
     ui->nodes[t].line_height = 1.3f;
     ui->nodes[t].w = CUI_FILL;
     cui__close(ui);
-    bool toggle = r.clicked || (hl && (cui_key_pressed(ui, CUI_KEY_ENTER) || cui_key_pressed(ui, CUI_KEY_SPACE)));
+    bool toggle = r.clicked || (hl && (cui_key_pressed(ui, CUI_KEY_ENTER) || cui_shortcut(ui, 0, CUI_KEY_SPACE)));
     return toggle;
 }
 
@@ -167,17 +167,24 @@ bool cui_multi_select_ex(cui_ctx *ui, const char *id_str, const char *const *ite
     if (col >= 0) cui__close(ui);
     ui->last_id = id;
     if (cui__popup_begin(ui, pid, id, CUI_PLACE_BOTTOM_START, 0, 6, 0, true)) {
+        bool filtered = false;
         if (o->searchable) {
             cui_input_opts io;
             memset(&io, 0, sizeof io);
             io.placeholder = "Search";
             io.size = CUI_SIZE_SM;
             cui_id sid = cui_make_id(ui, "#q");
-            if (p && p->opened_frame == ui->frame - 1) ui->focus = sid;
+            /* A later control may already own the next text input. */
+            if (p && p->opened_frame == ui->frame - 1 && !cui_is_disabled(ui) &&
+                ui->focus == id && !ui->focus_next_request) ui->focus = sid;
             int box = cui__node_new(ui, 0);
             ui->nodes[box].pad[0] = 2; ui->nodes[box].pad[2] = 4;
             cui__open(ui, box);
-            cui__text_field(ui, sid, st->query, sizeof st->query, &io, false, 0, CUI_ICON_SEARCH);
+            int edit = cui__text_field(ui, sid, st->query, sizeof st->query, &io, false, 0, CUI_ICON_SEARCH);
+            filtered = (edit & CUI_CHANGED) != 0;
+            /* Leave modified Space available to application shortcuts. */
+            if (ui->focus == sid && !cui_is_disabled(ui) && cui_shortcut(ui, 0, CUI_KEY_SPACE))
+                ui->kpressed[CUI_KEY_SPACE] = 0;
             cui__close(ui);
         }
         /* header: how many are chosen, and a way to clear them */
@@ -193,7 +200,10 @@ bool cui_multi_select_ex(cui_ctx *ui, const char *id_str, const char *const *ite
         memset(&co, 0, sizeof co);
         co.size = CUI_SIZE_SM; co.variant = CUI_BUTTON_GHOST;
         bool all = n_sel == count;
-        if (cui_button_ex(ui, all ? "Clear##ms" : "Select all##ms", &co)) {
+        /* Fading controls still draw even when the disabled stack cannot hold the exit scope. */
+        bool interactive = p && p->open && !cui_is_disabled(ui);
+        bool header_click = cui_button_ex(ui, all ? "Clear##ms" : "Select all##ms", &co);
+        if (header_click && interactive) {
             for (int k = 0; k < count; k++) selected[k] = !all;
             changed = true;
         }
@@ -210,10 +220,19 @@ bool cui_multi_select_ex(cui_ctx *ui, const char *id_str, const char *const *ite
         for (int k = 0; k < count; k++) {
             if (o->searchable && !cui__contains_nocase(items[k], st->query)) continue;
             cui_push_id_int(ui, k);
-            if (cui__check_item(ui, items[k], o->icons ? o->icons[k] : NULL, selected[k], index, nav)) { selected[k] = !selected[k]; changed = true; }
+            bool toggle = cui__check_item(ui, items[k], o->icons ? o->icons[k] : NULL, selected[k], index, nav);
+            if (toggle && interactive) {
+                selected[k] = !selected[k];
+                changed = true;
+            }
             cui_pop_id(ui);
             index++;
             visible++;
+        }
+        /* Keep a valid keyboard choice, otherwise let Enter select the first match. */
+        if (filtered && (nav->highlight < 0 || nav->highlight >= visible)) {
+            nav->highlight = visible ? 0 : -1;
+            nav->keyboard = true;
         }
         if (visible == 0) {
             int e = cui__node_new(ui, 0);
@@ -436,13 +455,16 @@ typedef struct { float hover; int preset; } cui__drp_state;
 
 static void cui__fmt_range(cui_ctx *ui, char *out, size_t cap, cui_date_range r) {
     if (!r.start.year) { out[0] = 0; return; }
-    const char *m0 = cui__month_short(ui, r.start.month - 1);
-    if (!r.end.year) { snprintf(out, cap, "%s %d, %d", m0, r.start.day, r.start.year); return; }
-    const char *m1 = cui__month_short(ui, r.end.month - 1);
-    if (r.start.year == r.end.year)
-        snprintf(out, cap, "%s %d \xe2\x80\x93 %s %d, %d", m0, r.start.day, m1, r.end.day, r.end.year);
-    else
-        snprintf(out, cap, "%s %d, %d \xe2\x80\x93 %s %d, %d", m0, r.start.day, r.start.year, m1, r.end.day, r.end.year);
+    if (!r.end.year) { snprintf(out, cap, "%s", cui__date_mdy(ui, r.start.month - 1, r.start.day, r.start.year)); return; }
+    if (r.start.year == r.end.year) {
+        const char *a = cui__date_md(ui, r.start.month - 1, r.start.day);
+        const char *b = cui__date_mdy(ui, r.end.month - 1, r.end.day, r.end.year);
+        snprintf(out, cap, "%s \xe2\x80\x93 %s", a, b);
+    } else {
+        const char *a = cui__date_mdy(ui, r.start.month - 1, r.start.day, r.start.year);
+        const char *b = cui__date_mdy(ui, r.end.month - 1, r.end.day, r.end.year);
+        snprintf(out, cap, "%s \xe2\x80\x93 %s", a, b);
+    }
 }
 
 /* The preset ranges, as menu items in the current container. */
@@ -709,11 +731,12 @@ typedef struct {
     float pos;
     int rows;
     float row_h;
-    bool loop, join_l, join_r;
+    bool loop, join_l, join_r, focus_visible;
     cui_color band, fg, dim;
     float font_size;
 } cui__wheel_paint;
 
+/** Draw the wheel content and its keyboard focus ring together. */
 static void cui__paint_wheel(cui_ctx *ui, cui_node *n, void *data) {
     cui__wheel_paint *p = data;
     cui_rect r = n->rect;
@@ -747,8 +770,10 @@ static void cui__paint_wheel(cui_ctx *ui, cui_node *n, void *data) {
         cui__draw_text_line(ui, CUI_FONT_BODY, p->font_size, r.x + (r.w - w) * 0.5f, y - lh * 0.5f, c, s, len, true);
     }
     cui_pop_clip(ui);
+    cui__draw_focus_ring(ui, r, n->radius, p->focus_visible ? 1.0f : 0.0f);
 }
 
+/** Build a wheel picker, apply input routed to its drum, and draw its focus ring with its rows. */
 bool cui_wheel_picker_ex(cui_ctx *ui, const char *id_str, const char *const *items, int count, int *index, const cui_wheel_opts *o) {
     cui_wheel_opts d;
     memset(&d, 0, sizeof d);
@@ -802,8 +827,9 @@ bool cui_wheel_picker_ex(cui_ctx *ui, const char *id_str, const char *const *ite
             st->vel = 0;
         }
     }
-    if (r.hovered && ui->scroll_dy != 0 && !st->dragging) {
-        st->wheel_acc -= ui->scroll_dy;
+    float wheel = r.hovered && !st->dragging ? cui__take_vertical_wheel(ui, id) : 0;
+    if (wheel != 0) {
+        st->wheel_acc -= wheel;
         int steps = (int)st->wheel_acc;
         if (steps == 0) steps = st->wheel_acc > 0 ? 1 : -1;
         st->wheel_acc = 0;
@@ -811,7 +837,6 @@ bool cui_wheel_picker_ex(cui_ctx *ui, const char *id_str, const char *const *ite
         if (o->loop) { k %= count; if (k < 0) k += count; target += (float)steps; }
         else { k = CUI_CLAMP(k, 0, count - 1); target = (float)k; }
         *index = k;
-        ui->scroll_dy = 0;
     }
     if (ui->focus == id) {
         int dk = 0;
@@ -834,13 +859,17 @@ bool cui_wheel_picker_ex(cui_ctx *ui, const char *id_str, const char *const *ite
     cui__wheel_paint *p = cui__frame_alloc(ui, sizeof *p);
     p->items = items; p->count = count; p->pos = st->pos.x; p->rows = rows; p->row_h = row_h; p->loop = o->loop;
     p->join_l = o->join_left; p->join_r = o->join_right;
+    p->focus_visible = r.focus_visible;
     p->band = CUI_C(ui, ACTIVE);
     p->fg = CUI_C(ui, FOREGROUND);
     p->dim = CUI_C(ui, TEXT_MUTED);
     p->font_size = cui__fs(ui, ui->theme.text_body + 2);
+    if (!cui_is_disabled(ui) && !st->dragging && count > 1) {
+        if (o->loop || *index > 0) n->flags |= CUI_HIT_WHEEL_UP;
+        if (o->loop || *index < count - 1) n->flags |= CUI_HIT_WHEEL_DOWN;
+    }
     n->paint = cui__paint_wheel;
     n->paint_data = p;
-    cui__focus_ring(ui, node, r.focus_visible ? 1.0f : 0.0f);
     ui->last_id = id;
     return *index != old;
 }
@@ -1012,8 +1041,10 @@ typedef struct {
     int major;
     const char *format;
     cui_color tick, major_c, label, marker;
+    bool focus_visible;
 } cui__ruler_paint;
 
+/** Draw the scale and marker before adding the keyboard focus ring. */
 static void cui__paint_ruler(cui_ctx *ui, cui_node *n, void *data) {
     cui__ruler_paint *p = data;
     cui_rect r = n->rect;
@@ -1044,8 +1075,10 @@ static void cui__paint_ruler(cui_ctx *ui, cui_node *n, void *data) {
     cui_draw_rect(ui, (cui_rect){ cx - 1, r.y + 2, 2, 28 }, CUI_CORNERS(1), p->marker);
     cui_vec2 tri[3] = { { cx - 5, r.y }, { cx + 5, r.y }, { cx, r.y + 6 } };
     cui_draw_polygon(ui, tri, 3, p->marker);
+    cui__draw_focus_ring(ui, r, n->radius, p->focus_visible ? 1.0f : 0.0f);
 }
 
+/** Build a ruler slider: it takes vertical wheel input before the enclosing view and keeps every rounded value in range. */
 bool cui_ruler_slider_ex(cui_ctx *ui, const char *label, float *value, float min, float max, const cui_ruler_opts *o) {
     cui_ruler_opts d;
     memset(&d, 0, sizeof d);
@@ -1081,12 +1114,13 @@ bool cui_ruler_slider_ex(cui_ctx *ui, const char *label, float *value, float min
             target = *value;
         }
     }
-    if (r.hovered && (ui->scroll_dx != 0 || ui->scroll_dy != 0) && !st->dragging) {
-        float dv = (ui->scroll_dx != 0 ? -ui->scroll_dx : -ui->scroll_dy) * step;
+    float wheel = r.hovered && !st->dragging ? cui__take_vertical_wheel(ui, rid) : 0;
+    if (r.hovered && (ui->scroll_dx != 0 || wheel != 0) && !st->dragging) {
+        float dv = (wheel != 0 ? -wheel : -ui->scroll_dx) * step;
         *value = cui__clampf(*value + (dv > 0 ? CUI_MAX(dv, step) : CUI_MIN(dv, -step)), min, max);
-        *value = roundf((*value - min) / step) * step + min;
+        *value = cui__clampf(roundf((*value - min) / step) * step + min, min, max);
         target = *value;
-        ui->scroll_dx = ui->scroll_dy = 0;
+        if (wheel == 0) ui->scroll_dx = 0;
     }
     if (ui->focus == rid) {
         float k = (ui->mods & CUI_MOD_SHIFT) ? major : 1;
@@ -1119,6 +1153,10 @@ bool cui_ruler_slider_ex(cui_ctx *ui, const char *label, float *value, float min
     int tape = cui__leaf(ui, rid, CUI_FILL, CUI_PX(52));
     ui->nodes[tape].self_align = CUI_ALIGN_STRETCH;
     cui__mark_interactive(ui, tape, CUI_IF_FOCUSABLE | CUI_IF_DRAG);
+    if (!cui_is_disabled(ui) && !st->dragging) {
+        if (*value > min) ui->nodes[tape].flags |= CUI_HIT_WHEEL_UP;
+        if (*value < max) ui->nodes[tape].flags |= CUI_HIT_WHEEL_DOWN;
+    }
     if (r.hovered || st->dragging) cui__set_cursor(ui, CUI_CURSOR_RESIZE_EW);
     cui__ruler_paint *p = cui__frame_alloc(ui, sizeof *p);
     p->value = st->shown.x; p->min = min; p->max = max; p->step = step; p->spacing = spacing; p->major = major; p->format = fmt;
@@ -1126,9 +1164,9 @@ bool cui_ruler_slider_ex(cui_ctx *ui, const char *label, float *value, float min
     p->major_c = CUI_C(ui, TEXT_SECONDARY);
     p->label = CUI_C(ui, TEXT_MUTED);
     p->marker = cui__emphasis(ui);
+    p->focus_visible = r.focus_visible;
     ui->nodes[tape].paint = cui__paint_ruler;
     ui->nodes[tape].paint_data = p;
-    cui__focus_ring(ui, tape, r.focus_visible ? 1.0f : 0.0f);
     cui__close(ui);
     ui->last_id = rid;
     return *value != old;
@@ -1162,6 +1200,7 @@ bool cui_histogram_slider_ex(cui_ctx *ui, const char *label, const float *bins, 
     memset(&d, 0, sizeof d);
     if (!o) o = &d;
     if (max <= min) max = min + 1;
+    if (bin_count < 0 || !bins) bin_count = 0;   /* a negative count would become a huge size below */
     const char *fmt = o->format ? o->format : "%.0f";
     cui_id id = cui_make_id(ui, label) ^ 0x4157u;
     int col = cui__node_new(ui, id);
@@ -1192,7 +1231,7 @@ bool cui_histogram_slider_ex(cui_ctx *ui, const char *label, const float *bins, 
     ui->nodes[bars].self_align = CUI_ALIGN_STRETCH;
     cui__hist_paint *p = cui__frame_alloc(ui, sizeof *p);
     p->bins = cui__frame_alloc(ui, sizeof(float) * (size_t)CUI_MAX(1, bin_count));
-    memcpy((float *)p->bins, bins, sizeof(float) * (size_t)bin_count);
+    if (bin_count > 0) memcpy((float *)p->bins, bins, sizeof(float) * (size_t)bin_count);
     p->n = bin_count; p->lo_t = anim[0]; p->hi_t = anim[1]; p->tmax = tmax;
     p->on = cui__emphasis(ui);
     p->off = CUI_C(ui, CONTROL_TRACK);
@@ -1403,10 +1442,10 @@ bool cui_path_has_extension(const char *path, const char *accept) {
     return false;
 }
 
-/* Claims this frame's drop if it landed inside r. Returns accepted count. */
+/** Claim this frame's drop only for an enabled target. */
 static int cui__claim_drop(cui_ctx *ui, cui_rect r, const char *accept, int *rejected) {
     *rejected = 0;
-    if (ui->drop_count == 0 || ui->drop_claimed || r.w <= 0) return 0;
+    if (cui_is_disabled(ui) || ui->drop_count == 0 || ui->drop_claimed || r.w <= 0) return 0;
     if (!cui__rect_contains(r, ui->drop_x, ui->drop_y)) return 0;
     ui->drop_claimed = true;
     int ok = 0;
@@ -1477,6 +1516,7 @@ static void cui__paint_dropzone(cui_ctx *ui, cui_node *n, void *data) {
 
 typedef struct { float hover, drag; cui_spring lift; double done_at; int done_count, rejected; } cui__drop_state;
 
+/** Build a dropzone and show drag feedback only while it can accept a drop. */
 int cui_dropzone_ex(cui_ctx *ui, const char *id_str, const cui_dropzone_opts *o) {
     cui_dropzone_opts d;
     memset(&d, 0, sizeof d);
@@ -1488,7 +1528,7 @@ int cui_dropzone_ex(cui_ctx *ui, const char *id_str, const cui_dropzone_opts *o)
     int rejected = 0;
     int got = cui__claim_drop(ui, pr, o->accept, &rejected);
     if (got || rejected) { st->done_at = ui->time; st->done_count = got; st->rejected = rejected; }
-    bool over = ui->drag_hover && cui__rect_contains(pr, ui->drag_x, ui->drag_y);
+    bool over = !cui_is_disabled(ui) && ui->drag_hover && cui__rect_contains(pr, ui->drag_x, ui->drag_y);
     cui__tween(ui, &st->hover, r.hovered ? 1.0f : 0.0f, CUI__T_HOVER);
     cui__tween(ui, &st->drag, over ? 1.0f : 0.0f, CUI__T_STATE);
     cui__spring(ui, &st->lift, over ? 1.0f : 0.0f, CUI_SPRING_SNAPPY);
@@ -1566,6 +1606,7 @@ static void cui__paint_avatar_overlay(cui_ctx *ui, cui_node *n, void *data) {
         cui_draw_rect_border(ui, cui__rect_inset(r, -4), CUI_CORNERS(rad + 4), cui__rgba(0, 0, 0, 0), cui_alpha(p->ring, p->ring_t), 2);
 }
 
+/** Build an avatar image target that only accepts drops while enabled. */
 int cui_avatar_upload(cui_ctx *ui, const char *id_str, const char *name, cui_texture *image, float size) {
     if (size <= 0) size = 88;
     cui_id id = cui_make_id(ui, id_str);
@@ -1586,7 +1627,7 @@ int cui_avatar_upload(cui_ctx *ui, const char *id_str, const char *name, cui_tex
         }
     }
     if (r.clicked) result = -1;
-    bool over = ui->drag_hover && cui__rect_contains(pr, ui->drag_x, ui->drag_y);
+    bool over = !cui_is_disabled(ui) && ui->drag_hover && cui__rect_contains(pr, ui->drag_x, ui->drag_y);
     cui__tween(ui, &st->hover, (r.hovered || over) ? 1.0f : 0.0f, CUI__T_HOVER);
     cui__tween(ui, &st->drag, over ? 1.0f : 0.0f, CUI__T_STATE);
     if (st->pop.x == 0) st->pop.x = 1;

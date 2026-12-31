@@ -1,16 +1,9 @@
-X11: the first window size fits the usable screen
-
-The size was cut to the screen only with the user's own scale factor. On a scaled display the window could open taller
-than the screen (1120 x 760 at 150% on 1920 x 1080 is 1140 px high; 22.12.2026). It is now kept in the part panels leave
-free (_NET_WORKAREA, which KWin gives in unscaled units), with a little to spare, and the smallest size gives way when
-even that is larger. New: cui_app_has_square_corners, for an app that draws its own edge. Applies after 0004.
-
 diff --git a/include/cui/cui_app.h b/include/cui/cui_app.h
-index 6b20331..1abf745 100644
+index db3d8b6..652f08b 100644
 --- a/include/cui/cui_app.h
 +++ b/include/cui/cui_app.h
-@@ -122,6 +122,8 @@ CUI_API void cui_app_show_window_menu(cui_app *app);
- CUI_API void cui_app_minimize(cui_app *app);
+@@ -285,6 +285,8 @@ CUI_API void cui_app_begin_move(cui_app *app);
+ CUI_API void cui_app_show_window_menu(cui_app *app);
  CUI_API void cui_app_toggle_maximize(cui_app *app);
  CUI_API bool cui_app_is_maximized(cui_app *app);
 +/* Maximized, fullscreen or tiled to a side: the window has no rounded corners now. */
@@ -19,10 +12,10 @@ index 6b20331..1abf745 100644
  /* The user's own size setting (X11 backend). Call before the app is created. The window's scale is the system's
   * (CUI_SCALE, else Xft.dpi) times `factor`, so 1.15 makes everything 15% larger on top of a HiDPI scale of 2.
 diff --git a/src/platform/cui_app_x11.c b/src/platform/cui_app_x11.c
-index 41d6e92..f11d956 100644
+index 1992426..54d414e 100644
 --- a/src/platform/cui_app_x11.c
 +++ b/src/platform/cui_app_x11.c
-@@ -160,6 +160,33 @@ static float cui__x11_dpi_scale(Display *dpy) {
+@@ -182,6 +182,33 @@ static float cui__x11_dpi_scale(Display *dpy) {
      return cui__x11_system_scale(dpy) * cui__x11_scale_factor;
  }
  
@@ -56,7 +49,17 @@ index 41d6e92..f11d956 100644
  static const char *cui__x11_get_clip(void *user);
  static void cui__x11_set_clip(void *user, const char *utf8);
  static void cui__x11_set_cursor(void *user, cui_cursor c);
-@@ -408,6 +435,11 @@ void cui_app_toggle_maximize(cui_app *app) {
+@@ -270,6 +297,9 @@ static void cui__x11_size_hints(cui_app *app, bool freed) {
+     }
+     hints->min_width = (int)(app->desc.min_width * x->scale);
+     hints->min_height = (int)(app->desc.min_height * x->scale);
++    /* a first size cut to a small screen is below the smallest one */
++    if (hints->min_width > x->normal_w) hints->min_width = x->normal_w;
++    if (hints->min_height > x->normal_h) hints->min_height = x->normal_h;
+     if (app->desc.fixed_size && !freed) {
+         hints->flags |= PMaxSize;
+         hints->min_width = hints->max_width = x->normal_w;
+@@ -501,6 +531,11 @@ void cui_app_toggle_maximize(cui_app *app) {
      XFlush(x->dpy);
  }
  
@@ -68,8 +71,8 @@ index 41d6e92..f11d956 100644
  bool cui_app_is_maximized(cui_app *app) {
      cui__x11 *x = cui__x11_of(app);
      return x && x->maximized;
-@@ -468,13 +500,16 @@ bool cui__plat_init(cui_app *app) {
-                      PointerMotionMask | EnterWindowMask | LeaveWindowMask | StructureNotifyMask | FocusChangeMask;
+@@ -563,13 +598,16 @@ bool cui__plat_init(cui_app *app) {
+     x->event_mask = swa.event_mask;
      x->width = (int)(app->desc.width * x->scale);
      x->height = (int)(app->desc.height * x->scale);
 -    /* With a scale factor above 1 the first size can be larger than the screen: keep it on the screen, and never
@@ -90,14 +93,5 @@ index 41d6e92..f11d956 100644
 +        if (x->width > sw - free_) x->width = sw - free_;
 +        if (x->height > sh - free_) x->height = sh - free_;
      }
-     x->win = XCreateWindow(x->dpy, root, 0, 0, (unsigned)x->width, (unsigned)x->height, 0, x->depth, InputOutput, x->visual,
-                            CWColormap | CWBorderPixel | CWBackPixel | CWEventMask, &swa);
-@@ -513,6 +548,8 @@ bool cui__plat_init(cui_app *app) {
-         hints->flags = PMinSize;
-         hints->min_width = (int)(app->desc.min_width * x->scale);
-         hints->min_height = (int)(app->desc.min_height * x->scale);
-+        if (hints->min_width > x->width) hints->min_width = x->width;
-+        if (hints->min_height > x->height) hints->min_height = x->height;
-         if (app->desc.fixed_size) {
-             hints->flags |= PMaxSize;
-             hints->min_width = hints->max_width = x->width;
+     x->normal_w = x->width;
+     x->normal_h = x->height;

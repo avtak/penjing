@@ -1,6 +1,8 @@
+diff --git a/include/cui/cui_app.h b/include/cui/cui_app.h
+index ab7794a..57168ff 100644
 --- a/include/cui/cui_app.h
 +++ b/include/cui/cui_app.h
-@@ -108,6 +108,21 @@
+@@ -272,6 +272,20 @@ typedef struct cui_file_dialog_opts {
  } cui_file_dialog_opts;
  CUI_API bool cui_app_file_dialog(cui_app *app, const cui_file_dialog_opts *opts, char *out, size_t cap);
  
@@ -15,24 +17,25 @@
 +CUI_API void cui_app_begin_move(cui_app *app);
 +/* From a right-button press in the title area: the window manager's window menu, where it offers one. */
 +CUI_API void cui_app_show_window_menu(cui_app *app);
-+CUI_API void cui_app_minimize(cui_app *app);
 +CUI_API void cui_app_toggle_maximize(cui_app *app);
 +CUI_API bool cui_app_is_maximized(cui_app *app);
 +
  /* Opens a URL or file with the system's default handler. */
  CUI_API bool cui_app_open_url(const char *url);
  
+diff --git a/src/platform/cui_app_x11.c b/src/platform/cui_app_x11.c
+index 7dbccb2..9e38efa 100644
 --- a/src/platform/cui_app_x11.c
 +++ b/src/platform/cui_app_x11.c
-@@ -10,6 +10,7 @@
- #include <X11/cursorfont.h>
- #include <X11/Xresource.h>
+@@ -14,6 +14,7 @@
  #include <dlfcn.h>
+ #include <errno.h>
+ #include <limits.h>
 +#include <math.h>
  #include <locale.h>
- #include <sys/select.h>
+ #include <poll.h>
  #include <time.h>
-@@ -72,6 +73,14 @@
+@@ -85,6 +86,14 @@ typedef struct {
      bool sync_pending;
      int (*SyncSetCounter)(Display *, unsigned long, cui__xsync_value);
      int (*SyncDestroyCounter)(Display *, unsigned long);
@@ -41,13 +44,13 @@
 +    bool csd, maximized, square, edge_cursor;
 +    int shaped_w, shaped_h, shaped_r;
 +    Cursor edge_cursors[8];
-+    Atom net_wm_moveresize, net_wm_state, net_wm_state_max_v, net_wm_state_max_h, net_wm_state_fullscreen, gtk_show_window_menu;
++    Atom net_wm_moveresize, gtk_show_window_menu;
 +    void (*ShapeCombineRectangles)(Display *, Window, int, int, int, XRectangle *, int, int, int);
 +    void (*ShapeCombineMask)(Display *, Window, int, int, int, Pixmap, int);
      Cursor cursors[CUI_CURSOR_COUNT];
      cui_cursor current_cursor;
      int width, height;     /* pixels */
-@@ -180,6 +189,211 @@
+@@ -283,6 +292,201 @@ static void cui__x11_sync_init(cui__x11 *x) {
      XSetWMProtocols(x->dpy, x->win, protocols, 2);
  }
  
@@ -78,17 +81,14 @@
 +    long hints[5] = { 2 /* MWM_HINTS_DECORATIONS */, 0, 0, 0, 0 };
 +    XChangeProperty(x->dpy, x->win, motif, motif, 32, PropModeReplace, (unsigned char *)hints, 5);
 +    x->net_wm_moveresize = XInternAtom(x->dpy, "_NET_WM_MOVERESIZE", False);
-+    x->net_wm_state = XInternAtom(x->dpy, "_NET_WM_STATE", False);
-+    x->net_wm_state_max_v = XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_VERT", False);
-+    x->net_wm_state_max_h = XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_HORZ", False);
-+    x->net_wm_state_fullscreen = XInternAtom(x->dpy, "_NET_WM_STATE_FULLSCREEN", False);
 +    x->gtk_show_window_menu = XInternAtom(x->dpy, "_GTK_SHOW_WINDOW_MENU", False);
 +    unsigned int shapes[8] = { XC_top_left_corner, XC_top_side, XC_top_right_corner, XC_right_side,
 +                               XC_bottom_right_corner, XC_bottom_side, XC_bottom_left_corner, XC_left_side };
 +    for (int i = 0; i < 8; i++) x->edge_cursors[i] = XCreateFontCursor(x->dpy, shapes[i]);
-+    /* _NET_WM_STATE changes (maximized) arrive as PropertyNotify */
-+    XWindowAttributes wa;
-+    if (XGetWindowAttributes(x->dpy, x->win, &wa)) XSelectInput(x->dpy, x->win, wa.your_event_mask | PropertyChangeMask);
++    /* _NET_WM_STATE changes (maximized) arrive as PropertyNotify; kept in event_mask, which the input method's own
++     * events are added to later */
++    x->event_mask |= PropertyChangeMask;
++    XSelectInput(x->dpy, x->win, x->event_mask);
 +    x->csd = true;
 +}
 +
@@ -132,9 +132,9 @@
 +    if (XGetWindowProperty(x->dpy, x->win, x->net_wm_state, 0, 64, False, XA_ATOM, &type, &format, &n, &after, &data) == Success && data) {
 +        Atom *a = (Atom *)data;
 +        for (unsigned long i = 0; i < n; i++) {
-+            if (a[i] == x->net_wm_state_max_v) v = true;
-+            if (a[i] == x->net_wm_state_max_h) hz = true;
-+            if (a[i] == x->net_wm_state_fullscreen) full = true;
++            if (a[i] == x->net_wm_maximized_vert) v = true;
++            if (a[i] == x->net_wm_maximized_horz) hz = true;
++            if (a[i] == x->net_wm_fullscreen) full = true;
 +        }
 +        XFree(data);
 +    }
@@ -227,13 +227,6 @@
 +    cui_input_mouse_button((app ? app : cui__x11_app)->ui, CUI_MOUSE_RIGHT, false);
 +}
 +
-+void cui_app_minimize(cui_app *app) {
-+    cui__x11 *x = cui__x11_of(app);
-+    if (!x) return;
-+    XIconifyWindow(x->dpy, x->win, x->screen);
-+    XFlush(x->dpy);
-+}
-+
 +void cui_app_toggle_maximize(cui_app *app) {
 +    cui__x11 *x = cui__x11_of(app);
 +    if (!x) return;
@@ -241,11 +234,11 @@
 +    memset(&e, 0, sizeof e);
 +    e.xclient.type = ClientMessage;
 +    e.xclient.window = x->win;
-+    e.xclient.message_type = x->net_wm_state ? x->net_wm_state : XInternAtom(x->dpy, "_NET_WM_STATE", False);
++    e.xclient.message_type = x->net_wm_state;
 +    e.xclient.format = 32;
 +    e.xclient.data.l[0] = 2; /* _NET_WM_STATE_TOGGLE */
-+    e.xclient.data.l[1] = (long)XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_VERT", False);
-+    e.xclient.data.l[2] = (long)XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_HORZ", False);
++    e.xclient.data.l[1] = (long)x->net_wm_maximized_vert;
++    e.xclient.data.l[2] = (long)x->net_wm_maximized_horz;
 +    e.xclient.data.l[3] = 1;
 +    XSendEvent(x->dpy, RootWindow(x->dpy, x->screen), False, SubstructureRedirectMask | SubstructureNotifyMask, &e);
 +    XFlush(x->dpy);
@@ -259,8 +252,8 @@
  /* After a frame reached the window: tell the window manager the size it asked for is drawn. */
  static void cui__x11_sync_done(cui__x11 *x) {
      if (!x->sync_pending || !x->sync_counter) return;
-@@ -248,6 +462,9 @@
-     x->cui_sel = XInternAtom(x->dpy, "CUI_SELECTION", False);
+@@ -369,6 +573,9 @@ bool cui__plat_init(cui_app *app) {
+     x->net_active_window = XInternAtom(x->dpy, "_NET_ACTIVE_WINDOW", False);
      XSetWMProtocols(x->dpy, x->win, &x->wm_delete, 1);
      cui__x11_sync_init(x);
 +    cui__x11_frame_init(x);
@@ -269,7 +262,7 @@
      /* accept files dragged from file managers (XDND version 5) */
      x->xdnd_aware = XInternAtom(x->dpy, "XdndAware", False);
      x->xdnd_enter = XInternAtom(x->dpy, "XdndEnter", False);
-@@ -314,6 +531,7 @@
+@@ -479,6 +686,7 @@ void cui__plat_show(cui_app *app) {
  
  void cui__plat_shutdown(cui_app *app) {
      cui__x11 *x = cui__x(app);
@@ -277,7 +270,7 @@
      if (!x) return;
      if (x->ctx) { x->MakeCurrent(x->dpy, None, NULL); x->DestroyContext(x->dpy, x->ctx); }
      if (x->image) { x->image->data = NULL; XDestroyImage(x->image); }
-@@ -322,6 +540,7 @@
+@@ -489,6 +697,7 @@ void cui__plat_shutdown(cui_app *app) {
      for (int i = 0; i < CUI_CURSOR_COUNT; i++) if (x->cursors[i]) XFreeCursor(x->dpy, x->cursors[i]);
      if (x->gc) XFreeGC(x->dpy, x->gc);
      if (x->sync_counter) x->SyncDestroyCounter(x->dpy, x->sync_counter);
@@ -285,7 +278,7 @@
      XDestroyWindow(x->dpy, x->win);
      XFreeColormap(x->dpy, x->cmap);
      XCloseDisplay(x->dpy);
-@@ -440,7 +659,8 @@
+@@ -624,7 +833,8 @@ static void cui__x11_set_cursor(void *user, cui_cursor c) {
      cui__x11 *x = cui__x(app);
      if (c == x->current_cursor || (int)c < 0 || c >= CUI_CURSOR_COUNT) return;
      x->current_cursor = c;
@@ -295,7 +288,7 @@
      XFlush(x->dpy);
  }
  
-@@ -687,6 +907,14 @@
+@@ -897,6 +1107,14 @@ static void cui__x11_event(cui_app *app, XEvent *ev) {
          if (ev->xconfigure.width != x->width || ev->xconfigure.height != x->height) {
              x->width = ev->xconfigure.width;
              x->height = ev->xconfigure.height;
@@ -310,7 +303,7 @@
              cui_request_redraw(ui);
          }
          break;
-@@ -694,19 +922,51 @@
+@@ -904,19 +1122,51 @@ static void cui__x11_event(cui_app *app, XEvent *ev) {
          app->force_present = true;
          cui_request_redraw(ui);
          break;

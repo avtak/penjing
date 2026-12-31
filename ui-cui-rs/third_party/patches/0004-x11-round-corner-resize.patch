@@ -1,11 +1,8 @@
-X11: a rounded corner of the client-side frame can be grabbed
-
-The resize strip is straight, so at a corner with a radius the first visible pixel lay beyond it and a press there did
-nothing. The strip now follows the curve. On top of 0003.
-
+diff --git a/src/platform/cui_app_x11.c b/src/platform/cui_app_x11.c
+index b61bbfc..1992426 100644
 --- a/src/platform/cui_app_x11.c
 +++ b/src/platform/cui_app_x11.c
-@@ -294,11 +294,18 @@
+@@ -394,11 +394,18 @@ static void cui__x11_frame_read_state(cui__x11 *x) {
      x->square = v || hz || full;
  }
  

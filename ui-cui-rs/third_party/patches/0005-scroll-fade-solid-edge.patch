@@ -1,13 +1,8 @@
-Scroll areas: the fade at an edge ends in a solid strip
-
-The fade into the background was a plain gradient, and near the start or end of the list only partly there, so a
-line of text cut by the edge still showed in half (Preferences, at a larger text size). The fade is now taller, its
-last part at the edge is solid and about a line of text tall, it is fully there once a few pixels are cut, and it
-runs 2 px past the edge, over the pixel row the clip covers. Applies on its own.
-
+diff --git a/src/cui_widgets.c b/src/cui_widgets.c
+index 7d2579d..40b3c21 100644
 --- a/src/cui_widgets.c
 +++ b/src/cui_widgets.c
-@@ -1231,12 +1231,24 @@ void cui__paint_scrollbars(cui_ctx *ui, cui_node *n, cui_rect clip) {
+@@ -1272,12 +1272,24 @@ void cui__paint_scrollbars(cui_ctx *ui, cui_node *n, cui_rect clip) {
      float max_y = st->content_h - r.h;
      if (st->fade.a > 0 && max_y > 0.5f) {
          /* each edge fades in as content moves past it */

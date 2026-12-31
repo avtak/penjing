@@ -276,10 +276,15 @@ static void cui__measure_w(cui_ctx *ui, int i) {
     if (n->flags & CUI_NF_TEXT) {
 #ifdef CUI_TEXT_SHAPING
         ui->text_direction = n->rtl ? CUI_DIRECTION_RTL : CUI_DIRECTION_LTR;
+        if (cui__text_needs_shaping(ui, n->text, n->text_len)) {
+            cui__text_intrinsics(ui, n->font, n->font_size, n->text, n->text_len, (n->flags & CUI_NF_TABULAR) != 0, &pref, &minc);
+        } else
 #endif
-        pref = cui__text_width(ui, n->font, n->font_size, n->text, n->text_len, (n->flags & CUI_NF_TABULAR) != 0);
-        if (n->flags & CUI_NF_WRAP) minc = cui__text_min_width(ui, n->font, n->font_size, n->text, n->text_len);
-        else minc = CUI_MIN(pref, n->font_size * 2.5f);   /* single lines can shrink and show an ellipsis */
+        {
+            pref = cui__text_width(ui, n->font, n->font_size, n->text, n->text_len, (n->flags & CUI_NF_TABULAR) != 0);
+            if (n->flags & CUI_NF_WRAP) minc = cui__text_min_width(ui, n->font, n->font_size, n->text, n->text_len);
+        }
+        if (!(n->flags & CUI_NF_WRAP)) minc = CUI_MIN(pref, n->font_size * 2.5f);   /* single lines can shrink and show an ellipsis */
 #ifdef CUI_TEXT_SHAPING
         ui->text_direction = 0;
 #endif
@@ -656,6 +661,9 @@ static void cui__record_rect(cui_ctx *ui, cui_node *n) {
     cui_state_entry *e = cui__state_entry(ui, n->id);
     e->rect = n->rect;
     e->has_rect = true;
+#ifdef CUI_TEXT_SHAPING
+    e->rtl = n->rtl;
+#endif
 }
 
 
@@ -806,6 +814,7 @@ static void cui__place(cui_ctx *ui, int i) {
             if (r > max_r) max_r = r;
             if (b > max_b) max_b = b;
             if (n->rtl) ch->rect.x = n->rect.x + n->rect.w - (ch->rect.x - n->rect.x) - ch->rect.w;
+            ch->rect.x += ch->move_x; ch->rect.y += ch->move_y;
         }
     }
     n->content_w = max_r + n->pad[1] + n->pad[3];
@@ -816,6 +825,7 @@ static void cui__place(cui_ctx *ui, int i) {
         ss->content_h = n->content_h;
         ss->view_w = n->rect.w;
         ss->view_h = n->rect.h;
+        ss->laid_y = ss->y;
     }
     for (int c = n->first; c >= 0; c = ui->nodes[c].next) cui__place(ui, c);
     for (int c = n->abs_first; c >= 0; c = ui->nodes[c].next) {
@@ -1042,6 +1052,8 @@ static void cui__paint_node(cui_ctx *ui, int i, cui_rect clip) {
         n->text = text;
     }
     bool clips = (n->flags & (CUI_NF_CLIP | CUI_NF_SCROLL_X | CUI_NF_SCROLL_Y)) != 0;
+    bool is_vscroll = (n->flags & CUI_NF_SCROLL_Y) != 0 && !xf && ui->dl.xform_depth == 1;
+    int scroll_cmd_first = is_vscroll ? cui__draw_split(ui) : 0;
     cui_rect child_clip = clip;
     if (clips) {
         cui_push_clip(ui, r);
@@ -1065,6 +1077,54 @@ static void cui__paint_node(cui_ctx *ui, int i, cui_rect clip) {
             if (ui->nodes[c].flags & CUI_NF_OVERLAY) cui__paint_node(ui, c, child_clip);
     if (clips) cui_pop_clip(ui);
     n = &ui->nodes[i];
+    if (is_vscroll) {
+        int scroll_cmd_last = ui->dl.cmd_count;
+        while (scroll_cmd_last > scroll_cmd_first && ui->dl.cmd[scroll_cmd_last - 1].index_count == 0)
+            scroll_cmd_last--;
+        cui_scroll_state *st = cui_state(ui, n->id, sizeof *st);
+        float sc = ui->scale > 0.0f ? ui->scale : 1.0f;
+        bool whole_scale = fabsf(sc - roundf(sc)) < 0.001f && roundf(sc) >= 1.0f;
+        float cur_sy_f = n->scroll_y * sc;
+        float prev_sy_f = st->prev_scroll_y * sc;
+        if (whole_scale && st->has_prev && st->fade.a == 0 && fabsf(n->scroll_x - st->prev_scroll_x) < 0.01f &&
+            fabsf(n->rect.x - st->prev_rect.x) < 0.1f && fabsf(n->rect.y - st->prev_rect.y) < 0.1f &&
+            fabsf(n->rect.w - st->prev_rect.w) < 0.1f && fabsf(n->rect.h - st->prev_rect.h) < 0.1f &&
+            scroll_cmd_last > scroll_cmd_first &&
+            isfinite(cur_sy_f) && isfinite(prev_sy_f) && fabsf(cur_sy_f) < 1e7f && fabsf(prev_sy_f) < 1e7f) {
+            int cur_sy_px = (int)lroundf(cur_sy_f);
+            int prev_sy_px = (int)lroundf(prev_sy_f);
+            int dy_px = cur_sy_px - prev_sy_px;
+            if (dy_px != 0 && fabsf(cur_sy_f - (float)cur_sy_px) < 0.02f &&
+                fabsf(prev_sy_f - (float)prev_sy_px) < 0.02f &&
+                ui->dl.scroll_blit_count < CUI__MAX_SCROLL_BLITS) {
+                cui_rect vr = cui__rect_intersect(n->rect, clip);
+                int sx0 = (int)ceilf(vr.x * sc);
+                int sy0 = (int)ceilf(vr.y * sc);
+                int sx1 = (int)floorf((vr.x + vr.w) * sc);
+                int sy1 = (int)floorf((vr.y + vr.h) * sc);
+                if (st->content_h > st->view_h + 0.5f) {
+                    sx1 -= (int)ceilf(CUI__SCROLLBAR_ZONE * sc);
+                }
+                if ((n->flags & CUI_NF_SCROLL_X) && st->content_w > st->view_w + 0.5f) {
+                    sy1 -= (int)ceilf(CUI__SCROLLBAR_ZONE * sc);
+                }
+                int vh_px = sy1 - sy0;
+                if (sx1 - sx0 > 32 && vh_px > 64 && dy_px > -(vh_px - 32) && dy_px < vh_px - 32) {
+                    ui->dl.scroll_blits[ui->dl.scroll_blit_count++] = (cui_scroll_blit){
+                        n->id, sx0, sy0, sx1, sy1, dy_px, cur_sy_px, scroll_cmd_first, scroll_cmd_last
+                    };
+                    (void)cui__draw_split(ui);
+                }
+            }
+        }
+        st->prev_scroll_x = n->scroll_x;
+        st->prev_scroll_y = n->scroll_y;
+        st->prev_rect = n->rect;
+        st->has_prev = true;
+    } else if (n->flags & CUI_NF_SCROLL_Y) {
+        cui_scroll_state *st = cui_state(ui, n->id, sizeof *st);
+        st->has_prev = false;
+    }
     if (border_after) cui_draw_rect_border(ui, r, n->radius, cui__rgba(0, 0, 0, 0), n->border_color, n->border);
     if (n->paint && (n->flags & CUI_NF_PAINT_AFTER)) n->paint(ui, n, n->paint_data);
     if (n->flags & (CUI_NF_SCROLL_X | CUI_NF_SCROLL_Y)) cui__paint_scrollbars(ui, n, clip);
@@ -1072,6 +1132,8 @@ static void cui__paint_node(cui_ctx *ui, int i, cui_rect clip) {
 }
 
 void cui__paint_add_hit(cui_ctx *ui, cui_id id, cui_rect r, uint32_t flags) { cui__add_hit(ui, id, r, flags); }
+
+#define CUI__WHEEL_XFORM 0x5E1F0A2Du   /* salts the id of a wheel area's recorded transform */
 
 void cui__paint_wheel_hit(cui_ctx *ui, cui_id id, cui_rect r) {
     cui_rect clip = ui->dl.clip_stack[ui->dl.clip_depth - 1];
@@ -1081,7 +1143,34 @@ void cui__paint_wheel_hit(cui_ctx *ui, cui_id id, cui_rect r) {
     cui_scroll_state *ss = cui_state(ui, id, sizeof *ss);
     ss->view_w = r.w; ss->view_h = r.h;
     ss->content_w = r.w + 1e6f; ss->content_h = r.h + 1e6f;
-    cui__add_hit(ui, id, cui__rect_intersect(r, cp), CUI_NF_SCROLL_X | CUI_NF_SCROLL_Y);
+    cui__add_hit(ui, id, cui__rect_intersect(cui__xform_rect(ui, r), cp), CUI_NF_SCROLL_X | CUI_NF_SCROLL_Y);
+    /* the transform it was drawn with, for cui__wheel_point while the wheel is handled next frame */
+    cui_xform x = ui->dl.xform_stack[ui->dl.xform_depth - 1];
+    cui_xform *wx = cui_state(ui, id ^ CUI__WHEEL_XFORM, sizeof *wx);
+    *wx = (cui_xform){ .scale = x.scale, .ox = x.ox / s, .oy = x.oy / s };
+}
+
+cui_vec2 cui__wheel_point(cui_ctx *ui, cui_id id) {
+    cui_vec2 p = ui->building.screen_pointer ? *ui->building.screen_pointer : cui_mouse_pos(ui);
+    const cui_xform *wx = cui_state(ui, id ^ CUI__WHEEL_XFORM, sizeof *wx);
+    if (!(wx->scale > 0)) return p;   /* not painted yet: no transform known */
+    return (cui_vec2){ (p.x - wx->ox) / wx->scale, (p.y - wx->oy) / wx->scale };
+}
+
+/** Choose one camera action even when a trackpad reports both wheel axes. */
+cui__chart_action cui__chart_wheel(cui_ctx *ui, bool rows) {
+    if (ui->scroll_dy != 0 && (ui->mods & (CUI_MOD_CTRL | CUI_MOD_PRIMARY))) return CUI__CHART_ZOOM;
+    if ((ui->mods & CUI_MOD_SHIFT) || (ui->scroll_dx != 0 && fabsf(ui->scroll_dx) >= fabsf(ui->scroll_dy))) return CUI__CHART_PAN;
+    return rows ? CUI__CHART_ROWS : CUI__CHART_ZOOM;
+}
+
+/** Backends can report Shift+wheel in either axis. Use the larger motion, not incidental drift. */
+float cui__chart_pan_delta(cui_ctx *ui) {
+    return fabsf(ui->scroll_dx) >= fabsf(ui->scroll_dy) ? ui->scroll_dx : ui->scroll_dy;
+}
+
+void cui_wheel_region(cui_ctx *ui, cui_id id, cui_rect rect) {
+    if (!cui_is_disabled(ui)) cui__paint_wheel_hit(ui, id, rect);   /* a disabled canvas leaves the wheel to the page */
 }
 
 void cui__paint(cui_ctx *ui) {

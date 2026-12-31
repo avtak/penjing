@@ -161,16 +161,19 @@ static void cui__paint_status(cui_ctx *ui, cui_node *n, void *data) {
     }
 }
 
+/** Draw a task glyph, with a still arc for running tasks under reduced motion. */
 static void cui__status_node(cui_ctx *ui, cui_task_status s, float size) {
     int n = cui__leaf(ui, 0, CUI_PX(size), CUI_PX(size));
     cui__st_paint *p = cui__frame_alloc(ui, sizeof *p);
-    p->s = s; p->t = (float)fmod(ui->time, 1000.0);
+    bool animate = s == CUI_TASK_RUNNING && ui->theme.motion > 0;
+    p->s = s;
+    p->t = animate ? (float)fmod(ui->time, 1000.0) : 0;
     p->c = s == CUI_TASK_DONE ? (ui->accent == CUI_ACCENT_NEUTRAL ? CUI_C(ui, SUCCESS) : CUI_C(ui, ACCENT)) : cui__ai_accent(ui);
     p->ring = CUI_C(ui, BORDER_STRONG);
     ui->nodes[n].paint = cui__paint_status;
     ui->nodes[n].paint_data = p;
     ui->nodes[n].self_align = CUI_ALIGN_CENTER;
-    if (s == CUI_TASK_RUNNING) ui->animating = true;
+    if (animate) ui->animating = true;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -264,14 +267,18 @@ void cui_tool_call_ex(cui_ctx *ui, const char *id_str, const char *name, const c
 /* Agent plan                                                               */
 /* ------------------------------------------------------------------------ */
 
-typedef struct { float y0, y1; float x0, x1; cui_color done, rest; float split; } cui__plan_rail;   /* x0, x1: the rail under the icons, left to right and right to left */
+/* x0, x1: the rail under the icons, left to right and right to left. The places come from last
+ * frame's rectangles; first is where the first step was then, so the paint can move them by as
+ * much as the steps moved since (in a dialog being dragged). */
+typedef struct { float y0, y1; float x0, x1; cui_color done, rest; float split; cui_vec2 first; } cui__plan_rail;
 static void cui__paint_plan_rail(cui_ctx *ui, cui_node *n, void *data) {
     cui__plan_rail *p = data;
-    if (p->y1 <= p->y0) return;
-    float x = n->rtl ? p->x1 : p->x0;
-    float split = cui__clampf(p->split, p->y0, p->y1);
-    if (split > p->y0) cui_draw_rect(ui, (cui_rect){ x - 0.75f, p->y0, 1.5f, split - p->y0 }, CUI_CORNERS(0.75f), p->done);
-    if (p->y1 > split) cui_draw_rect(ui, (cui_rect){ x - 0.75f, split, 1.5f, p->y1 - split }, CUI_CORNERS(0.75f), p->rest);
+    if (p->y1 <= p->y0 || n->first < 0) return;
+    float dx = ui->nodes[n->first].rect.x - p->first.x, dy = ui->nodes[n->first].rect.y - p->first.y;
+    float x = (n->rtl ? p->x1 : p->x0) + dx, y0 = p->y0 + dy, y1 = p->y1 + dy;
+    float split = cui__clampf(p->split + dy, y0, y1);
+    if (split > y0) cui_draw_rect(ui, (cui_rect){ x - 0.75f, y0, 1.5f, split - y0 }, CUI_CORNERS(0.75f), p->done);
+    if (y1 > split) cui_draw_rect(ui, (cui_rect){ x - 0.75f, split, 1.5f, y1 - split }, CUI_CORNERS(0.75f), p->rest);
 }
 
 int cui_agent_plan_ex(cui_ctx *ui, const char *id_str, const cui_plan_step *steps, int count, const cui_agent_plan_opts *o) {
@@ -321,7 +328,7 @@ int cui_agent_plan_ex(cui_ctx *ui, const char *id_str, const cui_plan_step *step
         if (r.clicked) clicked = k;
         cui_rect pr = cui__prev_rect(ui, sid);
         float cy = pr.y + 9 + 10;
-        if (k == 0) first_y = cy;
+        if (k == 0) { first_y = cy; rail->first.x = pr.x; rail->first.y = pr.y; }
         if (k == count - 1) last_y = cy;
         if (s->status == CUI_TASK_DONE || s->status == CUI_TASK_SKIPPED || s->status == CUI_TASK_RUNNING) split = cy;
         rail->x0 = pr.x + 10; rail->x1 = pr.x + pr.w - 10;
@@ -785,7 +792,9 @@ static bool cui__model_item(cui_ctx *ui, const cui_model *m, bool checked) {
     cui__close(ui);
     if (checked) cui__icon_node(ui, CUI_ICON_CHECK, 16, CUI_C(ui, FOREGROUND));
     cui__close(ui);
-    bool chosen = r.clicked || (hl && cui_key_pressed(ui, CUI_KEY_ENTER));
+    /* A full disabled stack cannot represent the extra scope of a fading popup. */
+    bool chosen = b && !b->disabled_pushed && !cui_is_disabled(ui) &&
+                  (r.clicked || (hl && cui_key_pressed(ui, CUI_KEY_ENTER)));
     if (chosen) { cui__close_all_popups(ui); ui->kpressed[CUI_KEY_ENTER] = 0; }
     return chosen;
 }
@@ -978,6 +987,7 @@ static void cui__composer_recorder(cui_ctx *ui, const cui__cmp_ids *ids, cui__cm
     cui__close(ui);
 }
 
+/** Draw the chat composer, its field as tall as the wrapped draft up to max_lines. */
 int cui_chat_composer_ex(cui_ctx *ui, const char *id_str, char *buf, size_t cap, const cui_composer_opts *o) {
     cui_composer_opts d;
     memset(&d, 0, sizeof d);
@@ -1024,7 +1034,7 @@ int cui_chat_composer_ex(cui_ctx *ui, const char *id_str, char *buf, size_t cap,
     int lines = 1;
     if (fr.w > 0) {
         cui_text_layout_line *wl = NULL;
-        lines = cui__edit_lines(ui, CUI_FONT_BODY, size, buf, (int)strlen(buf), fr.w, &wl);
+        lines = cui__edit_lines(ui, CUI_FONT_BODY, size, buf, (int)strlen(buf), fr.w, false, &wl);
     }
     int maxl = o->max_lines > 0 ? o->max_lines : 8;
     lines = CUI_CLAMP(lines, 1, maxl);

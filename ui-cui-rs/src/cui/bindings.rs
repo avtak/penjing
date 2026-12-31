@@ -172,9 +172,10 @@ pub const CUI_ICON_REPEAT: &[u8; 4] = b"\xEE\x85\x86\0";
 pub const CUI_ICON_RADIO: &[u8; 4] = b"\xEE\x85\x82\0";
 pub const CUI_ICON_AUDIO_LINES: &[u8; 4] = b"\xEE\x95\x9A\0";
 pub const CUI_VERSION_MAJOR: u32 = 1;
-pub const CUI_VERSION_MINOR: u32 = 4;
+pub const CUI_VERSION_MINOR: u32 = 6;
 pub const CUI_VERSION_PATCH: u32 = 0;
-pub const CUI_VERSION_STRING: &[u8; 6] = b"1.4.0\0";
+pub const CUI_VERSION_STRING: &[u8; 6] = b"1.6.0\0";
+pub const CUI_TOUCH_MAX: u32 = 10;
 pub const CUI_VOICE_SILENT: f64 = -1.0;
 pub const CUI_REGEX_GROUPS: u32 = 10;
 pub const CUI_FLAG_ENVS: u32 = 8;
@@ -392,10 +393,11 @@ pub struct cui_ctx_desc {
     pub accent: cui_accent,
     pub no_default_fonts: bool,
     pub direction: cui_direction,
+    pub load_system_cjk: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_ctx_desc"][::std::mem::size_of::<cui_ctx_desc>() - 80usize];
+    ["Size of cui_ctx_desc"][::std::mem::size_of::<cui_ctx_desc>() - 88usize];
     ["Alignment of cui_ctx_desc"][::std::mem::align_of::<cui_ctx_desc>() - 8usize];
     ["Offset of field: cui_ctx_desc::renderer"]
         [::std::mem::offset_of!(cui_ctx_desc, renderer) - 0usize];
@@ -408,6 +410,8 @@ const _: () = {
         [::std::mem::offset_of!(cui_ctx_desc, no_default_fonts) - 72usize];
     ["Offset of field: cui_ctx_desc::direction"]
         [::std::mem::offset_of!(cui_ctx_desc, direction) - 76usize];
+    ["Offset of field: cui_ctx_desc::load_system_cjk"]
+        [::std::mem::offset_of!(cui_ctx_desc, load_system_cjk) - 80usize];
 };
 impl Default for cui_ctx_desc {
     fn default() -> Self {
@@ -535,7 +539,13 @@ pub const CUI_KEY_F9: cui_key = 64;
 pub const CUI_KEY_F10: cui_key = 65;
 pub const CUI_KEY_F11: cui_key = 66;
 pub const CUI_KEY_F12: cui_key = 67;
-pub const CUI_KEY_COUNT: cui_key = 68;
+pub const CUI_KEY_LEFT_BRACKET: cui_key = 68;
+pub const CUI_KEY_RIGHT_BRACKET: cui_key = 69;
+pub const CUI_KEY_SEMICOLON: cui_key = 70;
+pub const CUI_KEY_APOSTROPHE: cui_key = 71;
+pub const CUI_KEY_BACKSLASH: cui_key = 72;
+pub const CUI_KEY_GRAVE: cui_key = 73;
+pub const CUI_KEY_COUNT: cui_key = 74;
 pub type cui_key = ::std::os::raw::c_uint;
 pub const CUI_MOD_SHIFT: cui_mod = 1;
 pub const CUI_MOD_CTRL: cui_mod = 2;
@@ -551,6 +561,99 @@ pub const CUI_CURSOR_MOVE: cui_cursor = 5;
 pub const CUI_CURSOR_NOT_ALLOWED: cui_cursor = 6;
 pub const CUI_CURSOR_COUNT: cui_cursor = 7;
 pub type cui_cursor = ::std::os::raw::c_uint;
+pub const CUI_INPUT_MOUSE_MOVE: cui_input_event_kind = 0;
+pub const CUI_INPUT_MOUSE_BUTTON: cui_input_event_kind = 1;
+pub const CUI_INPUT_MOUSE_LEAVE: cui_input_event_kind = 2;
+pub const CUI_INPUT_SCROLL: cui_input_event_kind = 3;
+pub const CUI_INPUT_KEY: cui_input_event_kind = 4;
+pub const CUI_INPUT_TEXT: cui_input_event_kind = 5;
+pub const CUI_INPUT_FOCUS: cui_input_event_kind = 6;
+pub const CUI_INPUT_TOUCH: cui_input_event_kind = 7;
+pub const CUI_INPUT_TOUCH_MOVE: cui_input_event_kind = 8;
+pub type cui_input_event_kind = ::std::os::raw::c_uint;
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct cui_input_event {
+    pub kind: cui_input_event_kind,
+    pub position: cui_vec2,
+    pub delta: cui_vec2,
+    pub button: cui_mouse_button,
+    pub key: cui_key,
+    pub mods: ::std::os::raw::c_int,
+    pub finger: ::std::os::raw::c_int,
+    pub down: bool,
+    pub focused: bool,
+    pub text: *const ::std::os::raw::c_char,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of cui_input_event"][::std::mem::size_of::<cui_input_event>() - 48usize];
+    ["Alignment of cui_input_event"][::std::mem::align_of::<cui_input_event>() - 8usize];
+    ["Offset of field: cui_input_event::kind"]
+        [::std::mem::offset_of!(cui_input_event, kind) - 0usize];
+    ["Offset of field: cui_input_event::position"]
+        [::std::mem::offset_of!(cui_input_event, position) - 4usize];
+    ["Offset of field: cui_input_event::delta"]
+        [::std::mem::offset_of!(cui_input_event, delta) - 12usize];
+    ["Offset of field: cui_input_event::button"]
+        [::std::mem::offset_of!(cui_input_event, button) - 20usize];
+    ["Offset of field: cui_input_event::key"]
+        [::std::mem::offset_of!(cui_input_event, key) - 24usize];
+    ["Offset of field: cui_input_event::mods"]
+        [::std::mem::offset_of!(cui_input_event, mods) - 28usize];
+    ["Offset of field: cui_input_event::finger"]
+        [::std::mem::offset_of!(cui_input_event, finger) - 32usize];
+    ["Offset of field: cui_input_event::down"]
+        [::std::mem::offset_of!(cui_input_event, down) - 36usize];
+    ["Offset of field: cui_input_event::focused"]
+        [::std::mem::offset_of!(cui_input_event, focused) - 37usize];
+    ["Offset of field: cui_input_event::text"]
+        [::std::mem::offset_of!(cui_input_event, text) - 40usize];
+};
+impl Default for cui_input_event {
+    fn default() -> Self {
+        let mut s = ::std::mem::MaybeUninit::<Self>::uninit();
+        unsafe {
+            ::std::ptr::write_bytes(s.as_mut_ptr(), 0, 1);
+            s.assume_init()
+        }
+    }
+}
+pub type cui_input_hook_fn = ::std::option::Option<
+    unsafe extern "C" fn(
+        ui: *mut cui_ctx,
+        event: *const cui_input_event,
+        user: *mut ::std::os::raw::c_void,
+    ) -> bool,
+>;
+unsafe extern "C" {
+    pub fn cui_set_input_hook(
+        ui: *mut cui_ctx,
+        hook: cui_input_hook_fn,
+        user: *mut ::std::os::raw::c_void,
+    );
+}
+pub type cui_input_route_fn = ::std::option::Option<
+    unsafe extern "C" fn(
+        ui: *mut cui_ctx,
+        user: *mut ::std::os::raw::c_void,
+        event: *const cui_input_event,
+    ) -> bool,
+>;
+unsafe extern "C" {
+    pub fn cui_dispatch_input(
+        ui: *mut cui_ctx,
+        event: *const cui_input_event,
+        route: cui_input_route_fn,
+        user: *mut ::std::os::raw::c_void,
+    );
+}
+unsafe extern "C" {
+    pub fn cui_input_repeated(ui: *mut cui_ctx) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_key_action_down(ui: *mut cui_ctx, key: cui_key) -> bool;
+}
 unsafe extern "C" {
     pub fn cui_input_mouse_move(ui: *mut cui_ctx, x: f32, y: f32);
 }
@@ -571,6 +674,36 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn cui_input_focus(ui: *mut cui_ctx, window_focused: bool);
+}
+unsafe extern "C" {
+    pub fn cui_input_touch(
+        ui: *mut cui_ctx,
+        finger: ::std::os::raw::c_int,
+        down: bool,
+        x: f32,
+        y: f32,
+    );
+}
+unsafe extern "C" {
+    pub fn cui_input_touch_move(ui: *mut cui_ctx, finger: ::std::os::raw::c_int, x: f32, y: f32);
+}
+unsafe extern "C" {
+    pub fn cui_input_touch_cancel(ui: *mut cui_ctx, finger: ::std::os::raw::c_int);
+}
+unsafe extern "C" {
+    pub fn cui_touch_count(ui: *mut cui_ctx) -> ::std::os::raw::c_int;
+}
+unsafe extern "C" {
+    pub fn cui_touch_down(ui: *mut cui_ctx, finger: ::std::os::raw::c_int) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_touch_pressed(ui: *mut cui_ctx, finger: ::std::os::raw::c_int) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_touch_released(ui: *mut cui_ctx, finger: ::std::os::raw::c_int) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_touch_pos(ui: *mut cui_ctx, finger: ::std::os::raw::c_int) -> cui_vec2;
 }
 unsafe extern "C" {
     pub fn cui_input_file_hover(ui: *mut cui_ctx, hovering: bool, x: f32, y: f32);
@@ -596,6 +729,26 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn cui_file_drag_active(ui: *mut cui_ctx) -> bool;
 }
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct cui_window_frame {
+    pub maximized: bool,
+    pub resizable: bool,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of cui_window_frame"][::std::mem::size_of::<cui_window_frame>() - 2usize];
+    ["Alignment of cui_window_frame"][::std::mem::align_of::<cui_window_frame>() - 1usize];
+    ["Offset of field: cui_window_frame::maximized"]
+        [::std::mem::offset_of!(cui_window_frame, maximized) - 0usize];
+    ["Offset of field: cui_window_frame::resizable"]
+        [::std::mem::offset_of!(cui_window_frame, resizable) - 1usize];
+};
+pub const CUI_WINDOW_BUTTON_MINIMIZE: cui_window_button = 0;
+pub const CUI_WINDOW_BUTTON_MAXIMIZE: cui_window_button = 1;
+pub const CUI_WINDOW_BUTTON_RESTORE: cui_window_button = 2;
+pub const CUI_WINDOW_BUTTON_CLOSE: cui_window_button = 3;
+pub type cui_window_button = ::std::os::raw::c_uint;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct cui_platform_iface {
@@ -624,10 +777,19 @@ pub struct cui_platform_iface {
             rgba: *mut ::std::os::raw::c_uchar,
         ) -> bool,
     >,
+    pub window_frame: ::std::option::Option<
+        unsafe extern "C" fn(
+            user: *mut ::std::os::raw::c_void,
+            frame: *mut cui_window_frame,
+        ) -> bool,
+    >,
+    pub window_button: ::std::option::Option<
+        unsafe extern "C" fn(user: *mut ::std::os::raw::c_void, button: cui_window_button),
+    >,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_platform_iface"][::std::mem::size_of::<cui_platform_iface>() - 48usize];
+    ["Size of cui_platform_iface"][::std::mem::size_of::<cui_platform_iface>() - 64usize];
     ["Alignment of cui_platform_iface"][::std::mem::align_of::<cui_platform_iface>() - 8usize];
     ["Offset of field: cui_platform_iface::user"]
         [::std::mem::offset_of!(cui_platform_iface, user) - 0usize];
@@ -641,6 +803,10 @@ const _: () = {
         [::std::mem::offset_of!(cui_platform_iface, set_text_input_rect) - 32usize];
     ["Offset of field: cui_platform_iface::draw_emoji"]
         [::std::mem::offset_of!(cui_platform_iface, draw_emoji) - 40usize];
+    ["Offset of field: cui_platform_iface::window_frame"]
+        [::std::mem::offset_of!(cui_platform_iface, window_frame) - 48usize];
+    ["Offset of field: cui_platform_iface::window_button"]
+        [::std::mem::offset_of!(cui_platform_iface, window_button) - 56usize];
 };
 impl Default for cui_platform_iface {
     fn default() -> Self {
@@ -653,6 +819,16 @@ impl Default for cui_platform_iface {
 }
 unsafe extern "C" {
     pub fn cui_set_platform(ui: *mut cui_ctx, platform: *const cui_platform_iface);
+}
+pub const CUI_TITLE_BAR_NONE: cui_title_bar_hit = 0;
+pub const CUI_TITLE_BAR_CAPTION: cui_title_bar_hit = 1;
+pub const CUI_TITLE_BAR_MAXIMIZE: cui_title_bar_hit = 2;
+pub type cui_title_bar_hit = ::std::os::raw::c_uint;
+unsafe extern "C" {
+    pub fn cui_title_bar_hit_test(ui: *mut cui_ctx, x: f32, y: f32) -> cui_title_bar_hit;
+}
+unsafe extern "C" {
+    pub fn cui_set_cursor(ui: *mut cui_ctx, cursor: cui_cursor);
 }
 unsafe extern "C" {
     pub fn cui_get_cursor(ui: *mut cui_ctx) -> cui_cursor;
@@ -821,10 +997,11 @@ pub struct cui_strings {
     pub weekday_short: [*const ::std::os::raw::c_char; 7usize],
     pub weekday_min: [*const ::std::os::raw::c_char; 7usize],
     pub today: *const ::std::os::raw::c_char,
+    pub day_first: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_strings"][::std::mem::size_of::<cui_strings>() - 368usize];
+    ["Size of cui_strings"][::std::mem::size_of::<cui_strings>() - 376usize];
     ["Alignment of cui_strings"][::std::mem::align_of::<cui_strings>() - 8usize];
     ["Offset of field: cui_strings::month"][::std::mem::offset_of!(cui_strings, month) - 0usize];
     ["Offset of field: cui_strings::month_short"]
@@ -836,6 +1013,8 @@ const _: () = {
     ["Offset of field: cui_strings::weekday_min"]
         [::std::mem::offset_of!(cui_strings, weekday_min) - 304usize];
     ["Offset of field: cui_strings::today"][::std::mem::offset_of!(cui_strings, today) - 360usize];
+    ["Offset of field: cui_strings::day_first"]
+        [::std::mem::offset_of!(cui_strings, day_first) - 368usize];
 };
 impl Default for cui_strings {
     fn default() -> Self {
@@ -890,6 +1069,9 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn cui_font_add_fallback(ui: *mut cui_ctx, font: cui_font, fallback: cui_font);
+}
+unsafe extern "C" {
+    pub fn cui_font_add_system_fallback(ui: *mut cui_ctx) -> cui_font;
 }
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
@@ -1204,6 +1386,13 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn cui_scroll_to(ui: *mut cui_ctx, scroll_id: *const ::std::os::raw::c_char, y: f32);
 }
+unsafe extern "C" {
+    pub fn cui_scroll_reveal(
+        ui: *mut cui_ctx,
+        scroll_id: *const ::std::os::raw::c_char,
+        row: cui_id,
+    );
+}
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct cui_split_opts {
@@ -1285,6 +1474,24 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn cui_pop_disabled(ui: *mut cui_ctx);
+}
+unsafe extern "C" {
+    pub fn cui_set_click_on_press(ui: *mut cui_ctx, enabled: bool);
+}
+unsafe extern "C" {
+    pub fn cui_is_click_on_press(ui: *mut cui_ctx) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_push_click_on_press(ui: *mut cui_ctx, enabled: bool);
+}
+unsafe extern "C" {
+    pub fn cui_pop_click_on_press(ui: *mut cui_ctx);
+}
+unsafe extern "C" {
+    pub fn cui_push_focus_scope(ui: *mut cui_ctx, id: cui_id, active: bool);
+}
+unsafe extern "C" {
+    pub fn cui_pop_focus_scope(ui: *mut cui_ctx);
 }
 pub const CUI_TEXT_START: cui_text_align = 0;
 pub const CUI_TEXT_CENTER: cui_text_align = 1;
@@ -1936,10 +2143,12 @@ pub struct cui_tabs_opts {
     pub variant: cui_tabs_variant,
     pub icons: *const *const ::std::os::raw::c_char,
     pub full_width: bool,
+    pub badges: *const *const ::std::os::raw::c_char,
+    pub size: cui_control_size,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_tabs_opts"][::std::mem::size_of::<cui_tabs_opts>() - 24usize];
+    ["Size of cui_tabs_opts"][::std::mem::size_of::<cui_tabs_opts>() - 40usize];
     ["Alignment of cui_tabs_opts"][::std::mem::align_of::<cui_tabs_opts>() - 8usize];
     ["Offset of field: cui_tabs_opts::__"][::std::mem::offset_of!(cui_tabs_opts, __) - 0usize];
     ["Offset of field: cui_tabs_opts::variant"]
@@ -1948,6 +2157,9 @@ const _: () = {
         [::std::mem::offset_of!(cui_tabs_opts, icons) - 8usize];
     ["Offset of field: cui_tabs_opts::full_width"]
         [::std::mem::offset_of!(cui_tabs_opts, full_width) - 16usize];
+    ["Offset of field: cui_tabs_opts::badges"]
+        [::std::mem::offset_of!(cui_tabs_opts, badges) - 24usize];
+    ["Offset of field: cui_tabs_opts::size"][::std::mem::offset_of!(cui_tabs_opts, size) - 32usize];
 };
 impl Default for cui_tabs_opts {
     fn default() -> Self {
@@ -2298,6 +2510,8 @@ pub struct cui_dialog_opts {
     pub width: f32,
     pub no_close_button: bool,
     pub persistent: bool,
+    pub draggable: bool,
+    pub resizable: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
@@ -2312,6 +2526,10 @@ const _: () = {
         [::std::mem::offset_of!(cui_dialog_opts, no_close_button) - 20usize];
     ["Offset of field: cui_dialog_opts::persistent"]
         [::std::mem::offset_of!(cui_dialog_opts, persistent) - 21usize];
+    ["Offset of field: cui_dialog_opts::draggable"]
+        [::std::mem::offset_of!(cui_dialog_opts, draggable) - 22usize];
+    ["Offset of field: cui_dialog_opts::resizable"]
+        [::std::mem::offset_of!(cui_dialog_opts, resizable) - 23usize];
 };
 impl Default for cui_dialog_opts {
     fn default() -> Self {
@@ -2754,6 +2972,7 @@ pub struct cui_metric_opts {
     pub icon: *const ::std::os::raw::c_char,
     pub width: cui_size,
     pub lower_is_better: bool,
+    pub color: cui_color,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
@@ -2774,6 +2993,8 @@ const _: () = {
         [::std::mem::offset_of!(cui_metric_opts, width) - 40usize];
     ["Offset of field: cui_metric_opts::lower_is_better"]
         [::std::mem::offset_of!(cui_metric_opts, lower_is_better) - 48usize];
+    ["Offset of field: cui_metric_opts::color"]
+        [::std::mem::offset_of!(cui_metric_opts, color) - 49usize];
 };
 impl Default for cui_metric_opts {
     fn default() -> Self {
@@ -2916,6 +3137,7 @@ pub struct cui_table_column {
     pub width: cui_size,
     pub align: cui_text_align,
     pub sortable: bool,
+    pub descending_first: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
@@ -2929,6 +3151,8 @@ const _: () = {
         [::std::mem::offset_of!(cui_table_column, align) - 16usize];
     ["Offset of field: cui_table_column::sortable"]
         [::std::mem::offset_of!(cui_table_column, sortable) - 20usize];
+    ["Offset of field: cui_table_column::descending_first"]
+        [::std::mem::offset_of!(cui_table_column, descending_first) - 21usize];
 };
 impl Default for cui_table_column {
     fn default() -> Self {
@@ -2963,6 +3187,7 @@ pub struct cui_table_opts {
     pub striped: bool,
     pub compact: bool,
     pub selectable: bool,
+    pub plain: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
@@ -2979,6 +3204,8 @@ const _: () = {
         [::std::mem::offset_of!(cui_table_opts, compact) - 25usize];
     ["Offset of field: cui_table_opts::selectable"]
         [::std::mem::offset_of!(cui_table_opts, selectable) - 26usize];
+    ["Offset of field: cui_table_opts::plain"]
+        [::std::mem::offset_of!(cui_table_opts, plain) - 27usize];
 };
 impl Default for cui_table_opts {
     fn default() -> Self {
@@ -3000,6 +3227,33 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn cui_table_row(ui: *mut cui_ctx, selected: bool) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_table_reveal_row(ui: *mut cui_ctx, row: ::std::os::raw::c_int);
+}
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct cui_table_group_row_opts {
+    pub __: ::std::os::raw::c_int,
+    pub disabled: bool,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of cui_table_group_row_opts"]
+        [::std::mem::size_of::<cui_table_group_row_opts>() - 8usize];
+    ["Alignment of cui_table_group_row_opts"]
+        [::std::mem::align_of::<cui_table_group_row_opts>() - 4usize];
+    ["Offset of field: cui_table_group_row_opts::__"]
+        [::std::mem::offset_of!(cui_table_group_row_opts, __) - 0usize];
+    ["Offset of field: cui_table_group_row_opts::disabled"]
+        [::std::mem::offset_of!(cui_table_group_row_opts, disabled) - 4usize];
+};
+unsafe extern "C" {
+    pub fn cui_table_group_row_ex(
+        ui: *mut cui_ctx,
+        open: *mut bool,
+        opts: *const cui_table_group_row_opts,
+    ) -> bool;
 }
 unsafe extern "C" {
     pub fn cui_table_cell(ui: *mut cui_ctx);
@@ -3052,6 +3306,7 @@ pub struct cui_chart_annotation {
     pub label: *const ::std::os::raw::c_char,
     pub detail: *const ::std::os::raw::c_char,
     pub accent: bool,
+    pub color: cui_color,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
@@ -3069,6 +3324,8 @@ const _: () = {
         [::std::mem::offset_of!(cui_chart_annotation, detail) - 32usize];
     ["Offset of field: cui_chart_annotation::accent"]
         [::std::mem::offset_of!(cui_chart_annotation, accent) - 40usize];
+    ["Offset of field: cui_chart_annotation::color"]
+        [::std::mem::offset_of!(cui_chart_annotation, color) - 41usize];
 };
 impl Default for cui_chart_annotation {
     fn default() -> Self {
@@ -3098,10 +3355,12 @@ pub struct cui_chart_opts {
     pub annotations: *const cui_chart_annotation,
     pub annotation_count: ::std::os::raw::c_int,
     pub dither: bool,
+    pub x_min: f64,
+    pub x_max: f64,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_chart_opts"][::std::mem::size_of::<cui_chart_opts>() - 72usize];
+    ["Size of cui_chart_opts"][::std::mem::size_of::<cui_chart_opts>() - 88usize];
     ["Alignment of cui_chart_opts"][::std::mem::align_of::<cui_chart_opts>() - 8usize];
     ["Offset of field: cui_chart_opts::__"][::std::mem::offset_of!(cui_chart_opts, __) - 0usize];
     ["Offset of field: cui_chart_opts::width"]
@@ -3132,6 +3391,10 @@ const _: () = {
         [::std::mem::offset_of!(cui_chart_opts, annotation_count) - 64usize];
     ["Offset of field: cui_chart_opts::dither"]
         [::std::mem::offset_of!(cui_chart_opts, dither) - 68usize];
+    ["Offset of field: cui_chart_opts::x_min"]
+        [::std::mem::offset_of!(cui_chart_opts, x_min) - 72usize];
+    ["Offset of field: cui_chart_opts::x_max"]
+        [::std::mem::offset_of!(cui_chart_opts, x_max) - 80usize];
 };
 impl Default for cui_chart_opts {
     fn default() -> Self {
@@ -3280,9 +3543,30 @@ unsafe extern "C" {
     ) -> cui_texture;
 }
 unsafe extern "C" {
+    pub fn cui_image_update(
+        ui: *mut cui_ctx,
+        tex: cui_texture,
+        x: ::std::os::raw::c_int,
+        y: ::std::os::raw::c_int,
+        w: ::std::os::raw::c_int,
+        h: ::std::os::raw::c_int,
+        rgba: *const ::std::os::raw::c_void,
+        stride: ::std::os::raw::c_int,
+    );
+}
+unsafe extern "C" {
     pub fn cui_image_load(
         ui: *mut cui_ctx,
         path: *const ::std::os::raw::c_char,
+        w: *mut ::std::os::raw::c_int,
+        h: *mut ::std::os::raw::c_int,
+    ) -> cui_texture;
+}
+unsafe extern "C" {
+    pub fn cui_image_load_memory(
+        ui: *mut cui_ctx,
+        data: *const ::std::os::raw::c_void,
+        size: usize,
         w: *mut ::std::os::raw::c_int,
         h: *mut ::std::os::raw::c_int,
     ) -> cui_texture;
@@ -3470,6 +3754,9 @@ unsafe extern "C" {
         commands: *const cui_command,
         count: ::std::os::raw::c_int,
     ) -> ::std::os::raw::c_int;
+}
+unsafe extern "C" {
+    pub fn cui_command_palette_query(ui: *mut cui_ctx) -> *const ::std::os::raw::c_char;
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -4112,10 +4399,11 @@ pub struct cui_grid_column {
     pub sortable: bool,
     pub fixed: bool,
     pub priority: ::std::os::raw::c_int,
+    pub descending_first: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_grid_column"][::std::mem::size_of::<cui_grid_column>() - 24usize];
+    ["Size of cui_grid_column"][::std::mem::size_of::<cui_grid_column>() - 32usize];
     ["Alignment of cui_grid_column"][::std::mem::align_of::<cui_grid_column>() - 8usize];
     ["Offset of field: cui_grid_column::title"]
         [::std::mem::offset_of!(cui_grid_column, title) - 0usize];
@@ -4129,6 +4417,8 @@ const _: () = {
         [::std::mem::offset_of!(cui_grid_column, fixed) - 17usize];
     ["Offset of field: cui_grid_column::priority"]
         [::std::mem::offset_of!(cui_grid_column, priority) - 20usize];
+    ["Offset of field: cui_grid_column::descending_first"]
+        [::std::mem::offset_of!(cui_grid_column, descending_first) - 24usize];
 };
 impl Default for cui_grid_column {
     fn default() -> Self {
@@ -4279,6 +4569,10 @@ pub const CUI_TREE_OPEN: _bindgen_ty_4 = 2;
 pub const CUI_TREE_SELECTED: _bindgen_ty_4 = 4;
 pub const CUI_TREE_LOADING: _bindgen_ty_4 = 8;
 pub type _bindgen_ty_4 = ::std::os::raw::c_uint;
+pub const CUI_TREE_DROP_BEFORE: _bindgen_ty_5 = 0;
+pub const CUI_TREE_DROP_INSIDE: _bindgen_ty_5 = 1;
+pub const CUI_TREE_DROP_AFTER: _bindgen_ty_5 = 2;
+pub type _bindgen_ty_5 = ::std::os::raw::c_uint;
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
 pub struct cui_tree_node {
@@ -4318,10 +4612,18 @@ pub struct cui_tree_table_opts {
         ) -> *const ::std::os::raw::c_char,
     >,
     pub user: *mut ::std::os::raw::c_void,
+    pub draggable: bool,
+    pub can_drop: ::std::option::Option<
+        unsafe extern "C" fn(
+            user: *mut ::std::os::raw::c_void,
+            target: ::std::os::raw::c_int,
+            where_: ::std::os::raw::c_int,
+        ) -> bool,
+    >,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_tree_table_opts"][::std::mem::size_of::<cui_tree_table_opts>() - 72usize];
+    ["Size of cui_tree_table_opts"][::std::mem::size_of::<cui_tree_table_opts>() - 88usize];
     ["Alignment of cui_tree_table_opts"][::std::mem::align_of::<cui_tree_table_opts>() - 8usize];
     ["Offset of field: cui_tree_table_opts::__"]
         [::std::mem::offset_of!(cui_tree_table_opts, __) - 0usize];
@@ -4343,6 +4645,10 @@ const _: () = {
         [::std::mem::offset_of!(cui_tree_table_opts, label) - 56usize];
     ["Offset of field: cui_tree_table_opts::user"]
         [::std::mem::offset_of!(cui_tree_table_opts, user) - 64usize];
+    ["Offset of field: cui_tree_table_opts::draggable"]
+        [::std::mem::offset_of!(cui_tree_table_opts, draggable) - 72usize];
+    ["Offset of field: cui_tree_table_opts::can_drop"]
+        [::std::mem::offset_of!(cui_tree_table_opts, can_drop) - 80usize];
 };
 impl Default for cui_tree_table_opts {
     fn default() -> Self {
@@ -4363,10 +4669,14 @@ pub struct cui_tree_table_events {
     pub load_count: ::std::os::raw::c_int,
     pub selection_changed: bool,
     pub sort_changed: bool,
+    pub dropped: *const ::std::os::raw::c_int,
+    pub drop_count: ::std::os::raw::c_int,
+    pub drop_target: ::std::os::raw::c_int,
+    pub drop_where: ::std::os::raw::c_int,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_tree_table_events"][::std::mem::size_of::<cui_tree_table_events>() - 32usize];
+    ["Size of cui_tree_table_events"][::std::mem::size_of::<cui_tree_table_events>() - 56usize];
     ["Alignment of cui_tree_table_events"]
         [::std::mem::align_of::<cui_tree_table_events>() - 8usize];
     ["Offset of field: cui_tree_table_events::activated"]
@@ -4383,6 +4693,14 @@ const _: () = {
         [::std::mem::offset_of!(cui_tree_table_events, selection_changed) - 28usize];
     ["Offset of field: cui_tree_table_events::sort_changed"]
         [::std::mem::offset_of!(cui_tree_table_events, sort_changed) - 29usize];
+    ["Offset of field: cui_tree_table_events::dropped"]
+        [::std::mem::offset_of!(cui_tree_table_events, dropped) - 32usize];
+    ["Offset of field: cui_tree_table_events::drop_count"]
+        [::std::mem::offset_of!(cui_tree_table_events, drop_count) - 40usize];
+    ["Offset of field: cui_tree_table_events::drop_target"]
+        [::std::mem::offset_of!(cui_tree_table_events, drop_target) - 44usize];
+    ["Offset of field: cui_tree_table_events::drop_where"]
+        [::std::mem::offset_of!(cui_tree_table_events, drop_where) - 48usize];
 };
 impl Default for cui_tree_table_events {
     fn default() -> Self {
@@ -4421,6 +4739,16 @@ unsafe extern "C" {
     pub fn cui_tree_table_end(ui: *mut cui_ctx) -> cui_tree_table_events;
 }
 unsafe extern "C" {
+    pub fn cui_tree_table_menu_begin(
+        ui: *mut cui_ctx,
+        id: *const ::std::os::raw::c_char,
+        node: *mut ::std::os::raw::c_int,
+    ) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_tree_table_menu_end(ui: *mut cui_ctx);
+}
+unsafe extern "C" {
     pub fn cui_tree_sort(
         nodes: *mut cui_tree_node,
         node_count: ::std::os::raw::c_int,
@@ -4433,6 +4761,17 @@ unsafe extern "C" {
             ) -> ::std::os::raw::c_int,
         >,
         user: *mut ::std::os::raw::c_void,
+    ) -> ::std::os::raw::c_int;
+}
+unsafe extern "C" {
+    pub fn cui_tree_move(
+        nodes: *mut cui_tree_node,
+        node_count: ::std::os::raw::c_int,
+        root: ::std::os::raw::c_int,
+        move_: *const ::std::os::raw::c_int,
+        move_count: ::std::os::raw::c_int,
+        target: ::std::os::raw::c_int,
+        where_: ::std::os::raw::c_int,
     ) -> ::std::os::raw::c_int;
 }
 #[repr(C)]
@@ -4783,16 +5122,22 @@ pub struct cui_json_opts {
     pub __: ::std::os::raw::c_int,
     pub expand_depth: ::std::os::raw::c_int,
     pub max_height: f32,
+    pub max_nodes: ::std::os::raw::c_int,
+    pub plain: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_json_opts"][::std::mem::size_of::<cui_json_opts>() - 12usize];
+    ["Size of cui_json_opts"][::std::mem::size_of::<cui_json_opts>() - 20usize];
     ["Alignment of cui_json_opts"][::std::mem::align_of::<cui_json_opts>() - 4usize];
     ["Offset of field: cui_json_opts::__"][::std::mem::offset_of!(cui_json_opts, __) - 0usize];
     ["Offset of field: cui_json_opts::expand_depth"]
         [::std::mem::offset_of!(cui_json_opts, expand_depth) - 4usize];
     ["Offset of field: cui_json_opts::max_height"]
         [::std::mem::offset_of!(cui_json_opts, max_height) - 8usize];
+    ["Offset of field: cui_json_opts::max_nodes"]
+        [::std::mem::offset_of!(cui_json_opts, max_nodes) - 12usize];
+    ["Offset of field: cui_json_opts::plain"]
+        [::std::mem::offset_of!(cui_json_opts, plain) - 16usize];
 };
 unsafe extern "C" {
     pub fn cui_json_view_ex(
@@ -4801,6 +5146,18 @@ unsafe extern "C" {
         json: *const ::std::os::raw::c_char,
         opts: *const cui_json_opts,
     ) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_json_view_selected_path(
+        ui: *mut cui_ctx,
+        id: *const ::std::os::raw::c_char,
+    ) -> *const ::std::os::raw::c_char;
+}
+unsafe extern "C" {
+    pub fn cui_json_view_selected_value(
+        ui: *mut cui_ctx,
+        id: *const ::std::os::raw::c_char,
+    ) -> *const ::std::os::raw::c_char;
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -5258,8 +5615,8 @@ const _: () = {
     ["Offset of field: cui_diff_stats::approximate"]
         [::std::mem::offset_of!(cui_diff_stats, approximate) - 20usize];
 };
-pub const CUI_DIFF_IGNORE_EOL: _bindgen_ty_5 = 1;
-pub type _bindgen_ty_5 = ::std::os::raw::c_uint;
+pub const CUI_DIFF_IGNORE_EOL: _bindgen_ty_6 = 1;
+pub type _bindgen_ty_6 = ::std::os::raw::c_uint;
 unsafe extern "C" {
     pub fn cui_diff_compute(
         old_text: *const ::std::os::raw::c_char,
@@ -5358,9 +5715,9 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn cui_typing_indicator(ui: *mut cui_ctx, name: *const ::std::os::raw::c_char);
 }
-pub const CUI_COMMENT_LIKE: _bindgen_ty_6 = 1;
-pub const CUI_COMMENT_REPLY: _bindgen_ty_6 = 2;
-pub type _bindgen_ty_6 = ::std::os::raw::c_uint;
+pub const CUI_COMMENT_LIKE: _bindgen_ty_7 = 1;
+pub const CUI_COMMENT_REPLY: _bindgen_ty_7 = 2;
+pub type _bindgen_ty_7 = ::std::os::raw::c_uint;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct cui_comment_opts {
@@ -6937,12 +7294,12 @@ impl Default for cui_now_playing_opts {
         }
     }
 }
-pub const CUI_PLAYER_TOGGLE: _bindgen_ty_7 = 1;
-pub const CUI_PLAYER_PREV: _bindgen_ty_7 = 2;
-pub const CUI_PLAYER_NEXT: _bindgen_ty_7 = 4;
-pub const CUI_PLAYER_SEEK: _bindgen_ty_7 = 8;
-pub const CUI_PLAYER_SPEED: _bindgen_ty_7 = 16;
-pub type _bindgen_ty_7 = ::std::os::raw::c_uint;
+pub const CUI_PLAYER_TOGGLE: _bindgen_ty_8 = 1;
+pub const CUI_PLAYER_PREV: _bindgen_ty_8 = 2;
+pub const CUI_PLAYER_NEXT: _bindgen_ty_8 = 4;
+pub const CUI_PLAYER_SEEK: _bindgen_ty_8 = 8;
+pub const CUI_PLAYER_SPEED: _bindgen_ty_8 = 16;
+pub type _bindgen_ty_8 = ::std::os::raw::c_uint;
 unsafe extern "C" {
     pub fn cui_now_playing_ex(
         ui: *mut cui_ctx,
@@ -7220,12 +7577,12 @@ unsafe extern "C" {
         opts: *const cui_context_opts,
     );
 }
-pub const CUI_RESPONSE_COPY: _bindgen_ty_8 = 1;
-pub const CUI_RESPONSE_REGENERATE: _bindgen_ty_8 = 2;
-pub const CUI_RESPONSE_UP: _bindgen_ty_8 = 4;
-pub const CUI_RESPONSE_DOWN: _bindgen_ty_8 = 8;
-pub const CUI_RESPONSE_SHARE: _bindgen_ty_8 = 16;
-pub type _bindgen_ty_8 = ::std::os::raw::c_uint;
+pub const CUI_RESPONSE_COPY: _bindgen_ty_9 = 1;
+pub const CUI_RESPONSE_REGENERATE: _bindgen_ty_9 = 2;
+pub const CUI_RESPONSE_UP: _bindgen_ty_9 = 4;
+pub const CUI_RESPONSE_DOWN: _bindgen_ty_9 = 8;
+pub const CUI_RESPONSE_SHARE: _bindgen_ty_9 = 16;
+pub type _bindgen_ty_9 = ::std::os::raw::c_uint;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct cui_response_actions_opts {
@@ -7386,15 +7743,15 @@ unsafe extern "C" {
         opts: *const cui_model_picker_opts,
     ) -> bool;
 }
-pub const CUI_COMPOSER_SEND: _bindgen_ty_9 = 1;
-pub const CUI_COMPOSER_STOP: _bindgen_ty_9 = 2;
-pub const CUI_COMPOSER_ATTACH: _bindgen_ty_9 = 4;
-pub const CUI_COMPOSER_REMOVE: _bindgen_ty_9 = 8;
-pub const CUI_COMPOSER_MODEL: _bindgen_ty_9 = 16;
-pub const CUI_COMPOSER_RECORD: _bindgen_ty_9 = 32;
-pub const CUI_COMPOSER_CANCEL: _bindgen_ty_9 = 64;
-pub const CUI_COMPOSER_VOICE: _bindgen_ty_9 = 128;
-pub type _bindgen_ty_9 = ::std::os::raw::c_uint;
+pub const CUI_COMPOSER_SEND: _bindgen_ty_10 = 1;
+pub const CUI_COMPOSER_STOP: _bindgen_ty_10 = 2;
+pub const CUI_COMPOSER_ATTACH: _bindgen_ty_10 = 4;
+pub const CUI_COMPOSER_REMOVE: _bindgen_ty_10 = 8;
+pub const CUI_COMPOSER_MODEL: _bindgen_ty_10 = 16;
+pub const CUI_COMPOSER_RECORD: _bindgen_ty_10 = 32;
+pub const CUI_COMPOSER_CANCEL: _bindgen_ty_10 = 64;
+pub const CUI_COMPOSER_VOICE: _bindgen_ty_10 = 128;
+pub type _bindgen_ty_10 = ::std::os::raw::c_uint;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct cui_composer_opts {
@@ -7639,9 +7996,9 @@ unsafe extern "C" {
         opts: *const cui_voice_note_opts,
     ) -> ::std::os::raw::c_int;
 }
-pub const CUI_VOICE_SESSION_MUTE: _bindgen_ty_10 = 1;
-pub const CUI_VOICE_SESSION_END: _bindgen_ty_10 = 2;
-pub type _bindgen_ty_10 = ::std::os::raw::c_uint;
+pub const CUI_VOICE_SESSION_MUTE: _bindgen_ty_11 = 1;
+pub const CUI_VOICE_SESSION_END: _bindgen_ty_11 = 2;
+pub type _bindgen_ty_11 = ::std::os::raw::c_uint;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct cui_voice_session_opts {
@@ -7812,6 +8169,7 @@ pub struct cui_week_opts {
     pub hour_height: f32,
     pub height: cui_size,
     pub read_only: bool,
+    pub plain: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
@@ -7828,6 +8186,8 @@ const _: () = {
         [::std::mem::offset_of!(cui_week_opts, height) - 16usize];
     ["Offset of field: cui_week_opts::read_only"]
         [::std::mem::offset_of!(cui_week_opts, read_only) - 24usize];
+    ["Offset of field: cui_week_opts::plain"]
+        [::std::mem::offset_of!(cui_week_opts, plain) - 25usize];
 };
 impl Default for cui_week_opts {
     fn default() -> Self {
@@ -8014,6 +8374,7 @@ pub struct cui_gantt_opts {
     pub height: cui_size,
     pub today: ::std::os::raw::c_int,
     pub read_only: bool,
+    pub plain: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
@@ -8030,6 +8391,8 @@ const _: () = {
         [::std::mem::offset_of!(cui_gantt_opts, today) - 20usize];
     ["Offset of field: cui_gantt_opts::read_only"]
         [::std::mem::offset_of!(cui_gantt_opts, read_only) - 24usize];
+    ["Offset of field: cui_gantt_opts::plain"]
+        [::std::mem::offset_of!(cui_gantt_opts, plain) - 25usize];
 };
 impl Default for cui_gantt_opts {
     fn default() -> Self {
@@ -9256,6 +9619,7 @@ pub struct cui_node_editor_opts {
     pub max_zoom: f32,
     pub no_grid: bool,
     pub minimap: bool,
+    pub plain: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
@@ -9275,6 +9639,8 @@ const _: () = {
         [::std::mem::offset_of!(cui_node_editor_opts, no_grid) - 28usize];
     ["Offset of field: cui_node_editor_opts::minimap"]
         [::std::mem::offset_of!(cui_node_editor_opts, minimap) - 29usize];
+    ["Offset of field: cui_node_editor_opts::plain"]
+        [::std::mem::offset_of!(cui_node_editor_opts, plain) - 30usize];
 };
 impl Default for cui_node_editor_opts {
     fn default() -> Self {
@@ -9389,6 +9755,265 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn cui_node_deleted(ui: *mut cui_ctx, node_id: *mut ::std::os::raw::c_int) -> bool;
+}
+pub const CUI_BOARD_CURVE: cui_board_path = 0;
+pub const CUI_BOARD_STRAIGHT: cui_board_path = 1;
+pub const CUI_BOARD_ELBOW: cui_board_path = 2;
+pub type cui_board_path = ::std::os::raw::c_uint;
+pub const CUI_BOARD_SOLID: cui_board_dash = 0;
+pub const CUI_BOARD_DASHED: cui_board_dash = 1;
+pub const CUI_BOARD_DOTTED: cui_board_dash = 2;
+pub type cui_board_dash = ::std::os::raw::c_uint;
+pub const CUI_BOARD_CAP_NONE: cui_board_cap = 0;
+pub const CUI_BOARD_CAP_ARROW: cui_board_cap = 1;
+pub const CUI_BOARD_CAP_DOT: cui_board_cap = 2;
+pub type cui_board_cap = ::std::os::raw::c_uint;
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct cui_board_opts {
+    pub __: ::std::os::raw::c_int,
+    pub width: cui_size,
+    pub height: cui_size,
+    pub min_zoom: f32,
+    pub max_zoom: f32,
+    pub snap: f32,
+    pub no_grid: bool,
+    pub minimap: bool,
+    pub drag_selects: bool,
+    pub read_only: bool,
+    pub no_connect: bool,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of cui_board_opts"][::std::mem::size_of::<cui_board_opts>() - 40usize];
+    ["Alignment of cui_board_opts"][::std::mem::align_of::<cui_board_opts>() - 4usize];
+    ["Offset of field: cui_board_opts::__"][::std::mem::offset_of!(cui_board_opts, __) - 0usize];
+    ["Offset of field: cui_board_opts::width"]
+        [::std::mem::offset_of!(cui_board_opts, width) - 4usize];
+    ["Offset of field: cui_board_opts::height"]
+        [::std::mem::offset_of!(cui_board_opts, height) - 12usize];
+    ["Offset of field: cui_board_opts::min_zoom"]
+        [::std::mem::offset_of!(cui_board_opts, min_zoom) - 20usize];
+    ["Offset of field: cui_board_opts::max_zoom"]
+        [::std::mem::offset_of!(cui_board_opts, max_zoom) - 24usize];
+    ["Offset of field: cui_board_opts::snap"]
+        [::std::mem::offset_of!(cui_board_opts, snap) - 28usize];
+    ["Offset of field: cui_board_opts::no_grid"]
+        [::std::mem::offset_of!(cui_board_opts, no_grid) - 32usize];
+    ["Offset of field: cui_board_opts::minimap"]
+        [::std::mem::offset_of!(cui_board_opts, minimap) - 33usize];
+    ["Offset of field: cui_board_opts::drag_selects"]
+        [::std::mem::offset_of!(cui_board_opts, drag_selects) - 34usize];
+    ["Offset of field: cui_board_opts::read_only"]
+        [::std::mem::offset_of!(cui_board_opts, read_only) - 35usize];
+    ["Offset of field: cui_board_opts::no_connect"]
+        [::std::mem::offset_of!(cui_board_opts, no_connect) - 36usize];
+};
+impl Default for cui_board_opts {
+    fn default() -> Self {
+        let mut s = ::std::mem::MaybeUninit::<Self>::uninit();
+        unsafe {
+            ::std::ptr::write_bytes(s.as_mut_ptr(), 0, 1);
+            s.assume_init()
+        }
+    }
+}
+unsafe extern "C" {
+    pub fn cui_board_begin_ex(
+        ui: *mut cui_ctx,
+        id: *const ::std::os::raw::c_char,
+        view: *mut cui_node_view,
+        opts: *const cui_board_opts,
+    ) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_board_end(ui: *mut cui_ctx);
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct cui_board_item_opts {
+    pub __: ::std::os::raw::c_int,
+    pub fill: cui_color,
+    pub tone: cui_tone,
+    pub border: cui_color,
+    pub border_width: f32,
+    pub radius: f32,
+    pub pad: f32,
+    pub min_width: f32,
+    pub min_height: f32,
+    pub fixed_size: bool,
+    pub locked: bool,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of cui_board_item_opts"][::std::mem::size_of::<cui_board_item_opts>() - 40usize];
+    ["Alignment of cui_board_item_opts"][::std::mem::align_of::<cui_board_item_opts>() - 4usize];
+    ["Offset of field: cui_board_item_opts::__"]
+        [::std::mem::offset_of!(cui_board_item_opts, __) - 0usize];
+    ["Offset of field: cui_board_item_opts::fill"]
+        [::std::mem::offset_of!(cui_board_item_opts, fill) - 4usize];
+    ["Offset of field: cui_board_item_opts::tone"]
+        [::std::mem::offset_of!(cui_board_item_opts, tone) - 8usize];
+    ["Offset of field: cui_board_item_opts::border"]
+        [::std::mem::offset_of!(cui_board_item_opts, border) - 12usize];
+    ["Offset of field: cui_board_item_opts::border_width"]
+        [::std::mem::offset_of!(cui_board_item_opts, border_width) - 16usize];
+    ["Offset of field: cui_board_item_opts::radius"]
+        [::std::mem::offset_of!(cui_board_item_opts, radius) - 20usize];
+    ["Offset of field: cui_board_item_opts::pad"]
+        [::std::mem::offset_of!(cui_board_item_opts, pad) - 24usize];
+    ["Offset of field: cui_board_item_opts::min_width"]
+        [::std::mem::offset_of!(cui_board_item_opts, min_width) - 28usize];
+    ["Offset of field: cui_board_item_opts::min_height"]
+        [::std::mem::offset_of!(cui_board_item_opts, min_height) - 32usize];
+    ["Offset of field: cui_board_item_opts::fixed_size"]
+        [::std::mem::offset_of!(cui_board_item_opts, fixed_size) - 36usize];
+    ["Offset of field: cui_board_item_opts::locked"]
+        [::std::mem::offset_of!(cui_board_item_opts, locked) - 37usize];
+};
+impl Default for cui_board_item_opts {
+    fn default() -> Self {
+        let mut s = ::std::mem::MaybeUninit::<Self>::uninit();
+        unsafe {
+            ::std::ptr::write_bytes(s.as_mut_ptr(), 0, 1);
+            s.assume_init()
+        }
+    }
+}
+unsafe extern "C" {
+    pub fn cui_board_item_begin_ex(
+        ui: *mut cui_ctx,
+        item_id: ::std::os::raw::c_int,
+        rect: *mut cui_rect,
+        opts: *const cui_board_item_opts,
+    ) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_board_item_end(ui: *mut cui_ctx);
+}
+unsafe extern "C" {
+    pub fn cui_board_selected(ui: *mut cui_ctx, item_id: ::std::os::raw::c_int) -> bool;
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct cui_board_link_opts {
+    pub __: ::std::os::raw::c_int,
+    pub path: cui_board_path,
+    pub dash: cui_board_dash,
+    pub start_cap: cui_board_cap,
+    pub end_cap: cui_board_cap,
+    pub label: *const ::std::os::raw::c_char,
+    pub label_edit: *mut ::std::os::raw::c_char,
+    pub label_cap: usize,
+    pub width: f32,
+    pub color: cui_color,
+    pub tone: cui_tone,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of cui_board_link_opts"][::std::mem::size_of::<cui_board_link_opts>() - 64usize];
+    ["Alignment of cui_board_link_opts"][::std::mem::align_of::<cui_board_link_opts>() - 8usize];
+    ["Offset of field: cui_board_link_opts::__"]
+        [::std::mem::offset_of!(cui_board_link_opts, __) - 0usize];
+    ["Offset of field: cui_board_link_opts::path"]
+        [::std::mem::offset_of!(cui_board_link_opts, path) - 4usize];
+    ["Offset of field: cui_board_link_opts::dash"]
+        [::std::mem::offset_of!(cui_board_link_opts, dash) - 8usize];
+    ["Offset of field: cui_board_link_opts::start_cap"]
+        [::std::mem::offset_of!(cui_board_link_opts, start_cap) - 12usize];
+    ["Offset of field: cui_board_link_opts::end_cap"]
+        [::std::mem::offset_of!(cui_board_link_opts, end_cap) - 16usize];
+    ["Offset of field: cui_board_link_opts::label"]
+        [::std::mem::offset_of!(cui_board_link_opts, label) - 24usize];
+    ["Offset of field: cui_board_link_opts::label_edit"]
+        [::std::mem::offset_of!(cui_board_link_opts, label_edit) - 32usize];
+    ["Offset of field: cui_board_link_opts::label_cap"]
+        [::std::mem::offset_of!(cui_board_link_opts, label_cap) - 40usize];
+    ["Offset of field: cui_board_link_opts::width"]
+        [::std::mem::offset_of!(cui_board_link_opts, width) - 48usize];
+    ["Offset of field: cui_board_link_opts::color"]
+        [::std::mem::offset_of!(cui_board_link_opts, color) - 52usize];
+    ["Offset of field: cui_board_link_opts::tone"]
+        [::std::mem::offset_of!(cui_board_link_opts, tone) - 56usize];
+};
+impl Default for cui_board_link_opts {
+    fn default() -> Self {
+        let mut s = ::std::mem::MaybeUninit::<Self>::uninit();
+        unsafe {
+            ::std::ptr::write_bytes(s.as_mut_ptr(), 0, 1);
+            s.assume_init()
+        }
+    }
+}
+unsafe extern "C" {
+    pub fn cui_board_link_ex(
+        ui: *mut cui_ctx,
+        link_id: ::std::os::raw::c_int,
+        from_item: ::std::os::raw::c_int,
+        to_item: ::std::os::raw::c_int,
+        opts: *const cui_board_link_opts,
+    ) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_board_item_deleted(ui: *mut cui_ctx, item_id: *mut ::std::os::raw::c_int) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_board_link_removed(ui: *mut cui_ctx, link_id: *mut ::std::os::raw::c_int) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_board_label_changed(ui: *mut cui_ctx, link_id: *mut ::std::os::raw::c_int) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_board_link_created(
+        ui: *mut cui_ctx,
+        from_item: *mut ::std::os::raw::c_int,
+        to_item: *mut ::std::os::raw::c_int,
+    ) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_board_link_dropped(
+        ui: *mut cui_ctx,
+        from_item: *mut ::std::os::raw::c_int,
+        x: *mut f32,
+        y: *mut f32,
+    ) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_board_activated(
+        ui: *mut cui_ctx,
+        item_id: *mut ::std::os::raw::c_int,
+        x: *mut f32,
+        y: *mut f32,
+    ) -> bool;
+}
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct cui_board_target {
+    pub item: ::std::os::raw::c_int,
+    pub link: ::std::os::raw::c_int,
+    pub x: f32,
+    pub y: f32,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of cui_board_target"][::std::mem::size_of::<cui_board_target>() - 16usize];
+    ["Alignment of cui_board_target"][::std::mem::align_of::<cui_board_target>() - 4usize];
+    ["Offset of field: cui_board_target::item"]
+        [::std::mem::offset_of!(cui_board_target, item) - 0usize];
+    ["Offset of field: cui_board_target::link"]
+        [::std::mem::offset_of!(cui_board_target, link) - 4usize];
+    ["Offset of field: cui_board_target::x"][::std::mem::offset_of!(cui_board_target, x) - 8usize];
+    ["Offset of field: cui_board_target::y"][::std::mem::offset_of!(cui_board_target, y) - 12usize];
+};
+unsafe extern "C" {
+    pub fn cui_board_menu_begin(
+        ui: *mut cui_ctx,
+        id: *const ::std::os::raw::c_char,
+        target: *mut cui_board_target,
+    ) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_board_menu_end(ui: *mut cui_ctx);
 }
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
@@ -9715,6 +10340,49 @@ unsafe extern "C" {
         value: f32,
         opts: *const cui_status_progress_opts,
     );
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct cui_title_bar_opts {
+    pub __: ::std::os::raw::c_int,
+    pub icon: *const ::std::os::raw::c_char,
+    pub title: *const ::std::os::raw::c_char,
+    pub no_border: bool,
+    pub no_window_buttons: bool,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of cui_title_bar_opts"][::std::mem::size_of::<cui_title_bar_opts>() - 32usize];
+    ["Alignment of cui_title_bar_opts"][::std::mem::align_of::<cui_title_bar_opts>() - 8usize];
+    ["Offset of field: cui_title_bar_opts::__"]
+        [::std::mem::offset_of!(cui_title_bar_opts, __) - 0usize];
+    ["Offset of field: cui_title_bar_opts::icon"]
+        [::std::mem::offset_of!(cui_title_bar_opts, icon) - 8usize];
+    ["Offset of field: cui_title_bar_opts::title"]
+        [::std::mem::offset_of!(cui_title_bar_opts, title) - 16usize];
+    ["Offset of field: cui_title_bar_opts::no_border"]
+        [::std::mem::offset_of!(cui_title_bar_opts, no_border) - 24usize];
+    ["Offset of field: cui_title_bar_opts::no_window_buttons"]
+        [::std::mem::offset_of!(cui_title_bar_opts, no_window_buttons) - 25usize];
+};
+impl Default for cui_title_bar_opts {
+    fn default() -> Self {
+        let mut s = ::std::mem::MaybeUninit::<Self>::uninit();
+        unsafe {
+            ::std::ptr::write_bytes(s.as_mut_ptr(), 0, 1);
+            s.assume_init()
+        }
+    }
+}
+unsafe extern "C" {
+    pub fn cui_title_bar_begin(
+        ui: *mut cui_ctx,
+        id: *const ::std::os::raw::c_char,
+        opts: *const cui_title_bar_opts,
+    );
+}
+unsafe extern "C" {
+    pub fn cui_title_bar_end(ui: *mut cui_ctx);
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -10669,10 +11337,14 @@ pub struct cui_flame_opts {
     pub height: f32,
     pub row_height: f32,
     pub min_range: f64,
+    pub colors: *const cui_color,
+    pub color_count: ::std::os::raw::c_int,
+    pub clock_epoch: f64,
+    pub utc: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_flame_opts"][::std::mem::size_of::<cui_flame_opts>() - 32usize];
+    ["Size of cui_flame_opts"][::std::mem::size_of::<cui_flame_opts>() - 64usize];
     ["Alignment of cui_flame_opts"][::std::mem::align_of::<cui_flame_opts>() - 8usize];
     ["Offset of field: cui_flame_opts::__"][::std::mem::offset_of!(cui_flame_opts, __) - 0usize];
     ["Offset of field: cui_flame_opts::width"]
@@ -10683,6 +11355,13 @@ const _: () = {
         [::std::mem::offset_of!(cui_flame_opts, row_height) - 16usize];
     ["Offset of field: cui_flame_opts::min_range"]
         [::std::mem::offset_of!(cui_flame_opts, min_range) - 24usize];
+    ["Offset of field: cui_flame_opts::colors"]
+        [::std::mem::offset_of!(cui_flame_opts, colors) - 32usize];
+    ["Offset of field: cui_flame_opts::color_count"]
+        [::std::mem::offset_of!(cui_flame_opts, color_count) - 40usize];
+    ["Offset of field: cui_flame_opts::clock_epoch"]
+        [::std::mem::offset_of!(cui_flame_opts, clock_epoch) - 48usize];
+    ["Offset of field: cui_flame_opts::utc"][::std::mem::offset_of!(cui_flame_opts, utc) - 56usize];
 };
 impl Default for cui_flame_opts {
     fn default() -> Self {
@@ -10700,11 +11379,13 @@ pub struct cui_flame_result {
     pub view_changed: bool,
     pub hovered: ::std::os::raw::c_int,
     pub zoomed: ::std::os::raw::c_int,
+    pub has_hover_time: bool,
+    pub hover_time: f64,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_flame_result"][::std::mem::size_of::<cui_flame_result>() - 12usize];
-    ["Alignment of cui_flame_result"][::std::mem::align_of::<cui_flame_result>() - 4usize];
+    ["Size of cui_flame_result"][::std::mem::size_of::<cui_flame_result>() - 24usize];
+    ["Alignment of cui_flame_result"][::std::mem::align_of::<cui_flame_result>() - 8usize];
     ["Offset of field: cui_flame_result::selection_changed"]
         [::std::mem::offset_of!(cui_flame_result, selection_changed) - 0usize];
     ["Offset of field: cui_flame_result::view_changed"]
@@ -10713,6 +11394,10 @@ const _: () = {
         [::std::mem::offset_of!(cui_flame_result, hovered) - 4usize];
     ["Offset of field: cui_flame_result::zoomed"]
         [::std::mem::offset_of!(cui_flame_result, zoomed) - 8usize];
+    ["Offset of field: cui_flame_result::has_hover_time"]
+        [::std::mem::offset_of!(cui_flame_result, has_hover_time) - 12usize];
+    ["Offset of field: cui_flame_result::hover_time"]
+        [::std::mem::offset_of!(cui_flame_result, hover_time) - 16usize];
 };
 unsafe extern "C" {
     pub fn cui_flame_graph_ex(
@@ -11054,9 +11739,9 @@ unsafe extern "C" {
         opts: *const cui_ratio_slider_opts,
     ) -> bool;
 }
-pub const CUI_WELL_CHANGED: _bindgen_ty_11 = 1;
-pub const CUI_WELL_ACTION: _bindgen_ty_11 = 2;
-pub type _bindgen_ty_11 = ::std::os::raw::c_uint;
+pub const CUI_WELL_CHANGED: _bindgen_ty_12 = 1;
+pub const CUI_WELL_ACTION: _bindgen_ty_12 = 2;
+pub type _bindgen_ty_12 = ::std::os::raw::c_uint;
 pub const CUI_GRADIENT_HUE: cui_gradient_track = 0;
 pub const CUI_GRADIENT_TEMPERATURE: cui_gradient_track = 1;
 pub const CUI_GRADIENT_OPACITY: cui_gradient_track = 2;
@@ -12349,20 +13034,45 @@ impl Default for cui_graph_node {
         }
     }
 }
+pub const CUI_GRAPH_EDGE_SOLID: cui_graph_edge_style = 0;
+pub const CUI_GRAPH_EDGE_DASHED: cui_graph_edge_style = 1;
+pub const CUI_GRAPH_EDGE_DOTTED: cui_graph_edge_style = 2;
+pub type cui_graph_edge_style = ::std::os::raw::c_uint;
 #[repr(C)]
-#[derive(Default, Copy, Clone)]
+#[derive(Copy, Clone)]
 pub struct cui_graph_edge {
     pub from: ::std::os::raw::c_int,
     pub to: ::std::os::raw::c_int,
+    pub weight: f32,
+    pub label: *const ::std::os::raw::c_char,
+    pub style: cui_graph_edge_style,
+    pub tone: cui_tone,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_graph_edge"][::std::mem::size_of::<cui_graph_edge>() - 8usize];
-    ["Alignment of cui_graph_edge"][::std::mem::align_of::<cui_graph_edge>() - 4usize];
+    ["Size of cui_graph_edge"][::std::mem::size_of::<cui_graph_edge>() - 32usize];
+    ["Alignment of cui_graph_edge"][::std::mem::align_of::<cui_graph_edge>() - 8usize];
     ["Offset of field: cui_graph_edge::from"]
         [::std::mem::offset_of!(cui_graph_edge, from) - 0usize];
     ["Offset of field: cui_graph_edge::to"][::std::mem::offset_of!(cui_graph_edge, to) - 4usize];
+    ["Offset of field: cui_graph_edge::weight"]
+        [::std::mem::offset_of!(cui_graph_edge, weight) - 8usize];
+    ["Offset of field: cui_graph_edge::label"]
+        [::std::mem::offset_of!(cui_graph_edge, label) - 16usize];
+    ["Offset of field: cui_graph_edge::style"]
+        [::std::mem::offset_of!(cui_graph_edge, style) - 24usize];
+    ["Offset of field: cui_graph_edge::tone"]
+        [::std::mem::offset_of!(cui_graph_edge, tone) - 28usize];
 };
+impl Default for cui_graph_edge {
+    fn default() -> Self {
+        let mut s = ::std::mem::MaybeUninit::<Self>::uninit();
+        unsafe {
+            ::std::ptr::write_bytes(s.as_mut_ptr(), 0, 1);
+            s.assume_init()
+        }
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct cui_graph_opts {
@@ -12371,10 +13081,11 @@ pub struct cui_graph_opts {
     pub height: f32,
     pub top_down: bool,
     pub selected: *mut ::std::os::raw::c_int,
+    pub plain: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_graph_opts"][::std::mem::size_of::<cui_graph_opts>() - 32usize];
+    ["Size of cui_graph_opts"][::std::mem::size_of::<cui_graph_opts>() - 40usize];
     ["Alignment of cui_graph_opts"][::std::mem::align_of::<cui_graph_opts>() - 8usize];
     ["Offset of field: cui_graph_opts::__"][::std::mem::offset_of!(cui_graph_opts, __) - 0usize];
     ["Offset of field: cui_graph_opts::width"]
@@ -12385,6 +13096,8 @@ const _: () = {
         [::std::mem::offset_of!(cui_graph_opts, top_down) - 16usize];
     ["Offset of field: cui_graph_opts::selected"]
         [::std::mem::offset_of!(cui_graph_opts, selected) - 24usize];
+    ["Offset of field: cui_graph_opts::plain"]
+        [::std::mem::offset_of!(cui_graph_opts, plain) - 32usize];
 };
 impl Default for cui_graph_opts {
     fn default() -> Self {
@@ -12613,6 +13326,38 @@ impl Default for cui_trace_marker {
     }
 }
 #[repr(C)]
+#[derive(Copy, Clone)]
+pub struct cui_trace_link {
+    pub from: ::std::os::raw::c_int,
+    pub to: ::std::os::raw::c_int,
+    pub tone: cui_tone,
+    pub width: f32,
+    pub dashed: bool,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of cui_trace_link"][::std::mem::size_of::<cui_trace_link>() - 20usize];
+    ["Alignment of cui_trace_link"][::std::mem::align_of::<cui_trace_link>() - 4usize];
+    ["Offset of field: cui_trace_link::from"]
+        [::std::mem::offset_of!(cui_trace_link, from) - 0usize];
+    ["Offset of field: cui_trace_link::to"][::std::mem::offset_of!(cui_trace_link, to) - 4usize];
+    ["Offset of field: cui_trace_link::tone"]
+        [::std::mem::offset_of!(cui_trace_link, tone) - 8usize];
+    ["Offset of field: cui_trace_link::width"]
+        [::std::mem::offset_of!(cui_trace_link, width) - 12usize];
+    ["Offset of field: cui_trace_link::dashed"]
+        [::std::mem::offset_of!(cui_trace_link, dashed) - 16usize];
+};
+impl Default for cui_trace_link {
+    fn default() -> Self {
+        let mut s = ::std::mem::MaybeUninit::<Self>::uninit();
+        unsafe {
+            ::std::ptr::write_bytes(s.as_mut_ptr(), 0, 1);
+            s.assume_init()
+        }
+    }
+}
+#[repr(C)]
 #[derive(Default, Copy, Clone)]
 pub struct cui_trace_view {
     pub start: f64,
@@ -12644,10 +13389,17 @@ pub struct cui_trace_opts {
     pub row_height: f32,
     pub markers: *const cui_trace_marker,
     pub marker_count: ::std::os::raw::c_int,
+    pub links: *const cui_trace_link,
+    pub link_count: ::std::os::raw::c_int,
+    pub colors: *const cui_color,
+    pub color_count: ::std::os::raw::c_int,
+    pub clock_epoch: f64,
+    pub utc: bool,
+    pub gutter_width: f32,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_trace_opts"][::std::mem::size_of::<cui_trace_opts>() - 40usize];
+    ["Size of cui_trace_opts"][::std::mem::size_of::<cui_trace_opts>() - 88usize];
     ["Alignment of cui_trace_opts"][::std::mem::align_of::<cui_trace_opts>() - 8usize];
     ["Offset of field: cui_trace_opts::__"][::std::mem::offset_of!(cui_trace_opts, __) - 0usize];
     ["Offset of field: cui_trace_opts::width"]
@@ -12660,6 +13412,19 @@ const _: () = {
         [::std::mem::offset_of!(cui_trace_opts, markers) - 24usize];
     ["Offset of field: cui_trace_opts::marker_count"]
         [::std::mem::offset_of!(cui_trace_opts, marker_count) - 32usize];
+    ["Offset of field: cui_trace_opts::links"]
+        [::std::mem::offset_of!(cui_trace_opts, links) - 40usize];
+    ["Offset of field: cui_trace_opts::link_count"]
+        [::std::mem::offset_of!(cui_trace_opts, link_count) - 48usize];
+    ["Offset of field: cui_trace_opts::colors"]
+        [::std::mem::offset_of!(cui_trace_opts, colors) - 56usize];
+    ["Offset of field: cui_trace_opts::color_count"]
+        [::std::mem::offset_of!(cui_trace_opts, color_count) - 64usize];
+    ["Offset of field: cui_trace_opts::clock_epoch"]
+        [::std::mem::offset_of!(cui_trace_opts, clock_epoch) - 72usize];
+    ["Offset of field: cui_trace_opts::utc"][::std::mem::offset_of!(cui_trace_opts, utc) - 80usize];
+    ["Offset of field: cui_trace_opts::gutter_width"]
+        [::std::mem::offset_of!(cui_trace_opts, gutter_width) - 84usize];
 };
 impl Default for cui_trace_opts {
     fn default() -> Self {
@@ -12676,17 +13441,29 @@ pub struct cui_trace_result {
     pub selection_changed: bool,
     pub view_changed: bool,
     pub hovered: ::std::os::raw::c_int,
+    pub hovered_link: ::std::os::raw::c_int,
+    pub hovered_track: ::std::os::raw::c_int,
+    pub has_hover_time: bool,
+    pub hover_time: f64,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_trace_result"][::std::mem::size_of::<cui_trace_result>() - 8usize];
-    ["Alignment of cui_trace_result"][::std::mem::align_of::<cui_trace_result>() - 4usize];
+    ["Size of cui_trace_result"][::std::mem::size_of::<cui_trace_result>() - 32usize];
+    ["Alignment of cui_trace_result"][::std::mem::align_of::<cui_trace_result>() - 8usize];
     ["Offset of field: cui_trace_result::selection_changed"]
         [::std::mem::offset_of!(cui_trace_result, selection_changed) - 0usize];
     ["Offset of field: cui_trace_result::view_changed"]
         [::std::mem::offset_of!(cui_trace_result, view_changed) - 1usize];
     ["Offset of field: cui_trace_result::hovered"]
         [::std::mem::offset_of!(cui_trace_result, hovered) - 4usize];
+    ["Offset of field: cui_trace_result::hovered_link"]
+        [::std::mem::offset_of!(cui_trace_result, hovered_link) - 8usize];
+    ["Offset of field: cui_trace_result::hovered_track"]
+        [::std::mem::offset_of!(cui_trace_result, hovered_track) - 12usize];
+    ["Offset of field: cui_trace_result::has_hover_time"]
+        [::std::mem::offset_of!(cui_trace_result, has_hover_time) - 16usize];
+    ["Offset of field: cui_trace_result::hover_time"]
+        [::std::mem::offset_of!(cui_trace_result, hover_time) - 24usize];
 };
 unsafe extern "C" {
     pub fn cui_trace_view_ex(
@@ -12704,10 +13481,17 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn cui_trace_sort(spans: *mut cui_trace_span, count: ::std::os::raw::c_int);
 }
-pub const CUI_REGEX_ICASE: _bindgen_ty_12 = 1;
-pub const CUI_REGEX_MULTILINE: _bindgen_ty_12 = 2;
-pub const CUI_REGEX_DOTALL: _bindgen_ty_12 = 4;
-pub type _bindgen_ty_12 = ::std::os::raw::c_uint;
+unsafe extern "C" {
+    pub fn cui_trace_span_rect(
+        ui: *mut cui_ctx,
+        trace: cui_id,
+        span: *const cui_trace_span,
+    ) -> cui_rect;
+}
+pub const CUI_REGEX_ICASE: _bindgen_ty_13 = 1;
+pub const CUI_REGEX_MULTILINE: _bindgen_ty_13 = 2;
+pub const CUI_REGEX_DOTALL: _bindgen_ty_13 = 4;
+pub type _bindgen_ty_13 = ::std::os::raw::c_uint;
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
 pub struct cui_regex_match {
@@ -13326,10 +14110,11 @@ pub struct cui_coverage_opts {
     pub height: f32,
     pub low: f32,
     pub high: f32,
+    pub plain: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_coverage_opts"][::std::mem::size_of::<cui_coverage_opts>() - 24usize];
+    ["Size of cui_coverage_opts"][::std::mem::size_of::<cui_coverage_opts>() - 28usize];
     ["Alignment of cui_coverage_opts"][::std::mem::align_of::<cui_coverage_opts>() - 4usize];
     ["Offset of field: cui_coverage_opts::__"]
         [::std::mem::offset_of!(cui_coverage_opts, __) - 0usize];
@@ -13341,6 +14126,8 @@ const _: () = {
         [::std::mem::offset_of!(cui_coverage_opts, low) - 16usize];
     ["Offset of field: cui_coverage_opts::high"]
         [::std::mem::offset_of!(cui_coverage_opts, high) - 20usize];
+    ["Offset of field: cui_coverage_opts::plain"]
+        [::std::mem::offset_of!(cui_coverage_opts, plain) - 24usize];
 };
 impl Default for cui_coverage_opts {
     fn default() -> Self {
@@ -13681,6 +14468,14 @@ unsafe extern "C" {
 pub const CUI_AXIS_NUMBER: cui_axis_units = 0;
 pub const CUI_AXIS_HOURS: cui_axis_units = 1;
 pub type cui_axis_units = ::std::os::raw::c_uint;
+pub type cui_axis_label_fn = ::std::option::Option<
+    unsafe extern "C" fn(
+        user: *mut ::std::os::raw::c_void,
+        value: f64,
+        out: *mut ::std::os::raw::c_char,
+        capacity: usize,
+    ),
+>;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct cui_dot_series {
@@ -13729,10 +14524,14 @@ pub struct cui_dot_chart_opts {
     pub no_readout: bool,
     pub annotations: *const cui_chart_annotation,
     pub annotation_count: ::std::os::raw::c_int,
+    pub x_label: cui_axis_label_fn,
+    pub x_label_user: *mut ::std::os::raw::c_void,
+    pub value_label: cui_axis_label_fn,
+    pub value_label_user: *mut ::std::os::raw::c_void,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_dot_chart_opts"][::std::mem::size_of::<cui_dot_chart_opts>() - 104usize];
+    ["Size of cui_dot_chart_opts"][::std::mem::size_of::<cui_dot_chart_opts>() - 136usize];
     ["Alignment of cui_dot_chart_opts"][::std::mem::align_of::<cui_dot_chart_opts>() - 8usize];
     ["Offset of field: cui_dot_chart_opts::__"]
         [::std::mem::offset_of!(cui_dot_chart_opts, __) - 0usize];
@@ -13770,6 +14569,14 @@ const _: () = {
         [::std::mem::offset_of!(cui_dot_chart_opts, annotations) - 88usize];
     ["Offset of field: cui_dot_chart_opts::annotation_count"]
         [::std::mem::offset_of!(cui_dot_chart_opts, annotation_count) - 96usize];
+    ["Offset of field: cui_dot_chart_opts::x_label"]
+        [::std::mem::offset_of!(cui_dot_chart_opts, x_label) - 104usize];
+    ["Offset of field: cui_dot_chart_opts::x_label_user"]
+        [::std::mem::offset_of!(cui_dot_chart_opts, x_label_user) - 112usize];
+    ["Offset of field: cui_dot_chart_opts::value_label"]
+        [::std::mem::offset_of!(cui_dot_chart_opts, value_label) - 120usize];
+    ["Offset of field: cui_dot_chart_opts::value_label_user"]
+        [::std::mem::offset_of!(cui_dot_chart_opts, value_label_user) - 128usize];
 };
 impl Default for cui_dot_chart_opts {
     fn default() -> Self {
@@ -13824,10 +14631,12 @@ pub struct cui_event_track_opts {
     pub no_add: bool,
     pub no_remove: bool,
     pub no_axis: bool,
+    pub label: cui_axis_label_fn,
+    pub label_user: *mut ::std::os::raw::c_void,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_event_track_opts"][::std::mem::size_of::<cui_event_track_opts>() - 64usize];
+    ["Size of cui_event_track_opts"][::std::mem::size_of::<cui_event_track_opts>() - 80usize];
     ["Alignment of cui_event_track_opts"][::std::mem::align_of::<cui_event_track_opts>() - 8usize];
     ["Offset of field: cui_event_track_opts::__"]
         [::std::mem::offset_of!(cui_event_track_opts, __) - 0usize];
@@ -13849,6 +14658,10 @@ const _: () = {
         [::std::mem::offset_of!(cui_event_track_opts, no_remove) - 57usize];
     ["Offset of field: cui_event_track_opts::no_axis"]
         [::std::mem::offset_of!(cui_event_track_opts, no_axis) - 58usize];
+    ["Offset of field: cui_event_track_opts::label"]
+        [::std::mem::offset_of!(cui_event_track_opts, label) - 64usize];
+    ["Offset of field: cui_event_track_opts::label_user"]
+        [::std::mem::offset_of!(cui_event_track_opts, label_user) - 72usize];
 };
 impl Default for cui_event_track_opts {
     fn default() -> Self {
@@ -14125,11 +14938,11 @@ impl Default for cui_format_bar_opts {
         }
     }
 }
-pub const CUI_FORMAT_CHANGED: _bindgen_ty_13 = 1;
-pub const CUI_FORMAT_LINK: _bindgen_ty_13 = 2;
-pub const CUI_FORMAT_DELETE: _bindgen_ty_13 = 4;
-pub const CUI_FORMAT_MORE: _bindgen_ty_13 = 8;
-pub type _bindgen_ty_13 = ::std::os::raw::c_uint;
+pub const CUI_FORMAT_CHANGED: _bindgen_ty_14 = 1;
+pub const CUI_FORMAT_LINK: _bindgen_ty_14 = 2;
+pub const CUI_FORMAT_DELETE: _bindgen_ty_14 = 4;
+pub const CUI_FORMAT_MORE: _bindgen_ty_14 = 8;
+pub type _bindgen_ty_14 = ::std::os::raw::c_uint;
 unsafe extern "C" {
     pub fn cui_format_bar_ex(
         ui: *mut cui_ctx,
@@ -14348,10 +15161,10 @@ impl Default for cui_canvas_controls_opts {
         }
     }
 }
-pub const CUI_CANVAS_ZOOMED: _bindgen_ty_14 = 1;
-pub const CUI_CANVAS_FIT: _bindgen_ty_14 = 2;
-pub const CUI_CANVAS_TOGGLED: _bindgen_ty_14 = 4;
-pub type _bindgen_ty_14 = ::std::os::raw::c_uint;
+pub const CUI_CANVAS_ZOOMED: _bindgen_ty_15 = 1;
+pub const CUI_CANVAS_FIT: _bindgen_ty_15 = 2;
+pub const CUI_CANVAS_TOGGLED: _bindgen_ty_15 = 4;
+pub type _bindgen_ty_15 = ::std::os::raw::c_uint;
 unsafe extern "C" {
     pub fn cui_canvas_controls_ex(
         ui: *mut cui_ctx,
@@ -14475,9 +15288,9 @@ impl Default for cui_selection_bar_opts {
         }
     }
 }
-pub const CUI_SELECTION_NONE: _bindgen_ty_15 = -1;
-pub const CUI_SELECTION_CLEARED: _bindgen_ty_15 = -2;
-pub type _bindgen_ty_15 = ::std::os::raw::c_int;
+pub const CUI_SELECTION_NONE: _bindgen_ty_16 = -1;
+pub const CUI_SELECTION_CLEARED: _bindgen_ty_16 = -2;
+pub type _bindgen_ty_16 = ::std::os::raw::c_int;
 unsafe extern "C" {
     pub fn cui_selection_bar_ex(
         ui: *mut cui_ctx,
@@ -14653,6 +15466,66 @@ unsafe extern "C" {
         user_size: usize,
     ) -> cui_canvas_result;
 }
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct cui_canvas_opts {
+    pub focusable: bool,
+    pub component_input: bool,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of cui_canvas_opts"][::std::mem::size_of::<cui_canvas_opts>() - 2usize];
+    ["Alignment of cui_canvas_opts"][::std::mem::align_of::<cui_canvas_opts>() - 1usize];
+    ["Offset of field: cui_canvas_opts::focusable"]
+        [::std::mem::offset_of!(cui_canvas_opts, focusable) - 0usize];
+    ["Offset of field: cui_canvas_opts::component_input"]
+        [::std::mem::offset_of!(cui_canvas_opts, component_input) - 1usize];
+};
+unsafe extern "C" {
+    pub fn cui_canvas_ex(
+        ui: *mut cui_ctx,
+        id: *const ::std::os::raw::c_char,
+        width: cui_size,
+        height: cui_size,
+        paint: cui_paint_fn,
+        user: *const ::std::os::raw::c_void,
+        user_size: usize,
+        opts: *const cui_canvas_opts,
+    ) -> cui_canvas_result;
+}
+unsafe extern "C" {
+    pub fn cui_request_component_focus(ui: *mut cui_ctx, id: cui_id);
+}
+unsafe extern "C" {
+    pub fn cui_component_has_input(ui: *mut cui_ctx, id: cui_id) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_focused_id(ui: *mut cui_ctx) -> cui_id;
+}
+unsafe extern "C" {
+    pub fn cui_focus_id(ui: *mut cui_ctx, id: cui_id);
+}
+unsafe extern "C" {
+    pub fn cui_window_focused(ui: *mut cui_ctx) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_focus_visible(ui: *mut cui_ctx, id: cui_id) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_frame_alloc(ui: *mut cui_ctx, size: usize) -> *mut ::std::os::raw::c_void;
+}
+unsafe extern "C" {
+    pub fn cui_frame_strdup(
+        ui: *mut cui_ctx,
+        s: *const ::std::os::raw::c_char,
+    ) -> *mut ::std::os::raw::c_char;
+}
+unsafe extern "C" {
+    pub fn cui_wheel_region(ui: *mut cui_ctx, id: cui_id, rect: cui_rect);
+}
+unsafe extern "C" {
+    pub fn cui_wheel_take(ui: *mut cui_ctx, id: cui_id, delta: *mut cui_vec2) -> bool;
+}
 unsafe extern "C" {
     pub fn cui_state(ui: *mut cui_ctx, id: cui_id, size: usize) -> *mut ::std::os::raw::c_void;
 }
@@ -14677,13 +15550,13 @@ unsafe extern "C" {
         bounce: f32,
     ) -> f32;
 }
-pub const CUI_SHADE_TEXT: _bindgen_ty_16 = 0;
-pub const CUI_SHADE_RRECT: _bindgen_ty_16 = 1;
-pub const CUI_SHADE_SHADOW: _bindgen_ty_16 = 2;
-pub const CUI_SHADE_IMAGE: _bindgen_ty_16 = 3;
-pub const CUI_SHADE_SOLID: _bindgen_ty_16 = 4;
-pub const CUI_SHADE_DITHER: _bindgen_ty_16 = 5;
-pub type _bindgen_ty_16 = ::std::os::raw::c_uint;
+pub const CUI_SHADE_TEXT: _bindgen_ty_17 = 0;
+pub const CUI_SHADE_RRECT: _bindgen_ty_17 = 1;
+pub const CUI_SHADE_SHADOW: _bindgen_ty_17 = 2;
+pub const CUI_SHADE_IMAGE: _bindgen_ty_17 = 3;
+pub const CUI_SHADE_SOLID: _bindgen_ty_17 = 4;
+pub const CUI_SHADE_DITHER: _bindgen_ty_17 = 5;
+pub type _bindgen_ty_17 = ::std::os::raw::c_uint;
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
 pub struct cui_vertex {
@@ -14747,6 +15620,37 @@ const _: () = {
         [::std::mem::offset_of!(cui_draw_cmd, index_count) - 28usize];
 };
 #[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct cui_scroll_blit {
+    pub id: cui_id,
+    pub x0: ::std::os::raw::c_int,
+    pub y0: ::std::os::raw::c_int,
+    pub x1: ::std::os::raw::c_int,
+    pub y1: ::std::os::raw::c_int,
+    pub dy_px: ::std::os::raw::c_int,
+    pub scroll_y_px: ::std::os::raw::c_int,
+    pub cmd_first: ::std::os::raw::c_int,
+    pub cmd_last: ::std::os::raw::c_int,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of cui_scroll_blit"][::std::mem::size_of::<cui_scroll_blit>() - 36usize];
+    ["Alignment of cui_scroll_blit"][::std::mem::align_of::<cui_scroll_blit>() - 4usize];
+    ["Offset of field: cui_scroll_blit::id"][::std::mem::offset_of!(cui_scroll_blit, id) - 0usize];
+    ["Offset of field: cui_scroll_blit::x0"][::std::mem::offset_of!(cui_scroll_blit, x0) - 4usize];
+    ["Offset of field: cui_scroll_blit::y0"][::std::mem::offset_of!(cui_scroll_blit, y0) - 8usize];
+    ["Offset of field: cui_scroll_blit::x1"][::std::mem::offset_of!(cui_scroll_blit, x1) - 12usize];
+    ["Offset of field: cui_scroll_blit::y1"][::std::mem::offset_of!(cui_scroll_blit, y1) - 16usize];
+    ["Offset of field: cui_scroll_blit::dy_px"]
+        [::std::mem::offset_of!(cui_scroll_blit, dy_px) - 20usize];
+    ["Offset of field: cui_scroll_blit::scroll_y_px"]
+        [::std::mem::offset_of!(cui_scroll_blit, scroll_y_px) - 24usize];
+    ["Offset of field: cui_scroll_blit::cmd_first"]
+        [::std::mem::offset_of!(cui_scroll_blit, cmd_first) - 28usize];
+    ["Offset of field: cui_scroll_blit::cmd_last"]
+        [::std::mem::offset_of!(cui_scroll_blit, cmd_last) - 32usize];
+};
+#[repr(C)]
 #[derive(Copy, Clone)]
 pub struct cui_draw_data {
     pub vertices: *const cui_vertex,
@@ -14759,10 +15663,12 @@ pub struct cui_draw_data {
     pub height_px: ::std::os::raw::c_int,
     pub clear_color: cui_color,
     pub font_atlas: cui_texture,
+    pub scroll_blits: *const cui_scroll_blit,
+    pub scroll_blit_count: ::std::os::raw::c_int,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_draw_data"][::std::mem::size_of::<cui_draw_data>() - 64usize];
+    ["Size of cui_draw_data"][::std::mem::size_of::<cui_draw_data>() - 80usize];
     ["Alignment of cui_draw_data"][::std::mem::align_of::<cui_draw_data>() - 8usize];
     ["Offset of field: cui_draw_data::vertices"]
         [::std::mem::offset_of!(cui_draw_data, vertices) - 0usize];
@@ -14784,6 +15690,10 @@ const _: () = {
         [::std::mem::offset_of!(cui_draw_data, clear_color) - 52usize];
     ["Offset of field: cui_draw_data::font_atlas"]
         [::std::mem::offset_of!(cui_draw_data, font_atlas) - 56usize];
+    ["Offset of field: cui_draw_data::scroll_blits"]
+        [::std::mem::offset_of!(cui_draw_data, scroll_blits) - 64usize];
+    ["Offset of field: cui_draw_data::scroll_blit_count"]
+        [::std::mem::offset_of!(cui_draw_data, scroll_blit_count) - 72usize];
 };
 impl Default for cui_draw_data {
     fn default() -> Self {
@@ -14805,7 +15715,57 @@ pub struct cui_app {
 pub const CUI_RENDERER_AUTO: cui_renderer_kind = 0;
 pub const CUI_RENDERER_OPENGL: cui_renderer_kind = 1;
 pub const CUI_RENDERER_SOFTWARE: cui_renderer_kind = 2;
+pub const CUI_RENDERER_GPU: cui_renderer_kind = 3;
 pub type cui_renderer_kind = ::std::os::raw::c_uint;
+pub const CUI_WINDOW_NORMAL: cui_window_state = 0;
+pub const CUI_WINDOW_MAXIMIZED: cui_window_state = 1;
+pub const CUI_WINDOW_MINIMIZED: cui_window_state = 2;
+pub const CUI_WINDOW_FULLSCREEN: cui_window_state = 3;
+pub type cui_window_state = ::std::os::raw::c_uint;
+pub const CUI_BACKDROP_NONE: cui_window_backdrop = 0;
+pub const CUI_BACKDROP_TRANSLUCENT: cui_window_backdrop = 1;
+pub const CUI_BACKDROP_BLUR: cui_window_backdrop = 2;
+pub const CUI_BACKDROP_BLUR_ALWAYS: cui_window_backdrop = 3;
+pub const CUI_BACKDROP_WINDOW: cui_window_backdrop = 4;
+pub const CUI_BACKDROP_SIDEBAR: cui_window_backdrop = 5;
+pub const CUI_BACKDROP_POPOVER: cui_window_backdrop = 6;
+pub type cui_window_backdrop = ::std::os::raw::c_uint;
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct cui_window_placement {
+    pub x: ::std::os::raw::c_int,
+    pub y: ::std::os::raw::c_int,
+    pub width: ::std::os::raw::c_int,
+    pub height: ::std::os::raw::c_int,
+    pub state: cui_window_state,
+    pub has_position: bool,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of cui_window_placement"][::std::mem::size_of::<cui_window_placement>() - 24usize];
+    ["Alignment of cui_window_placement"][::std::mem::align_of::<cui_window_placement>() - 4usize];
+    ["Offset of field: cui_window_placement::x"]
+        [::std::mem::offset_of!(cui_window_placement, x) - 0usize];
+    ["Offset of field: cui_window_placement::y"]
+        [::std::mem::offset_of!(cui_window_placement, y) - 4usize];
+    ["Offset of field: cui_window_placement::width"]
+        [::std::mem::offset_of!(cui_window_placement, width) - 8usize];
+    ["Offset of field: cui_window_placement::height"]
+        [::std::mem::offset_of!(cui_window_placement, height) - 12usize];
+    ["Offset of field: cui_window_placement::state"]
+        [::std::mem::offset_of!(cui_window_placement, state) - 16usize];
+    ["Offset of field: cui_window_placement::has_position"]
+        [::std::mem::offset_of!(cui_window_placement, has_position) - 20usize];
+};
+impl Default for cui_window_placement {
+    fn default() -> Self {
+        let mut s = ::std::mem::MaybeUninit::<Self>::uninit();
+        unsafe {
+            ::std::ptr::write_bytes(s.as_mut_ptr(), 0, 1);
+            s.assume_init()
+        }
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct cui_app_desc {
@@ -14823,10 +15783,14 @@ pub struct cui_app_desc {
     pub accent: cui_accent,
     pub follow_system_theme: bool,
     pub app_id: *const ::std::os::raw::c_char,
+    pub placement: *const cui_window_placement,
+    pub custom_title_bar: bool,
+    pub load_system_cjk: bool,
+    pub fullscreen: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of cui_app_desc"][::std::mem::size_of::<cui_app_desc>() - 56usize];
+    ["Size of cui_app_desc"][::std::mem::size_of::<cui_app_desc>() - 72usize];
     ["Alignment of cui_app_desc"][::std::mem::align_of::<cui_app_desc>() - 8usize];
     ["Offset of field: cui_app_desc::title"][::std::mem::offset_of!(cui_app_desc, title) - 0usize];
     ["Offset of field: cui_app_desc::width"][::std::mem::offset_of!(cui_app_desc, width) - 8usize];
@@ -14853,6 +15817,14 @@ const _: () = {
         [::std::mem::offset_of!(cui_app_desc, follow_system_theme) - 40usize];
     ["Offset of field: cui_app_desc::app_id"]
         [::std::mem::offset_of!(cui_app_desc, app_id) - 48usize];
+    ["Offset of field: cui_app_desc::placement"]
+        [::std::mem::offset_of!(cui_app_desc, placement) - 56usize];
+    ["Offset of field: cui_app_desc::custom_title_bar"]
+        [::std::mem::offset_of!(cui_app_desc, custom_title_bar) - 64usize];
+    ["Offset of field: cui_app_desc::load_system_cjk"]
+        [::std::mem::offset_of!(cui_app_desc, load_system_cjk) - 65usize];
+    ["Offset of field: cui_app_desc::fullscreen"]
+        [::std::mem::offset_of!(cui_app_desc, fullscreen) - 66usize];
 };
 impl Default for cui_app_desc {
     fn default() -> Self {
@@ -14867,6 +15839,13 @@ unsafe extern "C" {
     pub fn cui_app_create(desc: *const cui_app_desc) -> *mut cui_app;
 }
 unsafe extern "C" {
+    pub fn cui_app_create_with_backdrop(
+        desc: *const cui_app_desc,
+        backdrop: cui_window_backdrop,
+        backdrop_opacity: u8,
+    ) -> *mut cui_app;
+}
+unsafe extern "C" {
     pub fn cui_app_destroy(app: *mut cui_app);
 }
 unsafe extern "C" {
@@ -14874,6 +15853,9 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn cui_app_ui(app: *mut cui_app) -> *mut cui_ctx;
+}
+unsafe extern "C" {
+    pub fn cui_app_wake(app: *mut cui_app);
 }
 unsafe extern "C" {
     pub fn cui_app_run(
@@ -14885,10 +15867,54 @@ unsafe extern "C" {
     ) -> ::std::os::raw::c_int;
 }
 unsafe extern "C" {
+    pub fn cui_app_run_with_backdrop(
+        desc: *const cui_app_desc,
+        backdrop: cui_window_backdrop,
+        backdrop_opacity: u8,
+        frame: ::std::option::Option<
+            unsafe extern "C" fn(ui: *mut cui_ctx, user: *mut ::std::os::raw::c_void),
+        >,
+        user: *mut ::std::os::raw::c_void,
+    ) -> ::std::os::raw::c_int;
+}
+unsafe extern "C" {
+    pub fn cui_app_set_live_frame(
+        app: *mut cui_app,
+        frame: ::std::option::Option<
+            unsafe extern "C" fn(ui: *mut cui_ctx, user: *mut ::std::os::raw::c_void),
+        >,
+        user: *mut ::std::os::raw::c_void,
+    );
+}
+unsafe extern "C" {
     pub fn cui_app_quit(app: *mut cui_app);
 }
 unsafe extern "C" {
+    pub fn cui_app_set_intercept_close(app: *mut cui_app, intercept: bool);
+}
+unsafe extern "C" {
+    pub fn cui_app_close_requested(app: *mut cui_app) -> bool;
+}
+unsafe extern "C" {
     pub fn cui_app_set_title(app: *mut cui_app, title: *const ::std::os::raw::c_char);
+}
+unsafe extern "C" {
+    pub fn cui_app_set_custom_title_bar(app: *mut cui_app, custom: bool) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_app_custom_title_bar(app: *mut cui_app) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_app_set_backdrop(app: *mut cui_app, backdrop: cui_window_backdrop) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_app_backdrop(app: *mut cui_app) -> cui_window_backdrop;
+}
+unsafe extern "C" {
+    pub fn cui_app_set_backdrop_opacity(app: *mut cui_app, opacity: u8);
+}
+unsafe extern "C" {
+    pub fn cui_app_backdrop_opacity(app: *mut cui_app) -> u8;
 }
 unsafe extern "C" {
     pub fn cui_app_set_size(
@@ -14901,13 +15927,44 @@ unsafe extern "C" {
     pub fn cui_app_size(app: *mut cui_app) -> cui_vec2;
 }
 unsafe extern "C" {
+    pub fn cui_app_maximize(app: *mut cui_app);
+}
+unsafe extern "C" {
+    pub fn cui_app_minimize(app: *mut cui_app);
+}
+unsafe extern "C" {
+    pub fn cui_app_fullscreen(app: *mut cui_app);
+}
+unsafe extern "C" {
+    pub fn cui_app_restore(app: *mut cui_app);
+}
+unsafe extern "C" {
+    pub fn cui_app_window_state(app: *mut cui_app) -> cui_window_state;
+}
+unsafe extern "C" {
+    pub fn cui_app_set_position(
+        app: *mut cui_app,
+        x: ::std::os::raw::c_int,
+        y: ::std::os::raw::c_int,
+    );
+}
+unsafe extern "C" {
+    pub fn cui_app_placement(app: *mut cui_app, out: *mut cui_window_placement) -> bool;
+}
+unsafe extern "C" {
     pub fn cui_app_follow_system_theme(app: *mut cui_app, follow: bool);
 }
 unsafe extern "C" {
     pub fn cui_app_is_software(app: *mut cui_app) -> bool;
 }
 unsafe extern "C" {
+    pub fn cui_app_set_sw_threads(app: *mut cui_app, threads: ::std::os::raw::c_int);
+}
+unsafe extern "C" {
     pub fn cui_app_native_window(app: *mut cui_app) -> *mut ::std::os::raw::c_void;
+}
+unsafe extern "C" {
+    pub fn cui_app_native_display(app: *mut cui_app) -> *mut ::std::os::raw::c_void;
 }
 unsafe extern "C" {
     pub fn cui_app_backend(app: *mut cui_app) -> *const ::std::os::raw::c_char;
@@ -14956,6 +16013,30 @@ unsafe extern "C" {
         out: *mut ::std::os::raw::c_char,
         cap: usize,
     ) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_app_request_client_frame(radius: f32, edge: f32);
+}
+unsafe extern "C" {
+    pub fn cui_app_has_client_frame(app: *mut cui_app) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_app_begin_move(app: *mut cui_app);
+}
+unsafe extern "C" {
+    pub fn cui_app_show_window_menu(app: *mut cui_app);
+}
+unsafe extern "C" {
+    pub fn cui_app_toggle_maximize(app: *mut cui_app);
+}
+unsafe extern "C" {
+    pub fn cui_app_is_maximized(app: *mut cui_app) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_app_has_square_corners(app: *mut cui_app) -> bool;
+}
+unsafe extern "C" {
+    pub fn cui_app_set_scale_factor(factor: f32);
 }
 unsafe extern "C" {
     pub fn cui_app_open_url(url: *const ::std::os::raw::c_char) -> bool;

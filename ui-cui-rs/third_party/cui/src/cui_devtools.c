@@ -1279,16 +1279,25 @@ static void cui__qb_apply(cui__qbf *f) {
     f->changed = true;
 }
 
+/** Draw a query. Read-only and disabled builders work on a private copy, so the caller's rules
+ * stay as given; a disabled builder keeps the editable layout, only dimmed. */
 bool cui_query_builder_ex(cui_ctx *ui, const char *id_str, const cui_query_field *fields, int field_count,
                           cui_query_node *nodes, int *count, int capacity, const cui_query_opts *o) {
     cui_query_opts d;
     memset(&d, 0, sizeof d);
     if (!o) o = &d;
     if (!nodes || !count || capacity <= 0) return false;
+    bool keep = o->read_only || cui_is_disabled(ui);
+    int n = CUI_CLAMP(*count, 0, capacity);
+    if (keep) {
+        cui_query_node *copy = cui__frame_alloc(ui, sizeof *copy * (size_t)CUI_MAX(1, n));
+        if (n > 0) memcpy(copy, nodes, sizeof *copy * (size_t)n);
+        nodes = copy;
+    }
     cui__qbf f;
     memset(&f, 0, sizeof f);
     f.ui = ui; f.o = o; f.fields = fields; f.field_count = fields ? field_count : 0;
-    f.nodes = nodes; f.count = CUI_CLAMP(*count, 0, capacity); f.capacity = capacity;
+    f.nodes = nodes; f.count = n; f.capacity = capacity;
     f.edit.at = -1;
     if (f.count == 0) { memset(&nodes[0], 0, sizeof nodes[0]); nodes[0].group = true; f.count = 1; f.changed = true; }
     nodes[0].depth = 0; nodes[0].group = true;
@@ -1302,10 +1311,10 @@ bool cui_query_builder_ex(cui_ctx *ui, const char *id_str, const cui_query_field
     cui__qb_group(&f, 0);
     cui__close(ui);
     cui_pop_id(ui);
-    if (f.edit.at >= 0) cui__qb_apply(&f);
-    *count = f.count;
+    if (f.edit.at >= 0 && !keep) cui__qb_apply(&f);   /* the copy holds only the given rules */
+    if (!keep) *count = f.count;
     ui->last_id = id;
-    return f.changed;
+    return !keep && f.changed;
 }
 
 /* ======================================================================== */
@@ -1553,8 +1562,8 @@ static const char *cui__sc_when(cui_ctx *ui, int64_t t, int offset) {
     int64_t sec = lt - days * 86400;
     cui_date dt = cui_date_from_days((int)days);
     int wd = (int)(((days % 7) + 7 + 4) % 7);
-    return cui__frame_printf(ui, "%s, %s %d \xc2\xb7 %02d:%02d", cui__weekday_short(ui, cui__cron_wd(wd)), cui__month_short(ui, dt.month - 1), dt.day,
-                             (int)(sec / 3600), (int)((sec / 60) % 60));
+    return cui__frame_printf(ui, "%s, %s \xc2\xb7 %02d:%02d", cui__weekday_short(ui, cui__cron_wd(wd)),
+                             cui__date_md(ui, dt.month - 1, dt.day), (int)(sec / 3600), (int)((sec / 60) % 60));
 }
 
 static bool cui__sc_number(cui_ctx *ui, const char *id, int *v, int lo, int hi, const char *suffix) {
@@ -1729,15 +1738,15 @@ static int cui__km_layout(cui__km_key *out, int cap) {
                             { "F4", CUI_KEY_F4, 0, 1 }, { NULL, 0, 0, 0.5f }, { "F5", CUI_KEY_F5, 0, 1 }, { "F6", CUI_KEY_F6, 0, 1 }, { "F7", CUI_KEY_F7, 0, 1 },
                             { "F8", CUI_KEY_F8, 0, 1 }, { NULL, 0, 0, 0.5f }, { "F9", CUI_KEY_F9, 0, 1 }, { "F10", CUI_KEY_F10, 0, 1 }, { "F11", CUI_KEY_F11, 0, 1 },
                             { "F12", CUI_KEY_F12, 0, 1 } };
-    static const K r1[] = { { "`", 0, 0, 1 }, { "1", CUI_KEY_1, 0, 1 }, { "2", CUI_KEY_2, 0, 1 }, { "3", CUI_KEY_3, 0, 1 }, { "4", CUI_KEY_4, 0, 1 },
+    static const K r1[] = { { "`", CUI_KEY_GRAVE, 0, 1 }, { "1", CUI_KEY_1, 0, 1 }, { "2", CUI_KEY_2, 0, 1 }, { "3", CUI_KEY_3, 0, 1 }, { "4", CUI_KEY_4, 0, 1 },
                             { "5", CUI_KEY_5, 0, 1 }, { "6", CUI_KEY_6, 0, 1 }, { "7", CUI_KEY_7, 0, 1 }, { "8", CUI_KEY_8, 0, 1 }, { "9", CUI_KEY_9, 0, 1 },
                             { "0", CUI_KEY_0, 0, 1 }, { "-", CUI_KEY_MINUS, 0, 1 }, { "=", CUI_KEY_EQUAL, 0, 1 }, { "Bksp", CUI_KEY_BACKSPACE, 0, 2 } };
     static const K r2[] = { { "Tab", CUI_KEY_TAB, 0, 1.5f }, { "Q", CUI_KEY_Q, 0, 1 }, { "W", CUI_KEY_W, 0, 1 }, { "E", CUI_KEY_E, 0, 1 }, { "R", CUI_KEY_R, 0, 1 },
                             { "T", CUI_KEY_T, 0, 1 }, { "Y", CUI_KEY_Y, 0, 1 }, { "U", CUI_KEY_U, 0, 1 }, { "I", CUI_KEY_I, 0, 1 }, { "O", CUI_KEY_O, 0, 1 },
-                            { "P", CUI_KEY_P, 0, 1 }, { "[", 0, 0, 1 }, { "]", 0, 0, 1 }, { "\\", 0, 0, 1.5f } };
+                            { "P", CUI_KEY_P, 0, 1 }, { "[", CUI_KEY_LEFT_BRACKET, 0, 1 }, { "]", CUI_KEY_RIGHT_BRACKET, 0, 1 }, { "\\", CUI_KEY_BACKSLASH, 0, 1.5f } };
     static const K r3[] = { { "Caps", 0, 0, 1.75f }, { "A", CUI_KEY_A, 0, 1 }, { "S", CUI_KEY_S, 0, 1 }, { "D", CUI_KEY_D, 0, 1 }, { "F", CUI_KEY_F, 0, 1 },
                             { "G", CUI_KEY_G, 0, 1 }, { "H", CUI_KEY_H, 0, 1 }, { "J", CUI_KEY_J, 0, 1 }, { "K", CUI_KEY_K, 0, 1 }, { "L", CUI_KEY_L, 0, 1 },
-                            { ";", 0, 0, 1 }, { "'", 0, 0, 1 }, { "Enter", CUI_KEY_ENTER, 0, 2.25f } };
+                            { ";", CUI_KEY_SEMICOLON, 0, 1 }, { "'", CUI_KEY_APOSTROPHE, 0, 1 }, { "Enter", CUI_KEY_ENTER, 0, 2.25f } };
     static const K r4[] = { { "Shift", 0, CUI_MOD_SHIFT, 2.25f }, { "Z", CUI_KEY_Z, 0, 1 }, { "X", CUI_KEY_X, 0, 1 }, { "C", CUI_KEY_C, 0, 1 }, { "V", CUI_KEY_V, 0, 1 },
                             { "B", CUI_KEY_B, 0, 1 }, { "N", CUI_KEY_N, 0, 1 }, { "M", CUI_KEY_M, 0, 1 }, { ",", CUI_KEY_COMMA, 0, 1 }, { ".", CUI_KEY_PERIOD, 0, 1 },
                             { "/", CUI_KEY_SLASH, 0, 1 }, { "Shift", 0, CUI_MOD_SHIFT, 2.75f } };

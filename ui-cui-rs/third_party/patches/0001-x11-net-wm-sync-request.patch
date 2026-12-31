@@ -1,6 +1,8 @@
+diff --git a/src/platform/cui_app_x11.c b/src/platform/cui_app_x11.c
+index 0779586..7dbccb2 100644
 --- a/src/platform/cui_app_x11.c
 +++ b/src/platform/cui_app_x11.c
-@@ -50,6 +50,9 @@
+@@ -54,6 +54,9 @@ typedef const char *(*PFN_glXQueryExtensionsString)(Display *, int);
  #define GLX_CONTEXT_FLAGS_ARB_ 0x2094
  #define GLX_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB_ 0x0002
  
@@ -9,11 +11,11 @@
 +
  typedef struct {
      Display *dpy;
-     int screen;
-@@ -60,6 +63,15 @@
-     XIM im;
-     XIC ic;
+     int wake[2];
+@@ -73,6 +76,15 @@ typedef struct {
+     unsigned long event_mask;
      Atom wm_delete, wm_protocols, net_wm_name, utf8_string, clipboard, targets, cui_sel, net_wm_icon_name;
+     Atom wm_state, net_wm_state, net_wm_maximized_horz, net_wm_maximized_vert, net_wm_hidden, net_wm_fullscreen, net_active_window;
 +    /* _NET_WM_SYNC_REQUEST: the window manager waits for a frame drawn at each new size before it shows that
 +     * size, so a resize looks smooth instead of stretched and late. Off when libXext or XSync is missing. */
 +    Atom net_wm_sync_request, net_wm_sync_request_counter;
@@ -26,8 +28,8 @@
      Cursor cursors[CUI_CURSOR_COUNT];
      cui_cursor current_cursor;
      int width, height;     /* pixels */
-@@ -144,6 +156,38 @@
-     return x->GetProcAddress && x->MakeCurrent && x->SwapBuffers && x->DestroyContext;
+@@ -247,6 +259,38 @@ static void cui__x11_size_hints(cui_app *app, bool freed) {
+     x->size_freed = app->desc.fixed_size && freed;
  }
  
 +static void cui__x11_sync_init(cui__x11 *x) {
@@ -65,27 +67,28 @@
  bool cui__plat_init(cui_app *app) {
      cui__x11 *x = calloc(1, sizeof *x);
      if (!x) return false;
-@@ -203,6 +247,7 @@
-     x->targets = XInternAtom(x->dpy, "TARGETS", False);
-     x->cui_sel = XInternAtom(x->dpy, "CUI_SELECTION", False);
+@@ -324,6 +368,7 @@ bool cui__plat_init(cui_app *app) {
+     x->net_wm_fullscreen = XInternAtom(x->dpy, "_NET_WM_STATE_FULLSCREEN", False);
+     x->net_active_window = XInternAtom(x->dpy, "_NET_ACTIVE_WINDOW", False);
      XSetWMProtocols(x->dpy, x->win, &x->wm_delete, 1);
 +    cui__x11_sync_init(x);
      /* accept files dragged from file managers (XDND version 5) */
      x->xdnd_aware = XInternAtom(x->dpy, "XdndAware", False);
      x->xdnd_enter = XInternAtom(x->dpy, "XdndEnter", False);
-@@ -276,9 +321,11 @@
-     if (x->im) XCloseIM(x->im);
+@@ -443,10 +488,12 @@ void cui__plat_shutdown(cui_app *app) {
+     if (x->ic_fontset) XFreeFontSet(x->dpy, x->ic_fontset);
      for (int i = 0; i < CUI_CURSOR_COUNT; i++) if (x->cursors[i]) XFreeCursor(x->dpy, x->cursors[i]);
      if (x->gc) XFreeGC(x->dpy, x->gc);
 +    if (x->sync_counter) x->SyncDestroyCounter(x->dpy, x->sync_counter);
      XDestroyWindow(x->dpy, x->win);
      XFreeColormap(x->dpy, x->cmap);
      XCloseDisplay(x->dpy);
+     cui__wake_pipe_close(x->wake);
 +    if (x->libxext) dlclose(x->libxext);
      free(x->clip_owned);
      free(x->clip_read);
      free(x);
-@@ -337,6 +384,7 @@
+@@ -505,6 +552,7 @@ void cui__plat_gl_release(cui_app *app) {
  void cui__plat_gl_swap(cui_app *app) {
      cui__x11 *x = cui__x(app);
      if (x->ctx) x->SwapBuffers(x->dpy, x->win);
@@ -93,7 +96,7 @@
  }
  
  void cui__plat_present(cui_app *app, const void *bgra, int w, int h, int stride) {
-@@ -349,6 +397,7 @@
+@@ -517,6 +565,7 @@ void cui__plat_present(cui_app *app, const void *bgra, int w, int h, int stride)
      x->image->data = (char *)bgra;
      XPutImage(x->dpy, x->win, x->gc, x->image, 0, 0, 0, 0, (unsigned)w, (unsigned)h);
      XFlush(x->dpy);
@@ -101,7 +104,7 @@
  }
  
  bool cui__plat_present_part(cui_app *app, const void *bgra, int w, int h, int stride, int px, int py, int pw, int ph) {
-@@ -358,6 +407,7 @@
+@@ -526,6 +575,7 @@ bool cui__plat_present_part(cui_app *app, const void *bgra, int w, int h, int st
      (void)stride;
      XPutImage(x->dpy, x->win, x->gc, x->image, px, py, px, py, (unsigned)pw, (unsigned)ph);
      XFlush(x->dpy);
@@ -109,7 +112,7 @@
      return true;
  }
  
-@@ -619,6 +669,15 @@
+@@ -828,6 +878,15 @@ static void cui__x11_event(cui_app *app, XEvent *ev) {
      switch (ev->type) {
      case ClientMessage:
          if (cui__x11_xdnd_message(app, &ev->xclient)) break;
@@ -122,6 +125,6 @@
 +            cui_request_redraw(ui);
 +            break;
 +        }
-         if ((Atom)ev->xclient.data.l[0] == x->wm_delete) app->running = false;
+         if ((Atom)ev->xclient.data.l[0] == x->wm_delete) cui__app_request_close(app);
          break;
      case SelectionNotify:

@@ -1,8 +1,10 @@
 /* X11 backend (Linux, BSD). Uses Xlib for windows and input, XIM for text
- * input, GLX (loaded at runtime) for OpenGL and XPutImage for the software
- * renderer. Links only against libX11. */
+ * input with the candidate window at the caret, GLX (loaded at runtime) for
+ * OpenGL and XPutImage for the software renderer. Links only against libX11. */
 #include "cui_platform.h"
+#include "cui_wake_pipe.h"
 
+#include <X11/XKBlib.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -10,9 +12,11 @@
 #include <X11/cursorfont.h>
 #include <X11/Xresource.h>
 #include <dlfcn.h>
+#include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <locale.h>
-#include <sys/select.h>
+#include <poll.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -56,14 +60,23 @@ typedef struct { int hi; unsigned int lo; } cui__xsync_value;
 
 typedef struct {
     Display *dpy;
+    int wake[2];
     int screen;
     Window win;
+    cui_x11_window gpu_window;   /* the window as cui_gpu_create takes it (Vulkan) */
     Colormap cmap;
     Visual *visual;
     int depth;
     XIM im;
     XIC ic;
+    XFontSet ic_fontset;       /* core font set; XIMPreeditPosition needs one for the preedit */
+    XVaNestedList ime_attrs;   /* XNSpotLocation (+ XNFontSet) handed to the IC, updated in place */
+    XPoint ime_spot;           /* caret, in window pixels */
+    bool ime_spot_ok;          /* the IC takes a spot, so the IME opens at the caret */
+    bool ime_spot_set;
+    unsigned long event_mask;
     Atom wm_delete, wm_protocols, net_wm_name, utf8_string, clipboard, targets, cui_sel, net_wm_icon_name;
+    Atom wm_state, net_wm_state, net_wm_maximized_horz, net_wm_maximized_vert, net_wm_hidden, net_wm_fullscreen, net_active_window;
     /* _NET_WM_SYNC_REQUEST: the window manager waits for a frame drawn at each new size before it shows that
      * size, so a resize looks smooth instead of stretched and late. Off when libXext or XSync is missing. */
     Atom net_wm_sync_request, net_wm_sync_request_counter;
@@ -78,7 +91,7 @@ typedef struct {
     bool csd, maximized, square, edge_cursor;
     int shaped_w, shaped_h, shaped_r;
     Cursor edge_cursors[8];
-    Atom net_wm_moveresize, net_wm_state, net_wm_state_max_v, net_wm_state_max_h, net_wm_state_fullscreen, gtk_show_window_menu;
+    Atom net_wm_moveresize, gtk_show_window_menu;
     void (*ShapeCombineRectangles)(Display *, Window, int, int, int, XRectangle *, int, int, int);
     void (*ShapeCombineMask)(Display *, Window, int, int, int, Pixmap, int);
     Cursor cursors[CUI_CURSOR_COUNT];
@@ -100,12 +113,21 @@ typedef struct {
     char *clip_owned;
     char *clip_read;
     bool mapped;
+    /* X11 keeps no normal size and place for a maximized window: noted while it is normal */
+    int normal_x, normal_y, normal_w, normal_h;   /* content origin on the root window, size in pixels */
+    bool normal_pos_known;
+    bool geometry_changed;                        /* a ConfigureNotify came: note them after the batch */
+    bool was_fullscreen;                          /* at the last such batch */
+    bool was_maximized;                           /* before it was fullscreen: some window managers drop the property meanwhile */
+    double settle_until;                          /* it goes back to maximized: a normal state on the way is none */
+    bool size_freed;                              /* the hints of a fixed-size window are off for fullscreen */
     /* drag and drop (XDND) */
     Atom xdnd_aware, xdnd_enter, xdnd_position, xdnd_status, xdnd_leave, xdnd_drop, xdnd_finished,
          xdnd_selection, xdnd_action_copy, uri_list, cui_xdnd;
     Window xdnd_source;
     int xdnd_version;
     float xdnd_x, xdnd_y;
+    cui_key keypad_keys[256];   /* by keycode: the key a keypad press reported, for its release */
 } cui__x11;
 
 static cui__x11 *cui__x(cui_app *app) { return app->plat; }
@@ -191,6 +213,7 @@ static void cui__x11_usable_size(Display *dpy, int screen, int *w, int *h) {
 static const char *cui__x11_get_clip(void *user);
 static void cui__x11_set_clip(void *user, const char *utf8);
 static void cui__x11_set_cursor(void *user, cui_cursor c);
+static void cui__x11_text_input_rect(void *user, cui_rect caret);
 
 static bool cui__x11_load_glx(cui__x11 *x) {
     if (!cui__x11_libgl) cui__x11_libgl = dlopen("libGL.so.1", RTLD_NOW | RTLD_GLOBAL);
@@ -203,6 +226,89 @@ static bool cui__x11_load_glx(cui__x11 *x) {
     x->SwapBuffers = (PFN_glXSwapBuffers)dlsym(x->libgl, "glXSwapBuffers");
     x->DestroyContext = (PFN_glXDestroyContext)dlsym(x->libgl, "glXDestroyContext");
     return x->GetProcAddress && x->MakeCurrent && x->SwapBuffers && x->DestroyContext;
+}
+
+/* Input styles to ask for, best first. XIMPreeditPosition is the only one that
+ * gives the input method a spot (XNSpotLocation) to open its candidate list and
+ * its preedit at; XIMPreeditNothing leaves it guessing. A spot needs an
+ * XFontSet, which XIM uses to draw the preedit: CUI draws its own text, so a
+ * font set of the server's default font is enough. Status is never drawn by
+ * CUI. The best style without a spot comes back through `fallback`; the return
+ * value is 0 when the input method lists no style at all. */
+static unsigned long cui__x11_style(XIM im, bool have_fontset, unsigned long *fallback) {
+    unsigned long want[4];
+    int count = 0;
+    if (have_fontset) {
+        want[count++] = XIMPreeditPosition | XIMStatusNothing;
+        want[count++] = XIMPreeditPosition | XIMStatusNone;
+    }
+    want[count++] = XIMPreeditNothing | XIMStatusNothing;
+    want[count++] = XIMPreeditNothing | XIMStatusNone;
+
+    unsigned long style = 0, plain = 0;
+    XIMStyles *styles = NULL;
+    if (XGetIMValues(im, XNQueryInputStyle, &styles, NULL) != NULL || !styles) return 0;
+    for (int w = 0; w < count && !style; w++)
+        for (int i = 0; i < styles->count_styles && !style; i++)
+            if (styles->supported_styles[i] == want[w]) style = want[w];
+    for (int w = 0; w < count && !plain; w++) {
+        if (want[w] & XIMPreeditPosition) continue;
+        for (int i = 0; i < styles->count_styles && !plain; i++)
+            if (styles->supported_styles[i] == want[w]) plain = want[w];
+    }
+    XFree(styles);
+    *fallback = plain;
+    return style;
+}
+
+/* An XIC for the text fields. With a spot the input method is told where the
+ * caret is whenever it moves (see set_text_input_rect below), so the candidate
+ * window opens there instead of at the pointer. */
+static XIC cui__x11_create_ic(cui__x11 *x) {
+    unsigned long plain = 0;
+    unsigned long style = cui__x11_style(x->im, x->ic_fontset != NULL, &plain);
+    if (style & XIMPreeditPosition) {
+        x->ime_attrs = XVaCreateNestedList(0, XNSpotLocation, &x->ime_spot, XNFontSet, x->ic_fontset, NULL);
+        XIC ic = XCreateIC(x->im, XNInputStyle, style, XNClientWindow, x->win, XNFocusWindow, x->win,
+                           XNPreeditAttributes, x->ime_attrs, NULL);
+        if (ic) { x->ime_spot_ok = true; return ic; }
+        /* the input method offered a spot but would not create the IC: old style */
+        XFree(x->ime_attrs);
+        x->ime_attrs = NULL;
+        style = plain;
+    }
+    if (!style) style = XIMPreeditNothing | XIMStatusNothing;   /* the input method is silent; try the old default */
+    return XCreateIC(x->im, XNInputStyle, style, XNClientWindow, x->win, XNFocusWindow, x->win, NULL);
+}
+
+/* Tells the window manager the smallest size and, for a fixed-size window, the only one. Window
+ * managers refuse to make such a window fullscreen: freed leaves the only size out until it is
+ * back. */
+static void cui__x11_size_hints(cui_app *app, bool freed) {
+    cui__x11 *x = cui__x(app);
+    XSizeHints *hints = XAllocSizeHints();
+    if (!hints) return;
+    /* static gravity: positions name the content's corner, not the window manager's frame */
+    hints->flags = PMinSize | PWinGravity;
+    hints->win_gravity = StaticGravity;
+    if (x->normal_pos_known && !x->mapped) {
+        hints->flags |= USPosition;
+        hints->x = x->normal_x;
+        hints->y = x->normal_y;
+    }
+    hints->min_width = (int)(app->desc.min_width * x->scale);
+    hints->min_height = (int)(app->desc.min_height * x->scale);
+    /* a first size cut to a small screen is below the smallest one */
+    if (hints->min_width > x->normal_w) hints->min_width = x->normal_w;
+    if (hints->min_height > x->normal_h) hints->min_height = x->normal_h;
+    if (app->desc.fixed_size && !freed) {
+        hints->flags |= PMaxSize;
+        hints->min_width = hints->max_width = x->normal_w;
+        hints->min_height = hints->max_height = x->normal_h;
+    }
+    XSetWMNormalHints(x->dpy, x->win, hints);
+    XFree(hints);
+    x->size_freed = app->desc.fixed_size && freed;
 }
 
 static void cui__x11_sync_init(cui__x11 *x) {
@@ -256,17 +362,14 @@ static void cui__x11_frame_init(cui__x11 *x) {
     long hints[5] = { 2 /* MWM_HINTS_DECORATIONS */, 0, 0, 0, 0 };
     XChangeProperty(x->dpy, x->win, motif, motif, 32, PropModeReplace, (unsigned char *)hints, 5);
     x->net_wm_moveresize = XInternAtom(x->dpy, "_NET_WM_MOVERESIZE", False);
-    x->net_wm_state = XInternAtom(x->dpy, "_NET_WM_STATE", False);
-    x->net_wm_state_max_v = XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_VERT", False);
-    x->net_wm_state_max_h = XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_HORZ", False);
-    x->net_wm_state_fullscreen = XInternAtom(x->dpy, "_NET_WM_STATE_FULLSCREEN", False);
     x->gtk_show_window_menu = XInternAtom(x->dpy, "_GTK_SHOW_WINDOW_MENU", False);
     unsigned int shapes[8] = { XC_top_left_corner, XC_top_side, XC_top_right_corner, XC_right_side,
                                XC_bottom_right_corner, XC_bottom_side, XC_bottom_left_corner, XC_left_side };
     for (int i = 0; i < 8; i++) x->edge_cursors[i] = XCreateFontCursor(x->dpy, shapes[i]);
-    /* _NET_WM_STATE changes (maximized) arrive as PropertyNotify */
-    XWindowAttributes wa;
-    if (XGetWindowAttributes(x->dpy, x->win, &wa)) XSelectInput(x->dpy, x->win, wa.your_event_mask | PropertyChangeMask);
+    /* _NET_WM_STATE changes (maximized) arrive as PropertyNotify; kept in event_mask, which the input method's own
+     * events are added to later */
+    x->event_mask |= PropertyChangeMask;
+    XSelectInput(x->dpy, x->win, x->event_mask);
     x->csd = true;
 }
 
@@ -310,9 +413,9 @@ static void cui__x11_frame_read_state(cui__x11 *x) {
     if (XGetWindowProperty(x->dpy, x->win, x->net_wm_state, 0, 64, False, XA_ATOM, &type, &format, &n, &after, &data) == Success && data) {
         Atom *a = (Atom *)data;
         for (unsigned long i = 0; i < n; i++) {
-            if (a[i] == x->net_wm_state_max_v) v = true;
-            if (a[i] == x->net_wm_state_max_h) hz = true;
-            if (a[i] == x->net_wm_state_fullscreen) full = true;
+            if (a[i] == x->net_wm_maximized_vert) v = true;
+            if (a[i] == x->net_wm_maximized_horz) hz = true;
+            if (a[i] == x->net_wm_fullscreen) full = true;
         }
         XFree(data);
     }
@@ -412,13 +515,6 @@ void cui_app_show_window_menu(cui_app *app) {
     cui_input_mouse_button((app ? app : cui__x11_app)->ui, CUI_MOUSE_RIGHT, false);
 }
 
-void cui_app_minimize(cui_app *app) {
-    cui__x11 *x = cui__x11_of(app);
-    if (!x) return;
-    XIconifyWindow(x->dpy, x->win, x->screen);
-    XFlush(x->dpy);
-}
-
 void cui_app_toggle_maximize(cui_app *app) {
     cui__x11 *x = cui__x11_of(app);
     if (!x) return;
@@ -426,11 +522,11 @@ void cui_app_toggle_maximize(cui_app *app) {
     memset(&e, 0, sizeof e);
     e.xclient.type = ClientMessage;
     e.xclient.window = x->win;
-    e.xclient.message_type = x->net_wm_state ? x->net_wm_state : XInternAtom(x->dpy, "_NET_WM_STATE", False);
+    e.xclient.message_type = x->net_wm_state;
     e.xclient.format = 32;
     e.xclient.data.l[0] = 2; /* _NET_WM_STATE_TOGGLE */
-    e.xclient.data.l[1] = (long)XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_VERT", False);
-    e.xclient.data.l[2] = (long)XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_HORZ", False);
+    e.xclient.data.l[1] = (long)x->net_wm_maximized_vert;
+    e.xclient.data.l[2] = (long)x->net_wm_maximized_horz;
     e.xclient.data.l[3] = 1;
     XSendEvent(x->dpy, RootWindow(x->dpy, x->screen), False, SubstructureRedirectMask | SubstructureNotifyMask, &e);
     XFlush(x->dpy);
@@ -462,6 +558,7 @@ bool cui__plat_init(cui_app *app) {
     XInitThreads();
     x->dpy = XOpenDisplay(NULL);
     if (!x->dpy) { free(x); app->plat = NULL; return false; }
+    if (!cui__wake_pipe_open(x->wake)) { XCloseDisplay(x->dpy); free(x); app->plat = NULL; return false; }
     x->screen = DefaultScreen(x->dpy);
     x->scale = cui__x11_dpi_scale(x->dpy);
     Window root = RootWindow(x->dpy, x->screen);
@@ -499,6 +596,7 @@ bool cui__plat_init(cui_app *app) {
     swa.background_pixel = ((unsigned long)bg.r << 16) | ((unsigned long)bg.g << 8) | bg.b;
     swa.event_mask = ExposureMask | KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask |
                      PointerMotionMask | EnterWindowMask | LeaveWindowMask | StructureNotifyMask | FocusChangeMask;
+    x->event_mask = swa.event_mask;
     x->width = (int)(app->desc.width * x->scale);
     x->height = (int)(app->desc.height * x->scale);
     /* The first size can be larger than the screen (1120 x 760 at 150% on 1920 x 1080, or at 100% on 1366 x 768 with a
@@ -513,9 +611,18 @@ bool cui__plat_init(cui_app *app) {
         if (x->width < 1) x->width = 1;
         if (x->height < 1) x->height = 1;
     }
-    x->win = XCreateWindow(x->dpy, root, 0, 0, (unsigned)x->width, (unsigned)x->height, 0, x->depth, InputOutput, x->visual,
-                           CWColormap | CWBorderPixel | CWBackPixel | CWEventMask, &swa);
-    if (!x->win) { XCloseDisplay(x->dpy); free(x); app->plat = NULL; return false; }
+    x->normal_w = x->width;
+    x->normal_h = x->height;
+    const cui_window_placement *pl = app->desc.placement;
+    if (pl && pl->has_position && pl->y >= 0 && pl->y < DisplayHeight(x->dpy, x->screen) &&
+        pl->x < DisplayWidth(x->dpy, x->screen) && pl->x + x->width > 0) {
+        x->normal_x = pl->x;   /* on the screen: a place on a monitor that was unplugged is left to the window manager */
+        x->normal_y = pl->y;
+        x->normal_pos_known = true;
+    }
+    x->win = XCreateWindow(x->dpy, root, x->normal_x, x->normal_y, (unsigned)x->width, (unsigned)x->height, 0, x->depth, InputOutput,
+                           x->visual, CWColormap | CWBorderPixel | CWBackPixel | CWEventMask, &swa);
+    if (!x->win) { cui__wake_pipe_close(x->wake); XCloseDisplay(x->dpy); free(x); app->plat = NULL; return false; }
     x->wm_protocols = XInternAtom(x->dpy, "WM_PROTOCOLS", False);
     x->wm_delete = XInternAtom(x->dpy, "WM_DELETE_WINDOW", False);
     x->net_wm_name = XInternAtom(x->dpy, "_NET_WM_NAME", False);
@@ -524,6 +631,13 @@ bool cui__plat_init(cui_app *app) {
     x->clipboard = XInternAtom(x->dpy, "CLIPBOARD", False);
     x->targets = XInternAtom(x->dpy, "TARGETS", False);
     x->cui_sel = XInternAtom(x->dpy, "CUI_SELECTION", False);
+    x->wm_state = XInternAtom(x->dpy, "WM_STATE", False);
+    x->net_wm_state = XInternAtom(x->dpy, "_NET_WM_STATE", False);
+    x->net_wm_maximized_horz = XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_HORZ", False);
+    x->net_wm_maximized_vert = XInternAtom(x->dpy, "_NET_WM_STATE_MAXIMIZED_VERT", False);
+    x->net_wm_hidden = XInternAtom(x->dpy, "_NET_WM_STATE_HIDDEN", False);
+    x->net_wm_fullscreen = XInternAtom(x->dpy, "_NET_WM_STATE_FULLSCREEN", False);
+    x->net_active_window = XInternAtom(x->dpy, "_NET_ACTIVE_WINDOW", False);
     XSetWMProtocols(x->dpy, x->win, &x->wm_delete, 1);
     cui__x11_sync_init(x);
     cui__x11_frame_init(x);
@@ -545,21 +659,7 @@ bool cui__plat_init(cui_app *app) {
         Atom version = 5;
         XChangeProperty(x->dpy, x->win, x->xdnd_aware, XA_ATOM, 32, PropModeReplace, (unsigned char *)&version, 1);
     }
-    XSizeHints *hints = XAllocSizeHints();
-    if (hints) {
-        hints->flags = PMinSize;
-        hints->min_width = (int)(app->desc.min_width * x->scale);
-        hints->min_height = (int)(app->desc.min_height * x->scale);
-        if (hints->min_width > x->width) hints->min_width = x->width;
-        if (hints->min_height > x->height) hints->min_height = x->height;
-        if (app->desc.fixed_size) {
-            hints->flags |= PMaxSize;
-            hints->min_width = hints->max_width = x->width;
-            hints->min_height = hints->max_height = x->height;
-        }
-        XSetWMNormalHints(x->dpy, x->win, hints);
-        XFree(hints);
-    }
+    cui__x11_size_hints(app, false);
     /* Desktops find the window's .desktop file (name, icon, dock entry) by
      * matching WM_CLASS against its file name, so both parts carry the app ID */
     XClassHint *ch = XAllocClassHint();
@@ -574,7 +674,20 @@ bool cui__plat_init(cui_app *app) {
     XSetLocaleModifiers("");
     x->im = XOpenIM(x->dpy, NULL, NULL, NULL);
     if (!x->im) { XSetLocaleModifiers("@im=none"); x->im = XOpenIM(x->dpy, NULL, NULL, NULL); }
-    if (x->im) x->ic = XCreateIC(x->im, XNInputStyle, XIMPreeditNothing | XIMStatusNothing, XNClientWindow, x->win, XNFocusWindow, x->win, NULL);
+    if (x->im) {
+        char **missing = NULL;
+        int missing_count = 0;
+        char *missing_default = NULL;
+        x->ic_fontset = XCreateFontSet(x->dpy, "-*-*-*-*-*-*-*-*-*-*-*-*-*", &missing, &missing_count, &missing_default);
+        if (missing) XFreeStringList(missing);
+        x->ic = cui__x11_create_ic(x);
+        if (x->ic) {
+            /* events the input method wants while it composes, on top of ours */
+            unsigned long filter = 0;
+            if (XGetICValues(x->ic, XNFilterEvents, &filter, NULL) == NULL && filter)
+                XSelectInput(x->dpy, x->win, x->event_mask | filter);
+        }
+    }
     unsigned int shapes[CUI_CURSOR_COUNT] = { XC_left_ptr, XC_hand2, XC_xterm, XC_sb_h_double_arrow, XC_sb_v_double_arrow, XC_fleur, XC_X_cursor };
     for (int i = 0; i < CUI_CURSOR_COUNT; i++) x->cursors[i] = XCreateFontCursor(x->dpy, shapes[i]);
     x->gc = XCreateGC(x->dpy, x->win, 0, NULL);
@@ -584,12 +697,55 @@ bool cui__plat_init(cui_app *app) {
     pi.get_clipboard = cui__x11_get_clip;
     pi.set_clipboard = cui__x11_set_clip;
     pi.set_cursor = cui__x11_set_cursor;
+    pi.set_text_input_rect = cui__x11_text_input_rect;
     cui_set_platform(app->ui, &pi);
     return true;
 }
 
+/* True while an EWMH window manager runs: it names its check window on the root. */
+static bool cui__x11_has_ewmh(cui__x11 *x) {
+    Atom check = XInternAtom(x->dpy, "_NET_SUPPORTING_WM_CHECK", False), type;
+    int format;
+    unsigned long count, after;
+    unsigned char *data = NULL;
+    bool found = XGetWindowProperty(x->dpy, RootWindow(x->dpy, x->screen), check, 0, 1, False, XA_WINDOW, &type, &format,
+                                    &count, &after, &data) == Success && data && count == 1;
+    if (data) XFree(data);
+    return found;
+}
+
+/* True while the window manager that runs lists fullscreen among what it supports. */
+static bool cui__x11_has_fullscreen(cui__x11 *x) {
+    if (!cui__x11_has_ewmh(x)) return false;
+    Atom supported = XInternAtom(x->dpy, "_NET_SUPPORTED", False), type;
+    int format;
+    unsigned long count = 0, after;
+    unsigned char *data = NULL;
+    bool found = false;
+    if (XGetWindowProperty(x->dpy, RootWindow(x->dpy, x->screen), supported, 0, 4096, False, XA_ATOM, &type, &format,
+                           &count, &after, &data) == Success && data && format == 32)
+        for (unsigned long i = 0; i < count && !found; i++) found = ((const Atom *)data)[i] == x->net_wm_fullscreen;
+    if (data) XFree(data);
+    return found;
+}
+
 void cui__plat_show(cui_app *app) {
     cui__x11 *x = cui__x(app);
+    const cui_window_placement *pl = app->desc.placement;
+    /* EWMH: a window that is not mapped yet asks for its state with the property. Without a
+     * window manager to carry it out, the property would only claim that state. */
+    Atom state[3];
+    int count = 0;
+    if (pl && pl->state == CUI_WINDOW_MAXIMIZED && cui__x11_has_ewmh(x)) {
+        state[count++] = x->net_wm_maximized_horz;
+        state[count++] = x->net_wm_maximized_vert;
+    }
+    if (app->desc.fullscreen && cui__x11_has_fullscreen(x)) {
+        state[count++] = x->net_wm_fullscreen;
+        x->was_maximized = count > 1;
+        if (app->desc.fixed_size) cui__x11_size_hints(app, true);
+    }
+    if (count) XChangeProperty(x->dpy, x->win, x->net_wm_state, XA_ATOM, 32, PropModeReplace, (unsigned char *)state, count);
     XMapWindow(x->dpy, x->win);
     XFlush(x->dpy);
     x->mapped = true;
@@ -601,8 +757,10 @@ void cui__plat_shutdown(cui_app *app) {
     if (!x) return;
     if (x->ctx) { x->MakeCurrent(x->dpy, None, NULL); x->DestroyContext(x->dpy, x->ctx); }
     if (x->image) { x->image->data = NULL; XDestroyImage(x->image); }
+    if (x->ime_attrs) XFree(x->ime_attrs);
     if (x->ic) XDestroyIC(x->ic);
     if (x->im) XCloseIM(x->im);
+    if (x->ic_fontset) XFreeFontSet(x->dpy, x->ic_fontset);
     for (int i = 0; i < CUI_CURSOR_COUNT; i++) if (x->cursors[i]) XFreeCursor(x->dpy, x->cursors[i]);
     if (x->gc) XFreeGC(x->dpy, x->gc);
     if (x->sync_counter) x->SyncDestroyCounter(x->dpy, x->sync_counter);
@@ -610,6 +768,7 @@ void cui__plat_shutdown(cui_app *app) {
     XDestroyWindow(x->dpy, x->win);
     XFreeColormap(x->dpy, x->cmap);
     XCloseDisplay(x->dpy);
+    cui__wake_pipe_close(x->wake);
     if (x->libxext) dlclose(x->libxext);
     free(x->clip_owned);
     free(x->clip_read);
@@ -719,6 +878,22 @@ void cui__plat_set_size(cui_app *app, int w, int h) {
 }
 
 void *cui__plat_native(cui_app *app) { return (void *)(uintptr_t)cui__x(app)->win; }
+void *cui__plat_native_display(cui_app *app) { return cui__x(app)->dpy; }
+
+cui_x11_window *cui__plat_x11_window(cui_app *app) {
+    cui__x11 *x = cui__x(app);
+    x->gpu_window.display = x->dpy;
+    x->gpu_window.window = x->win;
+    x->gpu_window.width = x->width;
+    x->gpu_window.height = x->height;
+    return &x->gpu_window;
+}
+
+/* Where the content's top-left corner is on the root window. */
+static void cui__x11_content_origin(cui__x11 *x, int *px, int *py) {
+    Window child;
+    if (!XTranslateCoordinates(x->dpy, x->win, RootWindow(x->dpy, x->screen), 0, 0, px, py, &child)) *px = *py = 0;
+}
 
 static void cui__x11_set_cursor(void *user, cui_cursor c) {
     cui_app *app = user;
@@ -728,6 +903,24 @@ static void cui__x11_set_cursor(void *user, cui_cursor c) {
     /* over a resize edge the edge's cursor stays; leaving the edge puts this one back */
     if (!x->edge_cursor) XDefineCursor(x->dpy, x->win, x->cursors[c]);
     XFlush(x->dpy);
+}
+
+/* CUI calls this every frame a text field has focus, with the caret in window
+ * points; the input method hears about it only when the caret moved. XIM takes
+ * the spot in window pixels, as xterm and the other XIM clients send it, and
+ * opens the candidate list under it. */
+static void cui__x11_text_input_rect(void *user, cui_rect caret) {
+    cui_app *app = user;
+    cui__x11 *x = cui__x(app);
+    if (!x || !x->ic || !x->ime_spot_ok) return;
+    float s = x->scale;
+    XPoint spot;
+    spot.x = (short)(caret.x * s + 0.5f);
+    spot.y = (short)((caret.y + caret.h) * s + 0.5f);   /* bottom of the line */
+    if (x->ime_spot_set && spot.x == x->ime_spot.x && spot.y == x->ime_spot.y) return;
+    x->ime_spot = spot;
+    x->ime_spot_set = true;
+    XSetICValues(x->ic, XNPreeditAttributes, x->ime_attrs, NULL);
 }
 
 static void cui__x11_set_clip(void *user, const char *utf8) {
@@ -823,6 +1016,12 @@ static cui_key cui__x11_key(KeySym ks) {
     case XK_comma: return CUI_KEY_COMMA;
     case XK_period: return CUI_KEY_PERIOD;
     case XK_slash: return CUI_KEY_SLASH;
+    case XK_bracketleft: return CUI_KEY_LEFT_BRACKET;
+    case XK_bracketright: return CUI_KEY_RIGHT_BRACKET;
+    case XK_semicolon: return CUI_KEY_SEMICOLON;
+    case XK_apostrophe: return CUI_KEY_APOSTROPHE;
+    case XK_backslash: return CUI_KEY_BACKSLASH;
+    case XK_grave: return CUI_KEY_GRAVE;
     default: return CUI_KEY_NONE;
     }
 }
@@ -947,6 +1146,7 @@ static void cui__x11_xdnd_selection(cui_app *app, XSelectionEvent *se) {
     x->xdnd_source = 0;
 }
 
+/** Dispatch X11 events, including the window manager's delete request. */
 static void cui__x11_event(cui_app *app, XEvent *ev) {
     cui__x11 *x = cui__x(app);
     cui_ctx *ui = app->ui;
@@ -964,12 +1164,13 @@ static void cui__x11_event(cui_app *app, XEvent *ev) {
             cui_request_redraw(ui);
             break;
         }
-        if ((Atom)ev->xclient.data.l[0] == x->wm_delete) app->running = false;
+        if ((Atom)ev->xclient.data.l[0] == x->wm_delete) cui__app_request_close(app);
         break;
     case SelectionNotify:
         if (ev->xselection.property == x->cui_xdnd || (ev->xselection.selection == x->xdnd_selection)) cui__x11_xdnd_selection(app, &ev->xselection);
         break;
     case ConfigureNotify:
+        x->geometry_changed = true;
         if (ev->xconfigure.width != x->width || ev->xconfigure.height != x->height) {
             x->width = ev->xconfigure.width;
             x->height = ev->xconfigure.height;
@@ -1047,8 +1248,19 @@ static void cui__x11_event(cui_app *app, XEvent *ev) {
     case KeyRelease: {
         bool down = ev->type == KeyPress;
         KeySym ks = XLookupKeysym(&ev->xkey, 0);
+        bool keypad = IsKeypadKey(ks);
+        if (keypad) {
+            unsigned int modifiers;
+            KeySym effective;
+            if (XkbLookupKeySym(x->dpy, ev->xkey.keycode, ev->xkey.state, &modifiers, &effective)) ks = effective;
+        }
         int mods = cui__x11_mods(ev->xkey.state);
         cui_key k = cui__x11_key(ks);
+        if (keypad) {   /* the release ends the key the press began, though Shift or Num Lock changed between them */
+            unsigned code = ev->xkey.keycode & 255u;
+            if (down) x->keypad_keys[code] = k;
+            else { k = x->keypad_keys[code]; x->keypad_keys[code] = CUI_KEY_NONE; }
+        }
         if (k) cui_input_key(ui, k, down, mods);
         else {
             /* a modifier on its own; X reports the state from before this event, so apply the change */
@@ -1092,25 +1304,182 @@ static void cui__x11_event(cui_app *app, XEvent *ev) {
     }
 }
 
+/* Reads _NET_WM_STATE and WM_STATE. A minimized or fullscreen window keeps its other properties. */
+static void cui__x11_read_state(cui__x11 *x, bool *maximized, bool *minimized, bool *fullscreen) {
+    bool horz = false, vert = false, hidden = false, full = false;
+    Atom type;
+    int format;
+    unsigned long count, after;
+    unsigned char *data = NULL;
+    if (XGetWindowProperty(x->dpy, x->win, x->net_wm_state, 0, 64, False, XA_ATOM, &type, &format, &count, &after, &data) == Success &&
+        data && format == 32) {
+        const Atom *atoms = (const Atom *)data;   /* format 32 arrives as an array of longs */
+        for (unsigned long i = 0; i < count; i++) {
+            if (atoms[i] == x->net_wm_maximized_horz) horz = true;
+            if (atoms[i] == x->net_wm_maximized_vert) vert = true;
+            if (atoms[i] == x->net_wm_hidden) hidden = true;
+            if (atoms[i] == x->net_wm_fullscreen) full = true;
+        }
+    }
+    if (data) XFree(data);
+    /* ICCCM WM_STATE, for window managers that minimize without _NET_WM_STATE_HIDDEN */
+    data = NULL;
+    if (XGetWindowProperty(x->dpy, x->win, x->wm_state, 0, 2, False, x->wm_state, &type, &format, &count, &after, &data) == Success &&
+        data && format == 32 && count >= 1 && ((const long *)data)[0] == IconicState)
+        hidden = true;
+    if (data) XFree(data);
+    *maximized = horz && vert;
+    *minimized = hidden;
+    *fullscreen = full;
+}
+
+/* Follows the window into and out of fullscreen, whoever asked for it, and returns whether it is
+ * in its normal state. Openbox shows a window that goes back to maximized as a normal one of the
+ * maximized size in between, so for a moment that is not taken for one. */
+static bool cui__x11_track_state(cui_app *app) {
+    cui__x11 *x = cui__x(app);
+    bool maximized, minimized, fullscreen;
+    cui__x11_read_state(x, &maximized, &minimized, &fullscreen);
+    if (x->was_fullscreen && !fullscreen) {
+        if (x->size_freed) cui__x11_size_hints(app, false);
+        if (x->was_maximized) x->settle_until = cui__plat_now() + 0.5;
+    }
+    x->was_fullscreen = fullscreen;
+    if (!fullscreen && !minimized) x->was_maximized = maximized;
+    return !maximized && !minimized && !fullscreen && cui__plat_now() >= x->settle_until;
+}
+
+void cui__plat_wake(cui_app *app) { cui__wake_pipe_post(cui__x(app)->wake); }
+
 void cui__plat_wait(cui_app *app, double timeout) {
     cui__x11 *x = cui__x(app);
     XFlush(x->dpy);
-    if (timeout != 0 && !XPending(x->dpy)) {
-        int fd = ConnectionNumber(x->dpy);
-        fd_set set;
-        FD_ZERO(&set);
-        FD_SET(fd, &set);
-        struct timeval tv, *ptv = NULL;
+    /* The connection also carries events that Xlib leaves to others: Mesa takes the Present
+     * events of each OpenGL swap. They wake poll without an event for the app, and a frame
+     * for them would swap again and bring the next one, so the wait goes on until an event is
+     * the app's or the time is up. */
+    double until = timeout > 0 ? cui__plat_now() + timeout : 0;
+    struct pollfd fds[] = { { ConnectionNumber(x->dpy), POLLIN, 0 }, { x->wake[0], POLLIN, 0 } };
+    while (!cui__wake_pipe_drain(x->wake) && timeout != 0 && !XPending(x->dpy)) {
+        int ms = -1;
         if (timeout > 0) {
-            tv.tv_sec = (long)timeout;
-            tv.tv_usec = (long)((timeout - (double)tv.tv_sec) * 1e6);
-            ptv = &tv;
+            double left_ms = (until - cui__plat_now()) * 1000.0;
+            if (left_ms <= 0) break;
+            ms = left_ms < INT_MAX - 1 ? (int)(left_ms + 0.999) : INT_MAX;
         }
-        select(fd + 1, &set, NULL, NULL, ptv);
+        int ready = poll(fds, 2, ms);
+        if (ready < 0 && errno != EINTR) break;
+        if (ready > 0 && (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))) break;
     }
     while (XPending(x->dpy)) {
         XEvent ev;
         XNextEvent(x->dpy, &ev);
         cui__x11_event(app, &ev);
     }
+    /* after the whole batch, which also carries a state change that came with the move */
+    if (x->geometry_changed) {
+        x->geometry_changed = false;
+        if (cui__x11_track_state(app) && x->mapped) {
+            int px, py;
+            cui__x11_content_origin(x, &px, &py);
+            /* another client can maximize the window between the two queries: keep only a place
+             * read while the window stayed normal, and only with the size it had then */
+            if (cui__x11_track_state(app) && !XPending(x->dpy)) {
+                x->normal_x = px;
+                x->normal_y = py;
+                x->normal_pos_known = true;
+                x->normal_w = x->width;
+                x->normal_h = x->height;
+            } else {
+                x->geometry_changed = true;   /* try again after the next batch */
+            }
+        }
+    }
+}
+
+/* Asks the window manager to add (1) or remove (0) one or two _NET_WM_STATE properties. */
+static void cui__x11_send_state(cui__x11 *x, long action, Atom a, Atom b) {
+    XEvent e;
+    memset(&e, 0, sizeof e);
+    e.xclient.type = ClientMessage;
+    e.xclient.window = x->win;
+    e.xclient.message_type = x->net_wm_state;
+    e.xclient.format = 32;
+    e.xclient.data.l[0] = action;
+    e.xclient.data.l[1] = (long)a;
+    e.xclient.data.l[2] = (long)b;
+    e.xclient.data.l[3] = 1; /* source: application */
+    XSendEvent(x->dpy, DefaultRootWindow(x->dpy), False, SubstructureRedirectMask | SubstructureNotifyMask, &e);
+    XFlush(x->dpy);
+}
+
+void cui__plat_maximize(cui_app *app) {
+    cui__x11 *x = cui__x(app);
+    if (x && x->dpy && x->win) cui__x11_send_state(x, 1, x->net_wm_maximized_horz, x->net_wm_maximized_vert);
+}
+
+void cui__plat_minimize(cui_app *app) {
+    cui__x11 *x = cui__x(app);
+    XIconifyWindow(x->dpy, x->win, x->screen);
+    XFlush(x->dpy);
+}
+
+void cui__plat_restore(cui_app *app) {
+    cui__x11 *x = cui__x(app);
+    cui_window_state state = cui__plat_window_state(app);
+    if (state == CUI_WINDOW_MAXIMIZED) {
+        cui__x11_send_state(x, 0, x->net_wm_maximized_horz, x->net_wm_maximized_vert);
+    } else if (state == CUI_WINDOW_MINIMIZED) {
+        /* ICCCM: mapping an iconic window makes it normal again; EWMH: activating raises it */
+        XMapWindow(x->dpy, x->win);
+        XEvent e;
+        memset(&e, 0, sizeof e);
+        e.xclient.type = ClientMessage;
+        e.xclient.window = x->win;
+        e.xclient.message_type = x->net_active_window;
+        e.xclient.format = 32;
+        e.xclient.data.l[0] = 1; /* source: application */
+        XSendEvent(x->dpy, DefaultRootWindow(x->dpy), False, SubstructureRedirectMask | SubstructureNotifyMask, &e);
+        XFlush(x->dpy);
+    }
+}
+
+void cui__plat_set_fullscreen(cui_app *app, bool on) {
+    cui__x11 *x = cui__x(app);
+    if (on && !cui__x11_has_fullscreen(x)) return;
+    if (on && app->desc.fixed_size) cui__x11_size_hints(app, true);
+    if (on) x->was_maximized = cui__plat_window_state(app) == CUI_WINDOW_MAXIMIZED;
+    cui__x11_send_state(x, on ? 1 : 0, x->net_wm_fullscreen, None);
+}
+
+cui_window_state cui__plat_window_state(cui_app *app) {
+    bool maximized, minimized, fullscreen;
+    cui__x11_read_state(cui__x(app), &maximized, &minimized, &fullscreen);
+    return minimized ? CUI_WINDOW_MINIMIZED : maximized ? CUI_WINDOW_MAXIMIZED : CUI_WINDOW_NORMAL;
+}
+
+bool cui__plat_is_fullscreen(cui_app *app) {
+    bool maximized, minimized, fullscreen;
+    cui__x11_read_state(cui__x(app), &maximized, &minimized, &fullscreen);
+    return fullscreen;
+}
+
+void cui__plat_set_position(cui_app *app, int px, int py) {
+    cui__x11 *x = cui__x(app);
+    XMoveWindow(x->dpy, x->win, px, py);   /* static gravity: the content's corner */
+    XFlush(x->dpy);
+}
+
+void cui__plat_placement(cui_app *app, cui_window_placement *out) {
+    cui__x11 *x = cui__x(app);
+    /* the bounds noted after the last event batch: a live read can catch the window manager
+     * between placing the frame and reporting a new state */
+    bool maximized, minimized, fullscreen;
+    cui__x11_read_state(x, &maximized, &minimized, &fullscreen);
+    out->x = x->normal_x;
+    out->y = x->normal_y;
+    out->width = (int)((float)x->normal_w / x->scale + 0.5f);
+    out->height = (int)((float)x->normal_h / x->scale + 0.5f);
+    out->has_position = x->normal_pos_known;
+    out->state = maximized || (fullscreen && x->was_maximized) ? CUI_WINDOW_MAXIMIZED : CUI_WINDOW_NORMAL;
 }

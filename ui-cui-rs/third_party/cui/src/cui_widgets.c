@@ -1,6 +1,7 @@
 /* Core components: text, buttons, badges, avatars, cards, feedback,
  * scroll areas, split views and custom canvases. */
 #include "cui_internal.h"
+#include <limits.h>
 
 /* ------------------------------------------------------------------------ */
 /* Shared helpers                                                           */
@@ -253,7 +254,7 @@ cui__btn_colors cui__button_colors(cui_ctx *ui, cui_button_variant v, bool selec
         c.bg = d;
         c.bg_hover = cui_mix(d, CUI_C(ui, BACKGROUND), 0.12f);
         c.bg_press = cui_mix(d, CUI_C(ui, BACKGROUND), 0.05f);
-        c.fg = ui->mode == CUI_THEME_DARK ? cui__rgba(26, 10, 12, 255) : cui__rgba(255, 255, 255, 255);
+        c.fg = cui__on_danger(ui);
         break;
     }
     case CUI_BUTTON_OUTLINE:
@@ -1048,7 +1049,8 @@ void cui_metric_ex(cui_ctx *ui, const char *label, const char *value, const cui_
     ui->nodes[vr].flags |= CUI_NF_ROW_WRAP;   /* on a narrow card the change goes under the value instead of both being cut */
     ui->nodes[vr].w = CUI_FILL;
     cui__open(ui, vr);
-    int vt = cui__text_node(ui, value, -1, CUI_FONT_DISPLAY, cui__fs(ui, 28), CUI_C(ui, FOREGROUND), false);
+    cui_color vc = cui__color_set(o->color) ? cui_color_of(ui, o->color) : CUI_C(ui, FOREGROUND);
+    int vt = cui__text_node(ui, value, -1, CUI_FONT_DISPLAY, cui__fs(ui, 28), vc, false);
     ui->nodes[vt].line_height = 1.1f;
     ui->nodes[vt].flags |= CUI_NF_TABULAR;
     if (o->delta != 0 || o->delta_label) {
@@ -1106,6 +1108,22 @@ cui_texture cui_image_create(cui_ctx *ui, int w, int h, const void *rgba) {
     return ui->renderer.texture_create(ui->renderer.user, w, h, CUI_TEXTURE_RGBA8, rgba);
 }
 
+void cui_image_update(cui_ctx *ui, cui_texture tex, int x, int y, int w, int h, const void *rgba, int stride) {
+    if (!ui || !tex || !rgba || w <= 0 || w > INT_MAX / 4 || h <= 0 || !ui->renderer.texture_update) return;
+    int packed = w * 4;
+    if (stride <= 0) stride = packed;
+    if (stride < packed) return;
+    if (stride % 4 == 0) {
+        ui->renderer.texture_update(ui->renderer.user, tex, x, y, w, h, rgba, stride);
+    } else {
+        /* GL unpack row length counts pixels, so start each byte-padded row explicitly. */
+        const uint8_t *src = rgba;
+        for (int row = 0; row < h; row++)
+            ui->renderer.texture_update(ui->renderer.user, tex, x, y + row, w, 1, src + (size_t)row * (size_t)stride, packed);
+    }
+    cui_request_redraw(ui);
+}
+
 void cui_image_destroy(cui_ctx *ui, cui_texture tex) {
     if (tex && ui->renderer.texture_destroy) ui->renderer.texture_destroy(ui->renderer.user, tex);
 }
@@ -1132,27 +1150,43 @@ void cui_image_ex(cui_ctx *ui, cui_texture tex, const cui_image_opts *o) {
     n->paint_data = p;
 }
 
-typedef struct { cui_paint_fn fn; void *user; } cui__canvas_paint;
+typedef struct { cui_paint_fn fn; void *user; bool disabled; } cui__canvas_paint;
 static void cui__paint_canvas(cui_ctx *ui, cui_node *n, void *data) {
     cui__canvas_paint *p = data;
     cui_push_clip(ui, n->rect);
+    if (p->disabled) ui->disabled_depth++;   /* the paint callback sees the scope it was built in */
     p->fn(ui, n->rect, p->user);
+    if (p->disabled) ui->disabled_depth--;
     cui_pop_clip(ui);
 }
 
 cui_canvas_result cui_canvas(cui_ctx *ui, const char *id_str, cui_size w, cui_size h, cui_paint_fn paint, const void *user, size_t user_size) {
+    return cui_canvas_ex(ui, id_str, w, h, paint, user, user_size, NULL);
+}
+
+bool cui_focus_visible(cui_ctx *ui, cui_id id) {
+    return id && ui->focus == id && ui->focus_visible;
+}
+
+cui_canvas_result cui_canvas_ex(cui_ctx *ui, const char *id_str, cui_size w, cui_size h, cui_paint_fn paint, const void *user, size_t user_size, const cui_canvas_opts *opts) {
     cui_canvas_result res;
     memset(&res, 0, sizeof res);
     cui_id id = cui_make_id(ui, id_str ? id_str : "canvas");
-    cui_interact r = cui__interact(ui, id, CUI_IF_DRAG);
+    int flags = CUI_IF_DRAG;
+    if (opts && opts->focusable) {
+        flags |= CUI_IF_FOCUSABLE;
+        if (opts->component_input) flags |= CUI_IF_COMPONENT_INPUT | CUI_IF_TEXT;
+    }
+    cui_interact r = cui__interact(ui, id, flags);
     res.rect = cui__prev_rect(ui, id);
     res.hovered = r.hovered; res.pressed = r.pressed; res.clicked = r.clicked;
     res.mouse.x = ui->mx - res.rect.x; res.mouse.y = ui->my - res.rect.y;
     int i = cui__leaf(ui, id, w, h);
-    cui__mark_interactive(ui, i, 0);
+    cui__mark_interactive(ui, i, flags);
     if (paint) {
         cui__canvas_paint *p = cui__frame_alloc(ui, sizeof *p);
         p->fn = paint;
+        p->disabled = cui_is_disabled(ui);
         if (user && user_size) { p->user = cui__frame_alloc(ui, user_size); memcpy(p->user, user, user_size); }
         else p->user = (void *)user;
         ui->nodes[i].paint = cui__paint_canvas;
@@ -1166,8 +1200,7 @@ cui_canvas_result cui_canvas(cui_ctx *ui, const char *id_str, cui_size w, cui_si
 /* Scroll areas                                                             */
 /* ------------------------------------------------------------------------ */
 
-#define CUI__BAR_ZONE 12.0f
-
+/** Open a scroll area and consume only the wheel axes the area can use. */
 int cui__scroll_begin_ex(cui_ctx *ui, cui_id id, const cui_box *box, bool horizontal) {
     cui_scroll_state *st = cui_state(ui, id, sizeof *st);
     cui_rect pr = cui__prev_rect(ui, id);
@@ -1176,11 +1209,19 @@ int cui__scroll_begin_ex(cui_ctx *ui, cui_id id, const cui_box *box, bool horizo
     if (ui->scroll_target == id && (ui->scroll_dy != 0 || ui->scroll_dx != 0)) {
         float line = 44;
         float dy = ui->scroll_dy, dx = ui->scroll_dx;
-        if ((ui->mods & CUI_MOD_SHIFT) && horizontal && dx == 0) { dx = dy; dy = 0; }
-        if (max_y > 0) st->ty -= dy * line;
-        if (horizontal && max_x > 0) st->tx -= dx * line;
-        st->last_activity = ui->time;
-        ui->scroll_dy = ui->scroll_dx = 0;   /* consumed */
+        bool sideways = (ui->mods & CUI_MOD_SHIFT) && horizontal && dx == 0;
+        if (sideways) { dx = dy; dy = 0; }
+        if (dy != 0 && max_y > 0) {
+            st->ty -= dy * line;
+            st->last_activity = ui->time;
+            ui->scroll_dy = 0;
+        }
+        if (dx != 0 && horizontal && max_x > 0) {
+            st->tx -= dx * line;
+            st->last_activity = ui->time;
+            if (sideways) ui->scroll_dy = 0;
+            else ui->scroll_dx = 0;
+        }
     }
     /* scrollbar dragging */
     cui_id bar_id = id ^ 0x5C5C5C5Cu;
@@ -1294,7 +1335,7 @@ void cui__paint_scrollbars(cui_ctx *ui, cui_node *n, cui_rect clip) {
         }
     }
     if (max_y > 0.5f) {
-        cui_rect zone = { r.x + r.w - CUI__BAR_ZONE, r.y, CUI__BAR_ZONE, r.h };
+        cui_rect zone = { r.x + r.w - CUI__SCROLLBAR_ZONE, r.y, CUI__SCROLLBAR_ZONE, r.h };
         cui__paint_add_hit(ui, n->id ^ 0x5C5C5C5Cu, cui__rect_intersect(zone, clip), CUI_NF_INTERACTIVE);
         if (st->bar_t > 0.01f) {
             float thumb_h = CUI_MAX(28.0f, r.h * r.h / st->content_h);
@@ -1346,6 +1387,24 @@ void cui_scroll_to(cui_ctx *ui, const char *scroll_id, float y) {
     st->ty = y < 0 ? 0 : y;
 }
 
+/* Scrolls a scroll area the least that shows a row laid out last frame: not at all when
+ * it is wholly in view, else to its clipped edge; a row taller than the view gets its
+ * top at the top. The row is placed where it will be once the area reaches its target,
+ * so a reveal while the area is still moving does not overshoot. */
+void cui__scroll_reveal(cui_ctx *ui, cui_id scroll_id, cui_id row_id) {
+    if (!cui__has_prev_rect(ui, row_id) || !cui__has_prev_rect(ui, scroll_id)) return;
+    cui_rect r = cui__prev_rect(ui, row_id), c = cui__prev_rect(ui, scroll_id);
+    cui_scroll_state *ss = cui_state(ui, scroll_id, sizeof *ss);
+    float top = r.y - c.y + ss->laid_y - ss->ty;   /* below the top of the view, at the target */
+    if (top < 0 || r.h > c.h) ss->ty += top;
+    else if (top + r.h > c.h) ss->ty += top + r.h - c.h;
+    if (ss->ty < 0) ss->ty = 0;
+}
+
+void cui_scroll_reveal(cui_ctx *ui, const char *scroll_id, cui_id row) {
+    cui__scroll_reveal(ui, cui_make_id(ui, scroll_id), row);
+}
+
 /* ------------------------------------------------------------------------ */
 /* Split view                                                               */
 /* ------------------------------------------------------------------------ */
@@ -1358,6 +1417,7 @@ static void cui__paint_split(cui_ctx *ui, cui_node *n, void *data) {
     ((cui__split_state *)data)->rtl = n->rtl;
 }
 
+/** Open a split with pane minimums that can fit the available main axis. */
 void cui_split_begin(cui_ctx *ui, const char *id_str, float *ratio, const cui_split_opts *o) {
     cui_split_opts d;
     memset(&d, 0, sizeof d);
@@ -1374,10 +1434,18 @@ void cui_split_begin(cui_ctx *ui, const char *id_str, float *ratio, const cui_sp
     cui_interact r = cui__interact(ui, hid, CUI_IF_DRAG);
     cui__split_state *st = cui_state(ui, hid, sizeof *st);
     float total = o->vertical ? pr.h : pr.w;
-    if (r.active && ui->mdown[0] && total > 0) {
+    cui_size extent = o->vertical ? o->height : o->width;
+    if (extent.kind == CUI_SIZE_FIXED) total = extent.value;
+    float available = CUI_MAX(0, total - 1);   /* the divider takes one point */
+    if ((total > 0 || extent.kind == CUI_SIZE_FIXED) && b->min1 + b->min2 > available) {
+        float fraction = b->min1 / (b->min1 + b->min2);
+        b->min1 = available * fraction;
+        b->min2 = available - b->min1;
+    }
+    if (r.active && ui->mdown[0] && available > 0) {
         float pos = o->vertical ? ui->my - pr.y : st->rtl ? pr.x + pr.w - ui->mx : ui->mx - pr.x;
-        pos = cui__clampf(pos, b->min1, total - b->min2);
-        *ratio = pos / total;
+        pos = cui__clampf(pos, b->min1, CUI_MAX(b->min1, available - b->min2));
+        *ratio = pos / available;
     }
     if (r.hovered || r.active) cui__set_cursor(ui, o->vertical ? CUI_CURSOR_RESIZE_NS : CUI_CURSOR_RESIZE_EW);
     cui__tween(ui, &st->hover, (r.hovered || r.active) ? 1.0f : 0.0f, CUI__T_HOVER);

@@ -1,14 +1,8 @@
-X11: the first window size fits the screen at 100% too
-
-0006 did it only on a scaled display. On 1366 x 768 with a panel a window 760 px tall still reached below the screen. And
-a work area smaller than the little space kept free (a window manager that is still starting) gave a size below 1, which
-X11 refuses with BadValue; one below 320 x 240 is not believed now (24.12.2026). Applies after 0006.
-
 diff --git a/src/platform/cui_app_x11.c b/src/platform/cui_app_x11.c
-index f11d956..b448312 100644
+index 54d414e..6f2830b 100644
 --- a/src/platform/cui_app_x11.c
 +++ b/src/platform/cui_app_x11.c
-@@ -180,8 +180,9 @@ static void cui__x11_usable_size(Display *dpy, int screen, int *w, int *h) {
+@@ -202,8 +202,9 @@ static void cui__x11_usable_size(Display *dpy, int screen, int *w, int *h) {
                  aw = (long)(aw * s);
                  ah = (long)(ah * s);
              }
@@ -20,8 +14,8 @@ index f11d956..b448312 100644
          }
          XFree(data);
      }
-@@ -500,16 +501,17 @@ bool cui__plat_init(cui_app *app) {
-                      PointerMotionMask | EnterWindowMask | LeaveWindowMask | StructureNotifyMask | FocusChangeMask;
+@@ -598,16 +599,17 @@ bool cui__plat_init(cui_app *app) {
+     x->event_mask = swa.event_mask;
      x->width = (int)(app->desc.width * x->scale);
      x->height = (int)(app->desc.height * x->scale);
 -    /* On a scaled display, or with a scale factor above 1, the first size can be larger than the screen (1120 x 760 at
@@ -42,5 +36,5 @@ index f11d956..b448312 100644
 +        if (x->width < 1) x->width = 1;
 +        if (x->height < 1) x->height = 1;
      }
-     x->win = XCreateWindow(x->dpy, root, 0, 0, (unsigned)x->width, (unsigned)x->height, 0, x->depth, InputOutput, x->visual,
-                            CWColormap | CWBorderPixel | CWBackPixel | CWEventMask, &swa);
+     x->normal_w = x->width;
+     x->normal_h = x->height;

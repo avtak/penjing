@@ -440,7 +440,7 @@ int cui_calendar_heatmap_ex(cui_ctx *ui, const char *id_str, cui_date start, con
         cui_date dd = cui_date_from_days(base + p->hover);
         int wd = ((base + p->hover + 3) % 7 + 7) % 7;
         p->tip.alpha = st->hover_t; p->tip.x = ui->mx; p->tip.y = ui->my; p->tip.bounds = pr;
-        p->tip.title = cui__frame_printf(ui, "%s, %s %d, %d", cui__weekday_short(ui, wd), cui__month_short(ui, dd.month - 1), dd.day, dd.year);
+        p->tip.title = cui__frame_printf(ui, "%s, %s", cui__weekday_short(ui, wd), cui__date_mdy(ui, dd.month - 1, dd.day, dd.year));
         cui__tip_row(&p->tip, o->unit ? o->unit : "Value", cui__fmt_value(ui, o->format, values[p->hover]),
                      cui__heat_step(ui, p->base, cui__cal_level(values[p->hover], maxv)));
     }
@@ -935,6 +935,7 @@ typedef struct {
     int nn, nl;
     const char **names;
     cui_sankey_link *links;
+    int *link_indices;       /* input index of each retained link */
     cui_rect *node;          /* node rects */
     float *sy, *ty;          /* each link's band top at the source and the target */
     float k;                 /* points per unit */
@@ -957,16 +958,20 @@ static void cui__sk_label_widths(cui_ctx *ui, const cui__sk_geo *g, int i, const
     *value_w = cui__text_width(ui, CUI_FONT_BODY, fx, cui__sk_value_text(ui, g, i, fmt), -1, true);
 }
 
-static cui__sk_geo cui__sk_layout(cui_ctx *ui, cui_rect r, const char *const *names, int nn, const cui_sankey_link *links_in, int nl, float nw, const char *fmt) {
+/** Lay out the positive flows and retain their indexes in the input array. */
+static cui__sk_geo cui__sk_layout(cui_ctx *ui, cui_rect r, const char *const *names, int nn, const cui_sankey_link *links_in, int nl, float nw, const char *fmt, bool map_links) {
     cui__sk_geo g;
     memset(&g, 0, sizeof g);
     g.nn = nn; g.nl = nl;
     g.names = (const char **)names;
     g.links = cui__frame_alloc(ui, sizeof(cui_sankey_link) * (size_t)CUI_MAX(1, nl));
+    if (map_links) g.link_indices = cui__frame_alloc(ui, sizeof(int) * (size_t)CUI_MAX(1, nl));
     int m = 0;
     for (int l = 0; l < nl; l++)
-        if (links_in[l].from >= 0 && links_in[l].from < nn && links_in[l].to >= 0 && links_in[l].to < nn && links_in[l].from != links_in[l].to && links_in[l].value > 0)
+        if (links_in[l].from >= 0 && links_in[l].from < nn && links_in[l].to >= 0 && links_in[l].to < nn && links_in[l].from != links_in[l].to && links_in[l].value > 0) {
+            if (map_links) g.link_indices[m] = l;
             g.links[m++] = links_in[l];
+        }
     g.nl = nl = m;
     g.node = cui__frame_alloc(ui, sizeof(cui_rect) * (size_t)CUI_MAX(1, nn));
     g.sy = cui__frame_alloc(ui, sizeof(float) * (size_t)CUI_MAX(1, nl));
@@ -1091,7 +1096,7 @@ static void cui__paint_sankey(cui_ctx *ui, cui_node *n, void *data) {
     cui__sk_paint *p = data;
     cui_rect r = n->rect;
     float fs = cui__fs(ui, ui->theme.text_sm), fx = cui__fs(ui, ui->theme.text_xs);
-    cui__sk_geo g = cui__sk_layout(ui, r, p->g.names, p->g.nn, p->g.links, p->g.nl, p->nw, p->format);
+    cui__sk_geo g = cui__sk_layout(ui, r, p->g.names, p->g.nn, p->g.links, p->g.nl, p->nw, p->format, false);
     bool any = (p->hover_node >= 0 || p->hover_link >= 0) && p->t > 0.01f;
     bool *node_on = cui__frame_alloc(ui, sizeof(bool) * (size_t)CUI_MAX(1, g.nn));
     bool *link_on = any ? cui__sk_path(ui, &g, p->hover_node, p->hover_link, node_on) : NULL;
@@ -1147,6 +1152,7 @@ static void cui__paint_sankey(cui_ctx *ui, cui_node *n, void *data) {
     cui__tip_draw(ui, &p->tip);
 }
 
+/** Draw a Sankey and report a clicked node or an original link index. */
 int cui_sankey_ex(cui_ctx *ui, const char *id_str, const char *const *nodes, int nn, const cui_sankey_link *links, int nl, const cui_sankey_opts *o) {
     cui_sankey_opts d;
     memset(&d, 0, sizeof d);
@@ -1159,7 +1165,7 @@ int cui_sankey_ex(cui_ctx *ui, const char *id_str, const char *const *nodes, int
     float nw = o->node_width > 0 ? o->node_width : 6;
     float h = o->height > 0 ? o->height : 300;
     int hn = -1, hl = -1;
-    cui__sk_geo g = cui__sk_layout(ui, pr.w > 0 ? pr : (cui_rect){ 0, 0, 600, h }, nodes, nn, links ? links : (cui_sankey_link[1]){ { 0, 0, 0 } }, nl, nw, o->format);
+    cui__sk_geo g = cui__sk_layout(ui, pr.w > 0 ? pr : (cui_rect){ 0, 0, 600, h }, nodes, nn, links ? links : (cui_sankey_link[1]){ { 0, 0, 0 } }, nl, nw, o->format, r.clicked);
     if (r.hovered && pr.w > 0) {
         for (int i = 0; i < g.nn; i++) {
             cui_rect q = g.node[i];
@@ -1205,7 +1211,8 @@ int cui_sankey_ex(cui_ctx *ui, const char *id_str, const char *const *nodes, int
     } else p->tip.title = NULL;
     cui__viz_node(ui, id, o->width.kind ? o->width : CUI_FILL, CUI_PX(h), cui__paint_sankey, p, hover >= 0);
     if (hover >= 0) cui__set_cursor(ui, CUI_CURSOR_HAND);
-    return r.clicked ? hn : -1;
+    if (!r.clicked) return -1;
+    return hl >= 0 ? nn + g.link_indices[hl] : hn;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -2014,6 +2021,7 @@ typedef struct {
     const char *format;
     cui_color up, down;
     cui_id wheel; bool wheel_on;
+    float focus;                       /* keyboard focus ring alpha, drawn by the chart's own paint */
     cui__tip tip;
 } cui__cs_paint;
 
@@ -2137,9 +2145,11 @@ static void cui__paint_candles(cui_ctx *ui, cui_node *n, void *data) {
             cui__draw_text_at(ui, CUI_FONT_MEDIUM, fs, tag.x + 5, p->hover_y, CUI__AT_LEFT, cui_alpha(CUI_C(ui, BACKGROUND), p->tip.alpha), s, true);
         }
     }
+    if (p->focus > 0.01f) cui__draw_focus_ring(ui, r, n->radius, p->focus);
     cui__tip_draw(ui, &p->tip);
 }
 
+/** Build a candlestick chart with zoom and pan available while it is enabled. */
 int cui_candlestick_ex(cui_ctx *ui, const char *id_str, const cui_candle *candles, int count, const cui_candlestick_opts *o) {
     cui_candlestick_opts d;
     memset(&d, 0, sizeof d);
@@ -2170,8 +2180,8 @@ int cui_candlestick_ex(cui_ctx *ui, const char *id_str, const cui_candle *candle
     g = cui__cs_layout(rr, st->axis_w, st->span, volume);
     /* zoom around a point (0..1 across the plot) */
 #define CUI__CS_ZOOM(f, at) do { double m_ = st->first + (at) * st->span; st->span = CUI_CLAMP(st->span * (f), min_span, max_span); st->first = m_ - (at) * st->span; } while (0)
-    if (ui->scroll_target == wid && (ui->scroll_dy != 0 || ui->scroll_dx != 0) && pr.w > 0) {
-        float at = cui__clampf((ui->mx - g.plot.x) / g.plot.w, 0, 1);
+    if (!cui_is_disabled(ui) && ui->scroll_target == wid && (ui->scroll_dy != 0 || ui->scroll_dx != 0) && pr.w > 0) {
+        float at = cui__clampf((cui__wheel_point(ui, wid).x - g.plot.x) / g.plot.w, 0, 1);
         if (ui->scroll_dx != 0 || (ui->mods & CUI_MOD_SHIFT)) st->first -= (ui->scroll_dx != 0 ? ui->scroll_dx : ui->scroll_dy) * st->span * 0.06;
         else CUI__CS_ZOOM(pow(1.18, -ui->scroll_dy), at);
         ui->scroll_dx = ui->scroll_dy = 0;
@@ -2227,7 +2237,7 @@ int cui_candlestick_ex(cui_ctx *ui, const char *id_str, const cui_candle *candle
             if (i < o->overlays[s].count && o->overlays[s].values[i] == o->overlays[s].values[i]) { lo = CUI_MIN(lo, o->overlays[s].values[i]); hi = CUI_MAX(hi, o->overlays[s].values[i]); }
     }
     if (lo > hi) { lo = 0; hi = 1; }
-    if (hi - lo < 1e-6f) { lo -= 0.5f; hi += 0.5f; }
+    if (hi - lo < 1e-6f) { float w = CUI_MAX(0.5f, cui__least_span(lo, hi, 1)); lo -= w; hi += w; }
     float pad = (hi - lo) * 0.07f;
     lo -= pad; hi += pad;
     if (!(st->yhi > st->ylo) || r.active) { st->ylo = lo; st->yhi = hi; }
@@ -2314,8 +2324,8 @@ int cui_candlestick_ex(cui_ctx *ui, const char *id_str, const cui_candle *candle
                                                                       (double)(c->volume >= 1e6f ? c->volume / 1e6f : c->volume >= 1e4f ? c->volume / 1e3f : c->volume)), cui__rgba(0, 0, 0, 0));
     }
     if (r.hovered && !r.active) cui__set_cursor(ui, CUI_CURSOR_ARROW);
+    p->focus = r.focus_visible ? 1.0f : 0.0f;   /* cui__focus_ring would replace the chart's paint */
     int node = cui__viz_node(ui, id, o->width.kind ? o->width : CUI_FILL, CUI_PX(h), cui__paint_candles, p, hover >= 0);
     cui__mark_interactive(ui, node, CUI_IF_FOCUSABLE);
-    cui__focus_ring(ui, node, r.focus_visible ? 1.0f : 0.0f);
     return hover;
 }
