@@ -321,6 +321,23 @@ elif run get-vendor penjing get sublime-text -y && { rpm -q sublime-text >/dev/n
   run repo-remove penjing repo remove sublime-text || fail "repo remove" "$(tail -2 ~/checks/repo-remove.log | tr '\n' ';')"
 else fail "get: an app from its maker's repository" "$(tail -4 ~/checks/get-vendor.log | tr '\n' ';')"; fi
 
+# Homebrew for real: one program made old by its folder's name, then checked, updated and its old version cleaned.
+if [ "$(uname -m)" = x86_64 ] && command -v git >/dev/null && ! command -v pacman >/dev/null; then
+  H=/home/linuxbrew/.linuxbrew
+  sudo mkdir -p $H/bin && sudo chown -R "$(id -u)" /home/linuxbrew
+  if git clone -q --depth 1 https://github.com/Homebrew/brew $H/Homebrew && ln -s ../Homebrew/bin/brew $H/bin/brew \
+    && run brew-install $H/bin/brew install hello; then
+    v="$(ls $H/Cellar/hello)"
+    $H/bin/brew unlink -q hello >/dev/null; mv "$H/Cellar/hello/$v" $H/Cellar/hello/0.1; $H/bin/brew link -q hello >/dev/null 2>&1
+    run brew-check penjing check -p brew --json && grep -q '"hello"' ~/checks/brew-check.log && pass "homebrew: an update is found, though brew is not on PATH" \
+      || fail "homebrew: an update is found" "$(tail -c 400 ~/checks/brew-check.log)"
+    run brew-update penjing update -p brew -y hello && [ -x "$H/Cellar/hello/$v/bin/hello" ] && [ -d $H/Cellar/hello/0.1 ] && pass "homebrew: updated, the old version kept" \
+      || fail "homebrew: updated" "$(tail -3 ~/checks/brew-update.log | tr '\n' ';')"
+    run brew-clean penjing clean -y brew-old && [ ! -d $H/Cellar/hello/0.1 ] && pass "homebrew: the old version is cleaned" \
+      || fail "homebrew: the old version is cleaned" "$(tail -3 ~/checks/brew-clean.log | tr '\n' ';')"
+  else note "homebrew" "not tested: it could not be set up here: $(tail -2 ~/checks/brew-install.log 2>/dev/null | tr '\n' ';')"; fi
+fi
+
 # The git state of a project, and a real fetch from GitHub: only what the server has moves.
 rm -rf ~/gitview && git clone -q --depth 3 https://github.com/octocat/Hello-World.git ~/gitview 2>~/checks/git-clone.log && {
   git -C ~/gitview -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m mine; echo x > ~/gitview/new-file

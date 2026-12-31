@@ -66,7 +66,9 @@ restart. Update all never installs firmware.
 ### Developer tools
 
 pipx, npm, pnpm and Bun global packages, and `cargo install` tools (from crates.io's index; an update builds from
-source). pnpm's global commands need its bin folder on PATH; Penjing adds it, so `pnpm setup` is not needed.
+source). Homebrew's formulae and casks: `brew` is found in its usual folders too, as an app started
+from the menu does not have it on PATH. An upgrade keeps the old version, and Cleanup offers old versions and, unticked, the
+packages nothing needs any more. A pinned formula is shown with the reason and never upgraded. pnpm's global commands need its bin folder on PATH; Penjing adds it, so `pnpm setup` is not needed.
 
 **The waiting period** (Preferences, Updates; 3 days at first, or Off, 1 or 7 days): a new version of a uv tool or an
 npm, pnpm or Bun global package is installed only once it has been out that long. A bad release is often pulled or

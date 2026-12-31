@@ -28,7 +28,7 @@ you to install. 0.2 was the first public version; the 0.1 versions before it wer
 - Screen reader support and native Wayland for the window (with the CUI library).
 - Backing up your files, not only the list of what is installed. First step: a button for a program that does it well
   (Restic or Borg), and a check that a backup can really be restored.
-- macOS: first the engine alone, with a Homebrew source. Then the window.
+- macOS: first the engine alone, with the Homebrew source Linux has since 0.4.7. Then the window.
 - Windows: after macOS, with a winget source.
 
 ## Not planned

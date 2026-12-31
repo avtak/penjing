@@ -106,7 +106,7 @@ simulation first, and a name whose install would remove a package is refused, as
 `dpkg-query` per name; one name PackageKit cannot place fails its transaction, so missing ones are tried alone, up
 to 50 and not after a closed password dialog; pkcon runs with `LC_ALL=C`, as its words are translated), `pacman` (the root helper's `install` job: `pacman -S --needed`, no `-y`; always asks), `flatpak`
 (`system/flathub/org.gnome.Calculator`: the installation, remote and app; Flathub is added the usual way if missing,
-other remotes are listed for the user to add), `snap` (`NAME` or `NAME:classic`), `uv`, `pipx`, `npm`, `pnpm`, `bun`, `cargo`
+other remotes are listed for the user to add), `snap` (`NAME` or `NAME:classic`), `uv`, `pipx`, `npm`, `pnpm`, `bun`, `cargo`, `brew` (`NAME` or `cask:NAME`, from Homebrew's own lists only)
 (registry names only), and `gnome-extensions` (an installed extension is turned on; another is installed by GNOME
 Shell's own dialog from extensions.gnome.org). Repositories and remotes are recorded with their URL only (no
 `user:password@`, and of a query only `repo`, `arch` and the like; a URL that still holds an `@` is left out) and

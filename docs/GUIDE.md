@@ -81,7 +81,7 @@ running job with **Show the log**. Hide it with the x or Ctrl+L. It is the place
 ![Updates](../ui-cui-rs/screenshots/updates-light.png)
 
 One card for each source that has something to install: system packages, Flatpak, Snap, developer tools (uv,
-pipx, npm, pnpm, Bun, cargo), apps you added from GitHub or a vendor, and firmware. Each row shows the app's own icon
+pipx, npm, pnpm, Bun, cargo, Homebrew), apps you added from GitHub or a vendor, and firmware. Each row shows the app's own icon
 (from the Apps list, where Penjing knows the app), the version you have and the new one.
 
 The list is there as soon as the window opens: it is what the last check found, and the line under the title says when

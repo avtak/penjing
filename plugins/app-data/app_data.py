@@ -41,6 +41,7 @@ KNOWN = {
     "pnpm": ("pnpm", ["pnpm", "node"]),
     "bun": ("Bun", ["bun"]),
     "deno": ("Deno", ["deno"]),
+    "homebrew": ("Homebrew", ["brew", "ruby"]),
     "pip": ("pip (Python)", ["pip", "pip3"]),
     "uv": ("uv (Python)", ["uv"]),
     "pypoetry": ("Poetry (Python)", ["poetry"]),

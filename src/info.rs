@@ -152,9 +152,19 @@ fn vendor_homepage(package: &str) -> Option<String> {
     https(&format!("https://{}", v.links.first()?))
 }
 
+/// Homebrew's page of a formula ("python@3.14") or a cask ("cask:NAME"); one from a tap has none.
+fn brew_page(id: &str) -> Option<String> {
+    let (kind, name) = id.strip_prefix("cask:").map_or(("formula", id), |c| ("cask", c));
+    let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-+@".contains(c));
+    plain.then(|| format!("https://formulae.brew.sh/{kind}/{name}"))
+}
+
 /// The AppStream ID and homepage of one update from `plugin`.
 fn lookup(plugin: &str, id: &str) -> (Option<String>, Option<String>) {
     let name = id.split_whitespace().next().unwrap_or("");
+    if plugin == "brew" {
+        return (None, brew_page(name));
+    }
     if !plain_id(name) {
         return (None, None);
     }
@@ -260,5 +270,12 @@ mod machine_tests {
         eprintln!("catalogue: {} apps in {:?}", idx.len(), t.elapsed());
         assert_eq!(idx.get("firefox").map(|c| c.id.as_str()), Some("org.mozilla.firefox"));
         assert!(idx.get("glibc").is_none(), "a library has no app page");
+    }
+
+    #[test]
+    fn homebrew_has_a_page_for_its_own_only() {
+        assert_eq!(super::brew_page("python@3.14").as_deref(), Some("https://formulae.brew.sh/formula/python@3.14"));
+        assert_eq!(super::brew_page("cask:font-inter").as_deref(), Some("https://formulae.brew.sh/cask/font-inter"));
+        assert_eq!(super::brew_page("user/tap/tool"), None);
     }
 }

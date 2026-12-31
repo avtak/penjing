@@ -1,0 +1,13 @@
+contract = 1
+id = "brew"
+name = "Homebrew"
+kind = "packages"
+exec = "brew.py"
+order = 45
+needs = ["python3"]
+subcommands = ["detect", "list", "check", "update", "clean", "snapshot", "restore"]
+
+[source]
+tool = "brew"
+# Homebrew installs itself with a script of its own (brew.sh), so there is no package to set it up with.
+from = "Homebrew's own packages (formulae.brew.sh)"

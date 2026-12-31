@@ -213,10 +213,7 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
                 install = Some(app.clone());
             }
         } else if let Some(f) = &a.found {
-            ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
-                crate::apps::icon_or(ui, &mut v.apps, f.icon.as_deref(), 34.0, icon::PACKAGE);
-                ui.text("This is what Penjing will save. You can change any line before you save.", T::new().size(12.5).color(color::TEXT_SECONDARY));
-            });
+            will_save(ui, &mut v.apps, f);
             ui.textarea("add-toml", &mut a.manifest, InputOpts { height: 230.0, disabled: saving, ..Default::default() });
             let label = if f.file.is_some() {
                 "Save and install this file"
@@ -246,6 +243,17 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
         }
     });
     v.add.open = open && v.add.open; // Save may have closed it
+}
+
+/// The app's logo above its manifest.
+fn will_save(ui: &Ui, apps: &mut crate::apps::AppsView, f: &Added) {
+    ui.row(L::new().w(FILL).gap(12.0).align(Align::Center), |ui| {
+        crate::apps::icon_or(ui, apps, f.icon.as_deref(), 34.0, icon::PACKAGE);
+        ui.text(
+            "This is what Penjing will save. You can change any line before you save.",
+            T::new().size(12.5).color(color::TEXT_SECONDARY),
+        );
+    });
 }
 
 fn save_it(v: &mut View) {

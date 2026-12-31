@@ -113,6 +113,7 @@ pub fn app_look(name: &str) -> (Icon, Color) {
             "npm",
             "yarn",
             "bun",
+            "homebrew",
             "deno",
             "rust",
             "go build",
