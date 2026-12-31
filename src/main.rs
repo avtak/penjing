@@ -412,7 +412,12 @@ fn run(a: Args) -> Result<bool, String> {
             Err("uninstalling an app is the user's to do, in Penjing's Apps".into())
         }
         "uninstall" => match a.rest.as_slice() {
-            [id] => uninstall::run(id, a.dry_run, a.json, a.yes, a.keep_leftovers, a.leftovers.as_deref()),
+            [id] => {
+                if !a.json {
+                    packages::before_uninstall(id);
+                }
+                uninstall::run(id, a.dry_run, a.json, a.yes, a.keep_leftovers, a.leftovers.as_deref())
+            }
             _ => Err("uninstall needs one app from the list: penjing uninstall system:cowsay --dry-run".into()),
         },
         "go-back" => {

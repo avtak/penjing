@@ -81,6 +81,8 @@ impl Lab {
             .env("LPF_DATA", self.0.join("data"))
             .env("LPF_VAR", self.0.join("var"))
             .env("PENJING_LPF_GROUP", group)
+            .env("HOME", self.0.join("home"))
+            .env("PENJING_MENU_SYSTEM_DIRS", self.0.join("menu"))
             .env("PATH", format!("{}:/usr/bin:/bin", self.0.join("bin").display()))
             .env_remove("DISPLAY");
         if display {
@@ -171,4 +173,57 @@ fn without_the_group_or_a_display_it_says_what_to_do() {
     let (v, _) = l.ask(&["update", "player"], &own_group(), false);
     assert!(v["failed"][0]["error"].as_str().unwrap().contains("lpf update player"), "{v}");
     assert_eq!(l.calls(), "");
+}
+
+/// lpf's own icons in the app menu: hidden with a file of the user's, never by touching lpf's, and shown again.
+#[test]
+fn lpfs_icons_are_hidden_and_come_back() {
+    let l = Lab::new("menu", "OK", Some("2.0-1.fc45"));
+    let (system, home) = (l.0.join("menu"), l.0.join("home"));
+    let mine = home.join(".local/share/applications");
+    std::fs::create_dir_all(&system).unwrap();
+    std::fs::create_dir_all(&mine).unwrap();
+    for n in ["lpf", "lpf-gui", "lpf-player", "player"] {
+        std::fs::write(system.join(format!("{n}.desktop")), format!("[Desktop Entry]\nName={n}\nExec=/usr/bin/{n}\n"))
+            .unwrap();
+    }
+    let ask = |args: &[&str]| {
+        let o = Command::new("python3")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/lpf-menu/lpf_menu.py"))
+            .args(args)
+            .env("HOME", &home)
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("XDG_CONFIG_HOME")
+            .env("LPF_DATA", l.0.join("data"))
+            .env("PENJING_MENU_SYSTEM_DIRS", &system)
+            .output()
+            .unwrap();
+        serde_json::from_slice::<Value>(&o.stdout).unwrap_or(Value::Null)
+    };
+    let there = || {
+        let mut v: Vec<String> =
+            std::fs::read_dir(&mine).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+        v.sort();
+        v
+    };
+    let on = || ask(&["status"])["settings"][0]["value"].clone();
+    assert_eq!((ask(&["detect"]), on()), (json!({"present": true}), json!(false)));
+    // A builder came: hidden, and said once. The app itself is not lpf's icon.
+    assert!(ask(&["set", "lpf-icons", "new"])["notes"][0].as_str().unwrap().contains("Preferences"));
+    assert_eq!(
+        (there(), on()),
+        (vec!["lpf-gui.desktop".into(), "lpf-player.desktop".into(), "lpf.desktop".into()], json!(true))
+    );
+    let text = std::fs::read_to_string(mine.join("lpf.desktop")).unwrap();
+    assert_eq!(text, "[Desktop Entry]\nNoDisplay=true\nX-Penjing-Hidden=true\nName=lpf\nExec=/usr/bin/lpf\n");
+    assert_eq!(ask(&["set", "lpf-icons", "new"])["notes"], json!([]));
+    // The user wants them: they are back, and the next build leaves them.
+    ask(&["set", "lpf-icons", "off"]);
+    assert_eq!((there(), on()), (vec![], json!(false)));
+    assert_eq!((ask(&["set", "lpf-icons", "new"])["notes"].clone(), there()), (json!([]), vec![]));
+    // A file of the user's own is never touched.
+    std::fs::write(mine.join("lpf.desktop"), "[Desktop Entry]\nName=Mine\n").unwrap();
+    assert_eq!(ask(&["set", "lpf-icons", "on"]), Value::Null, "one still shows, and it says so");
+    ask(&["set", "lpf-icons", "off"]);
+    assert_eq!(there(), ["lpf.desktop"]);
 }

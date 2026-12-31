@@ -6,7 +6,8 @@
   old versions. A setup snapshot keeps what you installed with it.
 - **Built on this computer is a new source,** for apps a distribution may not hand on, such as Spotify from RPM Fusion. Their package
   (`lpf-spotify-client`) is only a builder: Penjing says so, offers to build the app, and shows when it must be built again. The
-  licence and your password are asked by lpf's own windows.
+  licence and your password are asked by lpf's own windows. lpf's extra icons are hidden from your app menu; a switch in Preferences
+  brings them back.
 - **Every app shows its own logo.** Penjing now finds it in each kind of package: in an archive, inside an AppImage, and, when a
   download brings none (Telegram, Neovide), in the app's project on GitHub. The dock knows the app's windows too. An app that is
   installed already gets its logo with the next update of any app from GitHub.

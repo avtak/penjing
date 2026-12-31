@@ -1,0 +1,8 @@
+contract = 1
+id = "lpf-menu"
+name = "lpf's icons in the app menu"
+kind = "care"
+exec = "lpf_menu.py"
+order = 126
+needs = ["python3"]
+subcommands = ["detect", "status", "set"]

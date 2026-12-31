@@ -56,6 +56,10 @@ uninstall() {
   autostart="${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/autostart/app.penjing.Tray.desktop"
   real="$(readlink -f -- "$bin/penjing-tray" 2>/dev/null || true)"; real="${real:-$bin/penjing-tray}"
   if [ -f "$autostart" ] && grep -qF -e "Exec=\"$bin/penjing-tray\"" -e "Exec=\"$real\"" "$autostart"; then rm -f -- "$autostart"; fi
+  # lpf's icons that Penjing hid from this user's menu (plugins/common_lpf.py) come back: only files with its mark.
+  for f in "${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}"/applications/lpf*.desktop; do
+    if [ -f "$f" ] && grep -qx 'X-Penjing-Hidden=true' "$f"; then rm -f -- "$f"; fi
+  done
   if [ -f "$list" ]; then
     while IFS= read -r f; do
       # Only files under this prefix that an install recorded.

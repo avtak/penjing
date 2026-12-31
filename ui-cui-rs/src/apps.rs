@@ -193,6 +193,30 @@ fn row_sub(r: &AppRow, sort: usize) -> Vec<String> {
     parts
 }
 
+/// The app that the package `id` builds, by its name in the list.
+fn built_by<'a>(apps: &'a Apps, id: &'a str) -> Option<&'a str> {
+    let app = id.strip_prefix("system:").and_then(ask::builder_of)?;
+    Some(apps.apps.iter().find(|a| a.source == "system" && a.package == app).map_or(app, |a| a.name.trim()))
+}
+
+/// lpf's builders look like a second copy of their app: what they are.
+fn lpf_label(apps: &Apps, id: &str) -> Option<String> {
+    if id == "system:lpf" {
+        return Some("builds apps on this computer".into());
+    }
+    built_by(apps, id).map(|app| format!("only the builder of {app}, it brings its updates"))
+}
+
+/// Before a builder or what it built is uninstalled: the other one stays.
+fn lpf_note(apps: &Apps, id: &str) -> Option<String> {
+    if let Some(app) = built_by(apps, id) {
+        return Some(format!("{app} stays installed, but gets no more updates."));
+    }
+    let builder = format!("lpf-{}", id.strip_prefix("system:")?);
+    let there = apps.apps.iter().any(|a| a.source == "system" && a.package == builder);
+    there.then(|| format!("Its builder stays. Uninstall {builder} too if you do not want this app any more."))
+}
+
 /// The app's name, then its phrases on one line, or on more when they do not fit, each phrase whole.
 fn row_title(ui: &Ui, name: &str, parts: &[String]) {
     ui.column(L::new().w(FILL).gap(3.0), |ui| {
@@ -389,7 +413,9 @@ fn suggestion(ui: &Ui, d: &Data, v: &mut View, s: &Suggestion) {
 fn row(ui: &Ui, d: &Data, v: &mut View, r: &AppRow) {
     ui.row(L::new().w(FILL).pad_x(20.0).pad_y(10.0).gap(14.0).align(Align::Center), |ui| {
         app_icon(ui, &mut v.apps, r.icon.as_deref(), 40.0);
-        row_title(ui, &r.name, &row_sub(r, v.apps.sort));
+        let mut sub = row_sub(r, v.apps.sort);
+        sub.extend(d.apps.data.as_ref().and_then(|a| lpf_label(a, &r.id)));
+        row_title(ui, r.name.trim(), &sub);
         if let Some(b) = r.bytes {
             ui.text(&human(b), T::new().size(13.0).color(color::TEXT_SECONDARY).tabular(true).nowrap(true));
         }
@@ -482,6 +508,9 @@ pub fn dialog(ui: &Ui, d: &Data, v: &mut View) {
                 if let Some(why) = &p.refused {
                     ui.alert("Penjing will not remove this", why, Tone::Warning);
                 } else {
+                    if let Some(note) = d.apps.data.as_ref().and_then(|a| lpf_note(a, &id)) {
+                        ui.alert("Built on this computer", &note, Tone::Neutral);
+                    }
                     plan_body(ui, v, p, edge);
                 }
             }
@@ -668,5 +697,22 @@ mod tests {
         );
         let t = Plan { how: "trash".into(), ..Plan::default() };
         assert_eq!(how_lines(&t), ["Files go to the Trash: you can restore them."]);
+    }
+
+    #[test]
+    fn a_builder_is_named_as_one_and_each_says_what_stays() {
+        let apps = Apps {
+            apps: vec![
+                row("Spotify", "spotify-client", "system"),
+                row("lpf spotify-client", "lpf-spotify-client", "system"),
+            ],
+            ..Default::default()
+        };
+        let label = lpf_label(&apps, "system:lpf-spotify-client").unwrap();
+        assert_eq!(label, "only the builder of Spotify, it brings its updates");
+        assert!(lpf_label(&apps, "system:spotify-client").is_none());
+        assert!(lpf_note(&apps, "system:lpf-spotify-client").unwrap().starts_with("Spotify stays"));
+        assert!(lpf_note(&apps, "system:spotify-client").unwrap().contains("Uninstall lpf-spotify-client too"));
+        assert!(lpf_note(&apps, "flatpak:com.spotify.Client").is_none() && lpf_note(&apps, "system:gimp").is_none());
     }
 }

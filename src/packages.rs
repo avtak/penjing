@@ -96,6 +96,7 @@ fn install(name: &str, yes: bool) -> Result<bool, String> {
         println!("{name} is installed. It updates with System packages.");
         if let Some(app) = builder_of(name) {
             println!("It is only the builder. To build {app} itself now: penjing update -p lpf {app}");
+            hide_lpf_icons();
         }
         return Ok(true);
     }
@@ -107,6 +108,24 @@ fn install(name: &str, yes: bool) -> Result<bool, String> {
 fn builder_of(package: &str) -> Option<&str> {
     let app = package.strip_prefix("lpf-")?;
     std::path::Path::new("/usr/share/lpf/packages").join(app).is_dir().then_some(app)
+}
+
+/// lpf puts icons in the app menu for what Penjing's Build button does. That they stay is no reason to call the install failed.
+fn hide_lpf_icons() {
+    match plugin::find("lpf-menu").and_then(|p| p.call("set", &["lpf-icons", "new"], true)) {
+        Ok(v) => v["notes"].as_array().into_iter().flatten().filter_map(Value::as_str).for_each(|n| println!("{n}")),
+        Err(e) => eprintln!("!! lpf's icons stay in the app menu: {e}"),
+    }
+}
+
+/// Said before a builder or what it built is uninstalled: the other one stays.
+pub fn before_uninstall(id: &str) {
+    let Some(package) = id.strip_prefix("system:") else { return };
+    if let Some(app) = builder_of(package) {
+        eprintln!("{package} is the builder of {app}: {app} stays, but gets no more updates.\n");
+    } else if builder_of(&format!("lpf-{package}")).is_some() {
+        eprintln!("Its builder stays: uninstall lpf-{package} too if you do not want {package} any more.\n");
+    }
 }
 
 /// More than this many packages going back together is not one app any more: a part of the system would go back.

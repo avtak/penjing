@@ -12,21 +12,12 @@ import grp, json, os, pwd, re, signal, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from common_dev import run  # noqa: E402
+from common_lpf import DATA, hide_new, names  # noqa: E402
 
-# lpf's own two variables, with its own defaults.
-DATA = os.path.join(os.environ.get("LPF_DATA") or "/usr/share/lpf", "packages")
 VAR = os.environ.get("LPF_VAR") or "/var/lib/lpf"
 GROUP = os.environ.get("PENJING_LPF_GROUP") or "pkg-build"   # the variable is for the tests
-NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._-]*$")
 NOISE = re.compile(r"\(zenity:\d+\): G\w+-WARNING|^Terminated\b")
 LOG_OUT = f"log out and back in first: you are in the group {GROUP} now, and that counts from your next login"
-
-
-def names():
-    try:
-        return sorted(n for n in os.listdir(DATA) if NAME.match(n) and os.path.isfile(os.path.join(DATA, n, n + ".spec")))
-    except OSError:
-        return []
 
 
 def versions(*args):
@@ -145,6 +136,7 @@ def update(ids):
                 out["notes"].append(f"Restart {i} if it is open: it runs the old version until then.")
         else:
             out["failed"].append({"id": i, "error": why_not(i)})
+    out["notes"] += hide_new() if go else []
     return out
 
 

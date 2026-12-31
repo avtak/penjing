@@ -337,6 +337,10 @@ if command -v dnf >/dev/null && run lpf-install sudo dnf -y install lpf; then
   PENJING_CALLER=agent penjing update -p lpf -y >~/checks/lpf-agent.log 2>&1 && fail "lpf: refused to an agent" "it ran" || pass "lpf: refused to an agent"
   echo OK | sudo tee /var/lib/lpf/packages/penjing-probe/state >/dev/null
   penjing check -p lpf --json 2>/dev/null | grep -q 'penjing-probe' && fail "lpf: one taken off again is not offered" "it is" || pass "lpf: one taken off again is not offered"
+  run lpf-hide penjing set lpf-icons on; n="$(grep -lx 'X-Penjing-Hidden=true' ~/.local/share/applications/lpf*.desktop 2>/dev/null | wc -l)"
+  run lpf-show penjing set lpf-icons off; m="$(ls ~/.local/share/applications/lpf*.desktop 2>/dev/null | wc -l)"
+  [ "$n" -ge 3 ] && [ "$m" = 0 ] && pass "lpf: its icons are hidden and come back" || fail "lpf: its icons are hidden and come back" "$n hidden, $m left; $(tail -1 ~/checks/lpf-hide.log)"
+  penjing set lpf-icons on >/dev/null 2>&1   # the uninstall at the end brings them back
   sudo rm -rf /usr/share/lpf/packages/penjing-probe /var/lib/lpf/packages/penjing-probe
 fi
 
@@ -535,6 +539,7 @@ penjing remind status --json 2>/dev/null | python3 -c 'import json,sys; d=json.l
 # Uninstall, then purge: nothing of penjing left in the home folder.
 cd ~/penjing-src && run uninstall make uninstall && pass uninstall || fail uninstall "$(tail -2 ~/checks/uninstall.log | tr '\n' ';')"
 left="$(ls ~/.local/bin/penjing ~/.local/bin/penjing-cui ~/.local/share/penjing ~/.local/share/applications/app.penjing.Penjing.desktop ~/.local/share/systemd/user/penjing-remind.timer ~/.local/share/systemd/user/penjing-remind.service 2>/dev/null | tr '\n' ' ')"
+left="$left$(grep -lx 'X-Penjing-Hidden=true' ~/.local/share/applications/lpf*.desktop 2>/dev/null | tr '\n' ' ')"
 [ -z "$left" ] && pass "uninstall left no program files" || fail "uninstall left" "$left"
 sudo "$HOME/penjing-src/helper/install.sh" --remove >/dev/null 2>&1 && pass "root helper removed" || fail "root helper remove" "see helper"
 run purge make purge

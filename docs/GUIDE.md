@@ -232,6 +232,8 @@ when something else needs it.
 A package named `lpf-...` is only a **builder**: the app itself may not be handed on by your system (Spotify, on Fedora with RPM
 Fusion). After its install Penjing asks whether to build the app now. lpf then opens its own windows for the licence, the
 package to install and your password. Later the app stands in Updates, under **Built on this computer**, when it must be built again.
+Keep the builder: without it the app stays, but gets no more updates. lpf's own icons are hidden from your app menu, as
+Penjing does what they do; **Preferences**, General, "Hide lpf's icons in the app menu" brings them back.
 
 The **clock** beside a package lists the **older versions** its sources still have (Fedora, Ubuntu, Debian). Fedora and
 Ubuntu keep few: mostly the one the release came with. Some vendors keep many. **Look** shows what would go back together,
