@@ -185,6 +185,10 @@ fn reads_ended(d: &mut Data, v: &mut View) {
     if d.check.take("check") {
         d.checked_at = Some(util::now());
         start_read(d, v, ReadKind::Coverage);
+        // A check gives an app without a logo its own (src/apps/commands.rs).
+        if d.apps.data.is_some() {
+            start_read(d, v, ReadKind::Apps);
+        }
     }
     d.coverage.take("coverage");
     if d.care.take("care") {

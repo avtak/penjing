@@ -284,7 +284,7 @@ fn an_updater_can_say_later() {
 }
 
 /// An archive laid out like a package (Sung, Maia, Bloodshed): its own picture and window name reach the menu, and an
-/// entry made without them before is made again with the next update of any app.
+/// entry made without them before is made again with the next check.
 #[test]
 fn an_archives_own_picture_reaches_the_menu() {
     let h = Home::new("picture");
@@ -317,8 +317,13 @@ fn an_archives_own_picture_reaches_the_menu() {
     h.write(entry, &old, false);
     h.plugin("", &["update"]);
     assert_eq!(h.read(entry), good);
+    // A check does it too, as an update of any app can be far away.
+    h.write(entry, &old, false);
+    h.plugin("", &["check"]);
+    assert_eq!(h.read(entry), good);
     // One the user took away stays away.
     std::fs::remove_file(h.0.join(entry)).unwrap();
     h.plugin("", &["update"]);
+    h.plugin("", &["check"]);
     assert!(!h.0.join(entry).exists());
 }

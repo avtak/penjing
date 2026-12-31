@@ -10,7 +10,7 @@
   brings them back.
 - **Apps show their own logo.** Penjing now finds it in each kind of package: in an archive, inside an AppImage, and, when a
   download brings none (Telegram, Neovide), in the app's project on GitHub. The dock knows the app's windows too. An app that is
-  installed already gets its logo with the next update of any app from GitHub.
+  installed already gets its logo with the next check for updates.
 - **Get apps and Add an app show the logo before you install.** Penjing carries none of them: it fetches each once from its maker's
   page on GitHub or from Flathub.
 - An AppImage file you add yourself, and a plain program with a window, get a menu entry.

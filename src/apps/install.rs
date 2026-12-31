@@ -326,7 +326,7 @@ fn of_project(m: &Manifest, names: &[&str], state: &Path, icons: &Path) -> Optio
 
 /// Penjing's own menu entries with the desktop's plain picture, made before it found the app's (until 0.4.6): made again.
 /// An entry the user removed or replaced stays as it is.
-pub(super) fn mend_menu_entries(ms: &[Manifest], state: &Path) {
+pub(super) fn mend_menu_entries<'a>(ms: impl IntoIterator<Item = &'a Manifest>, state: &Path) {
     for m in ms {
         if let Some(dest) = m.install.path.as_deref().map(expand).filter(|d| d.exists() && has_plain_picture(&m.id)) {
             menu_entry(m, &dest, state);

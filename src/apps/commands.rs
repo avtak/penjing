@@ -33,8 +33,13 @@ pub fn main(args: &[String]) -> i32 {
         "check" => {
             let mut rows = vec![];
             let mut errors = vec![];
+            let mut answered = vec![];
             for m in &ms {
-                match check_one(m) {
+                let found = check_one(m);
+                if found.is_ok() {
+                    answered.push(m);
+                }
+                match found {
                     Ok(Some(r)) => rows.push(r),
                     Ok(None) => {}
                     Err(e) => {
@@ -42,6 +47,12 @@ pub fn main(args: &[String]) -> i32 {
                         errors.push(json!({"id": m.id, "name": m.name, "error": e}));
                     }
                 }
+            }
+            // Only the user's own check, and only apps whose project just answered: offline, "it has no logo" would be kept.
+            let quiet = std::env::var("PENJING_NO_PROMPT").is_ok_and(|v| v == "1");
+            let state = state_dir();
+            if !quiet && !crate::history::agent() && std::fs::create_dir_all(&state).is_ok() {
+                mend_menu_entries(answered, &state);
             }
             // A feed that cannot be read is said, never shown as up to date (Claude Desktop, 12.2026).
             json!({"updates": rows, "errors": errors})
