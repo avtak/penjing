@@ -57,8 +57,9 @@ CUI's Arabic-script shaping and bidi (`CUI_TEXT_SHAPING`) is on (Cargo feature `
 with no warnings under `-Wall -Wextra` and adds about 53 KB. The embedded fonts have no Persian letters, so at start
 the window looks in the system's fonts for Vazirmatn, otherwise Noto Sans Arabic, and adds it as a fallback to the
 body, medium and display fonts (`look::find_persian_font`). No font is bundled. `screenshots/startup-*.png` and
-`storage-*.png` show Persian names from the fake engine. What CUI does not do yet: RTL editing and input methods in
-text fields (typing Persian into the Add dialog), and right-aligning an RTL line inside a left-to-right layout.
+`storage-*.png` show Persian names from the fake engine. A one-line text field edits Persian and mixed text in reading order, with joined
+letters, and starts at the right (since CUI 1.6). What CUI does not do yet: the same in text areas (a drafted manifest),
+and right-aligning an RTL line inside a left-to-right layout.
 
 ## Build
 
@@ -74,7 +75,7 @@ bindings are committed.
 
 ### CUI, vendored
 
-`third_party/cui/` is a pinned copy of CUI at `a8f71c0` (v1.4.0-77-ga8f71c0) with the small patches in `third_party/patches/`, its license and the
+`third_party/cui/` is a pinned copy of CUI 1.6 (`v1.6.0`, 29d34e4) with the small patches in `third_party/patches/`, its license and the
 licenses of its embedded fonts; `third_party/cui/VENDORED.md` says what was copied and how to update it. `build.rs`
 compiles the same sources as CUI's CMakeLists.txt for the X11 backend (`-ffunction-sections`, no unwind tables in
 release, `-O3` whatever the Rust opt-level) and links X11, dl, m and pthread. The Win32 and Cocoa backends are

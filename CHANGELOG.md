@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **You can type Persian and Arabic in the search and link fields:** the letters join, the text runs from right to left, and
+  the cursor and Delete follow it. Before, the letters stood alone and in the wrong order.
+- **An open window that does nothing now sleeps.** With some graphics drivers (Mesa) it could go on drawing, which costs
+  battery.
+- **Get apps has four more:** Maia (a file manager), Sung (a music player), Bloodshed (a launcher) and BloodLust (a download
+  manager).
+- The number pad follows Num Lock in text fields.
+- The window's library is CUI 1.6.
+
 ## 0.4.5
 
 - **Add an app takes a link to Flathub.** Before anything is installed, Penjing shows who makes the app, whether Flathub has

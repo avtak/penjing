@@ -3,7 +3,7 @@
 A pinned copy of [CUI](https://github.com/yappologistic/CUI), MIT (see `LICENSE`; the embedded fonts and data
 are listed in `THIRD_PARTY.md`, their license texts are in `assets/fonts/` and `third_party/`).
 
-- Commit: `a8f71c05be29eb441bf3ff72dba67b279e68384f` (`git describe`: `v1.4.0-77-ga8f71c0`, 13.11.2026)
+- Commit: `29d34e4ba6194511325eec8626993536b2118cc8` (tag `v1.6.0`, 24.12.2026), taken on 31.12.2026. Before: `a8f71c0`, 13.11.2026.
 - Copied: `include/`, `src/` (all backends), `third_party/`, `LICENSE`, `THIRD_PARTY.md`, and the font license
   texts from `assets/fonts/` (the `.ttf` files are not needed: `src/cui_font_data.c` embeds them).
 - Changed: one file, `src/platform/cui_app_x11.c`, with `../patches/0001-x11-net-wm-sync-request.patch` (17.11.2026):
@@ -14,8 +14,8 @@ are listed in `THIRD_PARTY.md`, their license texts are in `assets/fonts/` and `
   and the same X11 file. `cui_app_request_client_frame(radius, edge)` before the app starts: the window manager
   draws no frame (`_MOTIF_WM_HINTS`), the window is shaped with rounded corners (SHAPE, square while maximized),
   resize edges are handled by the backend (`_NET_WM_MOVERESIZE`, with edge cursors), and the app calls
-  `cui_app_begin_move`, `cui_app_show_window_menu`, `cui_app_minimize`, `cui_app_toggle_maximize` and
-  `cui_app_is_maximized` from its own title area. X11 only; the other backends need stubs before upstream takes
+  `cui_app_begin_move`, `cui_app_show_window_menu`, `cui_app_toggle_maximize` and `cui_app_is_maximized` from its own
+  title area (`cui_app_minimize` is CUI's own since 1.5). X11 only; the other backends need stubs before upstream takes
   it. Not in `src/cui/bindings.rs` (generated from upstream): `src/cui/mod.rs` declares them.
 - Changed with `../patches/0003-x11-scale-factor.patch` (18.11.2026, on top of 0002): `include/cui/cui_app.h` and the
   same X11 file. `cui_app_set_scale_factor(factor)` before the app starts: the window's scale is the system's
@@ -38,4 +38,7 @@ are listed in `THIRD_PARTY.md`, their license texts are in `assets/fonts/` and `
 To update: copy the same paths from a newer CUI checkout (`git archive <commit> include src third_party LICENSE
 THIRD_PARTY.md | tar -x -C ui-cui-rs/third_party/cui`), update the commit above, regenerate `src/cui/bindings.rs`
 (see `ui-cui-rs/README.md`), apply `../patches/*.patch` that upstream has not taken (`patch -p1 -d
-ui-cui-rs/third_party/cui < ...`), and check that the build and `cargo test` pass.
+ui-cui-rs/third_party/cui < ...`), and check that the build and `cargo test` pass. Where they no longer fit: in a CUI
+checkout, make each patch a commit on the old commit, `git rebase --onto NEW OLD`, and write them out again. Then compare
+`tools/shots.sh` of the old and the new window, and try move, corners, maximize, tiling and minimize under a window
+manager: CUI's X11 file changes often, and its event mask was set again after ours in 1.6.
