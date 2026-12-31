@@ -124,7 +124,7 @@ fn an_app_waits_when_its_builder_makes_another_version() {
     assert_eq!(l.waits(), json!([]));
     assert_eq!(l.calls(), "", "a check never starts lpf: outside its group even `lpf state` opens a window");
     l.write("data/packages/player/player.spec", "");
-    assert_eq!(l.run(&["check"])["errors"][0]["id"], "player");
+    assert!(l.run(&["check"])["errors"][0]["error"].as_str().unwrap().contains("rpm gave no reason"));
     std::fs::remove_dir_all(l.0.join("data/packages/player")).unwrap();
     assert_eq!(l.run(&["detect"]), json!({"present": false}));
 }

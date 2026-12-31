@@ -328,8 +328,8 @@ penjing checks -p health --json 2>/dev/null | grep -q 'old-name.lan' && pass "lo
 run app-lock penjing clean -y "lock:.var/app/org.example.Locked/config/locked" && [ ! -L $L/SingletonLock ] && [ "$(cat $L/prefs)" = mine ] && pass "locks: the dead lock is moved away" \
   || fail "locks: the dead lock is moved away" "$(tail -3 ~/checks/app-lock.log | tr '\n' ';')"
 
-# lpf (Fedora only): its builder's file is read with the real rpm, and no window is opened for it.
-if command -v dnf >/dev/null; then
+# lpf (Fedora only), the real one: an app its builder makes is found, and no window is opened for it.
+if command -v dnf >/dev/null && run lpf-install sudo dnf -y install lpf; then
   B=/usr/share/lpf/packages/penjing-probe; sudo mkdir -p $B /var/lib/lpf/packages/penjing-probe
   printf 'Name: penjing-probe\nVersion: 2.0\nRelease: 1\nSummary: A probe\nLicense: MIT\n%%description\nA probe.\n%%files\n' | sudo tee $B/penjing-probe.spec >/dev/null
   run lpf-check penjing check -p lpf --json && grep -q '"available": *"2.0-1"' ~/checks/lpf-check.log && pass "lpf: an app waits to be built" \

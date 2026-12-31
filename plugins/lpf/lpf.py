@@ -30,9 +30,10 @@ def names():
 
 
 def versions(*args):
-    """{package: version-release} from rpm. A line without a tab is its "not installed"."""
+    """({package: version-release}, rpm's last complaint). A line without a tab is its "not installed"."""
     r = run(["rpm", *args, "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\n"], timeout=60)
-    return dict(ln.split("\t", 1) for ln in r.stdout.splitlines() if "\t" in ln)
+    why = [ln.strip() for ln in r.stderr.splitlines() if ln.strip()] or ["rpm gave no reason"]
+    return dict(ln.split("\t", 1) for ln in r.stdout.splitlines() if "\t" in ln), why[-1][:200]
 
 
 def builds(name):
@@ -52,11 +53,11 @@ def look():
     """(waiting {name: (installed or None, new)}, installed {name: (version, packages)}, errors)"""
     waiting, there, errors = {}, {}, []
     for n in names():
-        new = builds(n)
+        new, why = builds(n)
         if not new:
-            errors.append({"id": n, "name": n, "error": "its build file could not be read"})
+            errors.append({"id": n, "name": n, "error": f"its build file could not be read: {why}"})
             continue
-        have = versions("-q", *new)
+        have, _ = versions("-q", *new)
         first = next(iter(new))
         if have:
             there[n] = (have.get(first) or next(iter(have.values())), list(new))
