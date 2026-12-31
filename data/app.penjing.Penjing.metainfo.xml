@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.7" date="2026-12-31" type="stable">
+      <description>
+        <p>Apps show their own logo, also before you install it. Homebrew is a new source, and so are apps your computer builds itself, such as Spotify on Fedora. Health says when an old lock keeps an app from opening, and Cleanup moves it away.</p>
+      </description>
+    </release>
     <release version="0.4.6" date="2026-12-31" type="stable">
       <description>
         <p>Persian and Arabic can be typed in the search and link fields: the letters join and run from right to left. The window no longer goes on drawing while it does nothing, as it could with some graphics drivers. Get apps has four more: Maia, Sung, Bloodshed and BloodLust.</p>
