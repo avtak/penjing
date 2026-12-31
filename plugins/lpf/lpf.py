@@ -8,7 +8,7 @@ What waits is read from lpf's files and from rpm. `lpf` itself is not asked: for
 `lpf state` opens a window. The build is lpf's own, with its windows: Penjing accepts no licence for the user.
 How lpf ends says nothing ("Terminated" also after a success, 31.12.2026), so the installed version is looked at.
 Tried with lpf 0.3 on Fedora 45."""
-import grp, json, os, pwd, re, subprocess, sys
+import grp, json, os, pwd, re, signal, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from common_dev import run  # noqa: E402
@@ -66,13 +66,20 @@ def look():
     return waiting, there, errors
 
 
-def lpf(*args):
-    """Runs lpf with its words in the log, without its windows' own complaints."""
-    p = subprocess.Popen(["lpf", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         text=True, errors="replace")
+def lpf(what, name):
+    """Runs lpf with its words in the log, without its windows' own complaints. It has a session of its own, to end all of it:
+    its progress window stays open after the end, and when what a build needs cannot be installed (no network), lpf 0.3
+    starts the same build again without end. That window passes the lines on: unbuffered, they come while it builds."""
+    p = subprocess.Popen(["lpf", what, name], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, errors="replace", start_new_session=True, env=dict(os.environ, PYTHONUNBUFFERED="1"))
     for line in p.stdout:
         if line.strip() and not NOISE.search(line):
             print(line.rstrip(), file=sys.stderr, flush=True)
+        said = line.strip()
+        if said == f"{name}: exiting" or (said == f"{name}: build errors" and state(name) == "build-wait"):
+            os.killpg(p.pid, signal.SIGTERM)
+            break
+    p.stdout.close()
     p.wait()
 
 
@@ -97,7 +104,7 @@ def built_already(name, version):
 
 def build(name, version):
     print(f"-> lpf builds {name} now. It opens its own windows: the licence, which package to install, your password. "
-          "Close its last window to finish.", file=sys.stderr, flush=True)
+          "Press OK in its last one, Update complete.", file=sys.stderr, flush=True)
     if state(name) == "install-wait":
         if built_already(name, version):
             return lpf("install", name)   # `lpf update` says "nothing to update" for one that is only not installed yet
@@ -107,6 +114,7 @@ def build(name, version):
 
 def why_not(name):
     return {"not-approved": "the licence was not accepted, so it was not built",
+            "build-wait": f"what the build needs could not be installed. Is this computer online? Its log: lpf log {name}",
             "failed": f"the build or the install did not work. Its log: lpf log {name}",
             }.get(state(name), "it is not installed: a window of lpf was closed before the end, or see the log")
 

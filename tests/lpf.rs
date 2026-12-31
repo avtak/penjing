@@ -26,6 +26,10 @@ case "$1 $(cat "$L/answer")" in
   "update no") say not-approved "$2" ;;
   "update breaks") say failed "$2" ;;
   "update closes") say OK "$2" ;;
+  "update offline") say build-wait "$2"; while :; do echo "$2: build errors"; sleep 0.05; done ;;
+  # Its progress window stays open until someone closes it.
+  "update yes") cat "$L/data/packages/$2/$2.spec" > "$L/installed"; say OK "$2"
+    echo "$2: install completed, no errors"; echo "$2: exiting"; [ -z "$PYTHONUNBUFFERED" ] || sleep 600 ;;
   *) echo "$2: install completed, no errors"; cat "$L/data/packages/$2/$2.spec" > "$L/installed"; say OK "$2" ;;
 esac
 echo "Terminated                 lpf-update"
@@ -128,7 +132,10 @@ fn an_app_waits_when_its_builder_makes_another_version() {
 #[test]
 fn a_build_is_looked_for_afterwards() {
     let l = Lab::new("build", "build-wait", Some("1.0-1.fc45"));
-    for (answer, why) in [("no", "licence"), ("breaks", "lpf log player"), ("closes", "closed before the end")] {
+    // Offline, the real one starts its build again without end.
+    let bad =
+        [("no", "licence"), ("breaks", "lpf log player"), ("closes", "closed before the end"), ("offline", "online?")];
+    for (answer, why) in bad {
         l.write("answer", answer);
         let v = l.run(&["update", "player"]);
         assert_eq!(v["updated"], json!([]));
