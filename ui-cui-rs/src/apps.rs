@@ -440,7 +440,7 @@ pub(crate) fn begin(v: &mut View, r: &AppRow) {
 
 /// Opens the uninstall dialog for an id the engine knows: an app of the list, or `system:NAME`, any package.
 pub(crate) fn ask_uninstall(v: &mut View, id: String, name: String) {
-    v.apps.target = Some(Target { id, name });
+    v.apps.target = Some(Target { id, name: name.trim().to_string() });
     v.apps.open = true;
     v.apps.ticks.clear();
     v.apps.ticks_for.clear();

@@ -186,6 +186,11 @@ def cmd_care():
             "group": "Apps at startup",
             "description": "What starts when you log in. Off keeps it installed: an app no longer opens at login, and a background job stops now and does not start again until you switch it back on.",
             "settings": startup}},
+        *([{"plugin": "lpf-menu", "name": "lpf's icons in the app menu", "result": {
+            "group": "Built on this computer", "description": "Apps such as Spotify, which lpf builds into a package here.",
+            "settings": [{"id": "lpf-icons", "name": "Hide lpf's icons in the app menu", "value": on_off.get(setting("lpf-icons", "on"), True),
+                          "note": "Penjing's Build button does what they do. Turn this off before you remove Penjing, if you keep lpf."}]}}]
+          if os.environ.get("PENJING_FAKE_LPF") else []),
         # A care plugin the window has no page for: Preferences draws its settings by their shape.
         {"plugin": "keyboard", "name": "Keyboard", "result": {
             "group": "Keyboard", "description": "A plugin the window knows nothing about: drawn from its settings alone.",
@@ -912,6 +917,12 @@ def cmd_suggestions(rest):
         shown = [] if os.environ.get("PENJING_FAKE_SUGGESTIONS") == "0" else [x for x in SUGGESTIONS if x["id"] not in done]
         out({"suggestions": shown})
 
+
+if os.environ.get("PENJING_FAKE_LPF"):
+    APPS += [("system:spotify-client", "Spotify", "system", "spotify-client", 410 * MB, (0x1E, 0xD7, 0x60), {}),
+             ("system:lpf-spotify-client", " lpf spotify-client", "system", "lpf-spotify-client", 26_000, None, {})]
+    PLANS["system:spotify-client"] = ([("spotify-client", "app", 410 * MB)], [(".config/spotify", "Settings", 64_000, True, LEFT_CERTAIN)], "packagekit", True)
+    PLANS["system:lpf-spotify-client"] = ([("lpf-spotify-client", "app", 26_000), ("lpf", "unused", 300_000)], [], "packagekit", True)
 
 def plan_for(ident):
     app = next((a for a in APPS if a[0] == ident and ident not in ST["uninstalled"]), None)
