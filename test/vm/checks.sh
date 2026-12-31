@@ -328,6 +328,18 @@ penjing checks -p health --json 2>/dev/null | grep -q 'old-name.lan' && pass "lo
 run app-lock penjing clean -y "lock:.var/app/org.example.Locked/config/locked" && [ ! -L $L/SingletonLock ] && [ "$(cat $L/prefs)" = mine ] && pass "locks: the dead lock is moved away" \
   || fail "locks: the dead lock is moved away" "$(tail -3 ~/checks/app-lock.log | tr '\n' ';')"
 
+# lpf (Fedora only): its builder's file is read with the real rpm, and no window is opened for it.
+if command -v dnf >/dev/null; then
+  B=/usr/share/lpf/packages/penjing-probe; sudo mkdir -p $B /var/lib/lpf/packages/penjing-probe
+  printf 'Name: penjing-probe\nVersion: 2.0\nRelease: 1\nSummary: A probe\nLicense: MIT\n%%description\nA probe.\n%%files\n' | sudo tee $B/penjing-probe.spec >/dev/null
+  run lpf-check penjing check -p lpf --json && grep -q '"available": *"2.0-1"' ~/checks/lpf-check.log && pass "lpf: an app waits to be built" \
+    || fail "lpf: an app waits to be built" "$(tail -c 400 ~/checks/lpf-check.log)"
+  PENJING_CALLER=agent penjing update -p lpf -y >~/checks/lpf-agent.log 2>&1 && fail "lpf: refused to an agent" "it ran" || pass "lpf: refused to an agent"
+  echo OK | sudo tee /var/lib/lpf/packages/penjing-probe/state >/dev/null
+  penjing check -p lpf --json 2>/dev/null | grep -q 'penjing-probe' && fail "lpf: one taken off again is not offered" "it is" || pass "lpf: one taken off again is not offered"
+  sudo rm -rf /usr/share/lpf/packages/penjing-probe /var/lib/lpf/packages/penjing-probe
+fi
+
 # Homebrew for real: one program made old by its folder's name, then checked, updated and its old version cleaned.
 if [ "$(uname -m)" = x86_64 ] && command -v git >/dev/null && ! command -v pacman >/dev/null; then
   H=/home/linuxbrew/.linuxbrew
