@@ -2,7 +2,7 @@
 
 use crate::cui::{LogLevel, Tone, Ui};
 use crate::engine::{Task, says_error};
-use crate::state::{Act, Action, App, Cmd, Data, ReadKind, View};
+use crate::state::{Act, Action, App, Cmd, Confirm, Data, ReadKind, View};
 use crate::{add, cui, desktop, model, util};
 
 /// As the engine's own measure for an old check (src/last_check.rs), in seconds.
@@ -272,6 +272,9 @@ fn job_ended(ui: &Ui, d: &mut Data, v: &mut View) {
                     .find_map(|l| l.strip_prefix("-> Freed").map(|r| format!("Freed{r}")))
             })
             .flatten();
+        if ok {
+            offer_build(v, &label);
+        }
         if ok && let Some(n) = note {
             log_line(v, ui, LogLevel::Info, &n);
             ui.toast(&n, None, Tone::Success);
@@ -314,6 +317,15 @@ fn job_ended(ui: &Ui, d: &mut Data, v: &mut View) {
             start_read(d, v, ReadKind::Found);
         }
         start_read(d, v, ReadKind::Suggestions); // one installed leaves the list
+    }
+}
+
+/// The package that was installed is only a builder (lpf-NAME): ask at once whether to build the app itself.
+fn offer_build(v: &mut View, label: &str) {
+    let Some(app) = label.strip_prefix("Install ").and_then(crate::ask::builder_of) else { return };
+    if util::safe_arg(app) && std::path::Path::new("/usr/share/lpf/packages").join(app).is_dir() {
+        let what = Confirm::UpdateOne { plugin: "lpf".into(), id: app.into(), name: app.into() };
+        v.ask(what, crate::ask::update_one("lpf", app));
     }
 }
 

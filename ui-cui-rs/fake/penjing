@@ -80,6 +80,9 @@ SOURCES = [
     ("npm", "npm global packages", False), ("cargo", "Rust tools (cargo install)", False),
     ("github-release", "Apps from GitHub releases and vendor feeds", False), ("fwupd", "Firmware (fwupd)", True),
 ]
+if os.environ.get("PENJING_FAKE_LPF"):  # an app this computer builds itself (plugins/lpf)
+    UPDATES["lpf"] = [{"id": "spotify-client", "name": "spotify-client", "installed": "1.3.4.258-1.fc45", "available": "1.3.12.2781-1.fc45"}]
+    SOURCES.insert(-1, ("lpf", "Built on this computer", True))
 
 
 def cmd_check(last=False):
@@ -543,7 +546,7 @@ def cmd_update(args):
     for pid, ups in UPDATES.items():
         if plugin and pid != plugin:
             continue
-        if not plugin and pid == "fwupd":
+        if not plugin and pid in ("fwupd", "lpf"):
             continue
         for u in ups:
             if not ids or u["id"] in ids:

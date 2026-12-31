@@ -148,7 +148,8 @@ fn source_card(ui: &Ui, d: &Data, v: &mut View, p: &CheckPlugin) {
             }
             ui.spacer();
             if p.manual {
-                muted(ui, "Update all skips this. Use Update below.", 12.0);
+                let button = if p.plugin == "lpf" { "Build" } else { "Update" };
+                muted(ui, &format!("Update all skips this. Use {button} below."), 12.0);
             }
         });
         if let Some(e) = &p.error {
@@ -236,7 +237,11 @@ fn update_row(ui: &Ui, d: &Data, v: &mut View, plugin: &str, u: &Update) {
         {
             v.q.push(Cmd::MoreInfo { appstream: u.appstream.clone(), homepage: u.homepage.clone() });
         }
-        let label = if why.is_some() { "Try again" } else { "Update" };
+        let label = match why {
+            Some(_) => "Try again",
+            None if plugin == "lpf" => "Build",
+            None => "Update",
+        };
         if ui.button(label, B::new().sm().disabled(d.job_busy())) {
             if safe_arg(plugin) && safe_arg(&u.id) {
                 let what = Confirm::UpdateOne { plugin: plugin.to_string(), id: u.id.clone(), name: name.clone() };

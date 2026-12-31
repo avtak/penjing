@@ -94,10 +94,19 @@ fn install(name: &str, yes: bool) -> Result<bool, String> {
     // The system's own records, not what the installer said.
     if installed::manager().is_some_and(|m| removed::package_installed(m, name)) {
         println!("{name} is installed. It updates with System packages.");
+        if let Some(app) = builder_of(name) {
+            println!("It is only the builder. To build {app} itself now: penjing update -p lpf {app}");
+        }
         return Ok(true);
     }
     let why = v["failed"][0]["error"].as_str().or_else(|| v["skipped"][0]["reason"].as_str());
     Err(format!("{name} is not installed: {}", why.unwrap_or("see the log above")))
+}
+
+/// The app that a package only builds: `lpf-NAME` holds the way to build NAME here (plugins/lpf).
+fn builder_of(package: &str) -> Option<&str> {
+    let app = package.strip_prefix("lpf-")?;
+    std::path::Path::new("/usr/share/lpf/packages").join(app).is_dir().then_some(app)
 }
 
 /// More than this many packages going back together is not one app any more: a part of the system would go back.

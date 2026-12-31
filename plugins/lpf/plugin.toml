@@ -1,0 +1,14 @@
+contract = 1
+id = "lpf"
+name = "Built on this computer"
+kind = "packages"
+exec = "lpf.py"
+order = 48
+needs = ["python3"]
+subcommands = ["detect", "list", "check", "update"]
+# lpf opens windows of its own (a licence, a password), so Update all only checks it.
+manual = true
+
+[source]
+tool = ""
+from = "each app's maker, built into a package here by lpf (RPM Fusion)"

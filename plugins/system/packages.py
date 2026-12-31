@@ -53,6 +53,9 @@ def dnf(*args, must=True):
 def dnf_list():
     # A source that is on, but that dnf cannot read as a user (its own signature), still updates its packages.
     on = {ln.split()[0] for ln in dnf("repolist", "--enabled", must=False).splitlines()[1:] if ln.split()}
+    # Built on this computer by lpf (plugins/lpf): in no repository, and still updated.
+    here = os.path.join(os.environ.get("LPF_DATA") or "/usr/share/lpf", "packages")
+    built = set(os.listdir(here)) if os.path.isdir(here) else set()
     extras = set(dnf("repoquery", "--extras", "--qf", "%{name}\\n", must=False).split())
     out = []
     for n, v, size, repo, why, when, text in rows(dnf(
@@ -60,8 +63,8 @@ def dnf_list():
             "%{name}\\t%{evr}\\t%{installsize}\\t%{from_repo}\\t%{reason}\\t%{installtime}\\t%{summary}\\n"), 7):
         if n == "gpg-pubkey":
             continue
-        shown = "a file" if repo == "@commandline" else None if re.fullmatch(r"[0-9a-f]{32}", repo) else repo
-        out.append(package(n, v, number(size), shown, why in ("User", "External User", "user"), n in extras and repo not in on,
+        shown = "this computer" if n in built else "a file" if repo == "@commandline" else None if re.fullmatch(r"[0-9a-f]{32}", repo) else repo
+        out.append(package(n, v, number(size), shown, why in ("User", "External User", "user"), n in extras and repo not in on and n not in built,
                            number(when), text))
     return out
 

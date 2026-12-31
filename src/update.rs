@@ -5,7 +5,7 @@ use crate::{Args, care, config, heading, history, ids, plugin, print_result, sel
 use serde_json::{Value, json};
 
 pub fn run(a: &Args) -> Result<bool, String> {
-    // An agent (penjing mcp) updates only sources that are on, and never a manual one (firmware): those are the
+    // An agent (penjing mcp) updates only sources that are on, and never a manual one (firmware, lpf): those are the
     // user's to choose.
     if history::agent()
         && let Some(id) = &a.plugin
@@ -15,7 +15,7 @@ pub fn run(a: &Args) -> Result<bool, String> {
             return Err(format!("{id} is switched off; only the user can update it"));
         }
         if p.manual {
-            return Err(format!("{id} is installed only when the user asks (firmware); not by an agent"));
+            return Err(format!("{id} is installed only when the user asks; not by an agent"));
         }
         if p.kind != "packages" {
             return Err(format!("{id} is not an update source"));

@@ -60,12 +60,26 @@ fn read(lab: &Path, args: &[&str]) -> Output {
         .arg("dnf")
         .args(args)
         .env("PATH", lab.join("bin"))
+        .env("LPF_DATA", lab.join("lpf"))
         .output()
         .unwrap()
 }
 
 fn json(o: &Output) -> serde_json::Value {
     serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&o.stderr)))
+}
+
+#[test]
+fn a_package_built_here_has_a_source() {
+    let d = lab("built");
+    let local =
+        |v: serde_json::Value| v["packages"].as_array().unwrap().iter().find(|p| p["name"] == "local").unwrap().clone();
+    let before = local(json(&read(&d, &["list"])));
+    assert_eq!((&before["orphan"], &before["source"]), (&true.into(), &"a file".into()));
+    std::fs::create_dir_all(d.join("lpf/packages/local")).unwrap();
+    let after = local(json(&read(&d, &["list"])));
+    assert_eq!((&after["orphan"], &after["source"]), (&false.into(), &"this computer".into()));
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 #[test]

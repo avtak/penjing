@@ -148,7 +148,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "update",
-            description: "Install waiting updates: all of them, one source, or named items of one source (ids from check_updates). Not a source the user switched off, and not firmware: those are the user's. Root steps show the password dialog to the user. Apps that are open are skipped.",
+            description: "Install waiting updates: all of them, one source, or named items of one source (ids from check_updates). Not a source the user switched off, and not firmware or what this computer builds itself (lpf): those are the user's. Root steps show the password dialog to the user. Apps that are open are skipped.",
             input: || {
                 json!({"type": "object", "properties": {
                 "source": {"type": "string", "description": "a source id from check_updates (e.g. flatpak); omit for every source"},

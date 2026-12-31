@@ -32,16 +32,18 @@ pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// Update all: how many updates, from how many sources, and whether firmware is left out.
+/// Update all: how many updates, from how many sources, and what is left out.
 pub fn update_all(check: &Check) -> Words {
     let mut sources = 0;
     let mut n = 0;
-    let mut firmware = false;
+    let mut left_out = vec![];
     let mut kept = false;
     for p in &check.plugins {
         let ups = p.result.updates.iter().filter(|u| !u.unsure).count();
         if p.manual {
-            firmware |= ups > 0;
+            if ups > 0 {
+                left_out.push(if p.plugin == "lpf" { "What this computer builds itself" } else { "Firmware" });
+            }
         } else if ups > 0 {
             sources += 1;
             n += ups;
@@ -49,8 +51,8 @@ pub fn update_all(check: &Check) -> Words {
         }
     }
     let mut happens = String::from("Penjing installs the new versions now. Open apps are skipped.");
-    if firmware {
-        happens.push_str(" Firmware is not included: update it from its own card.");
+    for what in left_out {
+        happens.push_str(&format!(" {what} is not included: update it from its own card."));
     }
     Words {
         title: format!("Update {} from {}?", plural(n, "app", "apps"), plural(sources, "source", "sources")),
@@ -71,6 +73,9 @@ pub fn update_all(check: &Check) -> Words {
 /// One item. Short on purpose: it is asked often. Only apps from GitHub are skipped when open (the engine asks the
 /// source whether the app runs); a system package or a Flatpak is not.
 pub fn update_one(plugin: &str, name: &str) -> Words {
+    if plugin == "lpf" {
+        return build(name);
+    }
     let mut happens = format!("Penjing installs the new version of {name} now.");
     let mut undo = "Penjing cannot take this update back.";
     if plugin == "github-release" {
@@ -86,6 +91,26 @@ pub fn update_one(plugin: &str, name: &str) -> Words {
         danger: false,
         action: "Update".into(),
     }
+}
+
+/// An app that lpf builds here from its maker's files: the first time, or again for a new version.
+fn build(name: &str) -> Words {
+    Words {
+        title: format!("Build {name} on this computer?"),
+        happens: format!(
+            "lpf downloads {name} from its maker and makes a package of it here. This can take some minutes. Then it installs the package."
+        ),
+        asks: "lpf opens its own windows: the licence, which package to install, and your password.".into(),
+        undo: "You can uninstall it later in Apps.".into(),
+        final_: false,
+        danger: false,
+        action: "Build".into(),
+    }
+}
+
+/// The app a package only builds: "lpf-spotify-client" holds the way to build spotify-client here.
+pub fn builder_of(package: &str) -> Option<&str> {
+    package.strip_prefix("lpf-").filter(|app| !app.is_empty() && *app != "gui")
 }
 
 /// An app back to the version its last update replaced.
@@ -292,9 +317,13 @@ pub fn flathub(name: &str, verified: bool) -> Words {
 /// Install a package from the system's own repositories (`penjing packages install NAME -y`).
 pub fn get_package(name: &str, source: Option<&str>) -> Words {
     let from = source.map_or_else(|| "your system's repositories".to_string(), |s| format!("your system's source {s}"));
+    let mut happens = format!("Penjing installs {name} from {from}, with what it needs. Nothing is removed for it.");
+    if let Some(app) = builder_of(name) {
+        happens.push_str(&format!(" It is only the builder: Penjing then asks whether to build {app} itself."));
+    }
     Words {
         title: format!("Install {name}?"),
-        happens: format!("Penjing installs {name} from {from}, with what it needs. Nothing is removed for it."),
+        happens,
         asks: password(false).into(),
         undo: "You can uninstall it later, here in Packages.".into(),
         final_: false,
@@ -461,6 +490,18 @@ mod tests {
         let c: Check =
             parse(br#"{"plugins":[{"plugin":"github-release","result":{"updates":[{"id":"a"}]}}]}"#).unwrap();
         assert!(update_all(&c).undo.contains("Go back"), "an app Penjing unpacks keeps its old version");
+    }
+
+    #[test]
+    fn a_builder_says_that_it_is_not_the_app() {
+        assert!(get_package("lpf-spotify-client", None).happens.contains("only the builder"));
+        assert!(!get_package("lpf-gui", None).happens.contains("builder") && builder_of("lpf").is_none());
+        let w = update_one("lpf", "spotify-client");
+        assert!(w.asks.contains("licence") && w.action == "Build", "{w:?}");
+        let c: Check =
+            parse(br#"{"plugins":[{"plugin":"lpf","manual":true,"result":{"updates":[{"id":"x"}]}}]}"#).unwrap();
+        let w = update_all(&c);
+        assert!(w.happens.contains("builds itself is not included") && !w.happens.contains("Firmware"), "{w:?}");
     }
 
     #[test]

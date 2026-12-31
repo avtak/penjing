@@ -63,11 +63,20 @@ Flatpak covers user and system installs. Snap apps have `plugins/snap`; snapd as
 comes from fwupd (the Linux Vendor Firmware Service) and has its own button, because a firmware update can need a
 restart. Update all never installs firmware.
 
+### Built on this computer (lpf)
+
+A distribution may not hand on every app. For these, RPM Fusion has a builder package, `lpf-NAME`, and lpf makes the package
+NAME on your computer from the maker's files. A new builder comes with the system packages; `plugins/lpf` then shows that NAME must
+be built again. It reads lpf's files and rpm, and starts lpf only when you press Build: lpf asks in windows of its own, and
+Penjing accepts no licence for you. So Update all and the reminder leave it out, and an agent cannot start it. lpf works only for
+members of the group `pkg-build`: it offers to add you, and that counts from your next login. An app you built once and
+uninstalled is offered again only when a builder is updated; to end that, uninstall its `lpf-NAME` too.
+
 ### Developer tools
 
 pipx, npm, pnpm and Bun global packages, and `cargo install` tools (from crates.io's index; an update builds from
 source). Homebrew's formulae and casks: `brew` is found in its usual folders too, as an app started
-from the menu does not have it on PATH. An upgrade keeps the old version, and Cleanup offers old versions and, unticked, the
+from the menu does not have it on PATH. A Homebrew that belongs to another user is left to that user. An upgrade keeps the old version, and Cleanup offers old versions and, unticked, the
 packages nothing needs any more. A pinned formula is shown with the reason and never upgraded. pnpm's global commands need its bin folder on PATH; Penjing adds it, so `pnpm setup` is not needed.
 
 **The waiting period** (Preferences, Updates; 3 days at first, or Off, 1 or 7 days): a new version of a uv tool or an

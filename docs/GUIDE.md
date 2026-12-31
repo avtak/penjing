@@ -81,7 +81,7 @@ running job with **Show the log**. Hide it with the x or Ctrl+L. It is the place
 ![Updates](../ui-cui-rs/screenshots/updates-light.png)
 
 One card for each source that has something to install: system packages, Flatpak, Snap, developer tools (uv,
-pipx, npm, pnpm, Bun, cargo, Homebrew), apps you added from GitHub or a vendor, and firmware. Each row shows the app's own icon
+pipx, npm, pnpm, Bun, cargo, Homebrew), apps your computer builds itself, apps you added from GitHub or a vendor, and firmware. Each row shows the app's own icon
 (from the Apps list, where Penjing knows the app), the version you have and the new one.
 
 The list is there as soon as the window opens: it is what the last check found, and the line under the title says when
@@ -228,6 +228,10 @@ With words in the search field the list shows every installed package that fits.
 system's repositories. **Install** asks first and goes through the system's password dialog; an install that would remove
 another package is refused. **Uninstall** opens the same preview as in Installed: what goes with it, and why Penjing refuses
 when something else needs it.
+
+A package named `lpf-...` is only a **builder**: the app itself may not be handed on by your system (Spotify, on Fedora with RPM
+Fusion). After its install Penjing asks whether to build the app now. lpf then opens its own windows for the licence, the
+package to install and your password. Later the app stands in Updates, under **Built on this computer**, when it must be built again.
 
 The **clock** beside a package lists the **older versions** its sources still have (Fedora, Ubuntu, Debian). Fedora and
 Ubuntu keep few: mostly the one the release came with. Some vendors keep many. **Look** shows what would go back together,

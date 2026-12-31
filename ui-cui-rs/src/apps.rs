@@ -132,7 +132,7 @@ pub fn icon_or(ui: &Ui, view: &mut AppsView, path: Option<&str>, size: f32, glyp
 /// from uv, npm, cargo and the like, and libraries, have no app: None.
 pub fn app_for_update<'a>(apps: Option<&'a Apps>, plugin: &str, id: &str) -> Option<&'a AppRow> {
     let (source, package) = match plugin {
-        "system" | "pacman" => ("system", id),
+        "system" | "pacman" | "lpf" => ("system", id),
         // "com.stremio.Stremio//stable": the app ID without its branch.
         "flatpak" => ("flatpak", id.split("//").next().unwrap_or(id)),
         "snap" => ("snap", id),
