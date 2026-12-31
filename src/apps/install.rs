@@ -4,7 +4,8 @@ use super::back::{forget_if_gone, note_kept, old_file, taken_again};
 use super::download::{fetch, rpm_trust};
 use super::exec::{cmd, home, pkcon_ask, run_text, sh, sh_last_line, sh_quiet, state_dir};
 use super::manifest::{Manifest, expand};
-use super::menu::{has_window, own_icon, place_launcher, place_link};
+use super::menu::{has_plain_picture, has_window, own_icon, place_launcher, place_link};
+use super::own_entry::{of_appimage, own_entry};
 use super::presence::{installed, updater_check};
 use super::sources::{Hash, Release, newest};
 use super::swap::{file_or_free, keep_old_names, swap_in};
@@ -215,7 +216,9 @@ fn install_appimage(m: &Manifest, state: &Path) -> Result<String, String> {
         .file_stem()
         .and_then(|s| s.to_str())
         .and_then(|s| ["png", "svg"].iter().map(|e| dest.with_file_name(format!("{s}.{e}"))).find(|p| p.is_file()));
-    let menu = place_launcher(m, &dest, &dest, dest.parent().unwrap_or(&dest), icon.as_deref());
+    let own = crate::paths::data_home().and_then(|d| of_appimage(&dest, &m.id, state, &d.join("icons")));
+    let (inside, window) = own.map_or((None, None), |o| (o.icon, o.window));
+    let menu = place_launcher(m, &dest, &dest, dest.parent().unwrap_or(&dest), icon.or(inside).as_deref(), window);
     Ok(format!("{}: now on {}.{kept}{linked}{menu}", m.name, r.tag))
 }
 
@@ -281,10 +284,22 @@ fn unpack_deb(m: &Manifest, state: &Path) -> Result<String, String> {
 pub(super) fn menu_entry(m: &Manifest, dest: &Path) -> String {
     match &m.install.exec {
         Some(x) if m.install.kind == "tar" && has_window(&dest.join(x)) => {
-            let icon = own_icon(dest, &[m.id.as_str(), x.as_str(), m.name.as_str()]);
-            place_launcher(m, &dest.join(x), dest, dest, icon.as_deref())
+            let own = own_entry(dest, &dest.join(x));
+            let (theirs, window) = own.map_or((None, None), |o| (o.icon, o.window));
+            let icon = theirs.or_else(|| own_icon(dest, &[m.id.as_str(), x.as_str(), m.name.as_str()]));
+            place_launcher(m, &dest.join(x), dest, dest, icon.as_deref(), window)
         }
         _ => String::new(),
+    }
+}
+
+/// Penjing's own menu entries with the desktop's plain picture, made before it found the app's (until 0.4.6): made again.
+/// An entry the user removed or replaced stays as it is.
+pub(super) fn mend_menu_entries(ms: &[Manifest]) {
+    for m in ms.iter().filter(|m| m.install.kind == "tar") {
+        if let Some(dest) = m.install.path.as_deref().map(expand).filter(|d| d.is_dir() && has_plain_picture(&m.id)) {
+            menu_entry(m, &dest);
+        }
     }
 }
 

@@ -282,3 +282,43 @@ fn an_updater_can_say_later() {
     let (ok, out, _) = h.penjing("", &all);
     assert!(!ok && out.contains("Failed: github-release:dsh"), "{out}");
 }
+
+/// An archive laid out like a package (Sung, Maia, Bloodshed): its own picture and window name reach the menu, and an
+/// entry made without them before is made again with the next update of any app.
+#[test]
+fn an_archives_own_picture_reaches_the_menu() {
+    let h = Home::new("picture");
+    h.write(
+        ".config/penjing/apps/tool.toml",
+        "id = \"tool\"\nname = \"Tool\"\n[source]\ngithub = \"o/tool\"\nasset = \"tool.tar.gz\"\n[install]\nkind = \"tar\"\npath = \"~/.local/opt/tool\"\nversion_file = \"~/.local/opt/tool.version\"\nfrom = \"tool-{version}\"\nexec = \"bin/tool\"\n",
+        false,
+    );
+    h.write("src/tool-1.0.0/bin/tool", "\x7fELF libwayland-client.so.0", true);
+    h.write(
+        "src/tool-1.0.0/share/applications/io.x.Tool.desktop",
+        "[Desktop Entry]\nExec=tool %U\nIcon=io.x.Tool\nStartupWMClass=io.x.Tool\n",
+        false,
+    );
+    h.write("src/tool-1.0.0/share/icons/hicolor/128x128/apps/io.x.Tool.png", "png", false);
+    let tar =
+        Command::new("tar").args(["-czf", "asset", "-C", "src", "tool-1.0.0"]).current_dir(&h.0).status().unwrap();
+    assert!(tar.success());
+    h.release("v1.0.0", "tool.tar.gz", &h.0.join("asset"));
+    let v = h.plugin("", &["update", "tool"]);
+    assert_eq!(v["updated"], json!(["tool"]), "{v}");
+    let entry = ".local/share/applications/penjing-tool.desktop";
+    let picture = h.0.join(".local/opt/tool/share/icons/hicolor/128x128/apps/io.x.Tool.png");
+    let good = h.read(entry);
+    assert!(good.contains(&format!("Icon={}\n", picture.display())), "{good}");
+    assert!(good.contains("StartupWMClass=io.x.Tool\n"), "{good}");
+
+    // As 0.4.6 wrote it. Nothing is to update, and it is mended all the same.
+    let old = good.replace(&picture.display().to_string(), "application-x-executable");
+    h.write(entry, &old, false);
+    h.plugin("", &["update"]);
+    assert_eq!(h.read(entry), good);
+    // One the user took away stays away.
+    std::fs::remove_file(h.0.join(entry)).unwrap();
+    h.plugin("", &["update"]);
+    assert!(!h.0.join(entry).exists());
+}

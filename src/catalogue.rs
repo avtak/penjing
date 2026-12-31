@@ -93,6 +93,8 @@ struct Here {
     /// The apps of apps/ that cannot be installed on this system, with why (an .rpm on Ubuntu).
     known_not_here: Vec<(String, String)>,
     arch: &'static str,
+    /// (An app of apps/, the user's own manifest for the same project.)
+    same_project: Vec<(String, String)>,
 }
 
 impl Here {
@@ -108,6 +110,7 @@ impl Here {
                 .filter_map(|(id, text)| Some((id, crate::apps::recorded(&text).ok()?.wrong_system?)))
                 .collect(),
             arch: std::env::consts::ARCH,
+            same_project: crate::apps::same_project(),
         }
     }
 }
@@ -165,7 +168,7 @@ fn way(e: &Entry, here: &Here) -> Result<Way, String> {
 /// The installed app this entry is, whatever it was installed from: its Flatpak ID, a package name, its name, or (a tool
 /// with no launcher) one of its commands.
 fn installed_as(e: &Entry, apps: &[App], here: &Here) -> Option<&'static str> {
-    if let Some(a) = have(e, apps) {
+    if let Some(a) = have(e, apps, here) {
         return Some(source_words(a));
     }
     // A tool with no launcher (Docker, Tailscale) is in no list of apps: ask for its package.
@@ -177,11 +180,14 @@ fn installed_as(e: &Entry, apps: &[App], here: &Here) -> Option<&'static str> {
 }
 
 /// The installed app with a launcher this entry is: its Flatpak ID, a package name, or its name.
-fn have<'a>(e: &Entry, apps: &'a [App]) -> Option<&'a App> {
+fn have<'a>(e: &Entry, apps: &'a [App], here: &Here) -> Option<&'a App> {
+    let same = |id: &str| {
+        e.known.as_deref().is_some_and(|k| k == id || here.same_project.iter().any(|(a, b)| a == k && b == id))
+    };
     apps.iter().find(|a| {
         (a.source == "flatpak" && e.flatpak.as_deref() == Some(a.package.as_str()))
             || (a.source == "system" && e.packages.contains(&a.package))
-            || (a.source == "penjing" && e.known.as_deref() == Some(a.package.as_str()))
+            || (a.source == "penjing" && same(&a.package))
             || a.name.eq_ignore_ascii_case(&e.name)
     })
 }
@@ -196,7 +202,7 @@ fn source_words(a: &App) -> &'static str {
 }
 
 fn row(e: &Entry, here: &Here, apps: &[App], icon: impl Fn(&str) -> Option<std::path::PathBuf>) -> Value {
-    let there = have(e, apps);
+    let there = have(e, apps, here);
     let installed = installed_as(e, apps, here);
     let mut v = json!({"id": e.id, "name": e.name, "category": e.category, "about": e.about, "by": e.by, "page": e.page,
                        "open_source": e.open_source, "installed": installed,
@@ -307,7 +313,16 @@ mod tests {
             machine,
             releasever: "45".into(),
         });
-        Here { system, helper, helper_current: true, flatpak, npm: true, known_not_here: vec![], arch }
+        Here {
+            system,
+            helper,
+            helper_current: true,
+            flatpak,
+            npm: true,
+            known_not_here: vec![],
+            arch,
+            same_project: vec![],
+        }
     }
 
     fn entry(id: &str) -> Entry {
@@ -405,12 +420,18 @@ mod tests {
             ..App::default()
         };
         let gimp = entry("gimp");
-        assert!(have(&gimp, &[app("GNU Image Manipulation Program", "system", "gimp")]).is_some());
-        assert!(have(&gimp, &[app("x", "flatpak", "org.gimp.GIMP")]).is_some());
-        assert!(have(&gimp, &[app("Gimp", "appimage", "Gimp.AppImage")]).is_some());
-        assert!(have(&gimp, &[app("gimp help", "system", "gimp-help"), app("x", "snap", "gimp")]).is_none());
+        let mut at = here("dnf", true, true, "x86_64");
+        assert!(have(&gimp, &[app("GNU Image Manipulation Program", "system", "gimp")], &at).is_some());
+        assert!(have(&gimp, &[app("x", "flatpak", "org.gimp.GIMP")], &at).is_some());
+        assert!(have(&gimp, &[app("Gimp", "appimage", "Gimp.AppImage")], &at).is_some());
+        assert!(have(&gimp, &[app("gimp help", "system", "gimp-help"), app("x", "snap", "gimp")], &at).is_none());
         let r = row(&gimp, &here("dnf", true, true, "x86_64"), &[app("GIMP", "snap", "gimp")], |_| None);
         assert_eq!(r["installed"], json!("as a Snap"));
         assert_eq!((&r["available"], &r["way"]), (&json!(true), &json!("flathub")));
+        // Sung, added by its link before Penjing knew it, under the name of its file (31.12.2026).
+        let (sung, theirs) = (entry("sung"), [app("Sung next", "penjing", "sung-next")]);
+        assert!(have(&sung, &theirs, &at).is_none());
+        at.same_project = vec![("sung".into(), "sung-next".into())];
+        assert!(have(&sung, &theirs, &at).is_some() && have(&gimp, &theirs, &at).is_none());
     }
 }

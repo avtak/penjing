@@ -46,7 +46,16 @@ impl Lab {
         let mut c = Command::new(self.0.join("bin/penjing"));
         c.args(args).arg("--json").env("HOME", &home).env("XDG_STATE_HOME", home.join("state"));
         c.env_remove("XDG_CONFIG_HOME").env_remove("XDG_DATA_HOME").env_remove("PENJING_PLUGIN_PATH");
-        let out = c.output().unwrap();
+        // The other test's fork may still hold the fresh copy open for a moment: "Text file busy".
+        let mut out = c.output();
+        for _ in 0..50 {
+            if !out.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::ExecutableFileBusy) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            out = c.output();
+        }
+        let out = out.unwrap();
         serde_json::from_slice(&out.stdout).unwrap_or(Value::Null)
     }
 }

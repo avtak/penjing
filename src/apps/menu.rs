@@ -105,7 +105,7 @@ fn launcher_text(name: &str, program: &Path, workdir: &Path, icon: Option<&Path>
         .replace('`', "\\`")
         .replace('$', "\\$")
         .replace('%', "%%");
-    let icon = icon.map_or_else(|| "application-x-executable".into(), |p| p.display().to_string());
+    let icon = icon.map_or_else(|| PLAIN_PICTURE.into(), |p| p.display().to_string());
     format!(
         "[Desktop Entry]\nType=Application\nName={}\nExec=\"{}\"\nPath={}\nIcon={}\nTerminal=false\nComment=Installed and kept updated by Penjing\n{}",
         one(name),
@@ -162,13 +162,33 @@ fn window_note(name: &str, entries: &[(PathBuf, String)], window: &str) -> Strin
     )
 }
 
+fn entry_file(id: &str) -> PathBuf {
+    home().join(".local/share/applications").join(format!("penjing-{id}.desktop"))
+}
+
+const PLAIN_PICTURE: &str = "application-x-executable";
+
+/// The app's menu entry is Penjing's, and shows no picture of its own.
+pub(super) fn has_plain_picture(id: &str) -> bool {
+    std::fs::read_to_string(entry_file(id)).is_ok_and(|t| t.lines().any(|l| l == format!("Icon={PLAIN_PICTURE}")))
+}
+
 /// Puts an app penjing unpacked (a tar, an AppImage) in the desktop's app menu, as an installed app would be:
 /// `~/.local/share/applications/penjing-ID.desktop`. Not when another menu entry already starts it (the user's own,
 /// or one the app's own install made). Uninstall finds the entry by its Exec (it points into `own`) and removes it.
-pub(super) fn place_launcher(m: &Manifest, program: &Path, own: &Path, workdir: &Path, icon: Option<&Path>) -> String {
+///
+/// `window`: what the app's own entry calls its windows; without one, an Electron app's own name for them.
+pub(super) fn place_launcher(
+    m: &Manifest,
+    program: &Path,
+    own: &Path,
+    workdir: &Path,
+    icon: Option<&Path>,
+    window: Option<String>,
+) -> String {
     let apps = home().join(".local/share/applications");
-    let ours = apps.join(format!("penjing-{}.desktop", m.id));
-    let window = window_name(program);
+    let ours = entry_file(&m.id);
+    let window = window.or_else(|| window_name(program));
     let mut others: Vec<(PathBuf, String)> = std::fs::read_dir(&apps)
         .into_iter()
         .flatten()

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Apps that Penjing installs show their own logo** in the menu, in Apps and in Get apps. Sung, Maia, BloodLust and others had
+  a plain picture, because theirs lies deeper in the archive, or inside the AppImage. The dock knows their windows too. An app
+  that is installed already gets its logo with the next update of any app from GitHub.
+- An app you added by its link is known in Get apps as the same app.
+
 ## 0.4.6
 
 - **You can type Persian and Arabic in the search and link fields:** the letters join, the text runs from right to left, and

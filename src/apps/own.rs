@@ -82,6 +82,21 @@ pub fn own() -> Vec<Own> {
         .collect()
 }
 
+/// Apps here by a manifest of the user's own whose releases come from the same GitHub project as an app Penjing knows:
+/// (Penjing's id, the user's). Sung added by its link is "sung-next" there, and it is the Sung of Get apps.
+pub fn same_project() -> Vec<(String, String)> {
+    let here = manifests();
+    let project = |m: &Manifest| m.source.github.as_ref().map(|g| g.to_ascii_lowercase());
+    super::manifest::catalogue()
+        .into_iter()
+        .filter_map(|(id, text)| Some((id, project(&Manifest::read(&text).ok()?)?)))
+        .flat_map(|(id, g)| {
+            let same = here.iter().filter(|m| m.id != id && project(m).as_deref() == Some(g.as_str()));
+            same.map(|m| (id.clone(), m.id.clone())).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// What a drafted manifest says about where an app comes from, for a suggestion the user judges (suggest.rs).
 pub struct Origin {
     pub name: String,

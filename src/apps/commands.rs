@@ -2,7 +2,7 @@
 
 use super::check::{check_one, may_update, sure};
 use super::exec::state_dir;
-use super::install::{Stopped, update_one};
+use super::install::{Stopped, mend_menu_entries, update_one};
 use super::manifest::{Manifest, catalogue, covers, manifests};
 use super::presence::{installed, running, updater_check, updater_version};
 use serde_json::json;
@@ -72,6 +72,7 @@ pub fn main(args: &[String]) -> i32 {
             } else {
                 ids.iter().filter_map(|i| pick(i)).collect()
             };
+            mend_menu_entries(&ms);
             for m in todo {
                 if running(m) {
                     failed.push(json!({"id": m.id, "error": format!("{} is open. Close it first.", m.name)}));
