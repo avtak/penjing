@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.6
 
 - **You can type Persian and Arabic in the search and link fields:** the letters join, the text runs from right to left, and
   the cursor and Delete follow it. Before, the letters stood alone and in the wrong order.

@@ -75,6 +75,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.6" date="2026-12-31" type="stable">
+      <description>
+        <p>Persian and Arabic can be typed in the search and link fields: the letters join and run from right to left. An open window that does nothing now sleeps with every graphics driver. Get apps has four more: Maia, Sung, Bloodshed and BloodLust.</p>
+      </description>
+    </release>
     <release version="0.4.5" date="2026-12-28" type="stable">
       <description>
         <p>Add an app takes a link to Flathub: Penjing shows who makes the app, whether Flathub has verified them and what the app may use, and installs it when you say so. A GitHub page whose app is only on Flathub leads there.</p>
